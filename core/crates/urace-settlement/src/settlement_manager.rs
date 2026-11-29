@@ -9,9 +9,33 @@
 
 use crate::evm::{EvmConfig, EvmSettlementAdapter};
 use crate::mesh_llm_passthrough::MeshLlmPassthrough;
-use crate::{SettlementRail, SettlementResult};
+use crate::{SettlementError, SettlementRail, SettlementResult};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
+
+/// Receipt returned by any `PaymentSettler` implementation.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SettlementReceipt {
+    pub tx_hash: Option<String>,
+    pub fee_ucr: u128,
+    pub mech_payment_ucr: u128,
+    pub rail: SettlementRail,
+}
+
+/// Pluggable payment settlement trait — Autonolas MechMarketplace pattern.
+/// Each rail (EVM, Lightning, internal) implements this trait.
+pub trait PaymentSettler: Send + Sync {
+    fn settle_payment(
+        &mut self,
+        mech: &str,
+        requester: &str,
+        delivery_rate_ucr: u128,
+        request_id: [u8; 32],
+    ) -> Result<SettlementReceipt, SettlementError>;
+
+    fn payment_type(&self) -> &'static str;
+}
 
 /// Active settlement manager — dispatches to the configured rail.
 pub struct SettlementManager {
@@ -109,6 +133,37 @@ impl SettlementManager {
     }
 }
 
+impl PaymentSettler for SettlementManager {
+    fn settle_payment(
+        &mut self,
+        _mech: &str,
+        recipient: &str,
+        delivery_rate_ucr: u128,
+        _request_id: [u8; 32],
+    ) -> Result<SettlementReceipt, SettlementError> {
+        // Protocol fee: 50 bps = 0.5%
+        const PROTOCOL_FEE_BPS: u128 = 50;
+        let fee_ucr = delivery_rate_ucr * PROTOCOL_FEE_BPS / 10_000;
+        let mech_payment_ucr = delivery_rate_ucr.saturating_sub(fee_ucr);
+
+        let result = self.settle(mech_payment_ucr as i64, recipient, "payment_settler");
+        Ok(SettlementReceipt {
+            tx_hash: result.tx_hash,
+            fee_ucr,
+            mech_payment_ucr,
+            rail: result.rail,
+        })
+    }
+
+    fn payment_type(&self) -> &'static str {
+        match self.rail {
+            SettlementRail::Evm => "evm",
+            SettlementRail::Lightning => "lightning",
+            SettlementRail::None => "none",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,5 +213,27 @@ mod tests {
         let result = manager.settle(1000, "0x0000000000000000000000000000000000000001", "work-3");
         // Without rpc_url, EVM adapter returns rpc_error.
         assert_eq!(result.status, "rpc_error");
+    }
+
+    #[test]
+    fn payment_settler_trait_dispatches() {
+        let mut manager = SettlementManager::from_config(&cfg(&[]));
+        assert_eq!(manager.payment_type(), "none");
+        let receipt = manager
+            .settle_payment("mech-1", "requester-1", 10_000, [0u8; 32])
+            .unwrap();
+        assert_eq!(receipt.rail, SettlementRail::None);
+        assert_eq!(receipt.fee_ucr, 50); // 50 bps of 10_000 = 0.5% = 50
+        assert_eq!(receipt.mech_payment_ucr, 9_950);
+    }
+
+    #[test]
+    fn receipt_has_correct_fields() {
+        let mut manager = SettlementManager::from_config(&cfg(&[]));
+        let receipt = manager
+            .settle_payment("m", "r", 20_000, [0u8; 32])
+            .unwrap();
+        assert_eq!(receipt.fee_ucr + receipt.mech_payment_ucr, 20_000);
+        assert_eq!(manager.payment_type(), "none");
     }
 }

@@ -27,7 +27,7 @@ pub use compaction::{
 };
 pub use credit_ledger::{CreditError, CreditLedger, PEER_CAP, UNIT};
 pub use escrow::{EscrowEntry, EscrowError, EscrowStore};
-pub use journal::{Journal, JournalError};
+pub use journal::{Journal, JournalError, JournalEventKind};
 pub use ledger_compaction::{compact, CompactionError, CompactionResult};
 pub use ledger_economics::{
     auditor_reward, check_circuit_breakers, combined_rep_score, distribution_fee_units,

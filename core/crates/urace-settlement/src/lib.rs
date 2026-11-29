@@ -82,6 +82,7 @@ pub use chain_anchor::{
 };
 pub use evm::{build_signed_erc20_tx, EvmConfig, EvmSettlementAdapter};
 pub use lightning::LightningRail;
+pub use settlement_manager::{PaymentSettler, SettlementManager, SettlementReceipt};
 
 #[cfg(feature = "lightning")]
 pub use lightning::LightningSettlementAdapter;

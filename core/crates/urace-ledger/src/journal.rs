@@ -10,11 +10,31 @@
 use crate::atomic_write::atomic_append_jsonl;
 use hmac::{Hmac, Mac};
 use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::Sha256;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 use urace_types::LedgerEntry;
+
+/// Typed journal event enum — all new journal writes should use `append_typed`.
+/// The `Raw` variant is an escape hatch for callers not yet migrated.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "event_kind", content = "event_data")]
+pub enum JournalEventKind {
+    ActionEmitted { cycle: u64, task_type: String, code_hash: String },
+    ObservationRecorded { action_id: String, success: bool, output_hash: String },
+    ImprovementAccepted { action_id: String, delta: f64, metric: String },
+    SecurityRisk { action_id: String, level: String, reason: String },
+    MintSignal { goal_id: String, executor_id: String, amount_ucr: u128 },
+    ReputationUpdate { peer: String, global_delta: i64, product_id: Option<String> },
+    CollateralLocked { peer: String, amount_ucr: u128 },
+    CollateralReleased { peer: String, amount_ucr: u128 },
+    EpochAnchorEvent { epoch: u64, chain_hash: String },
+    WatchdogFired { kind: String, payload: serde_json::Value },
+    Raw { kind: String, payload: serde_json::Value },
+}
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -36,6 +56,8 @@ pub struct Journal {
     path: PathBuf,
     lock: Mutex<()>,
     hmac_key: [u8; 32],
+    /// In-memory dedup set: tracks seq numbers written this session.
+    seen_seqs: Mutex<HashSet<u64>>,
 }
 
 impl Journal {
@@ -52,7 +74,13 @@ impl Journal {
             path,
             lock: Mutex::new(()),
             hmac_key,
+            seen_seqs: Mutex::new(HashSet::new()),
         })
+    }
+
+    /// Returns true if `seq` has been written in this session (in-memory dedup).
+    pub fn has_seen_seq(&self, seq: u64) -> bool {
+        self.seen_seqs.lock().contains(&seq)
     }
 
     fn canonical_bytes(seq: u64, kind: &str, payload: &Value) -> Vec<u8> {
@@ -102,8 +130,46 @@ impl Journal {
 
         let row = serde_json::to_value(&entry)?;
         atomic_append_jsonl(&self.path, &row)?;
+        self.seen_seqs.lock().insert(seq);
 
         Ok(entry)
+    }
+
+    /// Append a typed event. Serializes the event to `kind` + `payload` and
+    /// delegates to `append()`.
+    pub fn append_typed(&self, event: JournalEventKind) -> Result<LedgerEntry, JournalError> {
+        // Serialize the enum as a {"event_kind": ..., "event_data": ...} object,
+        // then extract kind string and payload value.
+        let v = serde_json::to_value(&event)?;
+        let kind = v
+            .get("event_kind")
+            .and_then(|k| k.as_str())
+            .unwrap_or("RAW")
+            .to_owned();
+        let payload = v
+            .get("event_data")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null);
+        self.append(&kind, payload)
+    }
+
+    /// Sum all `MintSignal.amount_ucr` values in the journal.
+    /// Used by the logarithmic emission curve to track total issuance.
+    pub fn total_ucr_issued(&self) -> Result<u128, JournalError> {
+        let entries = self.verify_integrity()?;
+        let total = entries
+            .iter()
+            .filter(|e| e.kind == "MintSignal")
+            .filter_map(|e| {
+                let v = e.payload.get("amount_ucr")?;
+                // serde_json serialises small u128 values as JSON numbers (u64 range);
+                // large values as decimal strings — handle both.
+                v.as_u64()
+                    .map(|x| x as u128)
+                    .or_else(|| v.as_str()?.parse::<u128>().ok())
+            })
+            .sum();
+        Ok(total)
     }
 
     /// Read all rows and verify HMAC chain integrity.
@@ -204,6 +270,48 @@ mod tests {
             j.verify_integrity(),
             Err(JournalError::IntegrityViolation(_))
         ));
+    }
+
+    #[test]
+    fn typed_event_roundtrips() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("typed.jsonl");
+        let j = Journal::open(&path, KEY).unwrap();
+        j.append_typed(JournalEventKind::MintSignal {
+            goal_id: "g1".into(),
+            executor_id: "e1".into(),
+            amount_ucr: 1_000_000,
+        }).unwrap();
+        let entries = j.verify_integrity().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].kind, "MintSignal");
+    }
+
+    #[test]
+    fn dedup_tracks_written_seqs() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("dedup.jsonl");
+        let j = Journal::open(&path, KEY).unwrap();
+        j.append("EVT", json!({"x": 1})).unwrap();
+        j.append("EVT", json!({"x": 2})).unwrap();
+        assert!(j.has_seen_seq(0));
+        assert!(j.has_seen_seq(1));
+        assert!(!j.has_seen_seq(99));
+    }
+
+    #[test]
+    fn total_ucr_issued_sums_mint_signals() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("mint.jsonl");
+        let j = Journal::open(&path, KEY).unwrap();
+        j.append_typed(JournalEventKind::MintSignal {
+            goal_id: "g1".into(), executor_id: "e1".into(), amount_ucr: 500,
+        }).unwrap();
+        j.append_typed(JournalEventKind::MintSignal {
+            goal_id: "g2".into(), executor_id: "e2".into(), amount_ucr: 300,
+        }).unwrap();
+        j.append("OTHER_EVENT", json!({"x": 1})).unwrap();
+        assert_eq!(j.total_ucr_issued().unwrap(), 800);
     }
 
     #[test]

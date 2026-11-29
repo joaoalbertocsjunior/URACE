@@ -7,6 +7,7 @@
 //! - Mint triggers only on qualified acceptance — never on zero or negative score_delta.
 
 pub mod accounting;
+pub mod consensus_math;
 pub mod distributed_evaluator;
 pub mod fast_path;
 pub mod skill_exporter;

@@ -6,6 +6,7 @@
 //! Falls back to local evaluation (via `MultiEvaluatorRound`) when fewer
 //! than `MIN_EVALUATOR_COUNT` peers respond.
 
+use crate::consensus_math::{credibility_weighted_median, uniform_weights};
 use crate::multi_evaluator::{
     ConsensusResult, EvaluatorError, EvaluatorVote, MultiEvaluatorRound, MIN_EVALUATOR_COUNT,
 };
@@ -187,6 +188,13 @@ impl DistributedEvaluator {
         let mut approvals = 0usize;
         let peer_ids: Vec<String> = responses.iter().map(|r| r.peer_id.clone()).collect();
 
+        // Collect scores for credibility-weighted median aggregation.
+        let scores: Vec<f64> = responses.iter().map(|r| r.score).collect();
+        // Use uniform weights when no per-peer credibility data is available.
+        // Future: replace with per-peer accuracy history from ReputationLedger.
+        let weights = uniform_weights(scores.len());
+        let consensus_score = credibility_weighted_median(&scores, &weights);
+
         for resp in &responses {
             let vote = if resp.approved {
                 approvals += 1;
@@ -200,9 +208,15 @@ impl DistributedEvaluator {
             let _ = round.submit_vote(&resp.peer_id, vote);
         }
 
-        let approved = match round.current_result() {
-            ConsensusResult::Approved { .. } => true,
-            _ => false,
+        // Use credibility-weighted median score as the approval signal;
+        // falls back to MultiEvaluatorRound's majority if median is inconclusive.
+        let approved = if consensus_score >= 0.5 {
+            match round.current_result() {
+                ConsensusResult::Approved { .. } => true,
+                _ => approvals * 2 >= responses.len(), // simple majority fallback
+            }
+        } else {
+            false
         };
 
         Ok(EvaluationVerdict {

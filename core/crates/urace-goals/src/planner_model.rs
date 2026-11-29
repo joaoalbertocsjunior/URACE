@@ -106,6 +106,9 @@ pub struct PlannerModel {
     session_counter: u64,
     /// Number of completed 100-cycle windows (planner generations).
     planner_generation: u64,
+    /// Per-(task_type, peer_id) EMA bond tracking — Bittensor bond-EMA adaptation.
+    /// Key: (task_type, peer_id). Value: bond score in [0.0, 1.0].
+    peer_bonds: HashMap<(String, String), f64>,
     journal: Journal,
 }
 
@@ -119,6 +122,7 @@ impl PlannerModel {
             pcs_window: VecDeque::with_capacity(PCS_WINDOW + 1),
             session_counter: 0,
             planner_generation: 0,
+            peer_bonds: HashMap::new(),
             journal,
         };
         model.replay()?;
@@ -242,6 +246,34 @@ impl PlannerModel {
     /// True if PCS > 0.80 (meta-improvement threshold).
     pub fn is_well_calibrated(&self) -> bool {
         self.pcs().map(|p| p > 0.80).unwrap_or(false)
+    }
+
+    /// Update the EMA bond for a (task_type, peer_id) pair — Bittensor bond-EMA.
+    ///
+    /// `alpha` controls the update speed: 1.0 = instant replace, 0.0 = no update.
+    /// Returns the new bond score in [0.0, 1.0].
+    pub fn update_peer_bond(
+        &mut self,
+        task_type: &str,
+        peer_id: &str,
+        new_score: f64,
+        alpha: f64,
+    ) -> f64 {
+        let key = (task_type.to_owned(), peer_id.to_owned());
+        let current = self.peer_bonds.get(&key).copied().unwrap_or(0.5);
+        let alpha = alpha.clamp(1e-9, 1.0);
+        let updated = (alpha * new_score + (1.0 - alpha) * current).clamp(0.0, 1.0);
+        self.peer_bonds.insert(key, updated);
+        updated
+    }
+
+    /// Get the current bond score for a (task_type, peer_id) pair.
+    /// Returns 0.5 (uniform prior) if not yet observed.
+    pub fn peer_bond(&self, task_type: &str, peer_id: &str) -> f64 {
+        self.peer_bonds
+            .get(&(task_type.to_owned(), peer_id.to_owned()))
+            .copied()
+            .unwrap_or(0.5)
     }
 }
 
