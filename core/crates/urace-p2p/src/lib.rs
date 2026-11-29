@@ -16,6 +16,7 @@
 //! M16 — Gossip integrity
 //! M71 — Gossip flood throttle (in peer_exchange)
 
+pub mod borrow_ledger;
 pub mod cartel_guard;
 pub mod rate_limiter;
 pub mod service_registry;
@@ -73,8 +74,9 @@ pub use peer_discovery::{
     PeerAdmissionState, MAX_JURISDICTION_FRACTION, PEER_EXPIRY_SECS,
 };
 pub use peer_selection::{PeerCandidate, PeerSelector, ScoringParams, SelectionStatus};
-pub use peer_task_router::{PeerTaskRouter, TaskBid, TaskBidRequest};
+pub use peer_task_router::{PeerTaskRouter, RoutingDecision, TaskBid, TaskBidRequest};
 pub use pattern_registry::{PatternRegistry, TaskPatternRecord};
+pub use borrow_ledger::{record_borrow_cost, BorrowLedgerError, BorrowRecord};
 pub use federation::{build_signed_proof, validate_signed_authority_proof};
 
 // M25 — Sybil admission gate

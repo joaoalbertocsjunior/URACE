@@ -259,6 +259,16 @@ async fn handle_run(
         runtime_state,
     ));
 
+    tracing::info!(
+        autonomy = ?ctx.authority_config.autonomy,
+        planner = ctx.planner_kind,
+        settlement = ctx.settlement_config.rail.as_str(),
+        "URACE starting — autonomy: {:?}, planner: {}, settlement: {}",
+        ctx.authority_config.autonomy,
+        ctx.planner_kind,
+        ctx.settlement_config.rail,
+    );
+
     // Start MCP server if enabled
     if mcp_cfg.enabled {
         let mcp_addr: std::net::SocketAddr = format!("{}:{}", mcp_cfg.bind_addr, mcp_cfg.port)

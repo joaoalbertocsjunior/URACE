@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use thiserror::Error;
 use urace_authority::authority::{resolve_with_budget, Objective, SessionBudget};
-use urace_benchmarking::benchmark_runner::{record_kpi, KpiDashboard, new_dashboard};
+use urace_benchmarking::benchmark_runner::{record_kpi, KpiDashboard};
 use urace_executor::{ExecutionRequest, ExecutorPool, ResourceLimits};
 use urace_goals::product_goal::{ProductDeltaRecord, ProductGoal};
 use urace_goals::planner_model::PlannerModel;

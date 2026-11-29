@@ -23,10 +23,12 @@ use tokio::sync::Mutex;
 use tokio::time::interval;
 use tracing::{debug, error, info, warn};
 use urace_audit::{AuditEvent, AuditKind, AuditLedger};
+use urace_authority::{AuthorityConfig, BudgetWindow};
 use urace_goals::{AutoGoalEngine, GoalStore, TelemetryEmitter, TelemetryEvent};
+use urace_settlement::settlement_manager::{SettlementConfig, SettlementManager};
 use urace_work::{
     implementation_sequence::{Task as PlanTask, TaskStatus},
-    AutoPlanner, PlanningContext, WorkMarket, WorkPolicy, WorkTask,
+    AutoPlanner, ClaudeAutoPlanner, PlanningContext, WorkMarket, WorkPolicy, WorkTask,
 };
 
 /// Observable metrics captured at the end of each cycle.
@@ -99,9 +101,22 @@ pub struct LoopContext {
     pub telemetry: Arc<TelemetryEmitter>,
     pub audit: Arc<AuditLedger>,
     /// Interval-gated auto-planner; replans every `sources.auto_sync_interval_s * 10` cycles.
+    /// Uses `ClaudeAutoPlanner` when `ANTHROPIC_API_KEY` is set; falls back to `AutoPlanner`.
     pub auto_planner: Arc<AutoPlanner>,
+    /// Optional Claude-based planner — wired when `ANTHROPIC_API_KEY` is present.
+    pub claude_planner: Option<Arc<ClaudeAutoPlanner>>,
     /// Metrics from the previous cycle, used by the improvement step.
     pub prev_metrics: Arc<Mutex<Option<CycleMetrics>>>,
+    /// §62z authority config — loaded once at startup from operator config (or default).
+    pub authority_config: AuthorityConfig,
+    /// Rolling-window budget — shared handle, persistent across all cycles.
+    pub budget_window: BudgetWindow,
+    /// Settlement manager — wired to the configured rail (or "none" by default).
+    pub settlement_manager: Arc<SettlementManager>,
+    /// Settlement config (threshold, rail, etc.).
+    pub settlement_config: SettlementConfig,
+    /// Planner descriptor for startup log ("claude" | "stub").
+    pub planner_kind: &'static str,
 }
 
 impl LoopContext {
@@ -127,8 +142,34 @@ impl LoopContext {
             AuditLedger::open(state_dir.join("audit.jsonl"), hmac_key).expect("audit ledger open");
 
         // Auto-planner interval: 10× the source sync interval (at most every ~10 cycles).
+        // Prefer ClaudeAutoPlanner when ANTHROPIC_API_KEY is available; degrade gracefully.
         let replan_secs = config.sources.auto_sync_interval_s.max(1) * 10;
-        let auto_planner = Arc::new(AutoPlanner::new(replan_secs));
+        let (auto_planner, claude_planner, planner_kind) =
+            match ClaudeAutoPlanner::new_from_env(replan_secs) {
+                Ok(claude) => {
+                    info!("ClaudeAutoPlanner wired (replan_interval={}s)", replan_secs);
+                    (Arc::new(AutoPlanner::new(replan_secs)), Some(Arc::new(claude)), "claude")
+                }
+                Err(_) => {
+                    warn!(
+                        "ANTHROPIC_API_KEY not set; falling back to stub TopologicalPlanner \
+                         (replan_interval={}s)",
+                        replan_secs
+                    );
+                    (Arc::new(AutoPlanner::new(replan_secs)), None, "stub")
+                }
+            };
+
+        // Authority config — Full autonomy by default; operator may override via
+        // config map (not yet surfaced through RuntimeConfig, so we use the default).
+        let authority_config = AuthorityConfig::default();
+        let budget_window = BudgetWindow::from_autonomy(&authority_config.autonomy);
+
+        // Settlement — default rail is "none" (internal UCR accounting only).
+        // Operator may set "min_settle_threshold" and "settlement_rail" in a future
+        // operator config extension; for now we use SettlementConfig::default().
+        let settlement_config = SettlementConfig::default();
+        let settlement_manager = Arc::new(SettlementManager::from_config(&HashMap::new()));
 
         let initial_status = LoopStatus {
             running: true,
@@ -146,7 +187,13 @@ impl LoopContext {
             telemetry: Arc::new(telemetry),
             audit: Arc::new(audit),
             auto_planner,
+            claude_planner,
             prev_metrics: Arc::new(Mutex::new(None)),
+            authority_config,
+            budget_window,
+            settlement_manager,
+            settlement_config,
+            planner_kind,
         }
     }
 }
@@ -312,36 +359,54 @@ async fn run_auto_plan(ctx: &Arc<LoopContext>) {
         })
         .collect();
 
-    let Some(result) = ctx
-        .auto_planner
-        .maybe_plan(tasks, &PlanningContext::default())
-    else {
-        return; // interval not elapsed
+    // Prefer ClaudeAutoPlanner when available; fall back to stub AutoPlanner.
+    // Both share the same replan interval — only one will fire per cycle.
+    let plan_opt = if let Some(ref claude) = ctx.claude_planner {
+        // Build metrics/goals context for the Claude API call.
+        let goals_json = serde_json::json!(tasks.iter().map(|t| &t.id).collect::<Vec<_>>());
+        let metrics_json = serde_json::json!({});
+        match claude.maybe_plan(&goals_json, &metrics_json, &PlanningContext::default()) {
+            Ok(opt) => opt,
+            Err(e) => {
+                warn!(error = %e, "ClaudeAutoPlanner error; falling back to stub");
+                // Fall through to the stub planner below.
+                match ctx.auto_planner.maybe_plan(tasks.clone(), &PlanningContext::default()) {
+                    Some(r) => r.ok(),
+                    None => return,
+                }
+            }
+        }
+    } else {
+        match ctx.auto_planner.maybe_plan(tasks, &PlanningContext::default()) {
+            Some(r) => r.ok(),
+            None => return, // interval not elapsed
+        }
     };
 
-    match result {
-        Err(e) => warn!(error = %e, "auto-plan error"),
-        Ok(plan) => {
-            let ready: Vec<&str> = plan
-                .tasks
-                .iter()
-                .filter(|t| t.status == TaskStatus::Ready)
-                .map(|t| t.id.as_str())
-                .collect();
+    let Some(plan) = plan_opt else {
+        return; // interval not elapsed or Claude returned graceful None
+    };
 
-            debug!(ready = ready.len(), "auto-plan ready tasks");
+    {
+        let ready: Vec<&str> = plan
+            .tasks
+            .iter()
+            .filter(|t| t.status == TaskStatus::Ready)
+            .map(|t| t.id.as_str())
+            .collect();
 
-            for task_id in ready {
-                let task = WorkTask {
-                    task_id: format!("goal-{task_id}"),
-                    required_capabilities: vec!["planning".into()],
-                    budget_ucr: 0,
-                    posted_at: utc_now(),
-                    poster_peer_id: "daemon".into(),
-                };
-                // Ignore duplicate-post errors (task may already be queued).
-                let _ = ctx.work_market.post_task(task, true);
-            }
+        debug!(ready = ready.len(), "auto-plan ready tasks");
+
+        for task_id in ready {
+            let task = WorkTask {
+                task_id: format!("goal-{task_id}"),
+                required_capabilities: vec!["planning".into()],
+                budget_ucr: 0,
+                posted_at: utc_now(),
+                poster_peer_id: "daemon".into(),
+            };
+            // Ignore duplicate-post errors (task may already be queued).
+            let _ = ctx.work_market.post_task(task, true);
         }
     }
 }
@@ -376,13 +441,27 @@ async fn fetch_agents_md(source_id: &str, sources_url: &str) -> String {
 
 /// Dispatch work items — runs in a separate tokio task (non-blocking).
 async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
-    use crate::bootstrap::check_authority_policy;
-    let outcome = check_authority_policy("work_dispatch", "implementation", &ctx.config);
-    if !matches!(
-        outcome,
-        crate::bootstrap::AuthorityCheckOutcome::AutonomouslyAuthorized
-    ) {
-        debug!("work dispatch not authorized: {:?}", outcome);
+    use urace_authority::authority::{Objective, resolve_with_config};
+    use urace_types::AuthorityOutcome;
+
+    let obj = Objective {
+        id: Some("work_dispatch".into()),
+        scope: "implementation".into(),
+        title: "work dispatch: post sync tasks to work market".into(),
+        reason: Some("daemon loop work dispatch".into()),
+        necessity_evidence: None,
+        lower_impact_route_sufficient: Some(true),
+        subset_ref: None,
+    };
+    let resolution = resolve_with_config(
+        &obj,
+        &ctx.authority_config,
+        None,
+        &[],
+        &ctx.budget_window,
+    );
+    if !matches!(resolution.outcome, AuthorityOutcome::AutonomouslyAuthorized) {
+        debug!("work dispatch not authorized: {:?}", resolution.outcome);
         return Ok(());
     }
 
@@ -501,6 +580,36 @@ async fn run_improvement_step(ctx: &Arc<LoopContext>) {
                             if let Err(e) = ctx.audit.record(evt) {
                                 warn!(error = %e, "audit record error for mint");
                             }
+
+                            // Auto-settle when minted balance crosses the threshold.
+                            let balance_ucr = signal.amount as u64;
+                            let work_ref = format!("goal-{}", goal.goal_id);
+                            match ctx.settlement_manager.maybe_auto_settle(
+                                balance_ucr,
+                                &ctx.settlement_config,
+                                "daemon",
+                                &work_ref,
+                            ) {
+                                Ok(Some(receipt)) => {
+                                    info!(
+                                        goal_id = %goal.goal_id,
+                                        balance_ucr,
+                                        rail = ?receipt.rail,
+                                        fee_ucr = receipt.fee_ucr,
+                                        "auto-settlement triggered after mint"
+                                    );
+                                }
+                                Ok(None) => {
+                                    // balance below threshold — no-op
+                                }
+                                Err(e) => {
+                                    warn!(
+                                        error = %e,
+                                        goal_id = %goal.goal_id,
+                                        "auto-settlement error after mint"
+                                    );
+                                }
+                            }
                         }
                         debug!(goal_id = %goal.goal_id, delta, "goal completed by improvement step");
                     }
@@ -521,14 +630,30 @@ async fn run_improvement_step(ctx: &Arc<LoopContext>) {
         return;
     }
 
-    let outcome =
-        crate::bootstrap::check_authority_policy("goal_creation", "auto_improvement", &ctx.config);
-    if !matches!(
-        outcome,
-        crate::bootstrap::AuthorityCheckOutcome::AutonomouslyAuthorized
-    ) {
-        debug!("auto-goal creation not authorized: {:?}", outcome);
-        return;
+    {
+        use urace_authority::authority::{Objective, resolve_with_config};
+        use urace_types::AuthorityOutcome;
+
+        let obj = Objective {
+            id: Some("auto_goal_creation".into()),
+            scope: "objectives".into(),
+            title: "auto-goal creation: suggest improvement goals from metrics".into(),
+            reason: Some("improvement loop phase 2".into()),
+            necessity_evidence: None,
+            lower_impact_route_sufficient: Some(true),
+            subset_ref: None,
+        };
+        let resolution = resolve_with_config(
+            &obj,
+            &ctx.authority_config,
+            None,
+            &[],
+            &ctx.budget_window,
+        );
+        if !matches!(resolution.outcome, AuthorityOutcome::AutonomouslyAuthorized) {
+            debug!("auto-goal creation not authorized: {:?}", resolution.outcome);
+            return;
+        }
     }
 
     // Deduplicate by scope: skip if an active goal in the same scope already exists.

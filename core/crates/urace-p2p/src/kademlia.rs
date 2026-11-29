@@ -8,10 +8,12 @@
 //! Transport uses the existing peer_exchange RPC path (Python) or the
 //! `mainline` crate DHT socket (Rust) during R-7.
 
+use crate::transport::{new_txid, KademliaMessage, UdpTransport, RPC_TIMEOUT_SECS};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, VecDeque};
 use std::time::{SystemTime, UNIX_EPOCH};
+use tokio::time::{timeout, Duration};
 
 pub const K_BUCKET_SIZE: usize = 20;
 pub const ALPHA: usize = 3;
@@ -362,6 +364,114 @@ impl KademliaTable {
             }
         }
         result
+    }
+
+    /// Send a PING to `peer` via `transport` and wait up to `RPC_TIMEOUT_SECS` for a PONG.
+    ///
+    /// Returns `Ok(true)` if the peer responded, `Ok(false)` on timeout, and `Err` only
+    /// on a local I/O or encode failure (not on peer non-response).
+    pub async fn ping_peer(
+        &self,
+        peer: &NodeInfo,
+        transport: &UdpTransport,
+    ) -> Result<bool, crate::transport::TransportError> {
+        let txid = new_txid();
+        let own_id = hex::encode(self.own_id);
+        let ping = KademliaMessage::Ping {
+            node_id: own_id,
+            transaction_id: txid.clone(),
+        };
+        transport.send(&peer.endpoint, &ping).await?;
+
+        let (mut rx, _handle) = transport.spawn_receive_loop();
+        let result = timeout(Duration::from_secs(RPC_TIMEOUT_SECS), async {
+            loop {
+                match rx.recv().await {
+                    Some(inbound) => {
+                        if let KademliaMessage::Pong { transaction_id, .. } = &inbound.message {
+                            if *transaction_id == txid {
+                                return true;
+                            }
+                        }
+                    }
+                    None => return false,
+                }
+            }
+        })
+        .await;
+
+        Ok(result.unwrap_or(false))
+    }
+
+    /// Perform a Kademlia FIND_NODE lookup for `target_id`.
+    ///
+    /// Sends `FindNode` to the `alpha` closest known peers and collects
+    /// `FindNodeResponse` messages within `RPC_TIMEOUT_SECS`.
+    /// Returns the union of all received peer contacts, deduplicated.
+    pub async fn find_node(
+        &self,
+        target_id: &[u8; 32],
+        transport: &UdpTransport,
+    ) -> Result<Vec<NodeInfo>, crate::transport::TransportError> {
+        let txid = new_txid();
+        let own_id = hex::encode(self.own_id);
+        let target_hex = hex::encode(target_id);
+
+        let candidates = self.closest(target_id, ALPHA);
+        if candidates.is_empty() {
+            return Ok(vec![]);
+        }
+
+        let msg = KademliaMessage::FindNode {
+            node_id: own_id,
+            target_id: target_hex,
+            transaction_id: txid.clone(),
+        };
+
+        for peer in &candidates {
+            if let Err(e) = transport.send(&peer.endpoint, &msg).await {
+                tracing::debug!("find_node: send to {} failed: {e}", peer.endpoint);
+            }
+        }
+
+        let (mut rx, _handle) = transport.spawn_receive_loop();
+        let expected = candidates.len();
+        let mut collected: Vec<NodeInfo> = Vec::new();
+        let mut seen_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+        let _ = timeout(Duration::from_secs(RPC_TIMEOUT_SECS), async {
+            let mut responses = 0usize;
+            while responses < expected {
+                match rx.recv().await {
+                    Some(inbound) => {
+                        if let KademliaMessage::FindNodeResponse {
+                            transaction_id,
+                            nodes,
+                            ..
+                        } = inbound.message
+                        {
+                            if transaction_id == txid {
+                                responses += 1;
+                                for contact in nodes {
+                                    if seen_ids.insert(contact.node_id.clone()) {
+                                        // Parse endpoint and reconstruct NodeInfo.
+                                        let info = NodeInfo::new(
+                                            contact.node_id,
+                                            contact.addr,
+                                        );
+                                        collected.push(info);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    None => break,
+                }
+            }
+        })
+        .await;
+
+        Ok(collected)
     }
 
     /// M22: Returns the ratio of unique /24 subnets to total peers across all buckets.

@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::RwLock;
+use urace_cost::DirectCallBaseline;
 
 // ── Wire types ────────────────────────────────────────────────────────────────
 
@@ -31,7 +32,7 @@ pub struct TaskBidRequest {
 }
 
 /// Returned by a peer that is willing and able to execute the task.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TaskBid {
     pub peer_id: String,
     pub task_id: String,
@@ -39,6 +40,18 @@ pub struct TaskBid {
     /// "subprocess" or "cloud-llm"
     pub capability_attestation: String,
     pub transaction_id: String,
+}
+
+// ── Routing decision ─────────────────────────────────────────────────────────
+
+/// Decision returned by `route_with_cost_check`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "decision", rename_all = "snake_case")]
+pub enum RoutingDecision {
+    /// Delegate execution to a remote peer.
+    Borrow { peer: TaskBid },
+    /// Execute locally — P2P borrowing is not cheaper.
+    ExecuteLocally,
 }
 
 // ── PeerTaskRouter ────────────────────────────────────────────────────────────
@@ -192,6 +205,52 @@ impl PeerTaskRouter {
         bids.into_iter()
             .min_by(|a, b| a.bid_usd.partial_cmp(&b.bid_usd).unwrap_or(std::cmp::Ordering::Equal))
             .unwrap_or_else(|| self.self_bid(task_id, local_cost_usd, &txid))
+    }
+
+    /// Route a task with an explicit cost check against the direct-call baseline.
+    ///
+    /// Uses `DirectCallBaseline::cheaper_to_borrow` to decide whether the best P2P
+    /// bid beats the local execution cost.  When it does, returns `Borrow { peer }`;
+    /// when it does not (or no peers respond), returns `ExecuteLocally`.
+    ///
+    /// # Arguments
+    /// * `task_id` — unique task identifier
+    /// * `task_type` — task category (used for rate limiting)
+    /// * `local_cost_usd` — cost to run locally (the reference baseline)
+    /// * `model` — model name used to look up the direct-call price
+    /// * `input_tokens` / `output_tokens` — token counts for the direct baseline calc
+    pub async fn route_with_cost_check(
+        &self,
+        task_id: &str,
+        task_type: &str,
+        local_cost_usd: f64,
+        model: &str,
+        input_tokens: u64,
+        output_tokens: u64,
+    ) -> RoutingDecision {
+        let baseline = DirectCallBaseline::new();
+        let direct_usd = {
+            let est = baseline.estimate_direct_cost(model, input_tokens, output_tokens);
+            // Fall back to `local_cost_usd` if model is unknown (returns 0.0).
+            if est > 0.0 { est } else { local_cost_usd }
+        };
+
+        // Collect the best P2P bid using the existing route_task path.
+        let best_bid = self
+            .route_task(task_id, task_type, input_tokens + output_tokens, local_cost_usd)
+            .await;
+
+        // If the winning bid came from ourselves, there is nothing to borrow.
+        let is_self_bid = best_bid.peer_id == self.local_peer_id;
+        if is_self_bid {
+            return RoutingDecision::ExecuteLocally;
+        }
+
+        if DirectCallBaseline::cheaper_to_borrow(direct_usd, best_bid.bid_usd) {
+            RoutingDecision::Borrow { peer: best_bid }
+        } else {
+            RoutingDecision::ExecuteLocally
+        }
     }
 
     fn self_bid(&self, task_id: &str, cost_usd: f64, txid: &str) -> TaskBid {
