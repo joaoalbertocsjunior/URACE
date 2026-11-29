@@ -10,6 +10,7 @@
 
 pub mod capabilities;
 pub mod prompt_cache;
+pub mod worker_pool;
 pub mod cgroup;
 pub mod context_guard;
 pub mod determinism_guard;
@@ -30,6 +31,10 @@ pub use routing::{
     UnavailabilityClass, MAX_CONSECUTIVE_JOBS,
 };
 pub use prompt_cache::{CacheEntry, PromptCache};
+pub use worker_pool::{
+    PersistentWorkerPool, WorkerPoolError, WorkerRequest, WorkerResponse,
+    IDLE_REAP_SECS, POOL_MAX_WORKERS,
+};
 pub use multi_executor::{
     allocate_budget, check_model_consensus, generate_and_select, score_proposal, select_best,
     settings as multi_settings, BudgetSlot, ConsensusVerdict, DimensionScores, DiscoverFn,
