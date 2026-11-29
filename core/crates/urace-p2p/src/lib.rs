@@ -18,6 +18,7 @@
 
 pub mod cartel_guard;
 pub mod rate_limiter;
+pub mod service_registry;
 pub mod domain_concentration;
 pub mod gossip_registry;
 pub mod net_rate_limit;
@@ -96,4 +97,9 @@ pub use net_rate_limit::{
 // Phase 3-C — Per-peer task rate limiter
 pub use rate_limiter::{
     PeerRateLimiter, RateLimitResult, TokenBucket, DEFAULT_BUCKET_CAPACITY, DEFAULT_REFILL_RATE,
+};
+
+// Phase 4 — Autonolas ServiceRegistry adaptation
+pub use service_registry::{
+    ServiceEntry, ServiceRegistry, ServiceState, SERVICE_MIN_KARMA_FOR_ACTIVE,
 };
