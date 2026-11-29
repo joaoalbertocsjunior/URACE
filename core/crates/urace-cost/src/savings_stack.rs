@@ -8,6 +8,7 @@
 //! ```text
 //! remaining = (1 - cache_hit_pct/100)
 //!           * (1 - model_discount_pct/100)
+//!           * (1 - provider_competition_pct/100)
 //!           * (1 - p2p_discount_pct/100)
 //!           * (1 - token_savings_pct/100)
 //! total_savings_pct = (1 - remaining) * 100
@@ -22,16 +23,20 @@
 use crate::cost_model::PricingTable;
 
 /// Compound savings stack for one task execution.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct SavingsStack {
     /// True when the result was served from the local result cache (100% saving).
     pub cache_hit: bool,
     /// Percentage saved vs Sonnet via model downgrade (0–100 for Haiku, negative for Opus).
     pub model_discount_pct: f64,
+    /// Percentage saved from Claude-vs-Codex provider competition (0 when only one available).
+    pub provider_competition_pct: f64,
     /// Percentage saved vs direct API via P2P borrow (0 when no peers available).
     pub p2p_discount_pct: f64,
     /// Percentage of tokens eliminated by prompt compression.
     pub token_savings_pct: f64,
+    /// Quality boost from dual-planner (0.0 when single provider, up to 0.30).
+    pub compound_quality_boost: f64,
 }
 
 impl SavingsStack {
@@ -52,6 +57,7 @@ impl SavingsStack {
         }
 
         let remaining = (1.0 - self.model_discount_pct / 100.0)
+            * (1.0 - self.provider_competition_pct / 100.0)
             * (1.0 - self.p2p_discount_pct / 100.0)
             * (1.0 - self.token_savings_pct / 100.0);
 
@@ -60,6 +66,38 @@ impl SavingsStack {
         // baseline, which is tracked separately).
         let savings = (1.0 - remaining) * 100.0;
         savings.clamp(0.0, 100.0)
+    }
+
+    /// Effectiveness multiplier from dual-planner quality boost.
+    ///
+    /// Single provider = 1.0 (no quality boost).
+    /// Dual provider = 1.0 + compound_quality_boost, capped at 1.30.
+    pub fn effectiveness_multiplier(&self) -> f64 {
+        (1.0 + self.compound_quality_boost).min(1.30)
+    }
+
+    /// Combined value score: cost savings fraction × effectiveness multiplier.
+    pub fn value_score(&self) -> f64 {
+        let cost_factor = 1.0 - self.total_savings_pct() / 100.0;
+        // Invert cost_factor: more savings = lower remaining cost = higher value.
+        // Value = (1 - remaining_cost_fraction) × effectiveness.
+        (1.0 - cost_factor) * self.effectiveness_multiplier()
+    }
+
+    /// Human-readable summary of savings and quality.
+    pub fn summary(&self) -> String {
+        if self.cache_hit {
+            return "cache hit — 100% cost saving".to_string();
+        }
+        let savings = self.total_savings_pct();
+        let quality_pct = (self.compound_quality_boost * 100.0).round() as i64;
+        if quality_pct > 0 {
+            format!(
+                "saved {savings:.0}% cost, +{quality_pct}% quality vs direct call"
+            )
+        } else {
+            format!("saved {savings:.0}% cost vs direct call")
+        }
     }
 
     /// Compute the baseline USD cost — what the task would have cost on the
@@ -104,8 +142,10 @@ impl SavingsStack {
         SavingsStack {
             cache_hit: false,
             model_discount_pct,
+            provider_competition_pct: 0.0,
             p2p_discount_pct: 0.0,
             token_savings_pct,
+            compound_quality_boost: 0.0,
         }
     }
 
@@ -119,8 +159,29 @@ impl SavingsStack {
         SavingsStack {
             cache_hit,
             model_discount_pct,
+            provider_competition_pct: 0.0,
             p2p_discount_pct,
             token_savings_pct,
+            compound_quality_boost: 0.0,
+        }
+    }
+
+    /// Construct a full stack with all layers including provider competition and quality boost.
+    pub fn compound(
+        cache_hit: bool,
+        model_discount_pct: f64,
+        provider_competition_pct: f64,
+        p2p_discount_pct: f64,
+        token_savings_pct: f64,
+        compound_quality_boost: f64,
+    ) -> Self {
+        SavingsStack {
+            cache_hit,
+            model_discount_pct,
+            provider_competition_pct,
+            p2p_discount_pct,
+            token_savings_pct,
+            compound_quality_boost: compound_quality_boost.clamp(0.0, 0.30),
         }
     }
 }
@@ -171,10 +232,58 @@ mod tests {
         let s = SavingsStack {
             cache_hit: false,
             model_discount_pct: 110.0,
+            provider_competition_pct: 0.0,
             p2p_discount_pct: 0.0,
             token_savings_pct: 0.0,
+            compound_quality_boost: 0.0,
         };
         assert_eq!(s.total_savings_pct(), 100.0);
+    }
+
+    #[test]
+    fn compound_all_layers() {
+        // 50% model + 20% provider competition + 30% P2P + 10% tokens
+        let s = SavingsStack::compound(false, 50.0, 20.0, 30.0, 10.0, 0.0);
+        let remaining = 0.50 * 0.80 * 0.70 * 0.90;
+        let expected = (1.0 - remaining) * 100.0;
+        assert!((s.total_savings_pct() - expected).abs() < 1e-9);
+    }
+
+    #[test]
+    fn effectiveness_multiplier_single_provider() {
+        let s = SavingsStack::default(); // quality boost = 0
+        assert!((s.effectiveness_multiplier() - 1.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn effectiveness_multiplier_dual_provider_capped() {
+        let s = SavingsStack { compound_quality_boost: 0.50, ..Default::default() };
+        // Should be capped at 1.30
+        assert!((s.effectiveness_multiplier() - 1.30).abs() < 1e-10);
+    }
+
+    #[test]
+    fn effectiveness_multiplier_dual_provider_typical() {
+        let s = SavingsStack { compound_quality_boost: 0.20, ..Default::default() };
+        assert!((s.effectiveness_multiplier() - 1.20).abs() < 1e-10);
+    }
+
+    #[test]
+    fn summary_cache_hit() {
+        let s = SavingsStack::cache_hit();
+        assert!(s.summary().contains("100%"));
+    }
+
+    #[test]
+    fn summary_savings_with_quality_boost() {
+        let s = SavingsStack {
+            model_discount_pct: 80.0,
+            compound_quality_boost: 0.18,
+            ..Default::default()
+        };
+        let sum = s.summary();
+        assert!(sum.contains("saved"), "summary={sum}");
+        assert!(sum.contains("quality"), "summary={sum}");
     }
 
     #[test]

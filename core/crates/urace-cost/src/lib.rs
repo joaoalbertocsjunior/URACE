@@ -9,6 +9,7 @@
 //! - [`cost_adapter`] — `CostAdapter` trait + `DefaultCostAdapter` / `NullCostAdapter`
 //! - [`cost_tracker`] — `CostRecord`, `CostLedger`
 
+pub mod auto_tuner;
 pub mod baseline;
 pub mod cost_adapter;
 pub mod cost_model;
@@ -16,6 +17,7 @@ pub mod cost_tracker;
 pub mod rate;
 pub mod savings_stack;
 
+pub use auto_tuner::{AutoTuner, PerformanceRecord, static_fit_score};
 pub use baseline::{
     CostComparison, DirectCallBaseline, BaselineError,
     MIN_NET_SAVINGS_BPS, PROTOCOL_FEE_BPS,

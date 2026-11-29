@@ -174,6 +174,26 @@ impl PricingTable {
             "2025-11"
         );
         rate!(
+            "o1-mini",
+            3.00,
+            12.00,
+            0.00,
+            0.00,
+            "openai",
+            "openai.com/api/pricing",
+            "2025-11"
+        );
+        rate!(
+            "o3-mini",
+            1.10,
+            4.40,
+            0.00,
+            0.00,
+            "openai",
+            "openai.com/api/pricing",
+            "2025-11"
+        );
+        rate!(
             "gpt-4-turbo",
             10.00,
             30.00,
@@ -272,10 +292,16 @@ mod tests {
         let t = PricingTable::default_table();
         for model in &[
             "gpt-4o",
+            "gpt-4o-mini",
+            "o1-mini",
+            "o3-mini",
             "gpt-4-turbo",
             "gpt-3.5-turbo",
             "claude-3-5-sonnet",
             "claude-3-5-haiku",
+            "claude-haiku-4-5",
+            "claude-sonnet-4-6",
+            "claude-opus-4-7",
             "claude-3-opus",
         ] {
             assert!(t.get(model).is_ok(), "missing model: {model}");
