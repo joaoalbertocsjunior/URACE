@@ -9,7 +9,10 @@
 //! - Parent process environment variables are NEVER forwarded to child processes.
 
 pub mod capabilities;
+pub mod model_selector;
 pub mod prompt_cache;
+pub mod result_cache;
+pub mod token_optimizer;
 pub mod worker_pool;
 pub mod cgroup;
 pub mod context_guard;
@@ -24,6 +27,11 @@ pub mod seccomp;
 
 pub use capabilities::{
     builtins, select_skill, CapabilityAttestation, SkillContract, SKILL_VOCABULARY,
+};
+pub use model_selector::{model_discount_pct, select_model, BUDGET_FLOOR_USD, MODEL_HAIKU, MODEL_OPUS, MODEL_SONNET};
+pub use result_cache::{CachedResult, ResultCache};
+pub use token_optimizer::{
+    compress_whitespace, estimate_tokens, truncate_to_budget, whitespace_savings_pct,
 };
 pub use determinism_guard::{check_determinism, output_hash, DeterminismResult, MAX_DIVERGENCE_FRACTION};
 pub use routing::{
