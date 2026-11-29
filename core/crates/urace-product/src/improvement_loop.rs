@@ -17,10 +17,11 @@
 use crate::watchdog::LoopWatchdog;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use thiserror::Error;
 use urace_authority::authority::{resolve_with_budget, Objective, SessionBudget};
+use urace_benchmarking::benchmark_runner::{record_kpi, KpiDashboard, new_dashboard};
 use urace_executor::{ExecutionRequest, ExecutorPool, ResourceLimits};
 use urace_goals::product_goal::{ProductDeltaRecord, ProductGoal};
 use urace_goals::planner_model::PlannerModel;
@@ -129,6 +130,8 @@ pub struct ImprovementLoop {
     /// Optional network health checker. When set, each cycle checks network health before
     /// execution. Degraded network is logged but does not halt the loop.
     pub network_health_checker: Option<Box<dyn NetworkHealthChecker>>,
+    /// Optional KPI dashboard. When set, improvement metrics are recorded after each cycle.
+    pub kpi_dashboard: Option<Arc<Mutex<KpiDashboard>>>,
 }
 
 impl ImprovementLoop {
@@ -147,6 +150,7 @@ impl ImprovementLoop {
             karma_ledger: None,
             settlement_manager: None,
             network_health_checker: None,
+            kpi_dashboard: None,
         }
     }
 
@@ -167,6 +171,7 @@ impl ImprovementLoop {
             karma_ledger: None,
             settlement_manager: None,
             network_health_checker: None,
+            kpi_dashboard: None,
         }
     }
 
@@ -188,6 +193,12 @@ impl ImprovementLoop {
         self
     }
 
+    /// Attach a KPI dashboard for recording improvement metrics after each cycle.
+    pub fn with_kpi_dashboard(mut self, dashboard: Arc<Mutex<KpiDashboard>>) -> Self {
+        self.kpi_dashboard = Some(dashboard);
+        self
+    }
+
     /// Run up to `config.max_cycles` improvement cycles.
     ///
     /// Returns the list of cycle outcomes. The loop halts early if:
@@ -201,7 +212,7 @@ impl ImprovementLoop {
         generator: &dyn TaskGenerator,
         planner: &mut PlannerModel,
     ) -> Result<Vec<CycleOutcome>, LoopError> {
-        let mut outcomes = Vec::new();
+        let mut outcomes: Vec<CycleOutcome> = Vec::new();
         let mut cycle = 0u64;
 
         while cycle < config.max_cycles {
@@ -371,6 +382,18 @@ impl ImprovementLoop {
                             "rail": format!("{:?}", result.rail),
                         }),
                     )?;
+                }
+            }
+
+            // Phase 8: Record KPI metrics into the benchmark dashboard.
+            if let Some(ref dash) = self.kpi_dashboard {
+                if let Ok(mut d) = dash.lock() {
+                    record_kpi(&mut d, "product_delta", record.delta);
+                    // velocity_ratio: approved cycles / total cycles so far
+                    let approved_so_far = outcomes.iter().filter(|o| o.approved).count() as f64;
+                    let total_so_far = (outcomes.len() + 1) as f64; // +1 for current cycle
+                    record_kpi(&mut d, "velocity_ratio", approved_so_far / total_so_far);
+                    d.phases_run.push(format!("cycle-{cycle}"));
                 }
             }
 
@@ -551,5 +574,41 @@ mod tests {
 
         let outcomes = lp.run(&mut config, &sampler, &generator, &mut planner).unwrap();
         assert_eq!(outcomes.len(), 2);
+    }
+
+    #[test]
+    fn kpi_dashboard_records_metrics() {
+        use std::sync::Mutex;
+        use urace_benchmarking::benchmark_runner::new_dashboard;
+
+        let metric_val = Arc::new(AtomicU64::new(80));
+        let journal_f = NamedTempFile::new().unwrap();
+        let planner_f = NamedTempFile::new().unwrap();
+
+        let goal = ProductGoal::new("test_pass_rate", GoalDirection::Maximize, None, 0.005).unwrap();
+        let journal = Journal::open(journal_f.path(), [0u8; 32]).unwrap();
+        let pool = ExecutorPool::new(make_authority_config(), vec![]);
+
+        let sampler = SteppingMetric { value: Arc::clone(&metric_val) };
+        let generator = AlwaysImprovingGenerator { value: Arc::clone(&metric_val) };
+
+        let mut planner = PlannerModel::open(planner_f.path(), [0u8; 32]).unwrap();
+        let dashboard = Arc::new(Mutex::new(new_dashboard(false)));
+
+        let mut lp = ImprovementLoop::new("prod-bench", goal, pool, journal)
+            .with_kpi_dashboard(Arc::clone(&dashboard));
+
+        let mut config = LoopConfig {
+            max_cycles: 3,
+            authority_config: make_authority_config(),
+            session_budget: SessionBudget::new(1000, "bench-test"),
+        };
+
+        lp.run(&mut config, &sampler, &generator, &mut planner).unwrap();
+
+        let d = dashboard.lock().unwrap();
+        assert!(d.kpis.contains_key("product_delta"), "product_delta KPI must be recorded");
+        assert!(d.kpis.contains_key("velocity_ratio"), "velocity_ratio KPI must be recorded");
+        assert_eq!(d.phases_run.len(), 3, "3 cycles must be recorded in phases_run");
     }
 }

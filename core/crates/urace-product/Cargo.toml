@@ -22,7 +22,8 @@ urace-ledger      = { path = "../urace-ledger" }
 urace-goals       = { path = "../urace-goals" }
 urace-executor    = { path = "../urace-executor" }
 urace-types       = { path = "../urace-types" }
-urace-settlement  = { path = "../urace-settlement" }
+urace-settlement    = { path = "../urace-settlement" }
+urace-benchmarking  = { path = "../urace-benchmarking" }
 tempfile = "3"
 libc     = "0.2"
 
