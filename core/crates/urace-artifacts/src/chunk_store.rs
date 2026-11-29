@@ -241,6 +241,31 @@ pub struct ChunkStore {
     root: PathBuf,
 }
 
+/// Validate that an `artifact_sha256` string is a valid lowercase hex SHA-256
+/// (exactly 64 hexadecimal characters, no path separators or traversal sequences).
+///
+/// Returns `Err` with a descriptive message if validation fails.
+/// This guard is applied to any `artifact_sha256` that arrives from peer input
+/// before it is used to construct a filesystem path.
+fn validate_sha256_hex(artifact_sha256: &str) -> Result<(), ChunkError> {
+    if artifact_sha256.len() != 64 {
+        return Err(ChunkError::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "artifact_sha256 must be 64 hex chars, got {} chars",
+                artifact_sha256.len()
+            ),
+        )));
+    }
+    if !artifact_sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(ChunkError::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "artifact_sha256 contains non-hexadecimal characters (path traversal rejected)",
+        )));
+    }
+    Ok(())
+}
+
 impl ChunkStore {
     pub fn new(root: &Path) -> Self {
         Self {
@@ -249,6 +274,8 @@ impl ChunkStore {
     }
 
     fn chunk_dir(&self, artifact_sha256: &str) -> PathBuf {
+        // Safety: callers must have validated artifact_sha256 via validate_sha256_hex().
+        // The first two characters are safe to slice because a valid SHA-256 hex is 64 chars.
         self.root
             .join("bundle-chunks")
             .join(&artifact_sha256[..2])
@@ -337,6 +364,9 @@ impl ChunkStore {
     }
 
     /// Store a received encrypted chunk from a peer (verifies integrity hash).
+    ///
+    /// `artifact_sha256` is peer-supplied and validated against the hex-SHA-256
+    /// character set before any filesystem path is constructed (path traversal guard).
     pub fn store_chunk(
         &self,
         artifact_sha256: &str,
@@ -344,6 +374,9 @@ impl ChunkStore {
         encrypted_chunk: &[u8],
         manifest_json: &str,
     ) -> Result<(), ChunkError> {
+        // Guard: reject peer-supplied paths that could traverse the store root.
+        validate_sha256_hex(artifact_sha256)?;
+
         let manifest: ChunkManifest = serde_json::from_str(manifest_json)?;
         let expected = &manifest.chunk_hashes[chunk_idx];
         let actual = hex::encode(Sha256::digest(encrypted_chunk));
@@ -366,11 +399,15 @@ impl ChunkStore {
     /// Load and reconstruct an artifact from locally stored chunks.
     ///
     /// Returns `None` if the manifest is missing or insufficient chunks are present.
+    ///
+    /// `artifact_sha256` is validated before path construction (path traversal guard).
     pub fn load(
         &self,
         artifact_sha256: &str,
         artifact_seed: &[u8; 32],
     ) -> Result<Option<Vec<u8>>, ChunkError> {
+        validate_sha256_hex(artifact_sha256)?;
+
         let mp = self.manifest_path(artifact_sha256);
         if !mp.exists() {
             return Ok(None);
@@ -512,5 +549,56 @@ mod tests {
             result,
             Err(ChunkError::InsufficientChunks { have: 1, need: 4 })
         ));
+    }
+
+    // ── Path traversal guard tests ──────────────────────────────────────────────
+
+    #[test]
+    fn validate_sha256_hex_accepts_valid_hash() {
+        // 64 lowercase hex chars — the output of Sha256::digest + hex::encode.
+        let valid = "a3b4c5d6e7f8a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a1b2c3d4e5f6a7b8";
+        assert_eq!(valid.len(), 64);
+        assert!(validate_sha256_hex(valid).is_ok());
+    }
+
+    #[test]
+    fn validate_sha256_hex_rejects_path_traversal() {
+        // Peer-supplied hash that contains `..` directory traversal.
+        let traversal = "..%2F..%2Fetc%2Fpasswd000000000000000000000000000000000000000000000";
+        // Even if length is 64, non-hex bytes must be rejected.
+        let result = validate_sha256_hex(traversal);
+        assert!(result.is_err(), "expected path traversal to be rejected");
+    }
+
+    #[test]
+    fn validate_sha256_hex_rejects_short_input() {
+        let short = "ab";
+        assert!(validate_sha256_hex(short).is_err());
+    }
+
+    #[test]
+    fn validate_sha256_hex_rejects_non_hex_chars() {
+        // 64 chars but containing slashes.
+        let with_slash = "a3b4c5d6e7f8a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a1b2c3d4e5f6/7b8";
+        assert!(validate_sha256_hex(with_slash).is_err());
+    }
+
+    #[test]
+    fn store_chunk_rejects_path_traversal_sha256() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ChunkStore::new(dir.path());
+        // Attempt to store a chunk with a peer-supplied path traversal SHA-256.
+        let malicious_sha = "../../../etc/passwd0000000000000000000000000000000000000000000000";
+        let result = store.store_chunk(malicious_sha, 0, b"evil data", r#"{"schema":"","artifact_sha256":"","artifact_size_bytes":0,"n_data":1,"n_parity":0,"n_total":1,"chunk_hashes":[""],"chunk_size_bytes":1}"#);
+        assert!(result.is_err(), "expected path traversal to be rejected");
+    }
+
+    #[test]
+    fn load_rejects_path_traversal_sha256() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ChunkStore::new(dir.path());
+        let malicious_sha = "../../../etc/passwd0000000000000000000000000000000000000000000000";
+        let result = store.load(malicious_sha, TEST_SEED);
+        assert!(result.is_err(), "expected path traversal to be rejected");
     }
 }

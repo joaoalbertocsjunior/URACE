@@ -149,7 +149,7 @@ impl SkillRegistry {
         let map = self.claims.read();
         map.get(executor_peer_id)
             .and_then(|m| m.get(domain))
-            .map_or(false, |c| c.verified)
+            .is_some_and(|c| c.verified)
     }
 
     /// Return all verified claim counts per executor for a given domain.
@@ -160,7 +160,7 @@ impl SkillRegistry {
             .filter(|(_, domains)| {
                 domains
                     .get(domain)
-                    .map_or(false, |c| c.verified)
+                    .is_some_and(|c| c.verified)
             })
             .map(|(peer_id, _)| peer_id.clone())
             .collect()

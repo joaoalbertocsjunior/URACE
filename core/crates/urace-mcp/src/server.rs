@@ -395,7 +395,7 @@ async fn dispatch_tool(name: &str, args: Value, state: &AppState) -> Value {
             // Query sources-lib HTTP control server for the registered sources.
             let client = reqwest::Client::new();
             match client
-                .get(&format!("{sources_url}/sources"))
+                .get(format!("{sources_url}/sources"))
                 .send()
                 .await
             {
@@ -428,7 +428,7 @@ async fn dispatch_tool(name: &str, args: Value, state: &AppState) -> Value {
             // POST to sources-lib HTTP control server to trigger a sync.
             let client = reqwest::Client::new();
             match client
-                .post(&format!("{sources_url}/sources/sync/{source_name}"))
+                .post(format!("{sources_url}/sources/sync/{source_name}"))
                 .send()
                 .await
             {
@@ -538,7 +538,7 @@ async fn forward_to_sources(
         "params": {"name": tool_name, "arguments": args}
     });
     match client
-        .post(&format!("{sources_url}/mcp"))
+        .post(format!("{sources_url}/mcp"))
         .json(&body)
         .send()
         .await

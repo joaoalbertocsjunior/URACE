@@ -122,7 +122,9 @@ pub struct LoopContext {
 impl LoopContext {
     pub fn new(config: RuntimeConfig, root: PathBuf, state: RuntimeState) -> Self {
         let state_dir = root.join("state");
-        std::fs::create_dir_all(&state_dir).ok();
+        if let Err(e) = std::fs::create_dir_all(&state_dir) {
+            tracing::warn!(error = %e, path = %state_dir.display(), "failed to create state dir");
+        }
 
         let hmac_key = derive_journal_key(&root);
 
@@ -134,12 +136,27 @@ impl LoopContext {
             governance_budget_threshold: i64::MAX,
         }));
 
-        let goal_store =
-            GoalStore::open(state_dir.join("goals.jsonl"), hmac_key).expect("goal store open");
-        let telemetry = TelemetryEmitter::open(state_dir.join("telemetry.jsonl"), hmac_key)
-            .expect("telemetry emitter open");
-        let audit =
-            AuditLedger::open(state_dir.join("audit.jsonl"), hmac_key).expect("audit ledger open");
+        let goal_store = match GoalStore::open(state_dir.join("goals.jsonl"), hmac_key) {
+            Ok(gs) => gs,
+            Err(e) => {
+                tracing::error!(error = %e, "failed to open goal store; aborting startup");
+                panic!("goal store open failed: {e}");
+            }
+        };
+        let telemetry = match TelemetryEmitter::open(state_dir.join("telemetry.jsonl"), hmac_key) {
+            Ok(t) => t,
+            Err(e) => {
+                tracing::error!(error = %e, "failed to open telemetry emitter; aborting startup");
+                panic!("telemetry emitter open failed: {e}");
+            }
+        };
+        let audit = match AuditLedger::open(state_dir.join("audit.jsonl"), hmac_key) {
+            Ok(a) => a,
+            Err(e) => {
+                tracing::error!(error = %e, "failed to open audit ledger; aborting startup");
+                panic!("audit ledger open failed: {e}");
+            }
+        };
 
         // Auto-planner interval: 10× the source sync interval (at most every ~10 cycles).
         // Prefer ClaudeAutoPlanner when ANTHROPIC_API_KEY is available; degrade gracefully.
@@ -163,12 +180,47 @@ impl LoopContext {
         // Authority config — Full autonomy by default; operator may override via
         // config map (not yet surfaced through RuntimeConfig, so we use the default).
         let authority_config = AuthorityConfig::default();
+
+        // Validate authority config: window_secs and max_ops must be > 0 for
+        // Conservative/Balanced modes (§62z — budget gates must be non-trivial).
+        {
+            use urace_authority::Autonomy;
+            match authority_config.autonomy {
+                Autonomy::Conservative | Autonomy::Balanced => {
+                    if authority_config.autonomy.window_secs() == 0 {
+                        error!(
+                            "authority config: window_secs is 0 for {:?} autonomy — \
+                             budget window is non-functional; operator must fix config",
+                            authority_config.autonomy
+                        );
+                    }
+                    if authority_config.autonomy.max_ops() == 0 {
+                        error!(
+                            "authority config: max_ops is 0 for {:?} autonomy — \
+                             all operations will be denied; operator must fix config",
+                            authority_config.autonomy
+                        );
+                    }
+                }
+                Autonomy::Full => {}
+            }
+        }
+
         let budget_window = BudgetWindow::from_autonomy(&authority_config.autonomy);
 
         // Settlement — default rail is "none" (internal UCR accounting only).
         // Operator may set "min_settle_threshold" and "settlement_rail" in a future
         // operator config extension; for now we use SettlementConfig::default().
         let settlement_config = SettlementConfig::default();
+
+        // Validate settlement config: min_settle_threshold must be > 0.
+        if settlement_config.min_settle_threshold == 0 {
+            error!(
+                "settlement config: min_settle_threshold is 0 — \
+                 auto-settlement will trigger on every mint event; operator must fix config"
+            );
+        }
+
         let settlement_manager = Arc::new(SettlementManager::from_config(&HashMap::new()));
 
         let initial_status = LoopStatus {
@@ -421,7 +473,7 @@ async fn fetch_agents_md(source_id: &str, sources_url: &str) -> String {
         "params": {"uri": format!("sources://{}/agents-md", source_id)}
     });
     let resp = match client
-        .post(&format!("{}/mcp", sources_url))
+        .post(format!("{}/mcp", sources_url))
         .json(&body)
         .send()
         .await

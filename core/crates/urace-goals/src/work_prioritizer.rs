@@ -86,7 +86,7 @@ impl WorkPrioritizer {
             .count();
 
         let overlap = matches as f64 / goal_words.len() as f64;
-        let impact_weight = (goal_target_delta / 10.0).min(1.0).max(0.0);
+        let impact_weight = (goal_target_delta / 10.0).clamp(0.0, 1.0);
 
         (overlap * impact_weight).min(1.0)
     }
@@ -107,7 +107,7 @@ impl WorkPrioritizer {
             .iter()
             .filter(|g| {
                 // Skip goals whose deadline has already passed.
-                g.deadline_secs.map_or(true, |d| d > now_secs)
+                g.deadline_secs.is_none_or(|d| d > now_secs) // None deadline = never expires
             })
             .map(|g| {
                 Self::compute_alignment(

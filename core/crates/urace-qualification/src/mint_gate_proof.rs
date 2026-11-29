@@ -58,7 +58,7 @@ fn compute_proof_hash(operation_id: &str, score_delta: f64, peer_id: &str) -> St
     use sha2::{Digest, Sha256};
     let mut h = Sha256::new();
     h.update(operation_id.as_bytes());
-    h.update(&score_delta.to_le_bytes());
+    h.update(score_delta.to_le_bytes());
     h.update(peer_id.as_bytes());
     hex::encode(h.finalize())
 }

@@ -135,3 +135,56 @@ fn build_env() -> Environment<'static> {
         .unwrap();
     env
 }
+
+// ── Tests ─────────────────────────────────────────────────────────────────────
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_env_loads_all_templates_without_panic() {
+        // Verifies that all embedded templates parse correctly at startup.
+        let env = build_env();
+        // The environment must contain the core page templates.
+        for name in &["base.html", "index.html", "vitals.html", "goals.html", "audit.html"] {
+            assert!(
+                env.get_template(name).is_ok(),
+                "template {name} should be present in the environment"
+            );
+        }
+    }
+
+    #[test]
+    fn tojson_filter_escapes_string_values() {
+        // Verifies the `tojson` filter renders a string as a JSON-quoted string,
+        // which is required to safely embed values in <script> blocks.
+        let env = build_env();
+        let tmpl = env
+            .render_str(r#"{{ value | tojson }}"#, minijinja::context!(value => "hello"))
+            .expect("template render");
+        // The result should be JSON-quoted.
+        assert!(tmpl.contains('"'), "expected JSON-quoted output, got: {tmpl}");
+    }
+
+    #[test]
+    fn app_state_clone_is_independent() {
+        let state = AppState {
+            token: "test-token".to_string(),
+            root: std::path::PathBuf::from("/tmp/urace-test"),
+            env: Arc::new(build_env()),
+        };
+        let cloned = state.clone();
+        // Token and root are independent after clone.
+        assert_eq!(cloned.token, state.token);
+        assert_eq!(cloned.root, state.root);
+    }
+
+    #[test]
+    fn serve_addr_parse_fails_on_bad_address() {
+        // Validates that a bad bind address would not silently succeed.
+        // We test the parsing step, not the actual serve (which requires a real socket).
+        let result: Result<std::net::SocketAddr, _> = "not_an_address:0".parse();
+        assert!(result.is_err(), "expected parse error for invalid address");
+    }
+}

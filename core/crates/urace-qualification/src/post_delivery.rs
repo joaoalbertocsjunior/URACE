@@ -37,10 +37,16 @@ impl PostDeliveryGate {
         }
     }
 
-    pub fn default() -> Self {
+
+}
+
+impl Default for PostDeliveryGate {
+    fn default() -> Self {
         PostDeliveryGate::new(0.6, 0.2) // 60% floor, 20% sampling
     }
+}
 
+impl PostDeliveryGate {
     /// Evaluate work product.
     ///
     /// `delivery_proof_present` must be `true` (caller verifies via M44).

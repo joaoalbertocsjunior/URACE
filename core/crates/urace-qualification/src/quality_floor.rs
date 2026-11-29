@@ -34,10 +34,6 @@ impl QualityFloor {
         }
     }
 
-    pub fn default() -> Self {
-        QualityFloor::new(DEFAULT_QUALITY_FLOOR)
-    }
-
     /// Check whether `score` meets the quality floor.
     pub fn check(&self, score: f64) -> Result<QualityGateResult, QualityFloorError> {
         if !(0.0..=1.0).contains(&score) {
@@ -61,6 +57,12 @@ impl QualityFloor {
 
     pub fn floor(&self) -> f64 {
         self.floor
+    }
+}
+
+impl Default for QualityFloor {
+    fn default() -> Self {
+        QualityFloor::new(DEFAULT_QUALITY_FLOOR)
     }
 }
 

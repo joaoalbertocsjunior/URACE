@@ -61,7 +61,7 @@ impl PriceAttestation {
     pub fn compute_hash(task_id: &str, amount_ucr: i64, attester_peer_id: &str) -> String {
         let mut h = Sha256::new();
         h.update(task_id.as_bytes());
-        h.update(&amount_ucr.to_le_bytes());
+        h.update(amount_ucr.to_le_bytes());
         h.update(attester_peer_id.as_bytes());
         hex::encode(h.finalize())
     }

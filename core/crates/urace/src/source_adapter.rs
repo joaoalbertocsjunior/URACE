@@ -32,7 +32,9 @@ pub enum UraceFeed {
 
 impl UraceFeed {
     /// Parse a feed name string into a `UraceFeed`.
-    pub fn from_str(s: &str) -> Option<Self> {
+    ///
+    /// Returns `None` for unknown feed names.
+    pub fn parse_name(s: &str) -> Option<Self> {
         match s {
             "goals" => Some(UraceFeed::Goals),
             "reputation" => Some(UraceFeed::Reputation),
@@ -93,7 +95,7 @@ impl UraceFeedAdapter {
     ) -> Result<Vec<FeedRecord>, SourceAdapterError> {
         use crate::source_boundary::{ProtectedScope, SourceBoundary};
 
-        let feed = UraceFeed::from_str(feed_name)
+        let feed = UraceFeed::parse_name(feed_name)
             .ok_or_else(|| SourceAdapterError::UnknownFeed(feed_name.to_owned()))?;
 
         let action = format!("urace.feed.{}", feed.as_str());
@@ -130,7 +132,7 @@ mod tests {
     #[test]
     fn known_feeds_resolve() {
         for name in UraceFeedAdapter::available_feeds() {
-            assert!(UraceFeed::from_str(name).is_some(), "feed '{name}' should parse");
+            assert!(UraceFeed::parse_name(name).is_some(), "feed '{name}' should parse");
         }
     }
 
@@ -164,7 +166,7 @@ mod tests {
     fn feed_as_str_round_trips() {
         for feed in [UraceFeed::Goals, UraceFeed::Reputation, UraceFeed::Epochs] {
             let s = feed.as_str();
-            let parsed = UraceFeed::from_str(s).unwrap();
+            let parsed = UraceFeed::parse_name(s).unwrap();
             assert_eq!(parsed, feed);
         }
     }

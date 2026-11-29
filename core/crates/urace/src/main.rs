@@ -289,12 +289,32 @@ async fn handle_run(
 
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
 
-    // Handle CTRL+C
+    // Handle SIGINT (CTRL+C) and SIGTERM for graceful shutdown.
     tokio::spawn(async move {
-        tokio::signal::ctrl_c()
-            .await
-            .expect("failed to install CTRL+C handler");
-        tracing::info!("received CTRL+C, shutting down");
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{signal, SignalKind};
+            let mut sigint = signal(SignalKind::interrupt())
+                .unwrap_or_else(|e| panic!("failed to install SIGINT handler: {e}"));
+            let mut sigterm = signal(SignalKind::terminate())
+                .unwrap_or_else(|e| panic!("failed to install SIGTERM handler: {e}"));
+            tokio::select! {
+                _ = sigint.recv() => {
+                    tracing::info!("received SIGINT, shutting down gracefully");
+                }
+                _ = sigterm.recv() => {
+                    tracing::info!("received SIGTERM, shutting down gracefully");
+                }
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            if let Err(e) = tokio::signal::ctrl_c().await {
+                tracing::warn!(error = %e, "CTRL+C handler error");
+            } else {
+                tracing::info!("received CTRL+C, shutting down gracefully");
+            }
+        }
         let _ = shutdown_tx.send(true);
     });
 

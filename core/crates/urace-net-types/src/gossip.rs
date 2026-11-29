@@ -65,7 +65,18 @@ impl GossipMessageKind {
         }
     }
 
-    pub fn from_str(s: &str) -> Result<Self, GossipRegistryError> {
+    /// Parse a `GossipMessageKind` from its string representation.
+    ///
+    /// Prefer using the `std::str::FromStr` trait impl (`s.parse::<GossipMessageKind>()`).
+    pub fn parse(s: &str) -> Result<Self, GossipRegistryError> {
+        s.parse()
+    }
+}
+
+impl std::str::FromStr for GossipMessageKind {
+    type Err = GossipRegistryError;
+
+    fn from_str(s: &str) -> Result<Self, GossipRegistryError> {
         match s {
             "PeerAnnounce"     => Ok(GossipMessageKind::PeerAnnounce),
             "OutcomeSignal"    => Ok(GossipMessageKind::OutcomeSignal),
@@ -124,7 +135,7 @@ mod tests {
             "ReputationUpdate", "WorkListing", "StateRoot",
         ];
         for name in &names {
-            let kind = GossipMessageKind::from_str(name).unwrap();
+            let kind: GossipMessageKind = name.parse().unwrap();
             assert_eq!(kind.as_str(), *name);
         }
     }
@@ -132,9 +143,15 @@ mod tests {
     #[test]
     fn unknown_kind_errors() {
         assert_eq!(
-            GossipMessageKind::from_str("Bogus"),
+            "Bogus".parse::<GossipMessageKind>(),
             Err(GossipRegistryError::UnknownKind("Bogus".into()))
         );
+    }
+
+    #[test]
+    fn parse_helper_delegates_to_from_str() {
+        let kind = GossipMessageKind::parse("StateRoot").unwrap();
+        assert_eq!(kind, GossipMessageKind::StateRoot);
     }
 
     #[test]

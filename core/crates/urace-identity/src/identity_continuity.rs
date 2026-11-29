@@ -2,8 +2,10 @@
 //!
 //! When a peer migrates from an old key to a new key, they must present a
 //! `MigrationClaim` signed by the old key. `verify_migration()` checks:
+//!
 //! 1. The old key signed `canonical_payload(new_key_id, timestamp)`.
 //! 2. The claim is not stale (within `MIGRATION_CLAIM_MAX_AGE_SECS`).
+//!
 //! Without a valid claim, the new key gets no inherited reputation.
 
 use serde::{Deserialize, Serialize};

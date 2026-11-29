@@ -57,7 +57,7 @@ impl GossipThrottle {
     fn prune(&mut self, now_secs: u64) {
         let cutoff = now_secs.saturating_sub(self.window_secs);
         for queue in self.windows.values_mut() {
-            while queue.front().map_or(false, |&t| t <= cutoff) {
+            while queue.front().is_some_and(|&t| t <= cutoff) {
                 queue.pop_front();
             }
         }

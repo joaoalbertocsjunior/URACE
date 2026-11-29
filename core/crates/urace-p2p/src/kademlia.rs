@@ -341,7 +341,7 @@ impl KademliaTable {
         max_buckets: usize,
     ) -> Vec<&NodeInfo> {
         let max_b = max_buckets.max(1);
-        let per_bucket = (k + max_b - 1) / max_b; // ceil(k / max_buckets)
+        let per_bucket = k.div_ceil(max_b);
 
         // Collect all nodes sorted by XOR distance.
         let mut all: Vec<&NodeInfo> =

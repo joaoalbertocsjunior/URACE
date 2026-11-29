@@ -63,7 +63,7 @@ impl ApprovalGraph {
                 if self
                     .edges
                     .get(approvee)
-                    .map_or(false, |s| s.contains(approver.as_str()))
+                    .is_some_and(|s| s.contains(approver.as_str()))
                 {
                     sym.entry(approver.as_str()).or_default().insert(approvee.as_str());
                     sym.entry(approvee.as_str()).or_default().insert(approver.as_str());

@@ -59,7 +59,7 @@ impl TaskRateGuard {
 
         // Evict timestamps that have slid out of the window.
         let cutoff = now_secs.saturating_sub(WINDOW_SECS - 1);
-        while window.front().map_or(false, |&t| t < cutoff) {
+        while window.front().is_some_and(|&t| t < cutoff) {
             window.pop_front();
         }
 

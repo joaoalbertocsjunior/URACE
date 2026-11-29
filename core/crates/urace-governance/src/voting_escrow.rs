@@ -123,7 +123,7 @@ impl EscrowRegistry {
         if self.positions.contains_key(peer_id) {
             return Err(EscrowError::AlreadyLocked(peer_id.to_owned()));
         }
-        if lock_duration < MIN_LOCK_EPOCHS || lock_duration > MAX_LOCK_EPOCHS {
+        if !(MIN_LOCK_EPOCHS..=MAX_LOCK_EPOCHS).contains(&lock_duration) {
             return Err(EscrowError::InvalidDuration(lock_duration));
         }
         if amount_ucr < MIN_LOCK_UCR {

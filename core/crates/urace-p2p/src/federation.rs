@@ -241,9 +241,7 @@ pub fn validate_signed_authority_proof(proof: &str) -> bool {
         Ok(k) => k,
         Err(_) => return false,
     };
-    let signature = match Signature::from_bytes(&sig_bytes) {
-        sig => sig,
-    };
+    let signature = Signature::from_bytes(&sig_bytes);
 
     let canonical = canonical_json(&bundle.objective, &authority_config);
     if verifying_key.verify(canonical.as_bytes(), &signature).is_err() {
