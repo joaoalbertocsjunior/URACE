@@ -3,8 +3,20 @@
 //! Rule-based only — no ML, no inference, no executor calls.
 //! Goals are suggestions; existing authority and validation still govern execution.
 
-use crate::goal::{Goal, GoalStatus};
+use crate::goal::{current_unix_secs, Goal, GoalStatus};
 use uuid::Uuid;
+
+/// An operator-supplied goal template used as input to `suggest_goals_with_templates`.
+///
+/// Templates are defined in the runtime config (`goal_templates` array) and
+/// merged with the auto-goal engine's built-in suggestions at runtime.
+#[derive(Debug, Clone)]
+pub struct GoalTemplate {
+    pub title: String,
+    pub description: String,
+    pub target_metric: String,
+    pub priority: f64,
+}
 
 /// Engine for generating goals from observed system state metrics.
 pub struct AutoGoalEngine;
@@ -12,6 +24,48 @@ pub struct AutoGoalEngine;
 impl AutoGoalEngine {
     pub fn new() -> Self {
         AutoGoalEngine
+    }
+
+    /// Suggest goals based on observed state counters, with optional extra templates.
+    ///
+    /// Built-in rules (all rule-based, no ML):
+    /// - `failed_syncs > 0`  → "resolve failed source syncs"
+    /// - `sources_count == 0` → "configure at least one data source"
+    /// - `pending_work > 10`  → "reduce pending work backlog"
+    ///
+    /// `extra_templates` is merged with the built-in suggestions. Each template
+    /// generates a `Pending` goal using the template's `title` and `description`
+    /// as the goal scope/title.
+    ///
+    /// Returns a list of `Pending` goals. The caller is responsible for
+    /// deduplicating against existing goals before persisting.
+    pub fn suggest_goals_with_templates(
+        &self,
+        sources_count: usize,
+        failed_syncs: usize,
+        pending_work: usize,
+        extra_templates: &[GoalTemplate],
+    ) -> Vec<Goal> {
+        let mut goals = self.suggest_goals(sources_count, failed_syncs, pending_work);
+
+        // Merge operator-defined templates.
+        for tpl in extra_templates {
+            if tpl.title.is_empty() {
+                continue;
+            }
+            goals.push(Goal {
+                goal_id: format!("tpl-{}-{}", tpl.target_metric, Uuid::new_v4()),
+                title: tpl.title.clone(),
+                scope: tpl.target_metric.clone(),
+                status: GoalStatus::Pending,
+                created_at: now_iso(),
+                completed_at: None,
+                score_delta: None,
+                updated_at_secs: current_unix_secs(),
+            });
+        }
+
+        goals
     }
 
     /// Suggest goals based on observed state counters.
@@ -45,6 +99,7 @@ impl AutoGoalEngine {
                 created_at: now.clone(),
                 completed_at: None,
                 score_delta: None,
+                updated_at_secs: current_unix_secs(),
             });
         }
 
@@ -57,6 +112,7 @@ impl AutoGoalEngine {
                 created_at: now.clone(),
                 completed_at: None,
                 score_delta: None,
+                updated_at_secs: current_unix_secs(),
             });
         }
 
@@ -72,6 +128,7 @@ impl AutoGoalEngine {
                 created_at: now,
                 completed_at: None,
                 score_delta: None,
+                updated_at_secs: current_unix_secs(),
             });
         }
 

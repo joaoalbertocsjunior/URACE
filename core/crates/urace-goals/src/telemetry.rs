@@ -59,6 +59,36 @@ impl TelemetryEmitter {
         })
     }
 
+    /// Construct a no-op emitter backed by a temporary file.
+    ///
+    /// Events are still buffered and flushed (to a temp path), but the temp path
+    /// is discarded on process exit. Used as a graceful fallback when the
+    /// configured journal path is unavailable at startup.
+    pub fn no_op() -> Self {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let path = std::env::temp_dir().join(format!("urace-telem-{ts}.jsonl"));
+        let hmac_key = [0u8; 32];
+        let journal = Journal::open(&path, hmac_key)
+            .or_else(|_| {
+                Journal::open(
+                    std::path::Path::new("/tmp/urace-telem-fallback.jsonl"),
+                    hmac_key,
+                )
+            })
+            .expect("no_op telemetry: cannot open any journal path");
+        TelemetryEmitter {
+            inner: Mutex::new(Inner {
+                buffer: Vec::with_capacity(BUFFER_LIMIT),
+                total_flushed: 0,
+            }),
+            journal,
+        }
+    }
+
     /// Emit an event. Auto-flushes to journal when buffer reaches `BUFFER_LIMIT`.
     pub fn emit(&self, event: TelemetryEvent) -> Result<(), TelemetryError> {
         let should_flush = {

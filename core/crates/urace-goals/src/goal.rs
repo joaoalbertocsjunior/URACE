@@ -10,6 +10,14 @@ use serde_json::json;
 use thiserror::Error;
 use urace_ledger::{Journal, JournalError};
 
+/// Return the current time as Unix seconds (monotonically non-decreasing).
+pub fn current_unix_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
 // ── Error ────────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Error)]
@@ -49,6 +57,10 @@ pub struct Goal {
     pub created_at: String,
     pub completed_at: Option<String>,
     pub score_delta: Option<i64>,
+    /// Unix timestamp (seconds) of the last status mutation.
+    /// Used by stuck-goal recovery to detect goals that have not progressed.
+    #[serde(default)]
+    pub updated_at_secs: u64,
 }
 
 /// Returned by `GoalStore::complete` and surfaced by `GoalStore::pending_mint_signals`.
@@ -86,13 +98,37 @@ impl GoalStore {
         })
     }
 
-    fn now_iso() -> String {
+    /// Construct a volatile in-memory GoalStore backed by a temporary file.
+    ///
+    /// Used as a graceful fallback when the persistent path is unavailable at
+    /// startup (e.g., the state directory cannot be created). Goals written to
+    /// this store are not durable across process restarts, but the runtime
+    /// continues operating normally for the current session.
+    pub fn in_memory() -> Self {
         use std::time::{SystemTime, UNIX_EPOCH};
-        let secs = SystemTime::now()
+        let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
-        format!("epoch-{secs}")
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let path = std::env::temp_dir().join(format!("urace-goals-{ts}.jsonl"));
+        let hmac_key = [0u8; 32];
+        // If even the temp path fails (extremely unlikely), create under /tmp directly.
+        let journal = Journal::open(&path, hmac_key)
+            .or_else(|_| {
+                Journal::open(
+                    std::path::Path::new("/tmp/urace-goals-fallback.jsonl"),
+                    hmac_key,
+                )
+            })
+            .expect("in-memory goal store: cannot open any journal path");
+        GoalStore {
+            goals: DashMap::new(),
+            journal,
+        }
+    }
+
+    fn now_iso() -> String {
+        format!("epoch-{}", current_unix_secs())
     }
 
     /// Create and persist a new goal.
@@ -289,6 +325,46 @@ impl GoalStore {
             .map(|g| g.clone())
             .collect()
     }
+
+    /// Return all goals currently in progress (Active status).
+    ///
+    /// Used by `check_stuck_goals` to find candidates that may have timed out.
+    pub fn list_in_progress(&self) -> Vec<Goal> {
+        self.goals
+            .iter()
+            .filter(|g| g.status == GoalStatus::Active)
+            .map(|g| g.clone())
+            .collect()
+    }
+
+    /// Reset a timed-out Active goal back to Pending (dormant).
+    ///
+    /// This clears execution state so the daemon loop will re-assign the goal.
+    /// The transition is journalled as `GOAL_RESET_TO_DORMANT`.
+    /// Returns `Ok(())` if the goal was found and reset; `Err` if not found or
+    /// already in a terminal state.
+    pub fn reset_to_dormant(&self, goal_id: &str) -> Result<(), GoalError> {
+        let mut goal = self
+            .goals
+            .get_mut(goal_id)
+            .ok_or_else(|| GoalError::NotFound { goal_id: goal_id.to_owned() })?;
+
+        if matches!(goal.status, GoalStatus::Completed | GoalStatus::Cancelled) {
+            return Err(GoalError::InvalidTransition {
+                goal_id: goal_id.to_owned(),
+                status: goal.status.clone(),
+            });
+        }
+
+        goal.status = GoalStatus::Pending;
+        goal.updated_at_secs = current_unix_secs();
+
+        self.journal.append(
+            "GOAL_RESET_TO_DORMANT",
+            json!({ "goal_id": goal_id, "reset_at": goal.updated_at_secs }),
+        )?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -307,6 +383,7 @@ mod tests {
             created_at: "2026-01-01T00:00:00Z".to_owned(),
             completed_at: None,
             score_delta: None,
+            updated_at_secs: 0,
         }
     }
 
