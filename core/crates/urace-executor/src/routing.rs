@@ -116,6 +116,11 @@ pub struct ProviderDef {
     pub capability_priorities: HashMap<String, i64>,
     /// Maximum context tokens this provider's transport can handle.
     pub transport_ceiling_tokens: Option<u64>,
+    /// Maximum task complexity this provider should handle.
+    /// `None` means the provider handles all complexity levels.
+    /// Set to `Simple` for lightweight local models.
+    #[serde(default)]
+    pub complexity_cap: Option<TaskComplexity>,
     /// Arbitrary extra config fields forwarded from the JSON config.
     #[serde(flatten)]
     pub extra: HashMap<String, Value>,
@@ -128,6 +133,49 @@ impl ProviderDef {
             .get(capability)
             .copied()
             .unwrap_or(self.priority)
+    }
+}
+
+// ── Task complexity ───────────────────────────────────────────────────────────
+
+/// Complexity classification for an execution task.
+///
+/// Used to route simple tasks to lightweight local models, reducing cost
+/// without sacrificing quality on straightforward requests.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum TaskComplexity {
+    /// One-shot, low-context tasks (lint fix, format, rename).
+    Simple,
+    /// Multi-step tasks requiring moderate context.
+    #[default]
+    Medium,
+    /// Long-horizon, multi-file, or speculative tasks.
+    Complex,
+}
+
+impl TaskComplexity {
+    /// Classify a task from its code/prompt string using simple heuristics.
+    ///
+    /// Heuristics (order matters):
+    /// 1. Short code (≤ 200 chars) + no newlines → `Simple`
+    /// 2. Contains `import`, `class`, `fn `, `def `, `async` → `Complex`
+    /// 3. Otherwise → `Medium`
+    pub fn from_code(code: &str) -> Self {
+        let trimmed = code.trim();
+        if trimmed.len() <= 200 && !trimmed.contains('\n') {
+            return TaskComplexity::Simple;
+        }
+        let lower = trimmed.to_lowercase();
+        if lower.contains("import ")
+            || lower.contains("class ")
+            || lower.contains("fn ")
+            || lower.contains("def ")
+            || lower.contains("async ")
+        {
+            return TaskComplexity::Complex;
+        }
+        TaskComplexity::Medium
     }
 }
 
@@ -168,6 +216,7 @@ fn env_auto_providers() -> Vec<ProviderDef> {
             capabilities: caps.clone(),
             capability_priorities: HashMap::new(),
             transport_ceiling_tokens: None,
+            complexity_cap: None,
             extra: {
                 let mut m = HashMap::new();
                 m.insert("_source".into(), Value::String("ANTHROPIC_API_KEY".into()));
@@ -184,6 +233,7 @@ fn env_auto_providers() -> Vec<ProviderDef> {
             capabilities: caps,
             capability_priorities: HashMap::new(),
             transport_ceiling_tokens: None,
+            complexity_cap: None,
             extra: {
                 let mut m = HashMap::new();
                 m.insert("_source".into(), Value::String("OPENAI_API_KEY".into()));
@@ -264,6 +314,7 @@ fn parse_provider(obj: &Value) -> Option<ProviderDef> {
         capabilities,
         capability_priorities,
         transport_ceiling_tokens,
+        complexity_cap: None,
         extra,
     })
 }
@@ -294,6 +345,7 @@ pub fn routed_provider_definitions(config: &Value) -> Vec<ProviderDef> {
                 capabilities: DEFAULT_CAPABILITIES.iter().map(|s| s.to_string()).collect(),
                 capability_priorities: HashMap::new(),
                 transport_ceiling_tokens: None,
+                complexity_cap: None,
                 extra: HashMap::new(),
             }]
         }
@@ -440,6 +492,7 @@ mod tests {
             capabilities: caps.iter().map(|s| s.to_string()).collect(),
             capability_priorities: HashMap::new(),
             transport_ceiling_tokens: None,
+            complexity_cap: None,
             extra: HashMap::new(),
         }
     }
@@ -684,5 +737,40 @@ mod tests {
         assert!(!version_satisfies("1.2.2", ">=1.2.3")); // patch lower
         assert!(!version_satisfies("1.1.9", ">=1.2.0")); // minor lower
         assert!(!version_satisfies("0.9.9", ">=1.0.0")); // major lower
+    }
+
+    // ── TaskComplexity ────────────────────────────────────────────────────────
+
+    #[test]
+    fn short_single_line_is_simple() {
+        assert_eq!(TaskComplexity::from_code("fix typo"), TaskComplexity::Simple);
+        assert_eq!(TaskComplexity::from_code("return x + 1"), TaskComplexity::Simple);
+    }
+
+    #[test]
+    fn code_with_import_is_complex() {
+        assert_eq!(
+            TaskComplexity::from_code("import os\npath = os.getcwd()"),
+            TaskComplexity::Complex
+        );
+    }
+
+    #[test]
+    fn code_with_fn_is_complex() {
+        assert_eq!(
+            TaskComplexity::from_code("fn main() {\n    println!(\"hi\");\n}"),
+            TaskComplexity::Complex
+        );
+    }
+
+    #[test]
+    fn multiline_no_keywords_is_medium() {
+        let code = "line1\nline2\nline3\nsome logic here without keywords";
+        assert_eq!(TaskComplexity::from_code(code), TaskComplexity::Medium);
+    }
+
+    #[test]
+    fn default_complexity_is_medium() {
+        assert_eq!(TaskComplexity::default(), TaskComplexity::Medium);
     }
 }

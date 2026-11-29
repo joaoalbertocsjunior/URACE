@@ -191,6 +191,99 @@ impl FastPathRegistry {
     }
 }
 
+// ── Batch fast-path ───────────────────────────────────────────────────────────
+
+/// Batch qualification candidate: a set of diffs submitted together.
+///
+/// A batch is eligible for the fast path only if every diff is within the
+/// size limit AND the total combined size is within the batch ceiling.
+/// This prevents trivially batching many small diffs to avoid individual
+/// size checks.
+pub const BATCH_MAX_TOTAL_BYTES: usize = FAST_PATH_MAX_DIFF_BYTES * 3; // 12 KiB
+
+/// True if a batch of diffs is eligible for the fast-path gate.
+///
+/// All of the following must hold:
+/// 1. At least one diff in the batch.
+/// 2. No individual diff exceeds `FAST_PATH_MAX_DIFF_BYTES`.
+/// 3. The total combined size does not exceed `BATCH_MAX_TOTAL_BYTES`.
+pub fn can_batch(diff_sizes_bytes: &[usize]) -> bool {
+    if diff_sizes_bytes.is_empty() {
+        return false;
+    }
+    let any_too_large = diff_sizes_bytes
+        .iter()
+        .any(|&s| s > FAST_PATH_MAX_DIFF_BYTES);
+    if any_too_large {
+        return false;
+    }
+    let total: usize = diff_sizes_bytes.iter().sum();
+    total <= BATCH_MAX_TOTAL_BYTES
+}
+
+/// Result of a batch fast-path qualification attempt.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BatchQualifyResult {
+    pub eligible: bool,
+    pub total_bytes: usize,
+    pub diff_count: usize,
+    pub reason: String,
+}
+
+/// Attempt to qualify a batch of diffs via the fast path.
+///
+/// Returns a `BatchQualifyResult` describing whether the batch is eligible
+/// and why. Does NOT update any per-executor chain depth — the caller must
+/// call `FastPathRegistry::decide` for each constituent diff to maintain
+/// chain-depth tracking.
+pub fn try_batch_qualify(diff_sizes_bytes: &[usize]) -> BatchQualifyResult {
+    let total: usize = diff_sizes_bytes.iter().sum();
+    let diff_count = diff_sizes_bytes.len();
+
+    if diff_count == 0 {
+        return BatchQualifyResult {
+            eligible: false,
+            total_bytes: 0,
+            diff_count: 0,
+            reason: "empty batch".to_owned(),
+        };
+    }
+
+    if let Some(&oversized) = diff_sizes_bytes
+        .iter()
+        .find(|&&s| s > FAST_PATH_MAX_DIFF_BYTES)
+    {
+        return BatchQualifyResult {
+            eligible: false,
+            total_bytes: total,
+            diff_count,
+            reason: format!(
+                "individual diff {oversized} bytes exceeds per-diff limit {FAST_PATH_MAX_DIFF_BYTES}"
+            ),
+        };
+    }
+
+    if total > BATCH_MAX_TOTAL_BYTES {
+        return BatchQualifyResult {
+            eligible: false,
+            total_bytes: total,
+            diff_count,
+            reason: format!(
+                "batch total {total} bytes exceeds ceiling {BATCH_MAX_TOTAL_BYTES}"
+            ),
+        };
+    }
+
+    BatchQualifyResult {
+        eligible: true,
+        total_bytes: total,
+        diff_count,
+        reason: format!(
+            "{diff_count} diffs, {total} bytes total — within fast-path batch limits"
+        ),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -319,5 +412,59 @@ mod tests {
     fn budget_for_unknown_executor_is_none() {
         let reg = FastPathRegistry::new();
         assert!(reg.budget_for("nobody").is_none());
+    }
+
+    // ── Batch fast-path ───────────────────────────────────────────────────────
+
+    #[test]
+    fn can_batch_all_small_diffs() {
+        assert!(can_batch(&[100, 200, 300]));
+    }
+
+    #[test]
+    fn can_batch_false_on_oversized_individual() {
+        assert!(!can_batch(&[100, FAST_PATH_MAX_DIFF_BYTES + 1, 100]));
+    }
+
+    #[test]
+    fn can_batch_false_on_total_exceeds_ceiling() {
+        // 3 diffs each just under the per-diff limit → total exceeds BATCH_MAX_TOTAL_BYTES.
+        let sizes = vec![FAST_PATH_MAX_DIFF_BYTES; 4]; // 4 × 4096 = 16384 > 12288
+        assert!(!can_batch(&sizes));
+    }
+
+    #[test]
+    fn can_batch_false_on_empty() {
+        assert!(!can_batch(&[]));
+    }
+
+    #[test]
+    fn try_batch_qualify_eligible() {
+        let result = try_batch_qualify(&[1000, 2000, 500]);
+        assert!(result.eligible);
+        assert_eq!(result.diff_count, 3);
+        assert_eq!(result.total_bytes, 3500);
+    }
+
+    #[test]
+    fn try_batch_qualify_oversized_individual() {
+        let result = try_batch_qualify(&[FAST_PATH_MAX_DIFF_BYTES + 1]);
+        assert!(!result.eligible);
+        assert!(result.reason.contains("per-diff limit"));
+    }
+
+    #[test]
+    fn try_batch_qualify_total_too_large() {
+        let sizes = vec![FAST_PATH_MAX_DIFF_BYTES; 4];
+        let result = try_batch_qualify(&sizes);
+        assert!(!result.eligible);
+        assert!(result.reason.contains("ceiling"));
+    }
+
+    #[test]
+    fn try_batch_qualify_empty() {
+        let result = try_batch_qualify(&[]);
+        assert!(!result.eligible);
+        assert_eq!(result.reason, "empty batch");
     }
 }

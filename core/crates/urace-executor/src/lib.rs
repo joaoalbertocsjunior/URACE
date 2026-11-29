@@ -9,6 +9,7 @@
 //! - Parent process environment variables are NEVER forwarded to child processes.
 
 pub mod capabilities;
+pub mod prompt_cache;
 pub mod cgroup;
 pub mod context_guard;
 pub mod determinism_guard;
@@ -24,7 +25,11 @@ pub use capabilities::{
     builtins, select_skill, CapabilityAttestation, SkillContract, SKILL_VOCABULARY,
 };
 pub use determinism_guard::{check_determinism, output_hash, DeterminismResult, MAX_DIVERGENCE_FRACTION};
-pub use routing::{select_provider, version_satisfies, ProviderDef, RotationTracker, UnavailabilityClass, MAX_CONSECUTIVE_JOBS};
+pub use routing::{
+    select_provider, version_satisfies, ProviderDef, RotationTracker, TaskComplexity,
+    UnavailabilityClass, MAX_CONSECUTIVE_JOBS,
+};
+pub use prompt_cache::{CacheEntry, PromptCache};
 pub use multi_executor::{
     allocate_budget, check_model_consensus, generate_and_select, score_proposal, select_best,
     settings as multi_settings, BudgetSlot, ConsensusVerdict, DimensionScores, DiscoverFn,

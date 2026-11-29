@@ -59,7 +59,8 @@ pub use appeal::{Appeal, AppealRegistry, AppealStatus, DEFAULT_APPEAL_WINDOW_SEC
 pub use score_discount::{apply_discounts, ScoreDiscountFlags};
 
 pub use fast_path::{
-    FastPathBudget, FastPathDecision, FastPathError, FastPathRegistry, QualificationPathKind,
+    can_batch, try_batch_qualify, BatchQualifyResult, FastPathBudget, FastPathDecision,
+    FastPathError, FastPathRegistry, QualificationPathKind, BATCH_MAX_TOTAL_BYTES,
     FAST_PATH_CHAIN_RESET_SECS, FAST_PATH_MAX_CHAIN_DEPTH, FAST_PATH_MAX_DIFF_BYTES,
 };
 pub use outcome_signal::{

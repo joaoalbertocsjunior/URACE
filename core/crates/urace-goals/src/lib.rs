@@ -5,6 +5,7 @@
 //! Zero or negative deltas never trigger minting (§CLAUDE.md token economics).
 
 pub mod analytics;
+pub mod cost_pacer;
 pub mod auto_goals;
 pub mod decision_feedback;
 pub mod external_metrics;
@@ -27,3 +28,4 @@ pub use planner_model::{PlannerModel, PlannerModelError, TaskTypeStats, PCS_WIND
 pub use product_goal::{GoalDirection, ProductDeltaRecord, ProductGoal, ProductGoalError};
 pub use telemetry::{TelemetryEmitter, TelemetryError, TelemetryEvent, BUFFER_LIMIT};
 pub use work_prioritizer::{ActiveGoal, GoalAlignment, WorkPrioritizer, WorkPriorityScore};
+pub use cost_pacer::{CostPacer, DEFAULT_ALPHA, DEFAULT_MAX_RATIO_UCR_PER_DELTA};
