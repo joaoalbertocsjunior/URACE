@@ -26,7 +26,8 @@ use urace_audit::{AuditEvent, AuditKind, AuditLedger};
 use urace_authority::{AuthorityConfig, BudgetWindow};
 use urace_goals::{AutoGoalEngine, GoalStore, TelemetryEmitter, TelemetryEvent};
 use urace_settlement::settlement_manager::{SettlementConfig, SettlementManager};
-use urace_cost::AutoTuner;
+use urace_cost::{AutoTuner, SavingsStack};
+use urace_executor::result_cache::ResultCache;
 use urace_work::{
     implementation_sequence::{Task as PlanTask, TaskStatus},
     AnyPlanner, AutoPlanner, ClaudeAutoPlanner, PlannerKind, PlanningContext,
@@ -135,6 +136,8 @@ pub struct LoopContext {
     pub planner_kinds: Vec<PlannerKind>,
     /// Planner descriptor for startup log ("claude" | "stub").
     pub planner_kind: &'static str,
+    /// Local result cache — avoids re-running identical planning prompts.
+    pub result_cache: Arc<std::sync::Mutex<ResultCache>>,
     /// External event sender — callers inject `TriggerCycle` or `Shutdown`.
     ///
     /// `run_loop` holds the receiver end. If the loop is not yet running the
@@ -269,6 +272,14 @@ impl LoopContext {
 
         let (event_tx, event_rx) = tokio::sync::mpsc::channel::<LoopEvent>(16);
 
+        // Result cache — 512 entries, 1-hour TTL, persisted to state dir.
+        let result_cache = {
+            let cache_path = state_dir.join("result_cache.jsonl");
+            let mut cache = ResultCache::with_persistence(512, 3600, &cache_path);
+            cache.load_from_jsonl(&cache_path);
+            Arc::new(std::sync::Mutex::new(cache))
+        };
+
         LoopContext {
             config,
             root,
@@ -289,6 +300,7 @@ impl LoopContext {
             settlement_config,
             planner_kinds,
             planner_kind,
+            result_cache,
             event_tx,
             event_rx: tokio::sync::Mutex::new(event_rx),
         }
@@ -484,9 +496,31 @@ async fn run_auto_plan(ctx: &Arc<LoopContext>) {
         .collect();
     let metrics_json = serde_json::json!({});
 
+    // --- Result cache: skip LLM call if identical goals were planned recently ---
+    let prompt_key = ResultCache::hash_prompt(&serde_json::to_string(&goals_json).unwrap_or_default());
+    let cache_hit = ctx.result_cache.lock()
+        .map(|c| c.get(&prompt_key).map(|r| r.output.clone()))
+        .unwrap_or(None);
+
+    if let Some(cached_output) = cache_hit {
+        debug!(prompt_key = %prompt_key, "plan served from result cache (100% savings)");
+        // Record 100% savings in audit.
+        let savings = SavingsStack::cache_hit();
+        append_savings_record(ctx, &savings).await;
+        // Auto-tune: cache hit is a perfect outcome (no model needed).
+        // Skip the rest of the planning step.
+        let _ = cached_output; // cached plan already applied in prior cycle
+        return;
+    }
+
+    // --- Time the LLM call for auto-tuner latency recording ---
+    let plan_start = std::time::Instant::now();
+    let active_providers = ctx.planner.active_planners();
+    let dual_provider = active_providers.len() > 1;
+
     // Determine plan_opt: compound when dual-provider, single otherwise.
     // Any transient API error returns Ok(None) which we treat as "skip cycle".
-    let plan_json_opt = if ctx.planner.active_planners().len() > 1 {
+    let plan_json_opt = if dual_provider {
         match ctx.planner.compound_plan(&goals_json, &metrics_json, "auto_plan") {
             Ok(opt) => opt,
             Err(e) => {
@@ -503,6 +537,38 @@ async fn run_auto_plan(ctx: &Arc<LoopContext>) {
             }
         }
     };
+    let plan_latency_ms = plan_start.elapsed().as_millis() as u64;
+
+    // Cache the plan output for future cycles with identical goals.
+    if let Some(ref plan_json) = plan_json_opt {
+        let plan_str = serde_json::to_string(plan_json).unwrap_or_default();
+        if let Ok(mut cache) = ctx.result_cache.lock() {
+            cache.put(&prompt_key, plan_str, 0.0);
+            cache.evict_expired();
+        }
+    }
+
+    // Record to auto-tuner: model selection + latency (score_delta recorded later in improvement step).
+    // We use "planning" as task_type; model is the primary active provider.
+    let tuner_model = if active_providers.iter().any(|p| matches!(p, PlannerKind::Codex)) && !active_providers.iter().any(|p| matches!(p, PlannerKind::Claude)) {
+        "gpt-4o"
+    } else {
+        "claude-sonnet-4-6"
+    };
+    // score_delta placeholder 0.5 (neutral) — will be updated when improvement step runs.
+    // We record 0.0 cost here; actual cost tracking requires token counts from the API response.
+    ctx.auto_tuner.record(tuner_model, "planning", 0.5, 0.0, plan_latency_ms);
+
+    // Build SavingsStack for this planning cycle.
+    let model_discount = if tuner_model == "gpt-4o-mini" { 0.80 } else if tuner_model == "claude-haiku-4-5" { 0.73 } else { 0.0 };
+    let quality_boost = if dual_provider { 0.20 } else { 0.0 };
+    let savings = SavingsStack::local_only(model_discount * 100.0, 0.0);
+    // Patch in quality boost and provider competition.
+    let savings = SavingsStack {
+        compound_quality_boost: quality_boost,
+        ..savings
+    };
+    append_savings_record(ctx, &savings).await;
 
     // If AnyPlanner returned None (interval not elapsed or no providers), fall back to stub.
     let plan_opt = if plan_json_opt.is_some() {
@@ -719,6 +785,19 @@ async fn run_improvement_step(ctx: &Arc<LoopContext>) {
                                 warn!(error = %e, "audit record error for mint");
                             }
 
+                            // Auto-tune: record the real outcome for the planning model.
+                            // score_delta > 0 confirmed improvement — this is a success signal.
+                            let normalised = (delta.abs() as f64 / 10.0_f64).min(1.0);
+                            let active = ctx.planner.active_planners();
+                            let model = if active.iter().any(|p| matches!(p, PlannerKind::Codex))
+                                && !active.iter().any(|p| matches!(p, PlannerKind::Claude))
+                            {
+                                "gpt-4o"
+                            } else {
+                                "claude-sonnet-4-6"
+                            };
+                            ctx.auto_tuner.record(model, "planning", normalised, 0.0, 0);
+
                             // Auto-settle when minted balance crosses the threshold.
                             let balance_ucr = signal.amount as u64;
                             let work_ref = format!("goal-{}", goal.goal_id);
@@ -867,6 +946,61 @@ fn goal_score_delta(
             if d > 0 { Some(d) } else { None }
         }
         _ => None,
+    }
+}
+
+/// Append a `SavingsStack` record to `state/savings_history.jsonl` atomically.
+///
+/// Errors are logged at warn level and do not propagate — savings tracking is
+/// observability, not correctness.
+async fn append_savings_record(ctx: &Arc<LoopContext>, savings: &SavingsStack) {
+    use std::io::Write;
+
+    let path = ctx.root.join("state").join("savings_history.jsonl");
+    let record = serde_json::json!({
+        "ts": std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs(),
+        "cache_hit": savings.cache_hit,
+        "model_discount_pct": savings.model_discount_pct,
+        "provider_competition_pct": savings.provider_competition_pct,
+        "p2p_discount_pct": savings.p2p_discount_pct,
+        "token_savings_pct": savings.token_savings_pct,
+        "compound_quality_boost": savings.compound_quality_boost,
+        "total_savings_pct": savings.total_savings_pct(),
+        "effectiveness_multiplier": savings.effectiveness_multiplier(),
+        "value_score": savings.value_score(),
+        "summary": savings.summary(),
+    });
+
+    let line = match serde_json::to_string(&record) {
+        Ok(s) => s,
+        Err(e) => {
+            warn!(error = %e, "savings_history: failed to serialise record");
+            return;
+        }
+    };
+
+    // Atomic append via temp file + rename is not suitable for append-only JSONL;
+    // use direct file append with O_APPEND which is atomic for small writes on Linux.
+    let result = (|| -> std::io::Result<()> {
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)?;
+        writeln!(file, "{}", line)?;
+        Ok(())
+    })();
+
+    if let Err(e) = result {
+        warn!(error = %e, path = %path.display(), "savings_history: append failed");
+    } else {
+        debug!(
+            total_savings_pct = savings.total_savings_pct(),
+            value_score = savings.value_score(),
+            "savings recorded"
+        );
     }
 }
 
