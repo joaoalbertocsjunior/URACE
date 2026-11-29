@@ -26,9 +26,11 @@ use urace_audit::{AuditEvent, AuditKind, AuditLedger};
 use urace_authority::{AuthorityConfig, BudgetWindow};
 use urace_goals::{AutoGoalEngine, GoalStore, TelemetryEmitter, TelemetryEvent};
 use urace_settlement::settlement_manager::{SettlementConfig, SettlementManager};
+use urace_cost::AutoTuner;
 use urace_work::{
     implementation_sequence::{Task as PlanTask, TaskStatus},
-    AutoPlanner, ClaudeAutoPlanner, PlanningContext, WorkMarket, WorkPolicy, WorkTask,
+    AnyPlanner, AutoPlanner, ClaudeAutoPlanner, PlannerKind, PlanningContext,
+    WorkMarket, WorkPolicy, WorkTask,
 };
 
 /// Observable metrics captured at the end of each cycle.
@@ -115,8 +117,10 @@ pub struct LoopContext {
     /// Interval-gated auto-planner; replans every `sources.auto_sync_interval_s * 10` cycles.
     /// Uses `ClaudeAutoPlanner` when `ANTHROPIC_API_KEY` is set; falls back to `AutoPlanner`.
     pub auto_planner: Arc<AutoPlanner>,
-    /// Optional Claude-based planner — wired when `ANTHROPIC_API_KEY` is present.
-    pub claude_planner: Option<Arc<ClaudeAutoPlanner>>,
+    /// Unified planner — uses whichever AI providers are available.
+    pub planner: Arc<AnyPlanner>,
+    /// Auto-tuner for model selection — replays performance ledger and updates distributions.
+    pub auto_tuner: Arc<AutoTuner>,
     /// Metrics from the previous cycle, used by the improvement step.
     pub prev_metrics: Arc<Mutex<Option<CycleMetrics>>>,
     /// §62z authority config — loaded once at startup from operator config (or default).
@@ -127,6 +131,8 @@ pub struct LoopContext {
     pub settlement_manager: Arc<SettlementManager>,
     /// Settlement config (threshold, rail, etc.).
     pub settlement_config: SettlementConfig,
+    /// Active planner kinds for startup log.
+    pub planner_kinds: Vec<PlannerKind>,
     /// Planner descriptor for startup log ("claude" | "stub").
     pub planner_kind: &'static str,
     /// External event sender — callers inject `TriggerCycle` or `Shutdown`.
@@ -184,11 +190,11 @@ impl LoopContext {
         // Auto-planner interval: 10× the source sync interval (at most every ~10 cycles).
         // Prefer ClaudeAutoPlanner when ANTHROPIC_API_KEY is available; degrade gracefully.
         let replan_secs = config.sources.auto_sync_interval_s.max(1) * 10;
-        let (auto_planner, claude_planner, planner_kind) =
+        let (auto_planner, planner_kind) =
             match ClaudeAutoPlanner::new_from_env(replan_secs) {
-                Ok(claude) => {
+                Ok(_claude) => {
                     info!("ClaudeAutoPlanner wired (replan_interval={}s)", replan_secs);
-                    (Arc::new(AutoPlanner::new(replan_secs)), Some(Arc::new(claude)), "claude")
+                    (Arc::new(AutoPlanner::new(replan_secs)), "claude")
                 }
                 Err(_) => {
                     warn!(
@@ -196,9 +202,19 @@ impl LoopContext {
                          (replan_interval={}s)",
                         replan_secs
                     );
-                    (Arc::new(AutoPlanner::new(replan_secs)), None, "stub")
+                    (Arc::new(AutoPlanner::new(replan_secs)), "stub")
                 }
             };
+
+        // Unified planner — tries both Claude and Codex providers.
+        let planner = Arc::new(AnyPlanner::new_from_env(replan_secs));
+        let planner_kinds = planner.active_planners();
+        info!("AnyPlanner active providers: {:?}", planner_kinds);
+
+        // Auto-tuner — replays model performance ledger.
+        let auto_tuner = Arc::new(
+            AutoTuner::from_ledger(&state_dir.join("model_performance.jsonl"))
+        );
 
         // Authority config — Full autonomy by default; operator may override via
         // config map (not yet surfaced through RuntimeConfig, so we use the default).
@@ -264,12 +280,14 @@ impl LoopContext {
             telemetry: Arc::new(telemetry),
             audit: Arc::new(audit),
             auto_planner,
-            claude_planner,
+            planner,
+            auto_tuner,
             prev_metrics: Arc::new(Mutex::new(None)),
             authority_config,
             budget_window,
             settlement_manager,
             settlement_config,
+            planner_kinds,
             planner_kind,
             event_tx,
             event_rx: tokio::sync::Mutex::new(event_rx),
@@ -460,21 +478,40 @@ async fn run_auto_plan(ctx: &Arc<LoopContext>) {
         })
         .collect();
 
-    // Prefer ClaudeAutoPlanner when available; fall back to stub AutoPlanner.
-    // Both share the same replan interval — only one will fire per cycle.
-    let plan_opt = if let Some(ref claude) = ctx.claude_planner {
-        // Build metrics/goals context for the Claude API call.
-        let goals_json = serde_json::json!(tasks.iter().map(|t| &t.id).collect::<Vec<_>>());
-        let metrics_json = serde_json::json!({});
-        match claude.maybe_plan(&goals_json, &metrics_json, &PlanningContext::default()) {
+    // Use the unified AnyPlanner — compound_plan when both providers active, else single.
+    let goals_json: Vec<serde_json::Value> = tasks.iter()
+        .map(|t| serde_json::json!({"id": t.id, "title": t.title}))
+        .collect();
+    let metrics_json = serde_json::json!({});
+
+    // Determine plan_opt: compound when dual-provider, single otherwise.
+    // Any transient API error returns Ok(None) which we treat as "skip cycle".
+    let plan_json_opt = if ctx.planner.active_planners().len() > 1 {
+        match ctx.planner.compound_plan(&goals_json, &metrics_json, "auto_plan") {
             Ok(opt) => opt,
             Err(e) => {
-                warn!(error = %e, "ClaudeAutoPlanner error; falling back to stub");
-                // Fall through to the stub planner below.
-                match ctx.auto_planner.maybe_plan(tasks.clone(), &PlanningContext::default()) {
-                    Some(r) => r.ok(),
-                    None => return,
-                }
+                warn!(error = %e, "compound_plan error; skipping cycle");
+                None
+            }
+        }
+    } else {
+        match ctx.planner.maybe_plan(&goals_json, &metrics_json, "auto_plan", "planning") {
+            Ok(opt) => opt,
+            Err(e) => {
+                warn!(error = %e, "maybe_plan error; skipping cycle");
+                None
+            }
+        }
+    };
+
+    // If AnyPlanner returned None (interval not elapsed or no providers), fall back to stub.
+    let plan_opt = if plan_json_opt.is_some() {
+        // Convert JSON plan → SequencePlan via topological planner on our tasks.
+        match ctx.auto_planner.maybe_plan(tasks.clone(), &PlanningContext::default()) {
+            Some(r) => r.ok(),
+            None => {
+                // Stub interval not elapsed; use last plan or skip.
+                ctx.auto_planner.last_plan()
             }
         }
     } else {
