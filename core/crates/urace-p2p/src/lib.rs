@@ -55,7 +55,7 @@ pub use consensus::{
     VoteCollector,
 };
 pub use federation::{validate_authority_proof, FederationError, FederationStore, NetworkAnnounce};
-pub use kademlia::{KBucket, KademliaTable, NodeInfo};
+pub use kademlia::{KBucket, KademliaTable, NodeInfo, PeerCollateral, MIN_COLLATERAL_UCR};
 pub use transport::{
     new_txid, InboundMessage, KademliaMessage, NodeContact, TransportError, UdpTransport,
     MAX_UDP_PAYLOAD, RPC_TIMEOUT_SECS,

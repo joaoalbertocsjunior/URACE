@@ -323,6 +323,197 @@ fn now_iso() -> String {
         .unwrap_or_else(|_| "0".to_string())
 }
 
+// ── Phase 2: Two-level Karma (Autonolas global + pairwise, Bittensor time-decay) ──────
+
+/// Karma half-life in epochs (days). After 365 epochs, residual karma halves.
+pub const KARMA_HALF_LIFE_EPOCHS: u64 = 365;
+
+/// Peers with global karma below this are marked inactive.
+pub const KARMA_MIN_FOR_ACTIVE: i64 = -50;
+
+/// Peers at or below this global karma are ejected from the network.
+pub const KARMA_EJECTION_THRESHOLD: i64 = -100;
+
+/// Per-peer karma state: current score + epoch of last update (for decay).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KarmaState {
+    pub score: i64,
+    pub last_update_epoch: u64,
+}
+
+impl KarmaState {
+    fn new() -> Self {
+        KarmaState { score: 0, last_update_epoch: 0 }
+    }
+
+    /// Score decayed to `current_epoch` via exponential half-life.
+    pub fn decayed_score(&self, current_epoch: u64) -> i64 {
+        if self.score == 0 {
+            return 0;
+        }
+        let elapsed = current_epoch.saturating_sub(self.last_update_epoch);
+        if elapsed == 0 {
+            return self.score;
+        }
+        let factor = 0.5_f64.powf(elapsed as f64 / KARMA_HALF_LIFE_EPOCHS as f64);
+        (self.score as f64 * factor).round() as i64
+    }
+}
+
+/// Two-level karma ledger: global per-peer and pairwise per-(requester, mech).
+///
+/// Both levels use Bittensor-style exponential half-life decay so that old
+/// negative karma does not permanently exclude peers from the network.
+pub struct KarmaLedger {
+    global: std::collections::HashMap<String, KarmaState>,
+    pairwise: std::collections::HashMap<(String, String), KarmaState>,
+    journal: Journal,
+}
+
+impl KarmaLedger {
+    /// Open (or create) a karma ledger journal at `path`.
+    /// Existing entries are replayed to reconstruct in-memory state.
+    pub fn open(path: impl AsRef<Path>, hmac_key: [u8; 32]) -> Result<Self, ReputationError> {
+        let journal = Journal::open(path, hmac_key)?;
+        let mut ledger = KarmaLedger {
+            global: std::collections::HashMap::new(),
+            pairwise: std::collections::HashMap::new(),
+            journal,
+        };
+        ledger.replay()?;
+        Ok(ledger)
+    }
+
+    fn replay(&mut self) -> Result<(), ReputationError> {
+        let entries = self.journal.verify_integrity().unwrap_or_default();
+
+        // Collect per-key update sequences for decay-aware replay.
+        let mut global_seq: std::collections::HashMap<String, Vec<(u64, i64)>> =
+            std::collections::HashMap::new();
+        let mut pairwise_seq: std::collections::HashMap<(String, String), Vec<(u64, i64)>> =
+            std::collections::HashMap::new();
+
+        for e in &entries {
+            if e.kind != "KarmaUpdate" {
+                continue;
+            }
+            let peer = match e.payload.get("peer").and_then(|v| v.as_str()) {
+                Some(p) => p.to_owned(),
+                None => continue,
+            };
+            let delta = match e.payload.get("delta").and_then(|v| v.as_i64()) {
+                Some(d) => d,
+                None => continue,
+            };
+            let epoch = e.payload.get("epoch").and_then(|v| v.as_u64()).unwrap_or(0);
+            let pairwise_peer = e
+                .payload
+                .get("pairwise_peer")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_owned());
+
+            if let Some(mech) = pairwise_peer {
+                pairwise_seq.entry((peer, mech)).or_default().push((epoch, delta));
+            } else {
+                global_seq.entry(peer).or_default().push((epoch, delta));
+            }
+        }
+
+        for (peer, mut updates) in global_seq {
+            updates.sort_by_key(|(e, _)| *e);
+            let mut state = KarmaState::new();
+            for (epoch, delta) in updates {
+                let decayed = state.decayed_score(epoch);
+                state.score = decayed.saturating_add(delta);
+                state.last_update_epoch = epoch;
+            }
+            self.global.insert(peer, state);
+        }
+
+        for (key, mut updates) in pairwise_seq {
+            updates.sort_by_key(|(e, _)| *e);
+            let mut state = KarmaState::new();
+            for (epoch, delta) in updates {
+                let decayed = state.decayed_score(epoch);
+                state.score = decayed.saturating_add(delta);
+                state.last_update_epoch = epoch;
+            }
+            self.pairwise.insert(key, state);
+        }
+
+        Ok(())
+    }
+
+    /// Apply `delta` to the global karma of `peer_id` at `epoch`.
+    pub fn update_global(
+        &mut self,
+        peer_id: &str,
+        delta: i64,
+        epoch: u64,
+    ) -> Result<(), ReputationError> {
+        let state = self.global.entry(peer_id.to_owned()).or_insert_with(KarmaState::new);
+        let decayed = state.decayed_score(epoch);
+        state.score = decayed.saturating_add(delta);
+        state.last_update_epoch = epoch;
+        self.journal.append(
+            "KarmaUpdate",
+            serde_json::json!({ "peer": peer_id, "delta": delta, "epoch": epoch }),
+        )?;
+        Ok(())
+    }
+
+    /// Apply `delta` to the pairwise karma of `(requester, mech)` at `epoch`.
+    pub fn update_pairwise(
+        &mut self,
+        requester: &str,
+        mech: &str,
+        delta: i64,
+        epoch: u64,
+    ) -> Result<(), ReputationError> {
+        let key = (requester.to_owned(), mech.to_owned());
+        let state = self.pairwise.entry(key).or_insert_with(KarmaState::new);
+        let decayed = state.decayed_score(epoch);
+        state.score = decayed.saturating_add(delta);
+        state.last_update_epoch = epoch;
+        self.journal.append(
+            "KarmaUpdate",
+            serde_json::json!({
+                "peer": requester,
+                "delta": delta,
+                "epoch": epoch,
+                "pairwise_peer": mech,
+            }),
+        )?;
+        Ok(())
+    }
+
+    /// Global karma for `peer_id` decayed to `current_epoch`. Returns 0 for unknown peers.
+    pub fn effective_global(&self, peer_id: &str, current_epoch: u64) -> i64 {
+        self.global
+            .get(peer_id)
+            .map(|s| s.decayed_score(current_epoch))
+            .unwrap_or(0)
+    }
+
+    /// Pairwise karma for `(requester, mech)` decayed to `current_epoch`. Returns 0 if unknown.
+    pub fn effective_pairwise(&self, requester: &str, mech: &str, current_epoch: u64) -> i64 {
+        self.pairwise
+            .get(&(requester.to_owned(), mech.to_owned()))
+            .map(|s| s.decayed_score(current_epoch))
+            .unwrap_or(0)
+    }
+
+    /// True if the peer's decayed global karma is ≥ `KARMA_MIN_FOR_ACTIVE`.
+    pub fn is_active(&self, peer_id: &str, current_epoch: u64) -> bool {
+        self.effective_global(peer_id, current_epoch) >= KARMA_MIN_FOR_ACTIVE
+    }
+
+    /// True if the peer's decayed global karma is ≤ `KARMA_EJECTION_THRESHOLD`.
+    pub fn should_eject(&self, peer_id: &str, current_epoch: u64) -> bool {
+        self.effective_global(peer_id, current_epoch) <= KARMA_EJECTION_THRESHOLD
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -589,5 +780,80 @@ mod tests {
         let suspects = detect_reputation_laundering(&transfers, LAUNDERING_CYCLE_WINDOW_SECS);
         // Only Y→X is in the window; X→Y is not, so no cycle detected.
         assert!(suspects.is_empty(), "stale first leg must not form a cycle");
+    }
+
+    // ── Phase 2: KarmaLedger tests ────────────────────────────────────────────
+
+    fn karma_journal(dir: &tempfile::TempDir) -> KarmaLedger {
+        KarmaLedger::open(dir.path().join("karma.jsonl"), KEY).unwrap()
+    }
+
+    #[test]
+    fn karma_starts_at_zero() {
+        let dir = tempdir().unwrap();
+        let ledger = karma_journal(&dir);
+        assert_eq!(ledger.effective_global("unknown", 100), 0);
+    }
+
+    #[test]
+    fn global_update_accumulates() {
+        let dir = tempdir().unwrap();
+        let mut ledger = karma_journal(&dir);
+        ledger.update_global("peer-k", 10, 0).unwrap();
+        ledger.update_global("peer-k", 5, 0).unwrap();
+        assert_eq!(ledger.effective_global("peer-k", 0), 15);
+    }
+
+    #[test]
+    fn pairwise_update_isolated_from_global() {
+        let dir = tempdir().unwrap();
+        let mut ledger = karma_journal(&dir);
+        ledger.update_pairwise("requester-1", "mech-1", 20, 0).unwrap();
+        // global unaffected
+        assert_eq!(ledger.effective_global("requester-1", 0), 0);
+        // pairwise present
+        assert_eq!(ledger.effective_pairwise("requester-1", "mech-1", 0), 20);
+    }
+
+    #[test]
+    fn karma_ejection_threshold() {
+        let dir = tempdir().unwrap();
+        let mut ledger = karma_journal(&dir);
+        ledger.update_global("bad-peer", KARMA_EJECTION_THRESHOLD, 0).unwrap();
+        assert!(ledger.should_eject("bad-peer", 0));
+        assert!(!ledger.is_active("bad-peer", 0));
+    }
+
+    #[test]
+    fn karma_is_active_above_threshold() {
+        let dir = tempdir().unwrap();
+        let mut ledger = karma_journal(&dir);
+        ledger.update_global("ok-peer", 10, 0).unwrap();
+        assert!(ledger.is_active("ok-peer", 0));
+        assert!(!ledger.should_eject("ok-peer", 0));
+    }
+
+    #[test]
+    fn karma_decays_over_half_life() {
+        let dir = tempdir().unwrap();
+        let mut ledger = karma_journal(&dir);
+        ledger.update_global("decaying-peer", 100, 0).unwrap();
+        // After exactly one half-life, score should round to 50.
+        let decayed = ledger.effective_global("decaying-peer", KARMA_HALF_LIFE_EPOCHS);
+        assert_eq!(decayed, 50, "score should halve after one half-life, got {decayed}");
+    }
+
+    #[test]
+    fn karma_persists_across_restart() {
+        let dir = tempdir().unwrap();
+        {
+            let mut ledger = karma_journal(&dir);
+            ledger.update_global("persistent-peer", 42, 10).unwrap();
+            ledger.update_pairwise("r1", "m1", 7, 10).unwrap();
+        }
+        // Reopen and replay.
+        let ledger2 = karma_journal(&dir);
+        assert_eq!(ledger2.effective_global("persistent-peer", 10), 42);
+        assert_eq!(ledger2.effective_pairwise("r1", "m1", 10), 7);
     }
 }

@@ -38,8 +38,10 @@ pub use ledger_economics::{
 };
 pub use ledger_reputation::{
     bootstrap_reputation, detect_reputation_laundering, discount, usage_reputation_delta,
-    PeerGenesisRecord, ReputationEntry, ReputationError, ReputationStore, ReputationTransfer,
-    DEFAULT_DECAY_RATE, GENESIS_REPUTATION_SCORE, LAUNDERING_CYCLE_WINDOW_SECS,
+    KarmaLedger, KarmaState, PeerGenesisRecord, ReputationEntry, ReputationError, ReputationStore,
+    ReputationTransfer, DEFAULT_DECAY_RATE, GENESIS_REPUTATION_SCORE,
+    KARMA_EJECTION_THRESHOLD, KARMA_HALF_LIFE_EPOCHS, KARMA_MIN_FOR_ACTIVE,
+    LAUNDERING_CYCLE_WINDOW_SECS,
 };
 pub use mint_rate::{
     MintRateWindow, HONEST_PEER_FRACTION, RATE_MULTIPLIER, WINDOW_SECS,

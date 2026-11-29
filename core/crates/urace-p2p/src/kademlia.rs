@@ -20,6 +20,10 @@ pub const NODE_ID_BITS: usize = 256;
 /// M22: Subnet diversity — max peers per /24 IPv4 subnet per bucket = floor(K / D).
 pub const SUBNET_DIVERSITY_D: usize = 4;
 
+/// Phase 2: Minimum collateral (UCR base units) a node must have locked to be
+/// admitted to the routing table when collateral enforcement is active.
+pub const MIN_COLLATERAL_UCR: u128 = 1_000;
+
 /// Target number of active peers for a healthy network.
 pub const TARGET_PEER_COUNT: usize = 500;
 
@@ -90,6 +94,11 @@ pub struct NodeInfo {
     pub node_id: [u8; 32],
     pub endpoint: String,
     pub last_seen_secs: f64,
+    /// UCR base units locked as sybil-resistance collateral.
+    /// Zero means no collateral (nodes without collateral may be excluded
+    /// by routing tables that enforce `MIN_COLLATERAL_UCR`).
+    #[serde(default)]
+    pub collateral_locked_ucr: u128,
 }
 
 fn serialize_node_id<S>(node_id: &[u8; 32], s: S) -> Result<S::Ok, S::Error>
@@ -124,7 +133,20 @@ impl NodeInfo {
             node_id,
             endpoint: endpoint.into(),
             last_seen_secs,
+            collateral_locked_ucr: 0,
         }
+    }
+
+    /// Create a node with explicit collateral amount for routing tables that
+    /// enforce `MIN_COLLATERAL_UCR`.
+    pub fn with_collateral(
+        peer_id: impl Into<String>,
+        endpoint: impl Into<String>,
+        collateral_locked_ucr: u128,
+    ) -> Self {
+        let mut n = Self::new(peer_id, endpoint);
+        n.collateral_locked_ucr = collateral_locked_ucr;
+        n
     }
 
     pub fn touch(&mut self) {
@@ -246,20 +268,32 @@ impl KBucket {
 pub struct KademliaTable {
     own_id: [u8; 32],
     buckets: Vec<KBucket>,
+    /// Minimum collateral required to join this routing table.
+    /// 0 = no enforcement (default, maintains backward compatibility).
+    min_collateral_ucr: u128,
 }
 
 impl KademliaTable {
     pub fn new(own_peer_id: &str) -> Self {
+        Self::with_min_collateral(own_peer_id, 0)
+    }
+
+    /// Create a routing table that enforces a minimum collateral per node.
+    pub fn with_min_collateral(own_peer_id: &str, min_collateral_ucr: u128) -> Self {
         let own_id = peer_id_to_node_id(own_peer_id);
         let buckets = (0..NODE_ID_BITS)
             .map(|_| KBucket::new(K_BUCKET_SIZE))
             .collect();
-        KademliaTable { own_id, buckets }
+        KademliaTable { own_id, buckets, min_collateral_ucr }
     }
 
     pub fn add(&mut self, node: NodeInfo) {
         if node.node_id == self.own_id {
             return; // never add self
+        }
+        // Reject under-collateralized nodes when enforcement is active.
+        if node.collateral_locked_ucr < self.min_collateral_ucr {
+            return;
         }
         let idx = bucket_index(&self.own_id, &node.node_id);
         self.buckets[idx].add(node);
@@ -337,6 +371,30 @@ impl KademliaTable {
         }
         let unique_subnets = merged.values().filter(|&&c| c > 0).count();
         unique_subnets as f64 / total as f64
+    }
+}
+
+/// Phase 2: Per-peer collateral record — sybil-resistance lock backed by the ledger.
+///
+/// A node must lock `MIN_COLLATERAL_UCR` before being admitted to routing tables
+/// that enforce `with_min_collateral`. Slashing deducts from this amount.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PeerCollateral {
+    pub peer_id: String,
+    /// Total UCR base units currently locked.
+    pub locked_ucr: u128,
+    /// Epoch at which the lock was created.
+    pub locked_at_epoch: u64,
+}
+
+impl PeerCollateral {
+    pub fn new(peer_id: impl Into<String>, locked_ucr: u128, locked_at_epoch: u64) -> Self {
+        PeerCollateral { peer_id: peer_id.into(), locked_ucr, locked_at_epoch }
+    }
+
+    /// Amount available for release (full balance; slashing reduces `locked_ucr` before calling).
+    pub fn releasable_amount(&self) -> u128 {
+        self.locked_ucr
     }
 }
 
@@ -439,5 +497,38 @@ mod tests {
         // Re-inserting same peer is a refresh — should not be blocked.
         bucket.add(NodeInfo::new("peer-refresh", "1.2.3.4:9000"));
         assert_eq!(bucket.len(), 1, "refresh must keep bucket len at 1");
+    }
+
+    // ── Phase 2: Collateral enforcement tests ────────────────────────────────
+
+    #[test]
+    fn collateral_enforcement_rejects_uncollateralized() {
+        let mut table = KademliaTable::with_min_collateral("self", MIN_COLLATERAL_UCR);
+        // No collateral → rejected.
+        table.add(NodeInfo::new("peer-no-coll", "1.2.3.4:9000"));
+        assert_eq!(table.total_nodes(), 0, "node with 0 collateral must be rejected");
+    }
+
+    #[test]
+    fn collateral_enforcement_admits_collateralized() {
+        let mut table = KademliaTable::with_min_collateral("self", MIN_COLLATERAL_UCR);
+        let node = NodeInfo::with_collateral("peer-coll", "1.2.3.4:9000", MIN_COLLATERAL_UCR);
+        table.add(node);
+        assert_eq!(table.total_nodes(), 1, "node meeting min collateral must be admitted");
+    }
+
+    #[test]
+    fn no_enforcement_admits_uncollateralized() {
+        // Default table (min=0) admits nodes without collateral.
+        let mut table = KademliaTable::new("self");
+        table.add(NodeInfo::new("peer-plain", "1.2.3.4:9000"));
+        assert_eq!(table.total_nodes(), 1);
+    }
+
+    #[test]
+    fn peer_collateral_releasable_amount() {
+        let coll = PeerCollateral::new("peer-x", 5_000, 42);
+        assert_eq!(coll.releasable_amount(), 5_000);
+        assert_eq!(coll.locked_at_epoch, 42);
     }
 }
