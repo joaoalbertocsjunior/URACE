@@ -67,6 +67,31 @@ pub fn log_emission_amount(
     (score_delta as f64 * rate).round() as i64
 }
 
+// ── Subset borrow cost model ──────────────────────────────────────────────────
+
+/// Base rate per token for a subset borrow (in UCR base units).
+///
+/// The actual cost is `token_count × SUBSET_BASE_RATE_UCR_PER_TOKEN × tier_multiplier`.
+/// Tier multipliers are defined in `urace-artifacts::subset` (Public=1×, Internal=2×,
+/// Confidential=5×, Restricted=10×).
+pub const SUBSET_BASE_RATE_UCR_PER_TOKEN: f64 = 0.001;
+
+/// Compute the UCR borrow cost (in base units) for a subset.
+///
+/// # Arguments
+/// - `token_count`: Number of tokens in the subset.
+/// - `tier_multiplier`: From `SensitivityTier::multiplier()` (1.0–10.0).
+///
+/// Returns the cost in UCR base units, rounded to nearest integer.
+/// Returns 0 for zero tokens or zero multiplier.
+pub fn subset_borrow_cost(token_count: u64, tier_multiplier: f64) -> u64 {
+    if token_count == 0 || tier_multiplier <= 0.0 {
+        return 0;
+    }
+    let cost = token_count as f64 * SUBSET_BASE_RATE_UCR_PER_TOKEN * tier_multiplier;
+    cost.round() as u64
+}
+
 /// Errors returned by unit helper functions.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum UnitsError {
@@ -367,6 +392,33 @@ mod tests {
                 amount: 1
             })
         );
+    }
+
+    // ── Subset borrow cost ────────────────────────────────────────────────────
+
+    #[test]
+    fn subset_borrow_cost_zero_tokens_is_zero() {
+        assert_eq!(subset_borrow_cost(0, 1.0), 0);
+    }
+
+    #[test]
+    fn subset_borrow_cost_public_tier() {
+        // 1000 tokens × 0.001 × 1.0 = 1.0 → 1 base unit
+        assert_eq!(subset_borrow_cost(1000, 1.0), 1);
+    }
+
+    #[test]
+    fn subset_borrow_cost_restricted_tier() {
+        // 1000 tokens × 0.001 × 10.0 = 10 → 10 base units
+        assert_eq!(subset_borrow_cost(1000, 10.0), 10);
+    }
+
+    #[test]
+    fn subset_borrow_cost_scales_with_tier() {
+        // Use 10_000 tokens to ensure integer rounding is exact (10_000 × 0.001 = 10).
+        let public = subset_borrow_cost(10_000, 1.0);
+        let restricted = subset_borrow_cost(10_000, 10.0);
+        assert_eq!(restricted, 10 * public);
     }
 
     // ── Logarithmic emission curve ────────────────────────────────────────────

@@ -1,4 +1,5 @@
 pub mod artifact_store;
+pub mod subset;
 pub mod chunk_store;
 pub mod content_store;
 pub mod derived_artifacts;
@@ -16,6 +17,11 @@ pub use derived_artifacts::{
 pub use mime::{
     calibrate_mime_priority, get_priority_rank, should_replicate, validate_asset,
     validate_asset_strict, MimeError, MimePriorities,
+};
+pub use subset::{
+    subset_fingerprint, SensitivityTier, SubsetContent, SubsetQuery, SubsetRef,
+    TIER_MULTIPLIER_CONFIDENTIAL, TIER_MULTIPLIER_INTERNAL, TIER_MULTIPLIER_PUBLIC,
+    TIER_MULTIPLIER_RESTRICTED,
 };
 pub use provenance::{
     ProvenanceCompositionRow, ProvenanceEdge, ProvenanceError, ProvenanceGraph, ProvenanceNode,

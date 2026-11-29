@@ -1,4 +1,5 @@
 pub mod atomic_write;
+pub mod subset_grant;
 pub mod burn_schedule;
 pub mod compaction;
 pub mod credit_ledger;
@@ -74,3 +75,4 @@ pub use stake_slash::{
     SLASH_RATE_FRAUD, SLASH_RATE_INVALID_WORK, SLASH_RATE_PROTOCOL_VIOLATION,
 };
 pub use wash_trade::{detect_wash_trades, TransferRecord, WashTradePair, WASH_TRADE_WINDOW_SECS};
+pub use subset_grant::{SubsetGrant, SubsetGrantError, SubsetGrantLedger};
