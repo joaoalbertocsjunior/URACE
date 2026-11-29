@@ -26,6 +26,47 @@ pub const PEER_CAP: i64 = 50 * UNIT as i64;
 /// at a quality gate pass. This is the single valid earn path.
 pub const MINT_MIN_SCORE_DELTA: f64 = 0.0;
 
+/// Network-wide UCR maximum supply (1 million UCR, in base units).
+///
+/// Used as the default for `log_emission_rate` / `log_emission_amount`.
+/// Governance can override this by passing a different `max_supply_ucr`.
+pub const DEFAULT_MAX_SUPPLY_UCR: u128 = 1_000_000 * UNIT as u128;
+
+// ── Logarithmic emission curve (Bittensor decay adaptation) ──────────────────
+
+/// Compute the logarithmic emission rate for the current `total_issued_ucr`.
+///
+/// Returns a multiplier in [0.0, 1.0] that scales the per-epoch mint amount.
+/// As issuance approaches `max_supply_ucr`, the rate approaches 0.
+///
+/// Formula: `max(0, 1 − log2(1 + total_issued / max_supply))`
+/// - issued = 0          → rate ≈ 1.0 (full emission)
+/// - issued = max_supply → rate = 0.0 (no emission)
+/// - issued = max/2      → rate ≈ 0.415 (41.5% emission)
+pub fn log_emission_rate(total_issued_ucr: u128, max_supply_ucr: u128) -> f64 {
+    if max_supply_ucr == 0 || total_issued_ucr >= max_supply_ucr {
+        return 0.0;
+    }
+    let progress = total_issued_ucr as f64 / max_supply_ucr as f64;
+    (1.0 - (1.0 + progress).log2()).max(0.0)
+}
+
+/// Apply the logarithmic emission rate to a raw `score_delta`.
+///
+/// Returns the emission-adjusted UCR amount (base units, non-negative).
+/// Returns 0 when `score_delta ≤ 0` to preserve the mint-only-on-positive-delta invariant.
+pub fn log_emission_amount(
+    score_delta: i64,
+    total_issued_ucr: u128,
+    max_supply_ucr: u128,
+) -> i64 {
+    if score_delta <= 0 {
+        return 0;
+    }
+    let rate = log_emission_rate(total_issued_ucr, max_supply_ucr);
+    (score_delta as f64 * rate).round() as i64
+}
+
 /// Errors returned by unit helper functions.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum UnitsError {
@@ -326,5 +367,52 @@ mod tests {
                 amount: 1
             })
         );
+    }
+
+    // ── Logarithmic emission curve ────────────────────────────────────────────
+
+    #[test]
+    fn emission_rate_at_zero_issuance_is_one() {
+        let rate = log_emission_rate(0, DEFAULT_MAX_SUPPLY_UCR);
+        assert!((rate - 1.0).abs() < 1e-10, "rate at zero issuance = {rate}");
+    }
+
+    #[test]
+    fn emission_rate_at_max_supply_is_zero() {
+        let rate = log_emission_rate(DEFAULT_MAX_SUPPLY_UCR, DEFAULT_MAX_SUPPLY_UCR);
+        assert_eq!(rate, 0.0, "rate at max supply must be 0.0");
+    }
+
+    #[test]
+    fn emission_rate_at_half_supply_is_between_zero_and_one() {
+        let rate = log_emission_rate(DEFAULT_MAX_SUPPLY_UCR / 2, DEFAULT_MAX_SUPPLY_UCR);
+        assert!(rate > 0.0 && rate < 1.0, "rate at half supply must be in (0,1), got {rate}");
+        // log2(1.5) ≈ 0.585 → rate ≈ 0.415
+        assert!((rate - 0.415).abs() < 0.01, "expected ~0.415, got {rate}");
+    }
+
+    #[test]
+    fn emission_rate_zero_max_supply_returns_zero() {
+        assert_eq!(log_emission_rate(0, 0), 0.0);
+    }
+
+    #[test]
+    fn emission_amount_negative_delta_returns_zero() {
+        let amt = log_emission_amount(-10, 0, DEFAULT_MAX_SUPPLY_UCR);
+        assert_eq!(amt, 0, "negative score_delta must return 0");
+    }
+
+    #[test]
+    fn emission_amount_scales_by_rate() {
+        // At zero issuance, rate = 1.0 → amount = score_delta.
+        let amt = log_emission_amount(100, 0, DEFAULT_MAX_SUPPLY_UCR);
+        assert_eq!(amt, 100, "at zero issuance, emission amount = score_delta");
+    }
+
+    #[test]
+    fn emission_amount_decreases_with_issuance() {
+        let amt_early = log_emission_amount(100, 0, DEFAULT_MAX_SUPPLY_UCR);
+        let amt_late = log_emission_amount(100, DEFAULT_MAX_SUPPLY_UCR / 2, DEFAULT_MAX_SUPPLY_UCR);
+        assert!(amt_late < amt_early, "emission must decrease as supply grows");
     }
 }

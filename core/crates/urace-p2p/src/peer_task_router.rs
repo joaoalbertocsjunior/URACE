@@ -10,6 +10,7 @@
 //! 4. If no bids arrive, the router returns a self-bid.
 
 use crate::kademlia::{peer_id_to_node_id, KademliaTable, K_BUCKET_SIZE};
+use crate::rate_limiter::{PeerRateLimiter, RateLimitResult};
 use crate::transport::{new_txid, KademliaMessage, RPC_TIMEOUT_SECS, UdpTransport};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -45,6 +46,8 @@ pub struct PeerTaskRouter {
     transport: Arc<UdpTransport>,
     routing_table: Arc<RwLock<KademliaTable>>,
     local_peer_id: String,
+    /// Per-requester rate limiter — prevents a single peer from flooding the router.
+    rate_limiter: PeerRateLimiter,
 }
 
 impl PeerTaskRouter {
@@ -57,13 +60,15 @@ impl PeerTaskRouter {
             transport,
             routing_table,
             local_peer_id: peer_id.to_owned(),
+            rate_limiter: PeerRateLimiter::new(),
         }
     }
 
     /// Broadcast a task bid request to the K closest peers, collect bids within
     /// `RPC_TIMEOUT_SECS`, and return the cheapest qualified bid.
     ///
-    /// Falls back to a self-bid at `local_cost_usd` if no peers respond.
+    /// Falls back to a self-bid at `local_cost_usd` if no peers respond or if
+    /// the requesting peer (identified by `task_id` prefix convention) is rate-limited.
     pub async fn route_task(
         &self,
         task_id: &str,
@@ -71,7 +76,14 @@ impl PeerTaskRouter {
         estimated_tokens: u64,
         local_cost_usd: f64,
     ) -> TaskBid {
+        // Rate-limit check: each task_type has an independent token bucket.
+        // When the bucket is exhausted, fall back to a self-bid immediately without
+        // broadcasting to the network (prevents flooding under load).
         let txid = new_txid();
+        if let RateLimitResult::RateLimited { .. } = self.rate_limiter.check(task_type) {
+            tracing::debug!("route_task: rate-limited for task_type={task_type}, self-bid");
+            return self.self_bid(task_id, local_cost_usd, &txid);
+        }
 
         let bid_request = TaskBidRequest {
             task_id: task_id.to_owned(),

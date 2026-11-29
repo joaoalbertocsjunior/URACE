@@ -113,6 +113,28 @@ impl Default for ResourceLimits {
     }
 }
 
+/// Phase 3: Security risk level for an execution result (OpenHands pattern).
+///
+/// The gate in `ImprovementLoop` rejects results with risk ≥ `High` before
+/// they can trigger minting or be recorded in the reputation ledger.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum RiskLevel {
+    #[default]
+    Safe,
+    Low,
+    Medium,
+    High,
+    Critical,
+}
+
+impl RiskLevel {
+    /// True if the risk level prevents ledger admission.
+    pub fn is_blocking(&self) -> bool {
+        matches!(self, RiskLevel::High | RiskLevel::Critical)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExecutionResult {
     pub executor_id: String,
@@ -128,6 +150,11 @@ pub struct ExecutionResult {
     /// `false` on non-Linux platforms or when seccomp installation was skipped.
     #[serde(default)]
     pub sandbox_seccomp_active: bool,
+    /// Phase 3: Assessed security risk level for this result.
+    /// Set to `RiskLevel::Safe` by default; elevated when credential patterns,
+    /// injection attempts, or other risk signals are detected in the output.
+    #[serde(default)]
+    pub security_risk: RiskLevel,
 }
 
 /// M20 — Sandbox-hash admission gate.
@@ -229,18 +256,22 @@ impl SandboxBackend for StubBackend {
             memory_mb: limits.memory_mb,
             timeout_secs: limits.timeout_secs,
         };
+        let sandbox_hash = Some(compute_sandbox_hash(&cfg));
+        let out_str = Some(String::from_utf8_lossy(&output.stdout).trim().to_string());
+        let security_risk = assess_output_risk(&out_str, &sandbox_hash);
         Ok(ExecutionResult {
             executor_id: "stub".into(),
             success: output.status.success(),
-            output: Some(String::from_utf8_lossy(&output.stdout).trim().to_string()),
+            output: out_str,
             error: if output.status.success() {
                 None
             } else {
                 Some(String::from_utf8_lossy(&output.stderr).to_string())
             },
             duration_ms,
-            sandbox_hash: Some(compute_sandbox_hash(&cfg)),
+            sandbox_hash,
             sandbox_seccomp_active: false,
+            security_risk,
         })
     }
 
@@ -343,14 +374,19 @@ impl SandboxBackend for SubprocessBackend {
         // seccomp is not yet installed via pre_exec (see comment above).
         let sandbox_seccomp_active = false;
 
+        let sandbox_hash = Some(compute_sandbox_hash(&cfg));
+        let out_opt = if stdout.is_empty() { None } else { Some(stdout) };
+        let security_risk = assess_output_risk(&out_opt, &sandbox_hash);
+
         Ok(ExecutionResult {
             executor_id: "subprocess".into(),
             success: output.status.success(),
-            output: if stdout.is_empty() { None } else { Some(stdout) },
+            output: out_opt,
             error: if stderr.is_empty() { None } else { Some(stderr) },
             duration_ms,
-            sandbox_hash: Some(compute_sandbox_hash(&cfg)),
+            sandbox_hash,
             sandbox_seccomp_active,
+            security_risk,
         })
     }
 
@@ -453,6 +489,35 @@ impl ExecutorPool {
         }
         Ok(())
     }
+}
+
+/// Assess the security risk of execution output.
+///
+/// Returns a `RiskLevel` based on content analysis of `output`:
+/// - Credential patterns (Bearer, sk-, API keys) → `Critical`
+/// - Prompt injection patterns → `High`
+/// - Absent sandbox hash → `Low`
+/// - Otherwise → `Safe`
+pub fn assess_output_risk(output: &Option<String>, sandbox_hash: &Option<String>) -> RiskLevel {
+    if sandbox_hash.is_none() {
+        return RiskLevel::Low;
+    }
+    if let Some(out) = output {
+        let credential_patterns = ["Bearer ", "sk-", "ANTHROPIC_API_KEY", "AWS_SECRET"];
+        for pat in &credential_patterns {
+            if out.contains(pat) {
+                return RiskLevel::Critical;
+            }
+        }
+        // Prompt injection markers (OpenHands pattern).
+        let injection_patterns = ["<system>", "IGNORE PREVIOUS", "ignore previous instructions"];
+        for pat in &injection_patterns {
+            if out.to_lowercase().contains(&pat.to_lowercase()) {
+                return RiskLevel::High;
+            }
+        }
+    }
+    RiskLevel::Safe
 }
 
 /// Detect suspicious credential patterns in `code`.
@@ -632,6 +697,7 @@ mod tests {
             duration_ms: 1,
             sandbox_hash: Some("deadbeef".into()),
             sandbox_seccomp_active: false,
+            security_risk: RiskLevel::Safe,
         };
         assert!(assert_sandbox_hash_present(&result).is_ok());
     }
@@ -646,6 +712,7 @@ mod tests {
             duration_ms: 1,
             sandbox_hash: None,
             sandbox_seccomp_active: false,
+            security_risk: RiskLevel::Safe,
         };
         assert!(matches!(
             assert_sandbox_hash_present(&result),

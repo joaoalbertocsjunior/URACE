@@ -17,6 +17,7 @@
 //! M71 — Gossip flood throttle (in peer_exchange)
 
 pub mod cartel_guard;
+pub mod rate_limiter;
 pub mod domain_concentration;
 pub mod gossip_registry;
 pub mod net_rate_limit;
@@ -90,4 +91,9 @@ pub use traffic_isolation::{ConnectionFingerprint, FingerprintStore};
 // M67 — Network-level rate limiting
 pub use net_rate_limit::{
     MessageClass, NetRateLimiter, NetRateResult, NET_RATE_MESSAGES_PER_SEC, NET_RATE_WINDOW_SECS,
+};
+
+// Phase 3-C — Per-peer task rate limiter
+pub use rate_limiter::{
+    PeerRateLimiter, RateLimitResult, TokenBucket, DEFAULT_BUCKET_CAPACITY, DEFAULT_REFILL_RATE,
 };

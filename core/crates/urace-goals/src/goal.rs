@@ -117,6 +117,10 @@ impl GoalStore {
     ///
     /// Identical to `complete` but also records the executor that produced the work.
     /// When `should_mint` is true, a `"mint_signal"` entry is written to the journal.
+    ///
+    /// The emitted amount is scaled by the logarithmic emission rate based on how
+    /// much UCR has already been issued (Bittensor decay adaptation). At zero issuance
+    /// the full `score_delta` is emitted; near max supply, the amount approaches 0.
     pub fn complete_with_executor(
         &self,
         goal_id: &str,
@@ -145,6 +149,19 @@ impl GoalStore {
         // INVARIANT: mint only on qualified acceptance (score_delta > 0).
         let should_mint = score_delta > 0;
 
+        // Compute emission-adjusted amount using log decay curve.
+        // total_issued is the sum of all prior mint_signal amounts in this journal.
+        let emission_amount = if should_mint {
+            let total_issued = self.total_mint_ucr();
+            urace_economics::log_emission_amount(
+                score_delta,
+                total_issued,
+                urace_economics::DEFAULT_MAX_SUPPLY_UCR,
+            )
+        } else {
+            0
+        };
+
         self.journal.append(
             "GOAL_COMPLETED",
             json!({
@@ -153,6 +170,7 @@ impl GoalStore {
                 "completed_at": completed_at,
                 "mint_triggered": should_mint,
                 "executor_id": executor_id,
+                "emission_amount": emission_amount,
             }),
         )?;
 
@@ -162,7 +180,7 @@ impl GoalStore {
                 "mint_signal",
                 json!({
                     "goal_id": goal_id,
-                    "amount": score_delta,
+                    "amount": emission_amount,
                     "executor_id": executor_id,
                     "should_settle": true,
                     "settlement_confirmed": false,
@@ -172,11 +190,25 @@ impl GoalStore {
 
         Ok(MintSignal {
             should_mint,
-            amount: if should_mint { score_delta } else { 0 },
+            amount: if should_mint { emission_amount } else { 0 },
             goal_id: goal_id.to_owned(),
             executor_id: executor_id.to_owned(),
             settlement_confirmed: false,
         })
+    }
+
+    /// Sum all previously-emitted UCR amounts from mint_signal journal entries.
+    fn total_mint_ucr(&self) -> u128 {
+        self.journal
+            .verify_integrity()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|e| e.kind == "mint_signal")
+            .filter_map(|e| {
+                let v = e.payload.get("amount")?;
+                v.as_i64().map(|a| a.max(0) as u128)
+            })
+            .sum()
     }
 
     /// Return all `mint_signal` journal entries where `settlement_confirmed` is false.
