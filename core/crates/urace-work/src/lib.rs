@@ -16,6 +16,8 @@
 //! - `WorkPolicy::default()` has `max_budget_ucr=0` and `require_authority_check=true`;
 //!   any leniency must be explicitly configured.
 
+pub mod any_planner;
+pub mod codex_planner;
 pub mod commit_reveal;
 pub mod escrow_guard;
 pub mod exchange_endpoint;
@@ -41,6 +43,8 @@ pub use exchange_endpoint::{
 pub use implementation_sequence::PlanningContext;
 pub use urace_work_types::{WorkBid, WorkReceipt, WorkTask};
 pub use matching::{match_score, select_best_bid, DemandCounter};
+pub use any_planner::{AnyPlanner, PlannerError, PlannerKind};
+pub use codex_planner::{CodexError, CodexPlanner};
 pub use planner::{AutoPlanner, ClaudeAutoPlanner, ClaudeError, Planner, TopologicalPlanner};
 pub use price_history::{PriceEntry, PriceHistory, PriceHistoryError};
 pub use purchase_settlement::{PurchaseSettlement, SettlementError, SettlementStore};
