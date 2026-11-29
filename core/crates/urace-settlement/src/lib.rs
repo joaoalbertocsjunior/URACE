@@ -73,6 +73,7 @@ pub struct ArchitectureCertificate {
 pub mod chain_anchor;
 pub mod evm;
 pub mod lightning;
+pub mod managed_lightning;
 pub mod mesh_llm_passthrough;
 pub mod settlement_manager;
 
@@ -80,8 +81,15 @@ pub use chain_anchor::{
     AnchorReceipt, AnchorStatus, AssetEarning, AssetTransfer, ChainAnchorAdapter,
     ChainAnchorConfig, ChainAnchorError, SealRow, StakeEvent, StakeKind,
 };
-pub use evm::{build_signed_erc20_tx, EvmConfig, EvmSettlementAdapter};
+pub use evm::{
+    build_signed_erc20_tx, ContractEntry, ContractRegistry, EvmConfig, EvmSettlementAdapter,
+    POLYGON_CHAIN_ID, POLYGON_ERC20_GAS_LIMIT, POLYGON_GAS_PRICE_GWEI,
+    POLYGON_MAINNET_RPC, POLYGON_USDC_ADDRESS,
+};
 pub use lightning::LightningRail;
+pub use managed_lightning::{
+    LightningProvider, ManagedLightningClient, ManagedLightningReceipt, MANAGED_LIGHTNING_RAIL,
+};
 pub use settlement_manager::{PaymentSettler, SettlementManager, SettlementReceipt};
 
 #[cfg(feature = "lightning")]

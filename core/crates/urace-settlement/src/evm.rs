@@ -397,6 +397,92 @@ fn rlp_length_prefix(len: usize, offset: u8) -> Vec<u8> {
     }
 }
 
+// ── ContractRegistry ─────────────────────────────────────────────────────────
+
+/// Well-known Polygon PoS Mainnet JSON-RPC endpoint (public, no API key).
+pub const POLYGON_MAINNET_RPC: &str = "https://polygon-rpc.com";
+/// Polygon PoS Mainnet chain ID (EIP-155).
+pub const POLYGON_CHAIN_ID: u64 = 137;
+/// USDC contract address on Polygon Mainnet (Circle's native issuance).
+pub const POLYGON_USDC_ADDRESS: &str = "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174";
+
+/// ERC-20 contract gas estimate constants for Polygon.
+pub const POLYGON_ERC20_GAS_LIMIT: u64 = 65_000;
+/// Polygon typical gas price (Gwei) — conservative estimate.
+pub const POLYGON_GAS_PRICE_GWEI: u64 = 30;
+
+/// A named EVM contract on a specific network.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ContractEntry {
+    pub name: String,
+    pub address: String,
+    pub chain_id: u64,
+    pub gas_limit: u64,
+}
+
+/// Registry of EVM contract addresses across networks.
+///
+/// Contracts are registered by name and can be looked up by `(name, chain_id)`.
+/// `for_polygon_mainnet()` pre-populates the USDC contract.
+#[derive(Debug, Default, Clone)]
+pub struct ContractRegistry {
+    entries: Vec<ContractEntry>,
+}
+
+impl ContractRegistry {
+    pub fn new() -> Self {
+        ContractRegistry {
+            entries: Vec::new(),
+        }
+    }
+
+    /// Create a registry pre-populated with Polygon Mainnet contracts.
+    pub fn for_polygon_mainnet() -> Self {
+        let mut reg = ContractRegistry::new();
+        reg.register(ContractEntry {
+            name: "USDC".to_owned(),
+            address: POLYGON_USDC_ADDRESS.to_owned(),
+            chain_id: POLYGON_CHAIN_ID,
+            gas_limit: POLYGON_ERC20_GAS_LIMIT,
+        });
+        reg
+    }
+
+    /// Register a contract.
+    pub fn register(&mut self, entry: ContractEntry) {
+        self.entries.push(entry);
+    }
+
+    /// Look up a contract by `(name, chain_id)`.
+    pub fn get(&self, name: &str, chain_id: u64) -> Option<&ContractEntry> {
+        self.entries
+            .iter()
+            .find(|e| e.name == name && e.chain_id == chain_id)
+    }
+
+    /// Build an `EvmConfig` for the named contract.
+    ///
+    /// Returns `None` if the contract is not registered.
+    pub fn evm_config_for(&self, name: &str, chain_id: u64, rpc_url: Option<String>) -> Option<EvmConfig> {
+        let entry = self.get(name, chain_id)?;
+        Some(EvmConfig {
+            rpc_url,
+            chain_id,
+            contract_address: Some(entry.address.clone()),
+            token_settlement: true,
+        })
+    }
+
+    /// Estimate gas cost in Wei for a transfer using the named contract.
+    ///
+    /// Uses the contract's registered gas limit and `POLYGON_GAS_PRICE_GWEI`.
+    pub fn estimate_gas_wei(&self, name: &str, chain_id: u64) -> Option<u64> {
+        let entry = self.get(name, chain_id)?;
+        // Wei = gas_limit × gas_price_gwei × 10^9
+        Some(entry.gas_limit * POLYGON_GAS_PRICE_GWEI * 1_000_000_000)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -446,5 +532,51 @@ mod tests {
             20,
         );
         assert!(matches!(result, Err(SettlementError::Rpc(_))));
+    }
+
+    // ── ContractRegistry ──────────────────────────────────────────────────────
+
+    #[test]
+    fn polygon_mainnet_has_usdc() {
+        let reg = ContractRegistry::for_polygon_mainnet();
+        let entry = reg.get("USDC", POLYGON_CHAIN_ID);
+        assert!(entry.is_some());
+        assert_eq!(entry.unwrap().address, POLYGON_USDC_ADDRESS);
+    }
+
+    #[test]
+    fn contract_not_found_returns_none() {
+        let reg = ContractRegistry::for_polygon_mainnet();
+        assert!(reg.get("WBTC", POLYGON_CHAIN_ID).is_none());
+        assert!(reg.get("USDC", 1).is_none()); // wrong chain
+    }
+
+    #[test]
+    fn evm_config_for_polygon_usdc() {
+        let reg = ContractRegistry::for_polygon_mainnet();
+        let cfg = reg.evm_config_for("USDC", POLYGON_CHAIN_ID, None).unwrap();
+        assert_eq!(cfg.chain_id, POLYGON_CHAIN_ID);
+        assert_eq!(cfg.contract_address.as_deref(), Some(POLYGON_USDC_ADDRESS));
+        assert!(cfg.token_settlement);
+    }
+
+    #[test]
+    fn estimate_gas_wei_polygon_usdc() {
+        let reg = ContractRegistry::for_polygon_mainnet();
+        let gas_wei = reg.estimate_gas_wei("USDC", POLYGON_CHAIN_ID).unwrap();
+        assert_eq!(gas_wei, POLYGON_ERC20_GAS_LIMIT * POLYGON_GAS_PRICE_GWEI * 1_000_000_000);
+    }
+
+    #[test]
+    fn custom_contract_registered_and_found() {
+        let mut reg = ContractRegistry::new();
+        reg.register(ContractEntry {
+            name: "DAI".to_owned(),
+            address: "0x8f3Cf7ad23Cd3CaDbD9735AFf958023239c6A063".to_owned(),
+            chain_id: POLYGON_CHAIN_ID,
+            gas_limit: 70_000,
+        });
+        let entry = reg.get("DAI", POLYGON_CHAIN_ID).unwrap();
+        assert_eq!(entry.gas_limit, 70_000);
     }
 }
