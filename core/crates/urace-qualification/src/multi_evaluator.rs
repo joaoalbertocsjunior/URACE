@@ -16,6 +16,8 @@ pub enum EvaluatorError {
     AlreadyVoted(String, String),
     #[error("work_id '{0}' not found")]
     NotFound(String),
+    #[error("approve score {0} is out of range [0.0, 1.0] or not finite")]
+    InvalidScore(f64),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -57,6 +59,11 @@ impl MultiEvaluatorRound {
                 evaluator_id.to_string(),
                 self.work_id.clone(),
             ));
+        }
+        if let EvaluatorVote::Approve { score } = &vote {
+            if !score.is_finite() || *score < 0.0 || *score > 1.0 {
+                return Err(EvaluatorError::InvalidScore(*score));
+            }
         }
         self.votes.insert(evaluator_id.to_string(), vote);
         Ok(self.current_result())
@@ -169,6 +176,41 @@ mod tests {
             .submit_vote("e1", EvaluatorVote::Approve { score: 0.8 })
             .expect_err("duplicate vote must be rejected");
         matches!(err, EvaluatorError::AlreadyVoted(_, _));
+    }
+
+    #[test]
+    fn invalid_score_nan_rejected() {
+        let mut round = MultiEvaluatorRound::new("work-v", 2);
+        let err = round
+            .submit_vote("e1", EvaluatorVote::Approve { score: f64::NAN })
+            .expect_err("NaN score must be rejected");
+        assert!(matches!(err, EvaluatorError::InvalidScore(_)));
+    }
+
+    #[test]
+    fn invalid_score_above_one_rejected() {
+        let mut round = MultiEvaluatorRound::new("work-w", 2);
+        let err = round
+            .submit_vote("e1", EvaluatorVote::Approve { score: 1.5 })
+            .expect_err("score > 1.0 must be rejected");
+        assert!(matches!(err, EvaluatorError::InvalidScore(_)));
+    }
+
+    #[test]
+    fn invalid_score_negative_rejected() {
+        let mut round = MultiEvaluatorRound::new("work-x", 2);
+        let err = round
+            .submit_vote("e1", EvaluatorVote::Approve { score: -0.1 })
+            .expect_err("negative score must be rejected");
+        assert!(matches!(err, EvaluatorError::InvalidScore(_)));
+    }
+
+    #[test]
+    fn boundary_scores_accepted() {
+        let mut round = MultiEvaluatorRound::new("work-y", 1);
+        round.submit_vote("e1", EvaluatorVote::Approve { score: 0.0 }).unwrap();
+        let mut round2 = MultiEvaluatorRound::new("work-z", 1);
+        round2.submit_vote("e1", EvaluatorVote::Approve { score: 1.0 }).unwrap();
     }
 
     #[test]

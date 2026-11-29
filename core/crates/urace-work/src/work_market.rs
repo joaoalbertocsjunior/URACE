@@ -27,6 +27,9 @@ pub enum WorkError {
 
     #[error("journal error: {0}")]
     Journal(#[from] urace_ledger::JournalError),
+
+    #[error("invalid task: {reason}")]
+    InvalidTask { reason: &'static str },
 }
 
 // ── M18 — Price attestation ───────────────────────────────────────────────────
@@ -104,6 +107,20 @@ impl WorkMarket {
     /// Checks policy before accepting. `authority_checked` must be `true`
     /// when the §62z gate has already been passed.
     pub fn post_task(&self, task: WorkTask, authority_checked: bool) -> Result<(), WorkError> {
+        // Input validation at system boundary.
+        if task.task_id.is_empty() {
+            return Err(WorkError::InvalidTask { reason: "task_id is empty" });
+        }
+        if task.poster_peer_id.is_empty() {
+            return Err(WorkError::InvalidTask { reason: "poster_peer_id is empty" });
+        }
+        if task.budget_ucr < 0 {
+            return Err(WorkError::InvalidTask { reason: "budget_ucr must be >= 0" });
+        }
+        if task.required_capabilities.is_empty() {
+            return Err(WorkError::InvalidTask { reason: "required_capabilities must not be empty" });
+        }
+
         let active = self
             .active_job_count
             .load(std::sync::atomic::Ordering::SeqCst);
@@ -354,5 +371,47 @@ mod tests {
         let mut att = PriceAttestation::new("task-42", 500_000, "peer-alice");
         att.amount_ucr = 999_999; // tamper with amount
         assert!(!att.verify(), "tampered attestation must not verify");
+    }
+
+    // ── Input validation tests ────────────────────────────────────────────────
+
+    #[test]
+    fn empty_task_id_rejected() {
+        let market = WorkMarket::new(open_policy());
+        let t = WorkTask { task_id: "".into(), ..task("placeholder") };
+        assert!(matches!(
+            market.post_task(t, false),
+            Err(WorkError::InvalidTask { .. })
+        ));
+    }
+
+    #[test]
+    fn empty_poster_peer_id_rejected() {
+        let market = WorkMarket::new(open_policy());
+        let t = WorkTask { poster_peer_id: "".into(), ..task("t-val") };
+        assert!(matches!(
+            market.post_task(t, false),
+            Err(WorkError::InvalidTask { .. })
+        ));
+    }
+
+    #[test]
+    fn negative_budget_rejected() {
+        let market = WorkMarket::new(open_policy());
+        let t = WorkTask { budget_ucr: -1, ..task("t-neg") };
+        assert!(matches!(
+            market.post_task(t, false),
+            Err(WorkError::InvalidTask { .. })
+        ));
+    }
+
+    #[test]
+    fn empty_capabilities_rejected() {
+        let market = WorkMarket::new(open_policy());
+        let t = WorkTask { required_capabilities: vec![], ..task("t-cap") };
+        assert!(matches!(
+            market.post_task(t, false),
+            Err(WorkError::InvalidTask { .. })
+        ));
     }
 }

@@ -57,6 +57,11 @@ pub fn subnet24_from_endpoint(endpoint: &str) -> Option<Subnet24> {
     }
 }
 
+/// Returns `true` iff `endpoint` is non-empty and contains a colon (host:port).
+pub fn is_valid_endpoint(endpoint: &str) -> bool {
+    !endpoint.is_empty() && endpoint.contains(':')
+}
+
 pub fn peer_id_to_node_id(peer_id: &str) -> [u8; 32] {
     let mut hasher = Sha256::new();
     hasher.update(peer_id.as_bytes());
@@ -295,6 +300,10 @@ impl KademliaTable {
         if node.collateral_locked_ucr < self.min_collateral_ucr {
             return;
         }
+        // Input validation: reject empty peer_id or malformed endpoint.
+        if node.peer_id.is_empty() || !is_valid_endpoint(&node.endpoint) {
+            return;
+        }
         let idx = bucket_index(&self.own_id, &node.node_id);
         self.buckets[idx].add(node);
     }
@@ -530,5 +539,33 @@ mod tests {
         let coll = PeerCollateral::new("peer-x", 5_000, 42);
         assert_eq!(coll.releasable_amount(), 5_000);
         assert_eq!(coll.locked_at_epoch, 42);
+    }
+
+    #[test]
+    fn empty_peer_id_rejected() {
+        let mut table = KademliaTable::new("self");
+        table.add(NodeInfo::new("", "1.2.3.4:9000"));
+        assert_eq!(table.total_nodes(), 0, "empty peer_id must be rejected");
+    }
+
+    #[test]
+    fn endpoint_without_port_rejected() {
+        let mut table = KademliaTable::new("self");
+        table.add(NodeInfo::new("peer-bad", "1.2.3.4"));
+        assert_eq!(table.total_nodes(), 0, "endpoint without port must be rejected");
+    }
+
+    #[test]
+    fn empty_endpoint_rejected() {
+        let mut table = KademliaTable::new("self");
+        table.add(NodeInfo::new("peer-no-ep", ""));
+        assert_eq!(table.total_nodes(), 0, "empty endpoint must be rejected");
+    }
+
+    #[test]
+    fn valid_endpoint_accepted() {
+        let mut table = KademliaTable::new("self");
+        table.add(NodeInfo::new("peer-ok", "10.0.0.1:7000"));
+        assert_eq!(table.total_nodes(), 1);
     }
 }
