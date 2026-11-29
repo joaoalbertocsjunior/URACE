@@ -45,6 +45,8 @@ pub struct EmergencyProposal {
     pub action: EmergencyAction,
     pub initiated_at_unix: u64,
     votes: HashMap<String, EmergencyVote>,
+    /// Accumulated vUCR voting power per voter (weighted tally).
+    weighted_power: HashMap<String, f64>,
 }
 
 impl EmergencyProposal {
@@ -58,12 +60,37 @@ impl EmergencyProposal {
             action,
             initiated_at_unix,
             votes: HashMap::new(),
+            weighted_power: HashMap::new(),
         }
     }
 
-    /// Cast a vote. Deduplicates by voter_id.
+    /// Cast a flat vote (unweighted). Deduplicates by voter_id.
     pub fn cast_vote(&mut self, vote: EmergencyVote) {
         self.votes.entry(vote.voter_id.clone()).or_insert(vote);
+    }
+
+    /// Cast a weighted vote using the voter's vUCR voting power.
+    ///
+    /// First call for `peer_id` records `voting_power`; subsequent calls are
+    /// ignored (same deduplication guarantee as `cast_vote`).
+    pub fn cast_vote_weighted(&mut self, peer_id: &str, voting_power: f64) {
+        self.weighted_power.entry(peer_id.to_owned()).or_insert(voting_power);
+    }
+
+    /// Total accumulated vUCR voting power across all weighted votes.
+    pub fn total_weighted_power(&self) -> f64 {
+        self.weighted_power.values().sum()
+    }
+
+    /// Returns `true` iff weighted quorum has been reached.
+    ///
+    /// Quorum threshold: `total_eligible_power × EMERGENCY_QUORUM_FRACTION`.
+    pub fn weighted_quorum_reached(&self, total_eligible_power: f64) -> bool {
+        if total_eligible_power <= 0.0 {
+            return false;
+        }
+        let threshold = total_eligible_power * EMERGENCY_QUORUM_FRACTION;
+        self.total_weighted_power() >= threshold
     }
 
     /// Returns `true` iff the vote window is still open at `now_unix`.
@@ -82,6 +109,10 @@ impl EmergencyProposal {
 
     pub fn vote_count(&self) -> usize {
         self.votes.len()
+    }
+
+    pub fn weighted_voter_count(&self) -> usize {
+        self.weighted_power.len()
     }
 }
 
@@ -127,5 +158,32 @@ mod tests {
             });
         }
         assert_eq!(prop.vote_count(), 1);
+    }
+
+    #[test]
+    fn weighted_quorum_requires_33_percent() {
+        let mut prop = EmergencyProposal::new("e4", EmergencyAction::FreezeMinting, 0);
+        // total eligible power = 300; threshold = 300 * 0.33 = 99
+        prop.cast_vote_weighted("v1", 50.0);
+        assert!(!prop.weighted_quorum_reached(300.0), "50/300 — below threshold");
+        prop.cast_vote_weighted("v2", 60.0); // total = 110
+        assert!(prop.weighted_quorum_reached(300.0), "110/300 >= 99 — quorum reached");
+    }
+
+    #[test]
+    fn weighted_duplicate_not_counted() {
+        let mut prop = EmergencyProposal::new("e5", EmergencyAction::HaltProtocol, 0);
+        for _ in 0..5 {
+            prop.cast_vote_weighted("same", 1_000.0);
+        }
+        assert_eq!(prop.weighted_voter_count(), 1);
+        assert!((prop.total_weighted_power() - 1_000.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn zero_total_power_never_quorum() {
+        let mut prop = EmergencyProposal::new("e6", EmergencyAction::FreezeMinting, 0);
+        prop.cast_vote_weighted("v1", 1_000.0);
+        assert!(!prop.weighted_quorum_reached(0.0));
     }
 }

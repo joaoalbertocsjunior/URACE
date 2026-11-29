@@ -15,7 +15,7 @@ pub mod updater;
 pub use build_attestation::{BuildAttestation, BuildAttestationError};
 pub use evolution_guard::{
     EvolutionGuard, EvolutionGuardError, GovernanceApproval, GovernanceVoteGate,
-    MIN_GOVERNANCE_APPROVALS,
+    MIN_GOVERNANCE_APPROVALS, MIN_WEIGHTED_APPROVAL_FRACTION,
 };
 pub use launcher::{
     CandidateValidator, LaunchResult, Launcher, LauncherError, EXIT_ONE_RETRY, EXIT_REVALIDATE,

@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use thiserror::Error;
+use urace_governance::EscrowRegistry;
 
 #[derive(Debug, Error)]
 pub enum EvolutionGuardError {
@@ -85,11 +86,20 @@ pub struct GovernanceApproval {
     pub approved_at: String,
 }
 
+/// Minimum fraction of total vUCR voting power required to approve an upgrade.
+pub const MIN_WEIGHTED_APPROVAL_FRACTION: f64 = 0.5;
+
 /// Governance vote registry for upgrade proposals.
+///
+/// Supports both flat approval counting and vUCR-weighted voting power tallying.
+/// When an `EscrowRegistry` is attached, `is_approved_weighted()` uses voting
+/// power derived from locked vUCR positions at `current_epoch`.
 pub struct GovernanceVoteGate {
     /// upgrade_version → approvals
     approvals: HashMap<String, Vec<GovernanceApproval>>,
     min_approvals: usize,
+    /// Optional vUCR escrow registry for weighted governance votes.
+    escrow_registry: Option<EscrowRegistry>,
 }
 
 impl GovernanceVoteGate {
@@ -97,7 +107,14 @@ impl GovernanceVoteGate {
         GovernanceVoteGate {
             approvals: HashMap::new(),
             min_approvals,
+            escrow_registry: None,
         }
+    }
+
+    /// Attach a vUCR escrow registry for token-weighted approval checks.
+    pub fn with_escrow_registry(mut self, registry: EscrowRegistry) -> Self {
+        self.escrow_registry = Some(registry);
+        self
     }
 
     /// Record an approval. Deduplicates by `approver_id` per version.
@@ -114,6 +131,42 @@ impl GovernanceVoteGate {
             .get(upgrade_version)
             .map(|a| a.len() >= self.min_approvals)
             .unwrap_or(false)
+    }
+
+    /// Total vUCR voting power accumulated for `upgrade_version` at `current_epoch`.
+    ///
+    /// Each distinct approver contributes their vUCR voting power from the escrow
+    /// registry. Returns 0.0 if no escrow registry is attached or no approvals exist.
+    pub fn weighted_approval_power(&self, upgrade_version: &str, current_epoch: u64) -> f64 {
+        let escrow = match &self.escrow_registry {
+            Some(e) => e,
+            None => return 0.0,
+        };
+        self.approvals
+            .get(upgrade_version)
+            .map(|list| {
+                list.iter()
+                    .map(|a| escrow.voting_power(&a.approver_id, current_epoch))
+                    .sum()
+            })
+            .unwrap_or(0.0)
+    }
+
+    /// Returns `true` iff accumulated voting power for `upgrade_version` meets the
+    /// weighted threshold (`>= total_power × MIN_WEIGHTED_APPROVAL_FRACTION`).
+    ///
+    /// Falls back to flat `is_approved()` when no escrow registry is present.
+    pub fn is_approved_weighted(&self, upgrade_version: &str, current_epoch: u64) -> bool {
+        let escrow = match &self.escrow_registry {
+            Some(e) => e,
+            None => return self.is_approved(upgrade_version),
+        };
+        let total = escrow.total_voting_power(current_epoch);
+        if total <= 0.0 {
+            return self.is_approved(upgrade_version);
+        }
+        let accumulated = self.weighted_approval_power(upgrade_version, current_epoch);
+        accumulated >= total * MIN_WEIGHTED_APPROVAL_FRACTION
     }
 
     pub fn approval_count(&self, upgrade_version: &str) -> usize {
@@ -206,5 +259,67 @@ mod tests {
         }
         assert_eq!(gate.approval_count("v3.0.0"), 1);
         assert!(!gate.is_approved("v3.0.0"));
+    }
+
+    // Weighted approval tests
+
+    #[test]
+    fn weighted_approval_uses_escrow_power() {
+        use urace_governance::{EscrowRegistry, MAX_LOCK_EPOCHS};
+        use urace_economics::UNIT;
+
+        let mut escrow = EscrowRegistry::new();
+        // peer-a locks 60 UCR, peer-b locks 40 UCR — total = 100 UCR at epoch 0
+        escrow.lock("peer-a", 60 * UNIT, MAX_LOCK_EPOCHS, 0).unwrap();
+        escrow.lock("peer-b", 40 * UNIT, MAX_LOCK_EPOCHS, 0).unwrap();
+
+        let mut gate = GovernanceVoteGate::new(MIN_GOVERNANCE_APPROVALS)
+            .with_escrow_registry(escrow);
+
+        // peer-a approves: power = 60 UCR → 60/100 = 60% >= 50% threshold
+        gate.approve(GovernanceApproval {
+            approver_id: "peer-a".into(),
+            upgrade_version: "v4.0.0".into(),
+            approved_at: "2026-01-01".into(),
+        });
+        assert!(gate.is_approved_weighted("v4.0.0", 0), "60% >= 50% — should pass");
+    }
+
+    #[test]
+    fn weighted_approval_below_threshold_fails() {
+        use urace_governance::{EscrowRegistry, MAX_LOCK_EPOCHS};
+        use urace_economics::UNIT;
+
+        let mut escrow = EscrowRegistry::new();
+        escrow.lock("peer-a", 30 * UNIT, MAX_LOCK_EPOCHS, 0).unwrap();
+        escrow.lock("peer-b", 70 * UNIT, MAX_LOCK_EPOCHS, 0).unwrap();
+
+        let mut gate = GovernanceVoteGate::new(MIN_GOVERNANCE_APPROVALS)
+            .with_escrow_registry(escrow);
+
+        // only peer-a approves: 30/100 = 30% < 50%
+        gate.approve(GovernanceApproval {
+            approver_id: "peer-a".into(),
+            upgrade_version: "v5.0.0".into(),
+            approved_at: "2026-01-01".into(),
+        });
+        assert!(!gate.is_approved_weighted("v5.0.0", 0), "30% < 50% — should not pass");
+    }
+
+    #[test]
+    fn weighted_approval_falls_back_to_flat_without_escrow() {
+        let mut gate = GovernanceVoteGate::new(2);
+        gate.approve(GovernanceApproval {
+            approver_id: "a1".into(),
+            upgrade_version: "v6.0.0".into(),
+            approved_at: "2026-01-01".into(),
+        });
+        gate.approve(GovernanceApproval {
+            approver_id: "a2".into(),
+            upgrade_version: "v6.0.0".into(),
+            approved_at: "2026-01-01".into(),
+        });
+        // No escrow — falls back to flat count (2 >= 2)
+        assert!(gate.is_approved_weighted("v6.0.0", 0));
     }
 }

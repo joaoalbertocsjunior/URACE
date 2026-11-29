@@ -18,6 +18,8 @@ sha2.workspace       = true
 hex.workspace        = true
 urace-authority      = { path = "../urace-authority" }
 urace-ledger         = { path = "../urace-ledger" }
+urace-governance     = { path = "../urace-governance" }
+urace-economics      = { path = "../urace-economics" }
 
 [dev-dependencies]
 tempfile = "3"
