@@ -83,6 +83,36 @@ pub trait TaskGenerator: Send + Sync {
     fn generate(&self, product_id: &str, goal: &ProductGoal, cycle: u64) -> (String, String);
 }
 
+/// Minimum active peers required for the loop to consider the network healthy.
+pub const MIN_HEALTHY_PEER_COUNT: usize = 2;
+
+/// Network health status reported to the loop before each cycle.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NetworkHealthStatus {
+    Healthy { active_peers: usize },
+    Degraded { active_peers: usize },
+}
+
+impl NetworkHealthStatus {
+    pub fn is_healthy(&self) -> bool {
+        matches!(self, NetworkHealthStatus::Healthy { .. })
+    }
+
+    pub fn active_peers(&self) -> usize {
+        match self {
+            NetworkHealthStatus::Healthy { active_peers } => *active_peers,
+            NetworkHealthStatus::Degraded { active_peers } => *active_peers,
+        }
+    }
+}
+
+/// Injectable network health checker.
+///
+/// Production implementation wraps a `KademliaTable`. Tests inject a stub.
+pub trait NetworkHealthChecker: Send + Sync {
+    fn check(&self) -> NetworkHealthStatus;
+}
+
 /// The improvement loop.
 pub struct ImprovementLoop {
     pub product_id: String,
@@ -96,6 +126,9 @@ pub struct ImprovementLoop {
     pub karma_ledger: Option<KarmaLedger>,
     /// Optional settlement manager. When set, calls settle() after each qualifying acceptance.
     pub settlement_manager: Option<SettlementManager>,
+    /// Optional network health checker. When set, each cycle checks network health before
+    /// execution. Degraded network is logged but does not halt the loop.
+    pub network_health_checker: Option<Box<dyn NetworkHealthChecker>>,
 }
 
 impl ImprovementLoop {
@@ -113,6 +146,7 @@ impl ImprovementLoop {
             watchdog: None,
             karma_ledger: None,
             settlement_manager: None,
+            network_health_checker: None,
         }
     }
 
@@ -132,6 +166,7 @@ impl ImprovementLoop {
             watchdog: Some(watchdog),
             karma_ledger: None,
             settlement_manager: None,
+            network_health_checker: None,
         }
     }
 
@@ -144,6 +179,12 @@ impl ImprovementLoop {
     /// Attach a settlement manager to this loop.
     pub fn with_settlement_manager(mut self, manager: SettlementManager) -> Self {
         self.settlement_manager = Some(manager);
+        self
+    }
+
+    /// Attach a network health checker to this loop.
+    pub fn with_network_health_checker(mut self, checker: Box<dyn NetworkHealthChecker>) -> Self {
+        self.network_health_checker = Some(checker);
         self
     }
 
@@ -185,6 +226,27 @@ impl ImprovementLoop {
 
             cycle += 1;
             let cycle_start = Instant::now();
+
+            // Phase 6: Network health check — log degraded state but do not halt.
+            if let Some(ref checker) = self.network_health_checker {
+                let health = checker.check();
+                if !health.is_healthy() {
+                    self.journal.append(
+                        "network_degraded",
+                        serde_json::json!({
+                            "product_id": self.product_id,
+                            "cycle": cycle,
+                            "active_peers": health.active_peers(),
+                            "min_required": MIN_HEALTHY_PEER_COUNT,
+                        }),
+                    )?;
+                    tracing::warn!(
+                        cycle,
+                        active_peers = health.active_peers(),
+                        "network degraded — proceeding with local execution"
+                    );
+                }
+            }
 
             // Authority gate for this execution cycle (scope = implementation).
             let objective = Objective {
@@ -420,5 +482,74 @@ mod tests {
         assert!(outcomes.iter().all(|o| o.autonomous));
         // Autonomy rate = 1.0
         assert!((autonomy_rate(&outcomes) - 1.0).abs() < 1e-9);
+    }
+
+    struct DegradedNetwork;
+    impl NetworkHealthChecker for DegradedNetwork {
+        fn check(&self) -> NetworkHealthStatus {
+            NetworkHealthStatus::Degraded { active_peers: 0 }
+        }
+    }
+
+    struct HealthyNetwork;
+    impl NetworkHealthChecker for HealthyNetwork {
+        fn check(&self) -> NetworkHealthStatus {
+            NetworkHealthStatus::Healthy { active_peers: 50 }
+        }
+    }
+
+    #[test]
+    fn degraded_network_logs_but_loop_continues() {
+        let metric_val = Arc::new(AtomicU64::new(80));
+        let journal_f = NamedTempFile::new().unwrap();
+        let planner_f = NamedTempFile::new().unwrap();
+
+        let goal = ProductGoal::new("test_pass_rate", GoalDirection::Maximize, None, 0.005).unwrap();
+        let journal = Journal::open(journal_f.path(), [0u8; 32]).unwrap();
+        let pool = ExecutorPool::new(make_authority_config(), vec![]);
+
+        let sampler = SteppingMetric { value: Arc::clone(&metric_val) };
+        let generator = AlwaysImprovingGenerator { value: Arc::clone(&metric_val) };
+
+        let mut planner = PlannerModel::open(planner_f.path(), [0u8; 32]).unwrap();
+        let mut lp = ImprovementLoop::new("prod-net", goal, pool, journal)
+            .with_network_health_checker(Box::new(DegradedNetwork));
+
+        let mut config = LoopConfig {
+            max_cycles: 3,
+            authority_config: make_authority_config(),
+            session_budget: SessionBudget::new(1000, "net-test"),
+        };
+
+        // Degraded network must NOT halt the loop — it logs and continues.
+        let outcomes = lp.run(&mut config, &sampler, &generator, &mut planner).unwrap();
+        assert_eq!(outcomes.len(), 3, "loop should complete all cycles despite degraded network");
+    }
+
+    #[test]
+    fn healthy_network_runs_normally() {
+        let metric_val = Arc::new(AtomicU64::new(50));
+        let journal_f = NamedTempFile::new().unwrap();
+        let planner_f = NamedTempFile::new().unwrap();
+
+        let goal = ProductGoal::new("score", GoalDirection::Maximize, None, 0.001).unwrap();
+        let journal = Journal::open(journal_f.path(), [0u8; 32]).unwrap();
+        let pool = ExecutorPool::new(make_authority_config(), vec![]);
+
+        let sampler = SteppingMetric { value: Arc::clone(&metric_val) };
+        let generator = AlwaysImprovingGenerator { value: Arc::clone(&metric_val) };
+
+        let mut planner = PlannerModel::open(planner_f.path(), [0u8; 32]).unwrap();
+        let mut lp = ImprovementLoop::new("prod-healthy", goal, pool, journal)
+            .with_network_health_checker(Box::new(HealthyNetwork));
+
+        let mut config = LoopConfig {
+            max_cycles: 2,
+            authority_config: make_authority_config(),
+            session_budget: SessionBudget::new(1000, "healthy-test"),
+        };
+
+        let outcomes = lp.run(&mut config, &sampler, &generator, &mut planner).unwrap();
+        assert_eq!(outcomes.len(), 2);
     }
 }
