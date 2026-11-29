@@ -125,6 +125,14 @@ impl SubsetContent {
             mime_type: "text/plain".to_owned(),
         }
     }
+
+    /// Verify that the content fingerprint matches the declared `SubsetRef`.
+    ///
+    /// Returns `true` if `subset_fingerprint(&self.text)` equals `self.subset_ref.fingerprint`.
+    /// A mismatch means the content was tampered with after the grant was issued.
+    pub fn verify_fingerprint(&self) -> bool {
+        subset_fingerprint(&self.text) == self.subset_ref.fingerprint
+    }
 }
 
 // ── Language-agnostic fingerprint ────────────────────────────────────────────
@@ -279,5 +287,50 @@ mod tests {
         let q2: SubsetQuery = serde_json::from_str(&json).unwrap();
         assert_eq!(q.asset_id, q2.asset_id);
         assert_eq!(q2.max_tier, SensitivityTier::Confidential);
+    }
+
+    fn make_content(text: &str) -> SubsetContent {
+        let fp = subset_fingerprint(text);
+        let sr = SubsetRef {
+            fingerprint: fp,
+            asset_id: "asset-1".to_owned(),
+            tier: SensitivityTier::Public,
+            token_count: 5,
+            granted_at_epoch: 0,
+        };
+        SubsetContent::new(sr, text)
+    }
+
+    #[test]
+    fn verify_fingerprint_valid_content_returns_true() {
+        let c = make_content("the quick brown fox");
+        assert!(c.verify_fingerprint());
+    }
+
+    #[test]
+    fn verify_fingerprint_tampered_content_returns_false() {
+        let mut c = make_content("the quick brown fox");
+        c.text = "the quick brown fox injected".to_owned();
+        assert!(!c.verify_fingerprint());
+    }
+
+    #[test]
+    fn verify_fingerprint_equivalent_language_variants_pass() {
+        // "the quick brown fox" and "a quick brown fox" differ only by stopword "the" vs "a"
+        // — both strip to "quick brown fox" so they share the same fingerprint.
+        let text_a = "the quick brown fox";
+        let text_b = "a quick brown fox";
+        assert_eq!(subset_fingerprint(text_a), subset_fingerprint(text_b));
+        // Content built from text_a passes when checked against text_b's fingerprint
+        let fp = subset_fingerprint(text_b);
+        let sr = SubsetRef {
+            fingerprint: fp,
+            asset_id: "asset-1".to_owned(),
+            tier: SensitivityTier::Public,
+            token_count: 3,
+            granted_at_epoch: 0,
+        };
+        let c = SubsetContent::new(sr, text_a);
+        assert!(c.verify_fingerprint());
     }
 }

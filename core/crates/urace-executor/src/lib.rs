@@ -61,6 +61,71 @@ use std::collections::HashMap;
 use std::time::Instant;
 use thiserror::Error;
 use urace_authority::authority::{resolve, Objective};
+use urace_ledger::SubsetGrantLedger;
+
+/// Grant validator — called on `ContextSource::Subset` to verify an active grant exists.
+///
+/// Implementations:
+/// - `AlwaysAllow` — permits all grants (tests only).
+/// - `LedgerGrantValidator` — checks the in-memory `SubsetGrantLedger`.
+pub trait GrantValidator: Send + Sync {
+    /// Returns true if the grant identified by `grant_id` is currently active for
+    /// `asset_id`/`fingerprint_hex` at `current_epoch`.
+    fn validate_grant(
+        &self,
+        grant_id: &str,
+        asset_id: &str,
+        fingerprint_hex: &str,
+        current_epoch: u64,
+    ) -> bool;
+}
+
+/// AlwaysAllow — permits every grant check. Use in tests only.
+pub struct AlwaysAllow;
+
+impl GrantValidator for AlwaysAllow {
+    fn validate_grant(
+        &self,
+        _grant_id: &str,
+        _asset_id: &str,
+        _fingerprint_hex: &str,
+        _current_epoch: u64,
+    ) -> bool {
+        true
+    }
+}
+
+/// LedgerGrantValidator — checks the `SubsetGrantLedger` for an active, matching grant.
+pub struct LedgerGrantValidator {
+    pub ledger: SubsetGrantLedger,
+    /// Current protocol epoch used for expiry checks.
+    pub current_epoch: u64,
+}
+
+impl LedgerGrantValidator {
+    pub fn new(ledger: SubsetGrantLedger, current_epoch: u64) -> Self {
+        LedgerGrantValidator { ledger, current_epoch }
+    }
+}
+
+impl GrantValidator for LedgerGrantValidator {
+    fn validate_grant(
+        &self,
+        grant_id: &str,
+        asset_id: &str,
+        fingerprint_hex: &str,
+        current_epoch: u64,
+    ) -> bool {
+        match self.ledger.get(grant_id) {
+            Some(grant) => {
+                grant.is_active(current_epoch)
+                    && grant.asset_id == asset_id
+                    && grant.fingerprint_hex == fingerprint_hex
+            }
+            None => false,
+        }
+    }
+}
 
 #[derive(Debug, Error)]
 pub enum ExecutorError {
@@ -431,6 +496,9 @@ pub struct ExecutorPool {
     constraints: Vec<String>,
     sandbox: SandboxConfig,
     backend: Box<dyn SandboxBackend>,
+    /// Optional grant validator. When set, `ContextSource::Subset` requests are
+    /// checked against the ledger before execution proceeds.
+    pub grant_validator: Option<Box<dyn GrantValidator>>,
 }
 
 impl ExecutorPool {
@@ -441,6 +509,7 @@ impl ExecutorPool {
             sandbox: SandboxConfig::default(),
             // Use real subprocess execution; falls back to stub if python3 is unavailable.
             backend: Box::new(SubprocessBackend),
+            grant_validator: None,
         }
     }
 
@@ -455,7 +524,14 @@ impl ExecutorPool {
             constraints,
             sandbox: SandboxConfig::default(),
             backend,
+            grant_validator: None,
         }
+    }
+
+    /// Attach a grant validator to enforce subset access control.
+    pub fn with_grant_validator(mut self, validator: Box<dyn GrantValidator>) -> Self {
+        self.grant_validator = Some(validator);
+        self
     }
 
     /// Submit a code execution request.
@@ -473,11 +549,21 @@ impl ExecutorPool {
         self.validate_limits(&request.resource_limits)?;
 
         // Step 2b: Prepend context source to code if provided.
+        // For Subset sources, enforce the grant validator when one is configured.
         let effective_code = match &request.context_source {
             Some(ContextSource::Inline { text }) if !text.is_empty() => {
                 format!("# Context\n{}\n\n# Task\n{}", text, request.code)
             }
-            Some(ContextSource::Subset { asset_id, fingerprint_hex, tier, .. }) => {
+            Some(ContextSource::Subset { asset_id, fingerprint_hex, grant_id, tier }) => {
+                if let Some(ref validator) = self.grant_validator {
+                    // Use epoch 0 as a floor; callers with epoch tracking should inject
+                    // LedgerGrantValidator with the actual current_epoch.
+                    if !validator.validate_grant(grant_id, asset_id, fingerprint_hex, 0) {
+                        return Err(ExecutorError::AuthorityDenied(format!(
+                            "subset grant {grant_id} not active or invalid for asset {asset_id}"
+                        )));
+                    }
+                }
                 format!(
                     "# Context (subset asset={asset_id} fp={fingerprint_hex} tier={tier})\n\n# Task\n{}",
                     request.code

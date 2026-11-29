@@ -19,6 +19,7 @@ regex-lite.workspace  = true
 parking_lot.workspace = true
 urace-types           = { path = "../urace-types" }
 urace-authority       = { path = "../urace-authority" }
+urace-ledger          = { path = "../urace-ledger" }
 libc                  = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
