@@ -25,6 +25,7 @@ use urace_executor::{ExecutionRequest, ExecutorPool, ResourceLimits};
 use urace_goals::product_goal::{ProductDeltaRecord, ProductGoal};
 use urace_goals::planner_model::PlannerModel;
 use urace_ledger::{Journal, JournalError, KarmaLedger};
+use urace_settlement::settlement_manager::SettlementManager;
 use urace_types::AuthorityOutcome;
 
 #[derive(Debug, Error)]
@@ -93,6 +94,8 @@ pub struct ImprovementLoop {
     /// Optional karma ledger. When set, global and pairwise karma are updated after each
     /// qualifying acceptance (score_delta > 0).
     pub karma_ledger: Option<KarmaLedger>,
+    /// Optional settlement manager. When set, calls settle() after each qualifying acceptance.
+    pub settlement_manager: Option<SettlementManager>,
 }
 
 impl ImprovementLoop {
@@ -109,6 +112,7 @@ impl ImprovementLoop {
             journal,
             watchdog: None,
             karma_ledger: None,
+            settlement_manager: None,
         }
     }
 
@@ -127,12 +131,19 @@ impl ImprovementLoop {
             journal,
             watchdog: Some(watchdog),
             karma_ledger: None,
+            settlement_manager: None,
         }
     }
 
     /// Attach a karma ledger to this loop.
     pub fn with_karma_ledger(mut self, ledger: KarmaLedger) -> Self {
         self.karma_ledger = Some(ledger);
+        self
+    }
+
+    /// Attach a settlement manager to this loop.
+    pub fn with_settlement_manager(mut self, manager: SettlementManager) -> Self {
+        self.settlement_manager = Some(manager);
         self
     }
 
@@ -282,6 +293,22 @@ impl ImprovementLoop {
                     let delta_int = record.delta.round() as i64;
                     let _ = karma.update_global(&executor_id, delta_int, cycle);
                     let _ = karma.update_pairwise(&self.product_id, &executor_id, delta_int, cycle);
+                }
+                // Phase 2-C: settle payment to executor after qualifying acceptance.
+                if let Some(ref sm) = self.settlement_manager {
+                    let work_ref = format!("cycle-{cycle}-{}", self.product_id);
+                    let result = sm.settle(record.delta.round() as i64, &executor_id, &work_ref);
+                    self.journal.append(
+                        "settlement",
+                        serde_json::json!({
+                            "product_id": self.product_id,
+                            "executor_id": executor_id,
+                            "cycle": cycle,
+                            "status": result.status,
+                            "tx_hash": result.tx_hash,
+                            "rail": format!("{:?}", result.rail),
+                        }),
+                    )?;
                 }
             }
 

@@ -8,6 +8,7 @@
 //!   evm_rpc_url, evm_chain_id, evm_contract_address, evm_token_settlement (for evm)
 
 use crate::evm::{EvmConfig, EvmSettlementAdapter};
+use crate::managed_lightning::{LightningProvider, ManagedLightningClient, MANAGED_LIGHTNING_RAIL};
 use crate::mesh_llm_passthrough::MeshLlmPassthrough;
 use crate::{SettlementError, SettlementRail, SettlementResult};
 use serde::{Deserialize, Serialize};
@@ -38,10 +39,13 @@ pub trait PaymentSettler: Send + Sync {
 }
 
 /// Active settlement manager — dispatches to the configured rail.
+///
+/// Rail priority: mesh_llm_passthrough (1) → managed_lightning (2) → evm (3) → none
 pub struct SettlementManager {
     pub rail: SettlementRail,
     pub evm: Option<EvmSettlementAdapter>,
     pub mesh_llm: Option<MeshLlmPassthrough>,
+    pub managed_lightning: Option<ManagedLightningClient>,
 }
 
 impl SettlementManager {
@@ -68,6 +72,28 @@ impl SettlementManager {
                     rail: SettlementRail::Lightning,
                     evm: None,
                     mesh_llm: Some(MeshLlmPassthrough::new(endpoint)),
+                    managed_lightning: None,
+                }
+            }
+            MANAGED_LIGHTNING_RAIL => {
+                // Build the managed Lightning client from config.
+                // Provider selection: "strike" | "voltage" | "custom" (default: "strike").
+                let provider_str = config
+                    .get("lightning_provider")
+                    .and_then(Value::as_str)
+                    .unwrap_or("strike");
+                let provider = match provider_str {
+                    "voltage" => LightningProvider::Voltage,
+                    "custom" => LightningProvider::Custom,
+                    _ => LightningProvider::Strike,
+                };
+                // Try to build from env; fall back to no managed_lightning if key not set.
+                let client = ManagedLightningClient::from_env(provider).ok();
+                SettlementManager {
+                    rail: SettlementRail::Lightning,
+                    evm: None,
+                    mesh_llm: None,
+                    managed_lightning: client,
                 }
             }
             "evm" => {
@@ -93,6 +119,7 @@ impl SettlementManager {
                     rail: SettlementRail::Evm,
                     evm: Some(EvmSettlementAdapter::new(evm_config)),
                     mesh_llm: None,
+                    managed_lightning: None,
                 }
             }
             _ => {
@@ -101,6 +128,7 @@ impl SettlementManager {
                     rail: SettlementRail::None,
                     evm: None,
                     mesh_llm: None,
+                    managed_lightning: None,
                 }
             }
         }
@@ -108,19 +136,26 @@ impl SettlementManager {
 
     /// Settle `amount_ucr` to `recipient` for `work_ref`.
     ///
-    /// Priority: mesh_llm_passthrough → evm → none.
+    /// Priority: mesh_llm_passthrough (1) → managed_lightning (2) → evm (3) → none.
     pub fn settle(&self, amount_ucr: i64, recipient: &str, work_ref: &str) -> SettlementResult {
-        // Option 3: mesh-llm passthrough (immediate usability, zero build cost).
+        // Priority 1: mesh-llm passthrough (immediate usability, zero build cost).
         if let Some(ref mesh) = self.mesh_llm {
-            // Convert UCR to msat (1 UCR = 1 sat = 1_000 msat for settlement purposes).
-            // TODO(economics): wire proper UCR/msat conversion rate from cost_model.
             let amount_msat = amount_ucr.unsigned_abs() * 1_000;
             return mesh.settle_work_payment(amount_msat, work_ref);
         }
 
-        // Option 2: EVM/Polygon settlement.
+        // Priority 2: managed Lightning (Strike/Voltage).
+        // `recipient` is treated as a BOLT-11 invoice when managed_lightning is active.
+        if let Some(ref ml) = self.managed_lightning {
+            let amount_msat = amount_ucr.unsigned_abs() * 1_000;
+            return ml.pay_invoice_blocking(recipient, amount_msat);
+        }
+
+        // Priority 3: EVM/Polygon settlement.
+        // raw_tx_hex is None here — callers with signing capability should call
+        // EvmSettlementAdapter::submit_transfer directly with a pre-signed tx.
         if let Some(ref evm) = self.evm {
-            return evm.submit_transfer(recipient, amount_ucr);
+            return evm.submit_transfer(recipient, amount_ucr, None);
         }
 
         // None: internal accounting only — no on-chain settlement.

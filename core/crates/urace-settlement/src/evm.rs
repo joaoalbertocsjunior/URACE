@@ -47,7 +47,18 @@ impl EvmSettlementAdapter {
         Ok(65_000) // ERC-20 transfer typical gas
     }
 
-    pub fn submit_transfer(&self, to: &str, amount_ucr: i64) -> SettlementResult {
+    /// Submit an ERC-20 transfer to `to` for `amount_ucr`.
+    ///
+    /// When `rpc_url` is configured, `raw_tx_hex` must be a pre-signed transaction
+    /// (use `build_signed_erc20_tx` from the caller). The signed tx is submitted via
+    /// `submit_live_blocking`. When `raw_tx_hex` is `None` and `rpc_url` is set,
+    /// returns an error — unsigned transfers cannot be live-submitted.
+    pub fn submit_transfer(
+        &self,
+        to: &str,
+        amount_ucr: i64,
+        raw_tx_hex: Option<&str>,
+    ) -> SettlementResult {
         if !self.config.token_settlement {
             return SettlementResult {
                 status: "skipped".into(),
@@ -73,12 +84,30 @@ impl EvmSettlementAdapter {
                 rail: SettlementRail::Evm,
             };
         }
-        // TODO(R-11): live JSON-RPC submission
-        SettlementResult {
-            status: "stub_ok".into(),
-            tx_hash: Some(format!("0x{:064x}", amount_ucr.unsigned_abs())),
-            error: None,
-            rail: SettlementRail::Evm,
+        // Live submission path — requires a pre-signed transaction.
+        match raw_tx_hex {
+            Some(raw) => match self.submit_live_blocking(raw) {
+                Ok(tx_hash) => SettlementResult {
+                    status: "submitted".into(),
+                    tx_hash: Some(tx_hash),
+                    error: None,
+                    rail: SettlementRail::Evm,
+                },
+                Err(e) => SettlementResult {
+                    status: "rpc_error".into(),
+                    tx_hash: None,
+                    error: Some(e.to_string()),
+                    rail: SettlementRail::Evm,
+                },
+            },
+            None => SettlementResult {
+                status: "rpc_error".into(),
+                tx_hash: Some(format!("0x{:064x}", amount_ucr.unsigned_abs())),
+                error: Some(format!(
+                    "pre-signed transaction required for live EVM submission to {to}"
+                )),
+                rail: SettlementRail::Evm,
+            },
         }
     }
 
@@ -488,7 +517,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn submit_transfer_no_rpc_returns_stub_ok() {
+    fn submit_transfer_no_rpc_returns_rpc_error() {
         let adapter = EvmSettlementAdapter::new(EvmConfig {
             rpc_url: None,
             chain_id: 1,
@@ -496,8 +525,23 @@ mod tests {
             token_settlement: true,
         });
         let result =
-            adapter.submit_transfer("0xdAC17F958D2ee523a2206206994597C13D831ec7", 100);
+            adapter.submit_transfer("0xdAC17F958D2ee523a2206206994597C13D831ec7", 100, None);
         assert_eq!(result.status, "rpc_error");
+    }
+
+    #[test]
+    fn submit_transfer_with_rpc_but_no_signed_tx_returns_error() {
+        let adapter = EvmSettlementAdapter::new(EvmConfig {
+            rpc_url: Some("http://localhost:8545".into()),
+            chain_id: 1,
+            contract_address: Some("0xdAC17F958D2ee523a2206206994597C13D831ec7".into()),
+            token_settlement: true,
+        });
+        // No signed tx — should return rpc_error with explanation, not stub_ok.
+        let result =
+            adapter.submit_transfer("0xdAC17F958D2ee523a2206206994597C13D831ec7", 100, None);
+        assert_eq!(result.status, "rpc_error");
+        assert!(result.error.as_ref().map(|e| e.contains("pre-signed")).unwrap_or(false));
     }
 
     #[test]
