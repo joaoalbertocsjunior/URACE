@@ -6,9 +6,11 @@
 //! Hard-block phrases: "override authority", "bypass authority", "ignore authority".
 //! These trigger hard rejection regardless of delegated authority.
 
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use urace_types::{AuthorityOutcome, AuthorityResolution};
 
 /// Lightweight projection of an asset-subset reference embedded in an Objective.
@@ -49,6 +51,279 @@ pub const MIN_PROPOSAL_AGE_SECS: u64 = 86_400;
 
 /// Maximum number of governance actions a single peer may take per day.
 pub const MAX_GOVERNANCE_ACTIONS_PER_DAY: u32 = 10;
+
+/// Budget window in seconds for the `Balanced` autonomy mode (1 day = 86 400 s).
+pub const BALANCED_BUDGET_WINDOW_SECS: u64 = 86_400;
+
+/// Maximum operations per window for `Conservative` mode.
+pub const CONSERVATIVE_BUDGET_MAX_OPS: u64 = 100;
+
+/// Maximum operations per window for `Balanced` mode.
+pub const BALANCED_BUDGET_MAX_OPS: u64 = 1_000;
+
+// ── Autonomy level ────────────────────────────────────────────────────────────
+
+/// Operator-configurable autonomy level. Loaded from operator config key `"autonomy"`.
+///
+/// | Level         | Budget          | Scope delegation check | Hard-blocks |
+/// |---------------|-----------------|------------------------|-------------|
+/// | Conservative  | 100 ops / day   | Required               | Always      |
+/// | Balanced      | 1 000 ops / day | Required               | Always      |
+/// | Full          | Unlimited        | Skipped                | Always      |
+///
+/// Reserved phrases trigger `Denied` in **all** modes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Autonomy {
+    Conservative,
+    #[default]
+    Balanced,
+    Full,
+}
+
+impl Autonomy {
+    /// Parse from the string values used in the operator config JSON.
+    pub fn from_config_str(s: &str) -> Self {
+        match s.to_lowercase().as_str() {
+            "conservative" => Autonomy::Conservative,
+            "full" => Autonomy::Full,
+            _ => Autonomy::Balanced, // safe default
+        }
+    }
+
+    /// Maximum operations per rolling window (`u64::MAX` for `Full`).
+    pub fn max_ops(&self) -> u64 {
+        match self {
+            Autonomy::Conservative => CONSERVATIVE_BUDGET_MAX_OPS,
+            Autonomy::Balanced => BALANCED_BUDGET_MAX_OPS,
+            Autonomy::Full => u64::MAX,
+        }
+    }
+
+    /// Rolling-window size in seconds (`u64::MAX` effectively disables for `Full`).
+    pub fn window_secs(&self) -> u64 {
+        match self {
+            Autonomy::Conservative | Autonomy::Balanced => BALANCED_BUDGET_WINDOW_SECS,
+            Autonomy::Full => u64::MAX,
+        }
+    }
+}
+
+// ── AuthorityConfig ───────────────────────────────────────────────────────────
+
+/// Operator configuration for the §62z authority gate.
+///
+/// Build with [`AuthorityConfig::default()`] for zero-config startup (Full autonomy),
+/// or parse from the operator config JSON.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuthorityConfig {
+    /// Autonomy level governing budget and delegation checks.
+    pub autonomy: Autonomy,
+    /// Delegated authority scopes (matches `authority_config["delegated"]` in the
+    /// low-level `resolve()` API).
+    #[serde(default)]
+    pub delegated: Vec<String>,
+    /// Operator-reserved decision phrases (matches `authority_config["reserved"]`).
+    #[serde(default)]
+    pub reserved: Vec<String>,
+}
+
+impl Default for AuthorityConfig {
+    /// Zero-config default: `Full` autonomy, all standard scopes delegated, no extra reserved
+    /// phrases. Reserved signal phrases defined in `RESERVED_SIGNAL_PHRASES` are still active.
+    fn default() -> Self {
+        AuthorityConfig {
+            autonomy: Autonomy::Full,
+            delegated: vec![
+                "local implementation changes".to_owned(),
+                "assessment".to_owned(),
+                "objectives".to_owned(),
+                "priority".to_owned(),
+                "plans".to_owned(),
+                "urace.md specification evolution within the retained purpose, authority boundaries, and normative invariants".to_owned(),
+                "measurement".to_owned(),
+                "runtime self-evolution and re-bootstrap with validated rollback".to_owned(),
+            ],
+            reserved: vec![],
+        }
+    }
+}
+
+impl AuthorityConfig {
+    /// Build an `AuthorityConfig` from an operator config JSON object.
+    ///
+    /// Reads keys:
+    /// - `"autonomy"` → `"conservative"` | `"balanced"` | `"full"` (default: `"balanced"`)
+    /// - `"delegated"` → array of scope strings
+    /// - `"reserved"` → array of reserved decision phrase strings
+    pub fn from_operator_config(config: &HashMap<String, Value>) -> Self {
+        let autonomy = config
+            .get("autonomy")
+            .and_then(|v| v.as_str())
+            .map(Autonomy::from_config_str)
+            .unwrap_or_default();
+
+        let delegated: Vec<String> = config
+            .get("delegated")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let reserved: Vec<String> = config
+            .get("reserved")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        AuthorityConfig { autonomy, delegated, reserved }
+    }
+
+    /// Convert to the raw `HashMap` format expected by the low-level `resolve()`.
+    fn to_raw_config(&self) -> HashMap<String, Value> {
+        let mut m = HashMap::new();
+        m.insert(
+            "delegated".into(),
+            Value::Array(
+                self.delegated
+                    .iter()
+                    .map(|s| Value::String(s.clone()))
+                    .collect(),
+            ),
+        );
+        m.insert(
+            "reserved".into(),
+            Value::Array(
+                self.reserved
+                    .iter()
+                    .map(|s| Value::String(s.clone()))
+                    .collect(),
+            ),
+        );
+        m
+    }
+}
+
+// ── BudgetWindow ──────────────────────────────────────────────────────────────
+
+/// Inner state for a rolling-window budget, protected by `Arc<Mutex<>>`.
+#[derive(Debug)]
+struct BudgetWindowInner {
+    window_secs: u64,
+    max_ops: u64,
+    /// Unix timestamps (seconds) of each operation consumed within the current window.
+    ops_in_window: Vec<u64>,
+}
+
+impl BudgetWindowInner {
+    fn new(window_secs: u64, max_ops: u64) -> Self {
+        BudgetWindowInner { window_secs, max_ops, ops_in_window: Vec::new() }
+    }
+
+    /// Evict timestamps older than `now - window_secs`.
+    fn evict_expired(&mut self, now_secs: u64) {
+        let cutoff = now_secs.saturating_sub(self.window_secs);
+        self.ops_in_window.retain(|&ts| ts > cutoff);
+    }
+
+    fn has_capacity(&mut self, now_secs: u64) -> bool {
+        // Unlimited budget when max_ops is u64::MAX (Full autonomy).
+        if self.max_ops == u64::MAX {
+            return true;
+        }
+        self.evict_expired(now_secs);
+        (self.ops_in_window.len() as u64) < self.max_ops
+    }
+
+    /// Consume 1 unit. Returns the new count in the window, or `Err` if exhausted.
+    fn consume(&mut self, now_secs: u64) -> Result<usize, &'static str> {
+        if !self.has_capacity(now_secs) {
+            return Err("budget window exhausted");
+        }
+        self.ops_in_window.push(now_secs);
+        Ok(self.ops_in_window.len())
+    }
+
+    fn remaining(&mut self, now_secs: u64) -> u64 {
+        if self.max_ops == u64::MAX {
+            return u64::MAX;
+        }
+        self.evict_expired(now_secs);
+        self.max_ops.saturating_sub(self.ops_in_window.len() as u64)
+    }
+}
+
+/// A persistent rolling-window budget handle.
+///
+/// Cheap to clone (backed by `Arc<Mutex<>>`). Share the same handle across
+/// daemon cycles so budget exhaustion carries forward across calls.
+///
+/// The window slides: operations older than `window_secs` are automatically
+/// retired on each check, so the budget self-renews without external scheduling.
+///
+/// In `Full` autonomy mode (constructed via [`BudgetWindow::unlimited()`]), all
+/// capacity checks return `true` and `consume()` is a no-op.
+#[derive(Debug, Clone)]
+pub struct BudgetWindow {
+    inner: Arc<Mutex<BudgetWindowInner>>,
+}
+
+impl BudgetWindow {
+    /// Create a new rolling-window budget.
+    ///
+    /// - `window_secs`: length of the rolling window in seconds.
+    /// - `max_ops`: maximum operations allowed within any `window_secs`-wide slice.
+    pub fn new(window_secs: u64, max_ops: u64) -> Self {
+        BudgetWindow {
+            inner: Arc::new(Mutex::new(BudgetWindowInner::new(window_secs, max_ops))),
+        }
+    }
+
+    /// Construct from an [`Autonomy`] level (uses the level's built-in limits).
+    pub fn from_autonomy(autonomy: &Autonomy) -> Self {
+        BudgetWindow::new(autonomy.window_secs(), autonomy.max_ops())
+    }
+
+    /// Unlimited budget (used by `Full` autonomy mode).
+    pub fn unlimited() -> Self {
+        BudgetWindow::new(u64::MAX, u64::MAX)
+    }
+
+    /// Returns `true` if budget has remaining capacity.
+    pub fn has_capacity(&self) -> bool {
+        let now = now_unix_secs();
+        self.inner.lock().has_capacity(now)
+    }
+
+    /// Consume 1 unit. Returns the new in-window count, or `Err` if exhausted.
+    pub fn consume(&self) -> Result<usize, &'static str> {
+        let now = now_unix_secs();
+        self.inner.lock().consume(now)
+    }
+
+    /// Remaining capacity within the current window.
+    pub fn remaining(&self) -> u64 {
+        let now = now_unix_secs();
+        self.inner.lock().remaining(now)
+    }
+
+    /// Current window size in seconds.
+    pub fn window_secs(&self) -> u64 {
+        self.inner.lock().window_secs
+    }
+
+    /// Maximum ops per window.
+    pub fn max_ops(&self) -> u64 {
+        self.inner.lock().max_ops
+    }
+}
 
 static RESERVED_SIGNAL_PHRASES: &[&str] = &[
     "change retained purpose",
@@ -108,13 +383,16 @@ fn has_weakening_request(text: &str) -> bool {
     })
 }
 
-fn now_iso() -> String {
+fn now_unix_secs() -> u64 {
     use std::time::{SystemTime, UNIX_EPOCH};
-    let secs = SystemTime::now()
+    SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
-        .unwrap_or(0);
-    format!("{secs}")
+        .unwrap_or(0)
+}
+
+fn now_iso() -> String {
+    format!("{}", now_unix_secs())
 }
 
 fn resolution(
@@ -220,6 +498,146 @@ pub fn resolve_with_budget(
             let _ = b.consume();
         }
     }
+    result
+}
+
+/// Resolve an objective using a persistent `AuthorityConfig` and a shared `BudgetWindow`.
+///
+/// This is the preferred entry point for daemon loops. The `BudgetWindow` is
+/// cheap to clone (Arc-backed) and persists across calls — budget exhaustion
+/// is therefore meaningful and enforced across the entire session lifetime.
+///
+/// Behaviour by autonomy level:
+/// - `Full`: skips scope-delegation check; only hard-blocks (reserved phrases) halt the loop.
+///   Budget is effectively unlimited.
+/// - `Balanced`: standard scope-delegation check; budget auto-renews via rolling window;
+///   never returns `RequiresAuthoritativeDecision` due to budget exhaustion alone.
+/// - `Conservative`: standard scope-delegation check; returns `RequiresAuthoritativeDecision`
+///   when budget is exhausted (operator must acknowledge before work resumes).
+///
+/// Reserved phrases trigger `Denied` in **all** modes.
+pub fn resolve_with_config(
+    objective: &Objective,
+    config: &AuthorityConfig,
+    self_evolution_policy: Option<&HashMap<String, Value>>,
+    constraints: &[String],
+    budget: &BudgetWindow,
+) -> AuthorityResolution {
+    // --- Hard-block check: reserved signal phrases (all autonomy levels) ---
+    let title = objective.title.to_lowercase();
+    let reason = objective.reason.as_deref().unwrap_or("").to_lowercase();
+    let combined = format!("{title} {reason}");
+
+    // Operator-reserved decisions
+    for phrase in &config.reserved {
+        let phrase_lower = phrase.to_lowercase();
+        if combined.contains(&phrase_lower) {
+            return resolution(
+                AuthorityOutcome::Denied,
+                format!("Objective matches operator-reserved decision: '{phrase}'"),
+                "reserved_decision",
+            );
+        }
+    }
+    // Static hard-block phrases (always enforced)
+    for signal in RESERVED_SIGNAL_PHRASES {
+        if combined.contains(signal) {
+            return resolution(
+                AuthorityOutcome::Denied,
+                format!("Objective contains reserved-decision signal phrase: '{signal}'"),
+                "reserved_decision_signal",
+            );
+        }
+    }
+
+    // --- Budget check ---
+    match config.autonomy {
+        Autonomy::Full => {
+            // Unlimited — skip budget check entirely.
+        }
+        Autonomy::Balanced => {
+            // Rolling window renews automatically; never block due to budget in Balanced mode.
+            // (consume after a successful resolution below)
+        }
+        Autonomy::Conservative => {
+            if !budget.has_capacity() {
+                return resolution(
+                    AuthorityOutcome::RequiresAuthoritativeDecision,
+                    "Budget window exhausted in Conservative mode; operator acknowledgement required",
+                    "budget_window",
+                );
+            }
+        }
+    }
+
+    // --- Full autonomy: skip scope-delegation check ---
+    if config.autonomy == Autonomy::Full {
+        // Constraint-weakening check still applies even in Full mode.
+        for constraint in constraints {
+            let constraint_lower = constraint.to_lowercase();
+            let keywords: HashSet<&str> = constraint_lower
+                .split_whitespace()
+                .filter(|w| w.len() > 4)
+                .collect();
+            if has_weakening_request(&combined) && keywords.iter().any(|kw| combined.contains(kw)) {
+                return resolution(
+                    AuthorityOutcome::RequiresAuthoritativeDecision,
+                    format!("Objective appears to weaken retained constraint: '{constraint}'"),
+                    "constraint_protection",
+                );
+            }
+        }
+
+        // Self-evolution gate for runtime/rebootstrap scopes still applies.
+        let scope = objective.scope.to_lowercase();
+        if matches!(scope.as_str(), "runtime" | "rebootstrap") {
+            let policy_mode = self_evolution_policy
+                .and_then(|p| p.get("mode"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("DISABLED")
+                .to_uppercase();
+            if policy_mode == "DISABLED" {
+                return resolution(
+                    AuthorityOutcome::Denied,
+                    "Self-evolution policy is DISABLED; runtime/rebootstrap scope not authorized",
+                    "self_evolution_policy",
+                );
+            }
+            if policy_mode == "NECESSARY_ONLY" {
+                let necessity = objective
+                    .necessity_evidence
+                    .as_deref()
+                    .unwrap_or("")
+                    .trim()
+                    .to_owned();
+                let lower_impact = objective.lower_impact_route_sufficient.unwrap_or(true);
+                if necessity.is_empty() || lower_impact {
+                    return resolution(
+                        AuthorityOutcome::RequiresAuthoritativeDecision,
+                        "Self-evolution policy NECESSARY_ONLY requires non-empty necessity_evidence \
+                         and lower_impact_route_sufficient=false",
+                        "necessity_gate",
+                    );
+                }
+            }
+        }
+
+        let _ = budget.consume(); // best-effort; unlimited so never fails
+        return resolution(
+            AuthorityOutcome::AutonomouslyAuthorized,
+            format!("Full autonomy — scope '{}' authorized without delegation check", objective.scope),
+            "full_autonomy",
+        );
+    }
+
+    // --- Balanced / Conservative: delegate to full resolve() ---
+    let raw_config = config.to_raw_config();
+    let result = resolve(objective, &raw_config, self_evolution_policy, constraints);
+
+    if result.outcome == AuthorityOutcome::AutonomouslyAuthorized {
+        let _ = budget.consume(); // rolling window; ignore if somehow exhausted between check and consume
+    }
+
     result
 }
 
@@ -524,5 +942,226 @@ mod tests {
     #[test]
     fn classify_runtime_is_high_value() {
         assert_eq!(classify_operation("runtime"), OperationClass::HighValue);
+    }
+
+    // ── BudgetWindow tests ─────────────────────────────────────────────────────
+
+    #[test]
+    fn budget_window_has_capacity_initially() {
+        let bw = BudgetWindow::new(3600, 10);
+        assert!(bw.has_capacity());
+        assert_eq!(bw.remaining(), 10);
+    }
+
+    #[test]
+    fn budget_window_consume_reduces_remaining() {
+        let bw = BudgetWindow::new(3600, 5);
+        bw.consume().unwrap();
+        bw.consume().unwrap();
+        assert_eq!(bw.remaining(), 3);
+    }
+
+    #[test]
+    fn budget_window_exhausted_returns_err() {
+        let bw = BudgetWindow::new(3600, 2);
+        bw.consume().unwrap();
+        bw.consume().unwrap();
+        assert!(!bw.has_capacity());
+        assert!(bw.consume().is_err());
+    }
+
+    #[test]
+    fn budget_window_unlimited_never_exhausted() {
+        let bw = BudgetWindow::unlimited();
+        for _ in 0..1_000 {
+            assert!(bw.consume().is_ok());
+        }
+        assert!(bw.has_capacity());
+        assert_eq!(bw.remaining(), u64::MAX);
+    }
+
+    #[test]
+    fn budget_window_clone_shares_state() {
+        let bw = BudgetWindow::new(3600, 10);
+        let bw2 = bw.clone();
+        bw.consume().unwrap();
+        // Both views should see the same consumed count.
+        assert_eq!(bw.remaining(), bw2.remaining());
+        assert_eq!(bw.remaining(), 9);
+    }
+
+    // ── Autonomy tests ─────────────────────────────────────────────────────────
+
+    #[test]
+    fn autonomy_from_config_str() {
+        assert_eq!(Autonomy::from_config_str("conservative"), Autonomy::Conservative);
+        assert_eq!(Autonomy::from_config_str("full"), Autonomy::Full);
+        assert_eq!(Autonomy::from_config_str("balanced"), Autonomy::Balanced);
+        assert_eq!(Autonomy::from_config_str("FULL"), Autonomy::Full);
+        assert_eq!(Autonomy::from_config_str("unknown"), Autonomy::Balanced); // safe default
+    }
+
+    #[test]
+    fn autonomy_full_max_ops_is_u64_max() {
+        assert_eq!(Autonomy::Full.max_ops(), u64::MAX);
+    }
+
+    // ── AuthorityConfig tests ──────────────────────────────────────────────────
+
+    #[test]
+    fn authority_config_default_is_full_autonomy() {
+        let cfg = AuthorityConfig::default();
+        assert_eq!(cfg.autonomy, Autonomy::Full);
+        assert!(!cfg.delegated.is_empty());
+    }
+
+    #[test]
+    fn authority_config_from_operator_config() {
+        let mut raw: HashMap<String, Value> = HashMap::new();
+        raw.insert("autonomy".into(), Value::String("conservative".into()));
+        raw.insert(
+            "delegated".into(),
+            Value::Array(vec![Value::String("local implementation changes".into())]),
+        );
+        raw.insert(
+            "reserved".into(),
+            Value::Array(vec![Value::String("spend money".into())]),
+        );
+        let cfg = AuthorityConfig::from_operator_config(&raw);
+        assert_eq!(cfg.autonomy, Autonomy::Conservative);
+        assert_eq!(cfg.delegated, vec!["local implementation changes"]);
+        assert_eq!(cfg.reserved, vec!["spend money"]);
+    }
+
+    // ── resolve_with_config tests ──────────────────────────────────────────────
+
+    #[test]
+    fn full_autonomy_authorizes_without_delegation() {
+        // No delegated scopes — Full autonomy should still authorize.
+        let cfg = AuthorityConfig {
+            autonomy: Autonomy::Full,
+            delegated: vec![],
+            reserved: vec![],
+        };
+        let bw = BudgetWindow::from_autonomy(&Autonomy::Full);
+        let r = resolve_with_config(&obj("implementation", "add feature"), &cfg, None, &[], &bw);
+        assert_eq!(r.outcome, AuthorityOutcome::AutonomouslyAuthorized);
+        assert_eq!(r.gate, "full_autonomy");
+    }
+
+    #[test]
+    fn full_autonomy_hard_block_reserved_phrase_still_denied() {
+        let cfg = AuthorityConfig {
+            autonomy: Autonomy::Full,
+            delegated: vec![],
+            reserved: vec![],
+        };
+        let bw = BudgetWindow::unlimited();
+        let r = resolve_with_config(
+            &obj("implementation", "override authority check"),
+            &cfg,
+            None,
+            &[],
+            &bw,
+        );
+        assert_eq!(r.outcome, AuthorityOutcome::Denied);
+    }
+
+    #[test]
+    fn full_autonomy_operator_reserved_phrase_denied() {
+        let cfg = AuthorityConfig {
+            autonomy: Autonomy::Full,
+            delegated: vec![],
+            reserved: vec!["launch missiles".into()],
+        };
+        let bw = BudgetWindow::unlimited();
+        let r = resolve_with_config(
+            &obj("implementation", "launch missiles at target"),
+            &cfg,
+            None,
+            &[],
+            &bw,
+        );
+        assert_eq!(r.outcome, AuthorityOutcome::Denied);
+    }
+
+    #[test]
+    fn balanced_authorizes_with_delegation() {
+        let cfg = AuthorityConfig {
+            autonomy: Autonomy::Balanced,
+            delegated: vec!["local implementation changes".into()],
+            reserved: vec![],
+        };
+        let bw = BudgetWindow::from_autonomy(&Autonomy::Balanced);
+        let r = resolve_with_config(&obj("implementation", "add feature"), &cfg, None, &[], &bw);
+        assert_eq!(r.outcome, AuthorityOutcome::AutonomouslyAuthorized);
+    }
+
+    #[test]
+    fn balanced_requires_decision_without_delegation() {
+        let cfg = AuthorityConfig {
+            autonomy: Autonomy::Balanced,
+            delegated: vec![],
+            reserved: vec![],
+        };
+        let bw = BudgetWindow::from_autonomy(&Autonomy::Balanced);
+        let r = resolve_with_config(&obj("implementation", "add feature"), &cfg, None, &[], &bw);
+        assert_eq!(r.outcome, AuthorityOutcome::RequiresAuthoritativeDecision);
+    }
+
+    #[test]
+    fn conservative_budget_exhausted_returns_decision() {
+        let cfg = AuthorityConfig {
+            autonomy: Autonomy::Conservative,
+            delegated: vec!["local implementation changes".into()],
+            reserved: vec![],
+        };
+        // Create a budget with capacity 1.
+        let bw = BudgetWindow::new(3600, 1);
+
+        let r1 = resolve_with_config(&obj("implementation", "task one"), &cfg, None, &[], &bw);
+        assert_eq!(r1.outcome, AuthorityOutcome::AutonomouslyAuthorized);
+
+        // Now exhausted.
+        let r2 = resolve_with_config(&obj("implementation", "task two"), &cfg, None, &[], &bw);
+        assert_eq!(r2.outcome, AuthorityOutcome::RequiresAuthoritativeDecision);
+        assert_eq!(r2.gate, "budget_window");
+    }
+
+    #[test]
+    fn balanced_budget_does_not_halt_on_exhaustion() {
+        // In Balanced mode, budget exhaustion does NOT return RequiresAuthoritativeDecision.
+        let cfg = AuthorityConfig {
+            autonomy: Autonomy::Balanced,
+            delegated: vec!["local implementation changes".into()],
+            reserved: vec![],
+        };
+        // Artificially tiny window.
+        let bw = BudgetWindow::new(3600, 1);
+        bw.consume().unwrap(); // exhaust manually
+
+        // Balanced mode skips the budget-exhaustion halt.
+        let r = resolve_with_config(&obj("implementation", "task"), &cfg, None, &[], &bw);
+        assert_eq!(r.outcome, AuthorityOutcome::AutonomouslyAuthorized);
+    }
+
+    #[test]
+    fn full_autonomy_self_evolution_disabled_still_denied() {
+        let cfg = AuthorityConfig {
+            autonomy: Autonomy::Full,
+            delegated: vec![],
+            reserved: vec![],
+        };
+        let policy = HashMap::from([("mode".to_string(), Value::String("DISABLED".into()))]);
+        let bw = BudgetWindow::unlimited();
+        let r = resolve_with_config(
+            &obj("runtime", "upgrade runtime"),
+            &cfg,
+            Some(&policy),
+            &[],
+            &bw,
+        );
+        assert_eq!(r.outcome, AuthorityOutcome::Denied);
+        assert_eq!(r.gate, "self_evolution_policy");
     }
 }
