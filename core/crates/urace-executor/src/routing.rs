@@ -393,6 +393,55 @@ pub fn select_provider<'a>(
         .max_by_key(|p| p.capability_priority(&task.capability))
 }
 
+// ── Provider-by-value selection ──────────────────────────────────────────────
+
+/// A (provider, model, cost_per_1k) triple for value-based selection.
+pub struct ProviderModelEntry {
+    pub provider: crate::routing::TaskComplexity, // reused as a placeholder; TODO: use ExecutorProvider
+    pub model: &'static str,
+    pub cost_per_1k: f64,
+}
+
+/// Select the highest-value (provider, model) pair from available options.
+///
+/// Value = fit_score(model, task_type) / cost_per_1k
+///
+/// `available` is a slice of `(provider_label, model, cost_per_1k)` triples.
+/// Returns `(provider_label, model, provider_competition_savings_pct)` where:
+/// - `provider_competition_savings_pct` = 1 - (winner_cost / default_cost) × 100,
+///   clamped to [0.0, 100.0].  When the winner costs MORE (but higher fit), returns 0.0.
+/// - `default_cost` is the cost of the first entry (implicit "default" provider).
+pub fn select_provider_by_value<'a>(
+    task_type: &str,
+    available: &[(&'a str, &'static str, f64)],
+    scorer: &dyn crate::model_selector::FitScorer,
+) -> Option<(&'a str, &'static str, f64)> {
+    if available.is_empty() {
+        return None;
+    }
+
+    let default_cost = available[0].2;
+
+    let best = available
+        .iter()
+        .filter(|(_, _, cost)| *cost > 0.0)
+        .max_by(|(_, m_a, cost_a), (_, m_b, cost_b)| {
+            let val_a = scorer.fit_score(m_a, task_type) / cost_a;
+            let val_b = scorer.fit_score(m_b, task_type) / cost_b;
+            val_a.partial_cmp(&val_b).unwrap_or(std::cmp::Ordering::Equal)
+        })?;
+
+    let winner_cost = best.2;
+    // savings_pct is only positive when winner costs LESS than default.
+    let savings_pct = if winner_cost < default_cost && default_cost > 0.0 {
+        ((1.0 - winner_cost / default_cost) * 100.0).clamp(0.0, 100.0)
+    } else {
+        0.0
+    };
+
+    Some((best.0, best.1, savings_pct))
+}
+
 // ── M51 — Executor rotation enforcement ──────────────────────────────────────
 
 /// Maximum number of consecutive jobs a single executor may run before

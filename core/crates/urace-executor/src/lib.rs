@@ -9,6 +9,7 @@
 //! - Parent process environment variables are NEVER forwarded to child processes.
 
 pub mod capabilities;
+pub mod codex_executor;
 pub mod model_selector;
 pub mod prompt_cache;
 pub mod result_cache;
@@ -28,15 +29,21 @@ pub mod seccomp;
 pub use capabilities::{
     builtins, select_skill, CapabilityAttestation, SkillContract, SKILL_VOCABULARY,
 };
-pub use model_selector::{model_discount_pct, select_model, BUDGET_FLOOR_USD, MODEL_HAIKU, MODEL_OPUS, MODEL_SONNET};
+pub use codex_executor::{CodexExecutor, CodexExecutorError, CodexOutput};
+pub use model_selector::{
+    model_discount_pct, select_model, select_best_model,
+    ExecutorProvider, FitScorer, ModelCandidate, StaticFitScorer,
+    BUDGET_FLOOR_USD, MODEL_HAIKU, MODEL_OPUS, MODEL_SONNET,
+};
 pub use result_cache::{CachedResult, ResultCache};
 pub use token_optimizer::{
     compress_whitespace, estimate_tokens, truncate_to_budget, whitespace_savings_pct,
 };
 pub use determinism_guard::{check_determinism, output_hash, DeterminismResult, MAX_DIVERGENCE_FRACTION};
 pub use routing::{
-    select_provider, version_satisfies, ProviderDef, RotationTracker, TaskComplexity,
-    UnavailabilityClass, MAX_CONSECUTIVE_JOBS,
+    select_provider, select_provider_by_value, version_satisfies, ProviderDef,
+    ProviderModelEntry, RotationTracker, TaskComplexity, UnavailabilityClass,
+    MAX_CONSECUTIVE_JOBS,
 };
 pub use prompt_cache::{CacheEntry, PromptCache};
 pub use worker_pool::{
