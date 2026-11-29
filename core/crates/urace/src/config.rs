@@ -12,6 +12,27 @@ use std::path::PathBuf;
 
 // ── Config structs ────────────────────────────────────────────────────────────
 
+/// An operator-defined goal template that is merged with the auto-goal engine's
+/// built-in suggestions.
+///
+/// Each template defines a goal that the engine can suggest when the runtime
+/// starts up and no matching active goal exists. Templates are non-authoritative:
+/// they are suggestions, not commands — the §62z gate still applies before the
+/// goal is persisted.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct GoalTemplate {
+    /// Short title shown in `urace status`.
+    pub title: String,
+    /// Extended description of what the goal aims to improve.
+    pub description: String,
+    /// Name of the product metric or property being optimised (e.g. "latency_ms").
+    pub target_metric: String,
+    /// Priority hint in [0.0, 1.0]; higher = preferred when the auto-goal engine
+    /// picks the next goal to work on.
+    pub priority: f64,
+}
+
 /// Top-level URACE runtime configuration.
 ///
 /// Mirrors the Python `URACEConfig` Pydantic model.  Unknown keys are preserved
@@ -51,6 +72,13 @@ pub struct RuntimeConfig {
 
     /// MCP server settings.
     pub mcp: McpConfig,
+
+    /// Operator-defined goal templates merged with the auto-goal engine's built-ins.
+    ///
+    /// Templates are non-authoritative suggestions: the §62z gate still applies
+    /// before any template-derived goal is persisted.
+    #[serde(default)]
+    pub goal_templates: Vec<GoalTemplate>,
 }
 
 impl Default for RuntimeConfig {
@@ -67,6 +95,7 @@ impl Default for RuntimeConfig {
             logging: LoggingConfig::default(),
             runtime_workflow: RuntimeWorkflowConfig::default(),
             mcp: McpConfig::default(),
+            goal_templates: vec![],
         }
     }
 }

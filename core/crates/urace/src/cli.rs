@@ -188,6 +188,14 @@ pub enum Commands {
     Rollback(RollbackArgs),
     /// Submit or list peer review requests
     PeerReview(PeerReviewArgs),
+
+    // ── Settlement ────────────────────────────────────────────────────────────
+    /// Trigger or simulate a settlement cycle
+    Settle(SettleArgs),
+
+    // ── Onboarding ────────────────────────────────────────────────────────────
+    /// Check configuration and show what would happen (operator setup helper)
+    Setup,
 }
 
 // ── run ───────────────────────────────────────────────────────────────────────
@@ -311,6 +319,21 @@ pub enum WorkCommands {
         /// Work item ID
         id: String,
     },
+}
+
+// ── settle ────────────────────────────────────────────────────────────────────
+
+#[derive(Args)]
+pub struct SettleArgs {
+    /// Simulate only — do not submit any real transaction.
+    ///
+    /// Prints estimated gas, fee, and rail status without touching the network.
+    #[arg(long)]
+    pub dry_run: bool,
+
+    /// Amount to settle in UCR smallest units (default: 100 UCR = 10_000_000_000 units).
+    #[arg(long, default_value_t = 100)]
+    pub amount: u64,
 }
 
 // ── tui ───────────────────────────────────────────────────────────────────────

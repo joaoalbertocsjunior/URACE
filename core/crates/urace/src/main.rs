@@ -32,8 +32,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::cli::{
-    Cli, Commands, ConfigArgs, ConfigCommands, RunArgs, SourceCommands, StatusArgs, TuiArgs,
-    WebArgs, WorkCommands,
+    Cli, Commands, ConfigArgs, ConfigCommands, RunArgs, SettleArgs, SourceCommands, StatusArgs,
+    TuiArgs, WebArgs, WorkCommands,
 };
 use crate::state::RuntimeState;
 use urace_mcp::{McpServer, McpServerConfig};
@@ -180,6 +180,14 @@ async fn main() -> Result<()> {
         Commands::Rollback(args) => cli_product::handle_rollback(&root, &args, cli.json).await?,
         Commands::PeerReview(args) => {
             cli_product::handle_peer_review(&root, &args, cli.json).await?
+        }
+
+        Commands::Settle(args) => {
+            handle_settle(&root, args, boot.config, cli.json).await?;
+        }
+
+        Commands::Setup => {
+            handle_setup(&root, boot.config).await?;
         }
     }
 
@@ -671,6 +679,140 @@ async fn handle_web(root: &std::path::Path, args: WebArgs) -> Result<()> {
     println!("Web UI: http://{}:{}", args.bind, args.port);
     println!("Token:  {token}");
     urace_web::serve(root.to_path_buf(), args.port, &args.bind, token).await
+}
+
+// ── settle ────────────────────────────────────────────────────────────────────
+
+async fn handle_settle(
+    _root: &std::path::Path,
+    args: SettleArgs,
+    cfg: config::RuntimeConfig,
+    json_mode: bool,
+) -> Result<()> {
+    use urace_settlement::settlement_manager::{SettlementConfig, SettlementManager};
+    use std::collections::HashMap;
+
+    // Build a settlement config from the runtime config's settlement section.
+    // For now we map from the existing RuntimeConfig fields.
+    let settlement_config = SettlementConfig::default();
+    let manager = SettlementManager::from_config(&HashMap::new());
+
+    if args.dry_run {
+        let sim = manager.simulate_settle(args.amount);
+        if json_mode {
+            println!("{}", serde_json::to_string_pretty(&sim)?);
+        } else {
+            println!("{}", sim.description);
+            println!("  rail:              {}", sim.rail);
+            println!("  rail_configured:   {}", sim.rail_configured);
+            println!("  amount_ucr:        {}", sim.amount_ucr);
+            println!("  estimated_fee_ucr: {}", sim.estimated_fee_ucr);
+            if let Some(gas) = sim.estimated_gas {
+                println!("  estimated_gas:     {gas}");
+            }
+        }
+    } else {
+        let result = manager.maybe_auto_settle(
+            args.amount,
+            &settlement_config,
+            "cli",
+            "manual",
+        )?;
+        match result {
+            Some(receipt) => {
+                if json_mode {
+                    println!("{}", serde_json::to_string_pretty(&receipt)?);
+                } else {
+                    println!("settlement triggered");
+                    println!("  rail:               {:?}", receipt.rail);
+                    println!("  fee_ucr:            {}", receipt.fee_ucr);
+                    println!("  mech_payment_ucr:   {}", receipt.mech_payment_ucr);
+                    if let Some(ref h) = receipt.tx_hash {
+                        println!("  tx_hash:            {h}");
+                    }
+                }
+            }
+            None => {
+                let msg = format!(
+                    "amount {} UCR is below min_settle_threshold {} UCR — no settlement triggered",
+                    args.amount, settlement_config.min_settle_threshold
+                );
+                if json_mode {
+                    println!("{}", serde_json::json!({"status": "below_threshold", "message": msg}));
+                } else {
+                    println!("{msg}");
+                }
+            }
+        }
+    }
+
+    // Suppress unused variable warnings for cfg (we don't yet map it to settlement config).
+    let _ = cfg;
+
+    Ok(())
+}
+
+// ── setup ─────────────────────────────────────────────────────────────────────
+
+async fn handle_setup(
+    _root: &std::path::Path,
+    cfg: config::RuntimeConfig,
+) -> Result<()> {
+    use urace_settlement::settlement_manager::{SettlementConfig, SettlementManager};
+    use std::collections::HashMap;
+
+    println!("urace setup — checking your configuration\n");
+
+    // 1. Check ANTHROPIC_API_KEY
+    let api_key_ok = std::env::var("ANTHROPIC_API_KEY")
+        .map(|k| !k.trim().is_empty())
+        .unwrap_or(false);
+    if api_key_ok {
+        println!("  [ok] ANTHROPIC_API_KEY is set");
+    } else {
+        println!("  [!!] ANTHROPIC_API_KEY is NOT set — executor planning will be limited");
+        println!("       set it with: export ANTHROPIC_API_KEY=your-key-here");
+    }
+
+    // 2. Check settlement config
+    let settlement_config = SettlementConfig::default();
+    let manager = SettlementManager::from_config(&HashMap::new());
+
+    if settlement_config.rail == "none" {
+        println!("\n  [--] Settlement rail: none (internal UCR accounting only)");
+        println!("       To enable Lightning: set settlement_rail=managed_lightning and");
+        println!("       export STRIKE_API_KEY=your-strike-key (or VOLTAGE_API_KEY)");
+        println!("       To enable EVM: set settlement_rail=evm, evm_rpc_url, and evm_contract_address");
+    } else {
+        println!("\n  [ok] Settlement rail: {}", settlement_config.rail);
+    }
+
+    // 3. Dry-run settlement cycle
+    let sim = manager.simulate_settle(100);
+    println!("\n  [dry-run] {}", sim.description);
+
+    // 4. Estimated earnings per improvement cycle
+    use urace_cost::rate::{UCR_TO_USD_DEFAULT, UcrUsdRate};
+    let rate = UcrUsdRate::default();
+    // A typical improvement cycle earns 1–10 score_delta → 1–10 UCR (at zero issuance).
+    let min_ucr = 1u64;
+    let max_ucr = 10u64;
+    let min_usd = rate.ucr_to_usd(min_ucr * 100_000_000); // 1 UCR in smallest units
+    let max_usd = rate.ucr_to_usd(max_ucr * 100_000_000); // 10 UCR in smallest units
+    println!(
+        "\n  [est] Earnings per improvement cycle: {min_ucr}–{max_ucr} UCR (${min_usd:.4}–${max_usd:.4} at default rate ${UCR_TO_USD_DEFAULT}/UCR)"
+    );
+    println!("       Actual earnings depend on score_delta and total supply issued.");
+
+    // 5. Config summary
+    println!("\n  Config summary:");
+    println!("    auto_goals.enabled:        {}", cfg.auto_goals.enabled);
+    println!("    executor.enabled:          {}", cfg.executor.enabled);
+    println!("    network.enabled:           {}", cfg.network.enabled);
+    println!("    sources.auto_sync:         {}s", cfg.sources.auto_sync_interval_s);
+    println!("    goal_templates:            {} defined", cfg.goal_templates.len());
+
+    Ok(())
 }
 
 // ── Utilities ─────────────────────────────────────────────────────────────────
