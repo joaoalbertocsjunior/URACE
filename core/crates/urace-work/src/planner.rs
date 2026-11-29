@@ -106,6 +106,11 @@ impl AutoPlanner {
 pub enum ClaudeError {
     /// `ANTHROPIC_API_KEY` environment variable is not set.
     MissingApiKey,
+    /// The API key is set but was rejected by Anthropic (HTTP 401).
+    ///
+    /// Unlike `MissingApiKey`, this means the key is present but invalid.
+    /// The runtime should log at ERROR and surface this to the operator.
+    InvalidApiKey,
     /// HTTP transport or serialization error.
     Http(String),
     /// The LLM response could not be parsed as a task list.
@@ -119,6 +124,12 @@ impl std::fmt::Display for ClaudeError {
         match self {
             ClaudeError::MissingApiKey => {
                 write!(f, "ANTHROPIC_API_KEY environment variable is not set")
+            }
+            ClaudeError::InvalidApiKey => {
+                write!(
+                    f,
+                    "ANTHROPIC_API_KEY is invalid (HTTP 401) — set a valid key in ANTHROPIC_API_KEY env var"
+                )
             }
             ClaudeError::Http(msg) => write!(f, "HTTP error calling Anthropic API: {msg}"),
             ClaudeError::ParseError(msg) => {
@@ -210,6 +221,14 @@ impl ClaudeAutoPlanner {
         // Call the Anthropic API.
         let tasks = match self.call_claude_api(&user_content) {
             Ok(t) => t,
+            Err(ClaudeError::InvalidApiKey) => {
+                // Log at ERROR — not warn — because this requires operator action.
+                tracing::error!(
+                    "ClaudeAutoPlanner: ANTHROPIC_API_KEY is invalid (HTTP 401); \
+                     set a valid key in ANTHROPIC_API_KEY env var — skipping plan cycle"
+                );
+                return Ok(None);
+            }
             Err(e) => {
                 tracing::warn!("ClaudeAutoPlanner: API call failed, skipping cycle: {e}");
                 return Ok(None);
@@ -275,6 +294,12 @@ impl ClaudeAutoPlanner {
             .map_err(|e| ClaudeError::Http(e.to_string()))?;
 
         let status = response.status();
+        if status.as_u16() == 401 {
+            tracing::error!(
+                "ANTHROPIC_API_KEY is invalid (HTTP 401) — set a valid key in ANTHROPIC_API_KEY env var"
+            );
+            return Err(ClaudeError::InvalidApiKey);
+        }
         if !status.is_success() {
             let err_text = response.text().unwrap_or_else(|_| status.to_string());
             return Err(ClaudeError::Http(format!(
