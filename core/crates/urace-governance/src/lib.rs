@@ -1,0 +1,20 @@
+//! vUCR voting escrow — Curve Finance veToken adaptation for URACE.
+//!
+//! # Mechanism
+//! Token holders lock UCR for up to `MAX_LOCK_EPOCHS` to receive voting power.
+//! Voting power decays linearly from `locked_ucr × (remaining / MAX_LOCK_EPOCHS)`
+//! at lock creation to 0 at unlock time (Curve veCRV pattern).
+//!
+//! # Key invariants
+//! - Locked tokens cannot be transferred or used for payments.
+//! - Voting power is non-transferable and decays deterministically.
+//! - Each address (peer_id) may hold at most one escrow position.
+//! - Checkpoints are written weekly (every `CHECKPOINT_INTERVAL_EPOCHS` epochs).
+//! - Unlocking returns exactly `locked_ucr` base units to the holder.
+
+pub mod voting_escrow;
+
+pub use voting_escrow::{
+    CheckpointRecord, EscrowError, EscrowRegistry, VotingEscrow, CHECKPOINT_INTERVAL_EPOCHS,
+    MAX_LOCK_EPOCHS, MIN_LOCK_EPOCHS,
+};

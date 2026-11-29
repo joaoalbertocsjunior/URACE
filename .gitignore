@@ -55,6 +55,7 @@
 !/core/crates/urace-types/
 !/core/crates/urace-upgrade/
 !/core/crates/urace-exchange/
+!/core/crates/urace-governance/
 !/core/crates/urace-primitives/
 !/core/crates/urace-web/
 !/core/crates/urace-work/
