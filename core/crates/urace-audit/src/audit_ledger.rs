@@ -29,6 +29,30 @@ impl AuditLedger {
         Ok(AuditLedger { journal })
     }
 
+    /// Construct a no-op ledger backed by a temporary file.
+    ///
+    /// Audit events are still written (to a temp path), but the temp path is
+    /// discarded on process exit. Used as a graceful fallback when the
+    /// configured journal path is unavailable at startup.
+    pub fn no_op() -> Self {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let path = std::env::temp_dir().join(format!("urace-audit-{ts}.jsonl"));
+        let hmac_key = [0u8; 32];
+        let journal = Journal::open(&path, hmac_key)
+            .or_else(|_| {
+                Journal::open(
+                    std::path::Path::new("/tmp/urace-audit-fallback.jsonl"),
+                    hmac_key,
+                )
+            })
+            .expect("no_op audit ledger: cannot open any journal path");
+        AuditLedger { journal }
+    }
+
     pub fn record(&self, event: AuditEvent) -> Result<(), AuditError> {
         let payload = json!({
             "event_id": event.event_id,

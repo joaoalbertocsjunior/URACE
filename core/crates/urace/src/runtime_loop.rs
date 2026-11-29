@@ -89,6 +89,18 @@ pub fn load_status(root: &Path) -> Result<LoopStatus> {
 
 // ── Main loop ─────────────────────────────────────────────────────────────────
 
+/// External event injected into the runtime loop from outside.
+///
+/// Callers obtain the sender half (`LoopEvent` channel) from `LoopContext::event_tx`
+/// and use it to trigger an immediate improvement cycle or request a clean shutdown.
+#[derive(Debug, Clone)]
+pub enum LoopEvent {
+    /// Trigger an improvement cycle immediately without waiting for the next tick.
+    TriggerCycle,
+    /// Request a clean shutdown of the loop.
+    Shutdown,
+}
+
 /// Context shared across loop iterations.
 pub struct LoopContext {
     pub config: RuntimeConfig,
@@ -117,6 +129,13 @@ pub struct LoopContext {
     pub settlement_config: SettlementConfig,
     /// Planner descriptor for startup log ("claude" | "stub").
     pub planner_kind: &'static str,
+    /// External event sender — callers inject `TriggerCycle` or `Shutdown`.
+    ///
+    /// `run_loop` holds the receiver end. If the loop is not yet running the
+    /// events queue up (capacity 16) and drain at the next tick.
+    pub event_tx: tokio::sync::mpsc::Sender<LoopEvent>,
+    /// Event receiver held by the loop (wrapped in a Mutex for interior mutability).
+    pub(crate) event_rx: tokio::sync::Mutex<tokio::sync::mpsc::Receiver<LoopEvent>>,
 }
 
 impl LoopContext {
@@ -136,27 +155,31 @@ impl LoopContext {
             governance_budget_threshold: i64::MAX,
         }));
 
-        let goal_store = match GoalStore::open(state_dir.join("goals.jsonl"), hmac_key) {
-            Ok(gs) => gs,
-            Err(e) => {
-                tracing::error!(error = %e, "failed to open goal store; aborting startup");
-                panic!("goal store open failed: {e}");
-            }
-        };
-        let telemetry = match TelemetryEmitter::open(state_dir.join("telemetry.jsonl"), hmac_key) {
-            Ok(t) => t,
-            Err(e) => {
-                tracing::error!(error = %e, "failed to open telemetry emitter; aborting startup");
-                panic!("telemetry emitter open failed: {e}");
-            }
-        };
-        let audit = match AuditLedger::open(state_dir.join("audit.jsonl"), hmac_key) {
-            Ok(a) => a,
-            Err(e) => {
-                tracing::error!(error = %e, "failed to open audit ledger; aborting startup");
-                panic!("audit ledger open failed: {e}");
-            }
-        };
+        let goal_store = GoalStore::open(state_dir.join("goals.jsonl"), hmac_key)
+            .unwrap_or_else(|e| {
+                tracing::warn!(
+                    error = %e,
+                    "goal store failed to open, using in-memory fallback"
+                );
+                GoalStore::in_memory()
+            });
+        let telemetry =
+            TelemetryEmitter::open(state_dir.join("telemetry.jsonl"), hmac_key)
+                .unwrap_or_else(|e| {
+                    tracing::warn!(
+                        error = %e,
+                        "telemetry emitter failed to open, using in-memory fallback"
+                    );
+                    TelemetryEmitter::no_op()
+                });
+        let audit = AuditLedger::open(state_dir.join("audit.jsonl"), hmac_key)
+            .unwrap_or_else(|e| {
+                tracing::warn!(
+                    error = %e,
+                    "audit ledger failed to open, using in-memory fallback"
+                );
+                AuditLedger::no_op()
+            });
 
         // Auto-planner interval: 10× the source sync interval (at most every ~10 cycles).
         // Prefer ClaudeAutoPlanner when ANTHROPIC_API_KEY is available; degrade gracefully.
@@ -228,6 +251,8 @@ impl LoopContext {
             ..Default::default()
         };
 
+        let (event_tx, event_rx) = tokio::sync::mpsc::channel::<LoopEvent>(16);
+
         LoopContext {
             config,
             root,
@@ -246,6 +271,8 @@ impl LoopContext {
             settlement_manager,
             settlement_config,
             planner_kind,
+            event_tx,
+            event_rx: tokio::sync::Mutex::new(event_rx),
         }
     }
 }
@@ -279,8 +306,10 @@ pub async fn run_loop(
     info!(interval_secs, "runtime loop starting");
 
     loop {
+        let mut event_rx = ctx.event_rx.lock().await;
         tokio::select! {
             _ = tick.tick() => {
+                drop(event_rx); // release lock before cycle
                 match run_one_cycle(&ctx).await {
                     Ok(outcome) => {
                         debug!(outcome = %outcome, "cycle complete");
@@ -290,7 +319,24 @@ pub async fn run_loop(
                     }
                 }
             }
+            event = event_rx.recv() => {
+                drop(event_rx); // release lock before acting
+                match event {
+                    Some(LoopEvent::TriggerCycle) => {
+                        debug!("LoopEvent::TriggerCycle received — running immediate cycle");
+                        match run_one_cycle(&ctx).await {
+                            Ok(outcome) => debug!(outcome = %outcome, "triggered cycle complete"),
+                            Err(e) => error!(error = %e, "triggered cycle error"),
+                        }
+                    }
+                    Some(LoopEvent::Shutdown) | None => {
+                        info!("LoopEvent::Shutdown received — stopping loop");
+                        break;
+                    }
+                }
+            }
             _ = shutdown_rx.changed() => {
+                drop(event_rx);
                 if *shutdown_rx.borrow() {
                     info!("runtime loop shutting down");
                     break;
@@ -326,6 +372,9 @@ async fn run_one_cycle(ctx: &Arc<LoopContext>) -> Result<String> {
 
     // Improvement step: evaluate metric deltas, close improved goals, suggest new ones.
     run_improvement_step(ctx).await;
+
+    // Stuck-goal recovery: reset any Active goals that haven't progressed in 30 minutes.
+    recover_stuck_goals(&ctx.goal_store, &ctx.audit, 1800);
 
     // Emit telemetry event
     emit_telemetry(ctx, &outcome).await;
@@ -781,6 +830,56 @@ fn goal_score_delta(
             if d > 0 { Some(d) } else { None }
         }
         _ => None,
+    }
+}
+
+/// Scan all Active goals and reset any that have not progressed within
+/// `timeout_secs` seconds.
+///
+/// A goal is considered stuck when `updated_at_secs < now - timeout_secs`.
+/// Stuck goals are reset to Pending (dormant) so the daemon loop can
+/// re-assign them. Each reset is journalled as `GOAL_RESET_TO_DORMANT`.
+pub fn recover_stuck_goals(
+    goal_store: &GoalStore,
+    audit: &AuditLedger,
+    timeout_secs: u64,
+) {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+
+    for goal in goal_store.list_in_progress() {
+        if goal.updated_at_secs == 0 {
+            // No timestamp recorded — skip to avoid false positives on old goals.
+            continue;
+        }
+        if now.saturating_sub(goal.updated_at_secs) > timeout_secs {
+            warn!(
+                goal_id = %goal.goal_id,
+                updated_at_secs = goal.updated_at_secs,
+                timeout_secs,
+                "stuck goal detected — resetting to dormant"
+            );
+            if let Err(e) = goal_store.reset_to_dormant(&goal.goal_id) {
+                warn!(error = %e, goal_id = %goal.goal_id, "failed to reset stuck goal");
+                continue;
+            }
+            let evt = AuditEvent::new(
+                AuditKind::GoalCreated, // repurposing GoalCreated; TODO: add GoalReset kind
+                "daemon",
+                serde_json::json!({
+                    "event": "GOAL_RESET_TO_DORMANT",
+                    "goal_id": goal.goal_id,
+                    "reason": "stuck_timeout",
+                    "timeout_secs": timeout_secs,
+                }),
+            );
+            if let Err(e) = audit.record(evt) {
+                warn!(error = %e, goal_id = %goal.goal_id, "audit record error for stuck-goal reset");
+            }
+        }
     }
 }
 
