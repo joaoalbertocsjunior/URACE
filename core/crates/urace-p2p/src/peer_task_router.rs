@@ -11,6 +11,7 @@
 
 use crate::kademlia::{peer_id_to_node_id, KademliaTable, K_BUCKET_SIZE};
 use crate::rate_limiter::{PeerRateLimiter, RateLimitResult};
+use crate::service_registry::ServiceRegistry;
 use crate::transport::{new_txid, KademliaMessage, RPC_TIMEOUT_SECS, UdpTransport};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -48,6 +49,8 @@ pub struct PeerTaskRouter {
     local_peer_id: String,
     /// Per-requester rate limiter — prevents a single peer from flooding the router.
     rate_limiter: PeerRateLimiter,
+    /// Optional service registry. When set, candidates are filtered to active services.
+    pub service_registry: Option<ServiceRegistry>,
 }
 
 impl PeerTaskRouter {
@@ -61,7 +64,14 @@ impl PeerTaskRouter {
             routing_table,
             local_peer_id: peer_id.to_owned(),
             rate_limiter: PeerRateLimiter::new(),
+            service_registry: None,
         }
+    }
+
+    /// Attach a service registry to filter candidates to active services.
+    pub fn with_service_registry(mut self, registry: ServiceRegistry) -> Self {
+        self.service_registry = Some(registry);
+        self
     }
 
     /// Broadcast a task bid request to the K closest peers, collect bids within
@@ -103,13 +113,28 @@ impl PeerTaskRouter {
 
         // Find K closest peers by XOR distance to task_id.
         let target_node_id = peer_id_to_node_id(task_id);
-        let candidates: Vec<(String, String)> = {
+        let all_candidates: Vec<(String, String)> = {
             let table = self.routing_table.read().await;
             table
                 .closest(&target_node_id, K_BUCKET_SIZE)
                 .into_iter()
                 .map(|n| (n.peer_id.clone(), n.endpoint.clone()))
                 .collect()
+        };
+
+        // Filter to active services when a registry is configured.
+        let candidates: Vec<(String, String)> = if let Some(ref registry) = self.service_registry {
+            all_candidates
+                .into_iter()
+                .filter(|(peer_id, _)| {
+                    registry
+                        .get(peer_id)
+                        .map(|e| e.state.is_active())
+                        .unwrap_or(true) // allow peers not yet in registry (new peers)
+                })
+                .collect()
+        } else {
+            all_candidates
         };
 
         if candidates.is_empty() {

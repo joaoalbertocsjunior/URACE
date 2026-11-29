@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use dashmap::DashMap;
 use thiserror::Error;
 use tracing::{debug, warn};
+use urace_p2p::peer_task_router::{PeerTaskRouter, TaskBid};
 
 #[derive(Debug, Error)]
 pub enum WorkError {
@@ -76,6 +77,8 @@ pub struct WorkMarket {
     demand: DemandCounter,
     /// Count of currently active (accepted) jobs — checked against policy.
     active_job_count: std::sync::atomic::AtomicUsize,
+    /// Optional P2P router. When set, `post_and_route_task()` broadcasts to peers.
+    pub peer_router: Option<PeerTaskRouter>,
 }
 
 impl WorkMarket {
@@ -86,7 +89,14 @@ impl WorkMarket {
             active_bids: DashMap::new(),
             demand: DemandCounter::new(),
             active_job_count: std::sync::atomic::AtomicUsize::new(0),
+            peer_router: None,
         }
+    }
+
+    /// Attach a peer router for P2P task broadcasting.
+    pub fn with_peer_router(mut self, router: PeerTaskRouter) -> Self {
+        self.peer_router = Some(router);
+        self
     }
 
     /// Post a task to the market.
@@ -108,6 +118,37 @@ impl WorkMarket {
         self.demand.record_demand(&task.task_id);
         self.pending_tasks.insert(task.task_id.clone(), task);
         Ok(())
+    }
+
+    /// Post a task and broadcast it to peers via the P2P router (async).
+    ///
+    /// Calls `post_task()` first, then `peer_router.route_task()` if configured.
+    /// Returns the winning `TaskBid` from the router (or a self-bid if no router).
+    pub async fn post_and_route_task(
+        &self,
+        task: WorkTask,
+        authority_checked: bool,
+        local_cost_usd: f64,
+    ) -> Result<TaskBid, WorkError> {
+        let task_id = task.task_id.clone();
+        let task_type = task.required_capabilities.first().cloned().unwrap_or_else(|| "general".to_owned());
+        let estimated_tokens = task.budget_ucr.unsigned_abs() / 10; // rough token estimate
+        self.post_task(task, authority_checked)?;
+
+        if let Some(ref router) = self.peer_router {
+            let bid = router
+                .route_task(&task_id, &task_type, estimated_tokens, local_cost_usd)
+                .await;
+            Ok(bid)
+        } else {
+            Ok(TaskBid {
+                peer_id: "local".to_owned(),
+                task_id,
+                bid_usd: local_cost_usd,
+                capability_attestation: "local".to_owned(),
+                transaction_id: "no-router".to_owned(),
+            })
+        }
     }
 
     /// Submit a bid for a task.
