@@ -137,6 +137,49 @@ impl WorkMarket {
         Ok(())
     }
 
+    /// Post a task to the market with governance gate enforcement.
+    ///
+    /// When `governance_approved` is `true`, the work policy's governance budget
+    /// threshold is waived for this task. Callers must have verified governance
+    /// approval (e.g. via `GovernanceVoteGate::is_approved_weighted`) before
+    /// setting this flag.
+    pub fn post_task_governed(
+        &self,
+        task: WorkTask,
+        authority_checked: bool,
+        governance_approved: bool,
+    ) -> Result<(), WorkError> {
+        // Input validation at system boundary.
+        if task.task_id.is_empty() {
+            return Err(WorkError::InvalidTask { reason: "task_id is empty" });
+        }
+        if task.poster_peer_id.is_empty() {
+            return Err(WorkError::InvalidTask { reason: "poster_peer_id is empty" });
+        }
+        if task.budget_ucr < 0 {
+            return Err(WorkError::InvalidTask { reason: "budget_ucr must be >= 0" });
+        }
+        if task.required_capabilities.is_empty() {
+            return Err(WorkError::InvalidTask { reason: "required_capabilities must not be empty" });
+        }
+
+        let active = self
+            .active_job_count
+            .load(std::sync::atomic::Ordering::SeqCst);
+        self.policy.check_with_governance(
+            task.budget_ucr,
+            &task.task_id,
+            authority_checked,
+            active,
+            governance_approved,
+        )?;
+
+        debug!(task_id = %task.task_id, "task posted to work market (governance gate checked)");
+        self.demand.record_demand(&task.task_id);
+        self.pending_tasks.insert(task.task_id.clone(), task);
+        Ok(())
+    }
+
     /// Post a task and broadcast it to peers via the P2P router (async).
     ///
     /// Calls `post_task()` first, then `peer_router.route_task()` if configured.
@@ -268,6 +311,7 @@ mod tests {
             allowed_scopes: vec![],
             require_authority_check: false,
             max_concurrent_jobs: 10,
+            governance_budget_threshold: crate::work_policy::DEFAULT_GOVERNANCE_BUDGET_THRESHOLD,
         }
     }
 
@@ -413,5 +457,44 @@ mod tests {
             market.post_task(t, false),
             Err(WorkError::InvalidTask { .. })
         ));
+    }
+
+    // ── Governance gate tests (Phase 7) ───────────────────────────────────────
+
+    fn governed_policy() -> WorkPolicy {
+        WorkPolicy {
+            max_budget_ucr: 10_000_000,
+            governance_budget_threshold: 1_000,
+            require_authority_check: false,
+            allowed_scopes: vec![],
+            max_concurrent_jobs: 10,
+        }
+    }
+
+    fn expensive_task(id: &str) -> WorkTask {
+        WorkTask {
+            task_id: id.to_owned(),
+            required_capabilities: vec!["rust".to_owned()],
+            budget_ucr: 5_000, // above governance threshold of 1_000
+            posted_at: "2026-01-01T00:00:00Z".to_owned(),
+            poster_peer_id: "poster".to_owned(),
+        }
+    }
+
+    #[test]
+    fn high_budget_requires_governance_approval() {
+        let market = WorkMarket::new(governed_policy());
+        // governance_approved=false → GovernanceRequired
+        assert!(matches!(
+            market.post_task_governed(expensive_task("gov-t1"), false, false),
+            Err(WorkError::PolicyViolation(PolicyViolation::GovernanceRequired { .. }))
+        ));
+    }
+
+    #[test]
+    fn high_budget_allowed_with_governance_approval() {
+        let market = WorkMarket::new(governed_policy());
+        market.post_task_governed(expensive_task("gov-t2"), false, true).unwrap();
+        assert!(market.pending_tasks.contains_key("gov-t2"));
     }
 }

@@ -20,6 +20,9 @@ pub enum PolicyViolation {
 
     #[error("concurrent job count {count} exceeds max_concurrent_jobs {max}")]
     TooManyConcurrentJobs { count: usize, max: usize },
+
+    #[error("task budget {budget_ucr} UCR exceeds governance threshold; governance approval required")]
+    GovernanceRequired { budget_ucr: i64 },
 }
 
 // ── M08 — Off-graph participation cost ───────────────────────────────────────
@@ -50,6 +53,11 @@ pub fn check_market_floor(amount_ucr: i64) -> Result<(), &'static str> {
     }
 }
 
+/// UCR budget threshold above which governance approval is required.
+/// Tasks with budget_ucr > this value must pass the governance gate.
+/// Default: `i64::MAX` (no governance requirement).
+pub const DEFAULT_GOVERNANCE_BUDGET_THRESHOLD: i64 = i64::MAX;
+
 /// Contract-bound execution policy for the work market.
 ///
 /// Conservative defaults: max_budget=0 (must be raised explicitly),
@@ -68,6 +76,15 @@ pub struct WorkPolicy {
 
     /// Maximum number of concurrently active jobs.
     pub max_concurrent_jobs: usize,
+
+    /// Tasks with budget_ucr above this threshold require governance approval.
+    /// `i64::MAX` disables the governance gate (default).
+    #[serde(default = "default_governance_threshold")]
+    pub governance_budget_threshold: i64,
+}
+
+fn default_governance_threshold() -> i64 {
+    DEFAULT_GOVERNANCE_BUDGET_THRESHOLD
 }
 
 impl Default for WorkPolicy {
@@ -77,6 +94,7 @@ impl Default for WorkPolicy {
             allowed_scopes: vec![],
             require_authority_check: true,
             max_concurrent_jobs: 1,
+            governance_budget_threshold: DEFAULT_GOVERNANCE_BUDGET_THRESHOLD,
         }
     }
 }
@@ -87,12 +105,26 @@ impl WorkPolicy {
     /// `authority_checked` must be `true` when the caller has already passed the
     /// §62z gate; `false` otherwise.
     /// `active_jobs` is the current concurrent job count.
+    /// `governance_approved` must be `true` when `budget_ucr` exceeds
+    /// `governance_budget_threshold` and governance has been verified.
     pub fn check(
         &self,
         budget_ucr: i64,
         scope: &str,
         authority_checked: bool,
         active_jobs: usize,
+    ) -> Result<(), PolicyViolation> {
+        self.check_with_governance(budget_ucr, scope, authority_checked, active_jobs, false)
+    }
+
+    /// Extended check that includes governance gate enforcement.
+    pub fn check_with_governance(
+        &self,
+        budget_ucr: i64,
+        scope: &str,
+        authority_checked: bool,
+        active_jobs: usize,
+        governance_approved: bool,
     ) -> Result<(), PolicyViolation> {
         if budget_ucr > self.max_budget_ucr {
             return Err(PolicyViolation::BudgetExceeded {
@@ -116,6 +148,10 @@ impl WorkPolicy {
                 count: active_jobs,
                 max: self.max_concurrent_jobs,
             });
+        }
+
+        if budget_ucr > self.governance_budget_threshold && !governance_approved {
+            return Err(PolicyViolation::GovernanceRequired { budget_ucr });
         }
 
         Ok(())
@@ -152,6 +188,7 @@ mod tests {
             allowed_scopes: vec![],
             require_authority_check: false,
             max_concurrent_jobs: 4,
+            governance_budget_threshold: DEFAULT_GOVERNANCE_BUDGET_THRESHOLD,
         };
         assert!(policy.check(500_000, "documentation", false, 0).is_ok());
     }
@@ -163,6 +200,7 @@ mod tests {
             allowed_scopes: vec!["documentation".to_owned()],
             require_authority_check: false,
             max_concurrent_jobs: 4,
+            governance_budget_threshold: DEFAULT_GOVERNANCE_BUDGET_THRESHOLD,
         };
         assert!(matches!(
             policy.check(100, "code", false, 0),
@@ -194,6 +232,59 @@ mod tests {
         assert!(check_market_floor(0).is_err());
     }
 
+    // Governance gate tests (Phase 7)
+
+    #[test]
+    fn governance_gate_blocks_high_budget_without_approval() {
+        let policy = WorkPolicy {
+            max_budget_ucr: 10_000_000,
+            governance_budget_threshold: 5_000_000,
+            require_authority_check: false,
+            allowed_scopes: vec![],
+            max_concurrent_jobs: 10,
+        };
+        // Budget 6M > threshold 5M → requires governance
+        assert!(matches!(
+            policy.check_with_governance(6_000_000, "scope", true, 0, false),
+            Err(PolicyViolation::GovernanceRequired { budget_ucr: 6_000_000 })
+        ));
+    }
+
+    #[test]
+    fn governance_gate_allows_with_approval() {
+        let policy = WorkPolicy {
+            max_budget_ucr: 10_000_000,
+            governance_budget_threshold: 5_000_000,
+            require_authority_check: false,
+            allowed_scopes: vec![],
+            max_concurrent_jobs: 10,
+        };
+        assert!(policy.check_with_governance(6_000_000, "scope", true, 0, true).is_ok());
+    }
+
+    #[test]
+    fn governance_gate_inactive_below_threshold() {
+        let policy = WorkPolicy {
+            max_budget_ucr: 10_000_000,
+            governance_budget_threshold: 5_000_000,
+            require_authority_check: false,
+            allowed_scopes: vec![],
+            max_concurrent_jobs: 10,
+        };
+        // Budget 4M <= threshold 5M → no governance required
+        assert!(policy.check_with_governance(4_000_000, "scope", true, 0, false).is_ok());
+    }
+
+    #[test]
+    fn default_threshold_never_requires_governance() {
+        let policy = WorkPolicy {
+            max_budget_ucr: i64::MAX,
+            ..WorkPolicy::default()
+        };
+        // Even with governance_approved=false, the max threshold never fires
+        assert!(policy.check_with_governance(i64::MAX, "scope", true, 0, false).is_ok());
+    }
+
     #[test]
     fn concurrency_limit_enforced() {
         let policy = WorkPolicy {
@@ -201,6 +292,7 @@ mod tests {
             allowed_scopes: vec![],
             require_authority_check: false,
             max_concurrent_jobs: 2,
+            governance_budget_threshold: DEFAULT_GOVERNANCE_BUDGET_THRESHOLD,
         };
         // 2 active = already at limit (>= 2).
         assert!(matches!(
