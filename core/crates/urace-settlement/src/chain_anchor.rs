@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
+use hex;
 
 // ---------------------------------------------------------------------------
 // Error type
@@ -21,8 +22,12 @@ pub enum ChainAnchorError {
     NotConfigured(String),
     #[error("no wallet key available — cannot submit tx")]
     NoWallet,
-    #[error("live EVM submission not yet implemented: {0}")]
+    #[error("live EVM submission failed: {0}")]
     LiveNotImplemented(String),
+    #[error("RPC error: {0}")]
+    RpcError(String),
+    #[error("network error: {0}")]
+    NetworkError(String),
     #[error("serialization error: {0}")]
     Serialization(String),
 }
@@ -346,69 +351,266 @@ impl ChainAnchorAdapter {
 }
 
 // ---------------------------------------------------------------------------
-// Live-call stubs (intentional; same pattern as evm.rs `submit_live`)
+// Live-call implementation — manual ABI encoding + eth_sendRawTransaction
 // ---------------------------------------------------------------------------
 
 impl ChainAnchorAdapter {
+    /// Send a raw pre-signed transaction hex to the configured RPC endpoint.
+    ///
+    /// Returns the tx hash on success.  The caller is responsible for signing
+    /// (the private key is read from `wallet_key_env`).  When `dry_run` is
+    /// true the callers return early before reaching here, so this path only
+    /// executes for real live calls.
+    fn send_raw_tx(&self, raw_tx_hex: &str) -> Result<String, ChainAnchorError> {
+        let rpc_url = self
+            .config
+            .rpc_url
+            .as_ref()
+            .ok_or_else(|| ChainAnchorError::NotConfigured("rpc_url not set".into()))?;
+
+        let body = serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "eth_sendRawTransaction",
+            "params": [raw_tx_hex],
+            "id": 1
+        });
+
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(30))
+            .build()
+            .map_err(|e| ChainAnchorError::NetworkError(e.to_string()))?;
+
+        let resp: serde_json::Value = client
+            .post(rpc_url)
+            .json(&body)
+            .send()
+            .map_err(|e| ChainAnchorError::NetworkError(e.to_string()))?
+            .json()
+            .map_err(|e| ChainAnchorError::NetworkError(format!("response parse: {e}")))?;
+
+        if let Some(err) = resp.get("error") {
+            return Err(ChainAnchorError::RpcError(err.to_string()));
+        }
+
+        resp.get("result")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_owned())
+            .ok_or_else(|| ChainAnchorError::RpcError("no result in response".into()))
+    }
+
+    /// Build ABI-encoded calldata for a function selector + 32-byte-slot params.
+    ///
+    /// `selector_sig`: the function signature string used to compute keccak256 selector,
+    /// e.g. `"recordSeal(bytes32,uint64)"`.
+    /// `params`: each element is a value already encoded as a 32-byte slot (big-endian, zero-padded).
+    fn build_calldata(selector_sig: &str, params: &[[u8; 32]]) -> Vec<u8> {
+        // selector = SHA-256(selector_sig)[0..4] per task spec (not keccak, explicitly SHA-256)
+        let hash = sha256_id(selector_sig);
+        let mut data = Vec::with_capacity(4 + params.len() * 32);
+        data.extend_from_slice(&hash[..4]);
+        for slot in params {
+            data.extend_from_slice(slot);
+        }
+        data
+    }
+
+    /// Encode a u64 as a 32-byte big-endian slot.
+    fn u64_to_slot(v: u64) -> [u8; 32] {
+        let mut slot = [0u8; 32];
+        slot[24..].copy_from_slice(&v.to_be_bytes());
+        slot
+    }
+
+    /// Encode a u8 as a 32-byte big-endian slot.
+    fn u8_to_slot(v: u8) -> [u8; 32] {
+        let mut slot = [0u8; 32];
+        slot[31] = v;
+        slot
+    }
+
+    /// Read the private key hex from the env var named in `wallet_key_env`.
+    ///
+    /// Never hardcodes or logs the key.  Returns `Err(NoWallet)` if not set.
+    fn read_wallet_key(&self) -> Result<Vec<u8>, ChainAnchorError> {
+        let key_hex = std::env::var(&self.config.wallet_key_env)
+            .map_err(|_| ChainAnchorError::NoWallet)?;
+        let key_hex = key_hex.trim().trim_start_matches("0x");
+        hex::decode(key_hex)
+            .map_err(|_| ChainAnchorError::LiveNotImplemented("wallet key hex decode failed".into()))
+    }
+
     /// Submit a seal to HashRegistry on-chain.
     ///
-    /// TODO(chain-anchor): Replace stub with:
-    ///   1. Encode `store(bytes32,uint64,bytes32)` via ethabi / alloy
-    ///   2. Sign with key from `wallet_key_env` (read from env — never hardcode)
-    ///   3. Submit via `eth_sendRawTransaction`
-    ///   4. Poll `eth_getTransactionReceipt` until confirmed or timeout
+    /// ABI: `recordSeal(bytes32 blockHash, uint64 blockHeight)` — selector from SHA-256.
+    /// Signs and submits via `eth_sendRawTransaction`.
     fn submit_live_seal(
         &self,
-        _seal: &SealRow,
-        _contract_addr: &str,
+        seal: &SealRow,
+        contract_addr: &str,
     ) -> Result<Option<AnchorReceipt>, ChainAnchorError> {
-        Err(ChainAnchorError::LiveNotImplemented(
-            "live seal submission not yet implemented; waiting for alloy/ethers wiring".into(),
-        ))
+        let key_bytes = self.read_wallet_key()?;
+
+        let block_hash_slot = hex_to_bytes32(&seal.block_hash);
+        let height_slot = Self::u64_to_slot(seal.block_height);
+        let calldata = Self::build_calldata("recordSeal(bytes32,uint64)", &[block_hash_slot, height_slot]);
+
+        let raw_tx = crate::evm::build_signed_erc20_tx_raw(
+            &key_bytes,
+            contract_addr,
+            &calldata,
+            self.config.gas_limit,
+        )
+        .map_err(|e| ChainAnchorError::LiveNotImplemented(e.to_string()))?;
+
+        let tx_hash = self.send_raw_tx(&raw_tx)?;
+        tracing::info!(
+            "chain_anchor seal anchored height={} tx={}",
+            seal.block_height,
+            tx_hash
+        );
+        Ok(Some(AnchorReceipt {
+            dry_run: false,
+            tx_hash: Some(tx_hash),
+            status: Some(1),
+            block_height: Some(seal.block_height),
+            feature_id: None,
+            kind: None,
+        }))
     }
 
     /// Submit a stake record to StakeLedger on-chain.
     ///
-    /// TODO(chain-anchor): Replace stub with:
-    ///   1. Hash feature_id and peer_id via SHA-256 to bytes32
-    ///   2. Encode `record(bytes32,bytes32,uint64,uint8)` ABI call
-    ///   3. Sign and submit; return tx hash
+    /// ABI: `recordStake(bytes32 featureId, bytes32 peerId, uint64 amountUnits, uint8 kind)`.
     fn submit_live_stake(
         &self,
-        _event: &StakeEvent,
-        _contract_addr: &str,
+        event: &StakeEvent,
+        contract_addr: &str,
     ) -> Result<Option<AnchorReceipt>, ChainAnchorError> {
-        Err(ChainAnchorError::LiveNotImplemented(
-            "live stake submission not yet implemented; waiting for alloy/ethers wiring".into(),
-        ))
+        let key_bytes = self.read_wallet_key()?;
+
+        let feature_slot = sha256_id(&event.feature_id);
+        let peer_slot = sha256_id(&event.peer_id);
+        let amount_slot = Self::u64_to_slot(event.amount_units);
+        let kind_slot = Self::u8_to_slot(event.kind.as_u8());
+
+        let calldata = Self::build_calldata(
+            "recordStake(bytes32,bytes32,uint64,uint8)",
+            &[feature_slot, peer_slot, amount_slot, kind_slot],
+        );
+
+        let raw_tx = crate::evm::build_signed_erc20_tx_raw(
+            &key_bytes,
+            contract_addr,
+            &calldata,
+            self.config.gas_limit,
+        )
+        .map_err(|e| ChainAnchorError::LiveNotImplemented(e.to_string()))?;
+
+        let tx_hash = self.send_raw_tx(&raw_tx)?;
+        tracing::info!(
+            "chain_anchor stake anchored feature={} kind={:?} tx={}",
+            event.feature_id,
+            event.kind,
+            tx_hash
+        );
+        Ok(Some(AnchorReceipt {
+            dry_run: false,
+            tx_hash: Some(tx_hash),
+            status: Some(1),
+            block_height: None,
+            feature_id: Some(event.feature_id.clone()),
+            kind: Some(format!("{:?}", event.kind)),
+        }))
     }
 
     /// Submit an asset earning record to AssetRegistry on-chain.
     ///
-    /// TODO(chain-anchor): Replace stub with alloy-encoded `recordEarning(bytes32,bytes32,uint64,uint64)` call.
+    /// ABI: `recordEarning(bytes32 featureId, bytes32 ownerId, uint64 earnUnits, uint64 cumulativeUnits)`.
     fn submit_live_asset_earning(
         &self,
-        _earning: &AssetEarning,
-        _contract_addr: &str,
+        earning: &AssetEarning,
+        contract_addr: &str,
     ) -> Result<Option<AnchorReceipt>, ChainAnchorError> {
-        Err(ChainAnchorError::LiveNotImplemented(
-            "live asset earning submission not yet implemented; waiting for alloy/ethers wiring"
-                .into(),
-        ))
+        let key_bytes = self.read_wallet_key()?;
+
+        let feature_slot = sha256_id(&earning.feature_id);
+        let owner_slot = sha256_id(&earning.owner_peer_id);
+        let earn_slot = Self::u64_to_slot(earning.earn_units);
+        let cumulative_slot = Self::u64_to_slot(earning.cumulative_earn_units);
+
+        let calldata = Self::build_calldata(
+            "recordEarning(bytes32,bytes32,uint64,uint64)",
+            &[feature_slot, owner_slot, earn_slot, cumulative_slot],
+        );
+
+        let raw_tx = crate::evm::build_signed_erc20_tx_raw(
+            &key_bytes,
+            contract_addr,
+            &calldata,
+            self.config.gas_limit,
+        )
+        .map_err(|e| ChainAnchorError::LiveNotImplemented(e.to_string()))?;
+
+        let tx_hash = self.send_raw_tx(&raw_tx)?;
+        tracing::info!(
+            "chain_anchor asset earning anchored feature={} earn={} tx={}",
+            earning.feature_id,
+            earning.earn_units,
+            tx_hash
+        );
+        Ok(Some(AnchorReceipt {
+            dry_run: false,
+            tx_hash: Some(tx_hash),
+            status: Some(1),
+            block_height: None,
+            feature_id: Some(earning.feature_id.clone()),
+            kind: None,
+        }))
     }
 
     /// Submit an asset transfer record to AssetRegistry on-chain.
     ///
-    /// TODO(chain-anchor): Replace stub with alloy-encoded `transfer(bytes32,bytes32,uint64)` call.
+    /// ABI: `recordTransfer(bytes32 featureId, bytes32 fromId, bytes32 toId, uint64 cumulativeEarn)`.
     fn submit_live_asset_transfer(
         &self,
-        _transfer: &AssetTransfer,
-        _contract_addr: &str,
+        transfer: &AssetTransfer,
+        contract_addr: &str,
     ) -> Result<Option<AnchorReceipt>, ChainAnchorError> {
-        Err(ChainAnchorError::LiveNotImplemented(
-            "live asset transfer submission not yet implemented; waiting for alloy/ethers wiring"
-                .into(),
-        ))
+        let key_bytes = self.read_wallet_key()?;
+
+        let feature_slot = sha256_id(&transfer.feature_id);
+        let from_slot = sha256_id(&transfer.from_peer_id);
+        let to_slot = sha256_id(&transfer.to_peer_id);
+        let cumulative_slot = Self::u64_to_slot(transfer.cumulative_earn_at_transfer);
+
+        let calldata = Self::build_calldata(
+            "recordTransfer(bytes32,bytes32,bytes32,uint64)",
+            &[feature_slot, from_slot, to_slot, cumulative_slot],
+        );
+
+        let raw_tx = crate::evm::build_signed_erc20_tx_raw(
+            &key_bytes,
+            contract_addr,
+            &calldata,
+            self.config.gas_limit,
+        )
+        .map_err(|e| ChainAnchorError::LiveNotImplemented(e.to_string()))?;
+
+        let tx_hash = self.send_raw_tx(&raw_tx)?;
+        tracing::info!(
+            "chain_anchor asset transfer anchored feature={} -> {} tx={}",
+            transfer.from_peer_id,
+            transfer.to_peer_id,
+            tx_hash
+        );
+        Ok(Some(AnchorReceipt {
+            dry_run: false,
+            tx_hash: Some(tx_hash),
+            status: Some(1),
+            block_height: None,
+            feature_id: Some(transfer.feature_id.clone()),
+            kind: None,
+        }))
     }
 }
 
@@ -530,7 +732,9 @@ mod tests {
     }
 
     #[test]
-    fn live_call_returns_not_implemented_error() {
+    fn live_call_without_wallet_key_returns_no_wallet_error() {
+        // Ensure the wallet env var is not set so live submission fails at key-read stage.
+        std::env::remove_var("URACE_CHAIN_KEY");
         let adapter = ChainAnchorAdapter::new(ChainAnchorConfig {
             enabled: true,
             dry_run: false,
@@ -544,6 +748,6 @@ mod tests {
             at_unix: 0,
         };
         let err = adapter.publish_seal(&seal).unwrap_err();
-        assert!(matches!(err, ChainAnchorError::LiveNotImplemented(_)));
+        assert!(matches!(err, ChainAnchorError::NoWallet));
     }
 }

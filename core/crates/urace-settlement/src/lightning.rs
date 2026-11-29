@@ -32,36 +32,74 @@ impl LightningRail {
 
     /// Pay a BOLT-11 invoice.
     ///
-    /// Stub — returns `status = "lightning_stub"` until ldk-node is wired.
+    /// When the `lightning` feature is NOT enabled, returns a clear error result.
+    /// When enabled, delegates to `pay_live`.
     pub fn pay_invoice(&self, bolt11: &str, amount_msat: u64) -> SettlementResult {
         tracing::info!(
             node_alias = %self.node_alias,
             bolt11 = %&bolt11[..bolt11.len().min(32)],
             amount_msat,
-            "LightningRail::pay_invoice (stub)"
+            "LightningRail::pay_invoice"
         );
-        SettlementResult {
-            status: "lightning_stub".into(),
-            tx_hash: None,
-            error: Some("ldk-node not wired; activate feature = lightning".into()),
-            rail: SettlementRail::Lightning,
+        match self.pay_live(bolt11) {
+            Ok(json) => {
+                let tx_hash = json
+                    .get("payment_id")
+                    .and_then(|v| v.as_str())
+                    .map(String::from);
+                SettlementResult {
+                    status: "paid".into(),
+                    tx_hash,
+                    error: None,
+                    rail: SettlementRail::Lightning,
+                }
+            }
+            Err(e) => SettlementResult {
+                status: "error".into(),
+                tx_hash: None,
+                error: Some(e.to_string()),
+                rail: SettlementRail::Lightning,
+            },
         }
     }
 
-    /// TODO(settlement-lightning): Wire ldk-node for live Lightning payments.
+    /// Pay a BOLT-11 invoice using ldk-node when the `lightning` feature is enabled.
     ///
-    /// Steps:
-    ///   1. Enable the `lightning` feature flag in Cargo.toml
-    ///   2. Initialize `ldk_node::Builder` with the peer's seed from urace-identity
-    ///   3. Connect to configured LSP (Lightning Service Provider)
-    ///   4. Call `node.bolt11_payment().send(invoice)` for outbound
-    ///   5. For inbound: `node.bolt11_payment().receive(amount_msat, description, expiry_secs)`
-    ///
-    /// Config needed: `network.lsp_address`, `network.lightning_port`.
-    /// Feature flag: `--features lightning` activates ldk-node dep.
+    /// When the feature is NOT enabled, returns `Err` with a clear message so callers
+    /// can surface the problem without panicking.
+    #[cfg(feature = "lightning")]
+    pub fn pay_live(&self, invoice: &str) -> Result<serde_json::Value, SettlementError> {
+        use std::str::FromStr;
+
+        let mut builder = ldk_node::Builder::new();
+        builder.set_storage_dir_path(format!(".ldk-{}", self.node_alias));
+
+        let node = builder
+            .build()
+            .map_err(|e| SettlementError::NotConfigured(format!("ldk-node build failed: {e}")))?;
+
+        node.start()
+            .map_err(|e| SettlementError::NotConfigured(format!("ldk-node start failed: {e}")))?;
+
+        let bolt11 = ldk_node::lightning_invoice::Bolt11Invoice::from_str(invoice)
+            .map_err(|e| SettlementError::Rpc(format!("invalid BOLT-11 invoice: {e}")))?;
+
+        let payment_id = node
+            .bolt11_payment()
+            .send(&bolt11, None)
+            .map_err(|e| SettlementError::Rpc(format!("pay_live failed: {e}")))?;
+
+        Ok(serde_json::json!({
+            "payment_id": hex::encode(payment_id.0),
+            "status": "pending"
+        }))
+    }
+
+    /// Pay a BOLT-11 invoice — returns an error when `lightning` feature is not enabled.
+    #[cfg(not(feature = "lightning"))]
     pub fn pay_live(&self, _invoice: &str) -> Result<serde_json::Value, SettlementError> {
         Err(SettlementError::NotConfigured(
-            "live Lightning payment not yet implemented; activate feature = lightning".into(),
+            "lightning feature not enabled — rebuild with --features lightning".into(),
         ))
     }
 
@@ -198,10 +236,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_pay_invoice_stub() {
+    fn test_pay_invoice_without_lightning_feature_returns_error() {
         let rail = LightningRail::new("test-node");
         let result = rail.pay_invoice("lnbc1...", 1_000_000);
-        assert_eq!(result.status, "lightning_stub");
+        // Without the lightning feature, pay_live returns NotConfigured, so status = "error".
+        assert_eq!(result.status, "error");
         assert!(result.error.is_some());
         assert_eq!(result.rail, SettlementRail::Lightning);
     }

@@ -15,6 +15,37 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 
+/// Configuration for the settlement manager, including auto-settle thresholds.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SettlementConfig {
+    /// Minimum UCR balance that triggers auto-settlement.
+    /// Default: 100 UCR.
+    pub min_settle_threshold: u64,
+    /// Settlement rail to use.
+    pub rail: String,
+    /// EVM RPC endpoint (optional).
+    pub evm_rpc_url: Option<String>,
+    /// EVM chain ID (default: 137 = Polygon mainnet).
+    pub evm_chain_id: u64,
+    /// EVM contract address for token settlement.
+    pub evm_contract_address: Option<String>,
+    /// Enable EVM token settlement.
+    pub evm_token_settlement: bool,
+}
+
+impl Default for SettlementConfig {
+    fn default() -> Self {
+        SettlementConfig {
+            min_settle_threshold: 100,
+            rail: "none".into(),
+            evm_rpc_url: None,
+            evm_chain_id: 137,
+            evm_contract_address: None,
+            evm_token_settlement: false,
+        }
+    }
+}
+
 /// Receipt returned by any `PaymentSettler` implementation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SettlementReceipt {
@@ -168,6 +199,41 @@ impl SettlementManager {
     }
 }
 
+impl SettlementManager {
+    /// Conditionally trigger settlement when balance exceeds the configured threshold.
+    ///
+    /// Returns `Ok(None)` if `balance_ucr < config.min_settle_threshold`.
+    /// Returns `Ok(Some(receipt))` when settlement is triggered.
+    ///
+    /// `recipient`: the destination address / invoice for the settlement transfer.
+    /// `work_ref`: opaque reference string recorded in the settlement receipt.
+    pub fn maybe_auto_settle(
+        &self,
+        balance_ucr: u64,
+        config: &SettlementConfig,
+        recipient: &str,
+        work_ref: &str,
+    ) -> Result<Option<SettlementReceipt>, SettlementError> {
+        if balance_ucr < config.min_settle_threshold {
+            return Ok(None);
+        }
+
+        let result = self.settle(balance_ucr as i64, recipient, work_ref);
+        // Protocol fee: 50 bps = 0.5%
+        const PROTOCOL_FEE_BPS: u128 = 50;
+        let total = balance_ucr as u128;
+        let fee_ucr = total * PROTOCOL_FEE_BPS / 10_000;
+        let mech_payment_ucr = total.saturating_sub(fee_ucr);
+
+        Ok(Some(SettlementReceipt {
+            tx_hash: result.tx_hash,
+            fee_ucr,
+            mech_payment_ucr,
+            rail: result.rail,
+        }))
+    }
+}
+
 impl PaymentSettler for SettlementManager {
     fn settle_payment(
         &mut self,
@@ -270,5 +336,48 @@ mod tests {
             .unwrap();
         assert_eq!(receipt.fee_ucr + receipt.mech_payment_ucr, 20_000);
         assert_eq!(manager.payment_type(), "none");
+    }
+
+    #[test]
+    fn maybe_auto_settle_below_threshold_returns_none() {
+        let manager = SettlementManager::from_config(&cfg(&[]));
+        let config = SettlementConfig::default(); // threshold = 100
+        let result = manager
+            .maybe_auto_settle(50, &config, "peer-x", "work-1")
+            .unwrap();
+        assert!(result.is_none());
+    }
+
+    #[test]
+    fn maybe_auto_settle_at_threshold_triggers_settlement() {
+        let manager = SettlementManager::from_config(&cfg(&[]));
+        let config = SettlementConfig::default(); // threshold = 100
+        // balance == threshold: should trigger
+        let receipt = manager
+            .maybe_auto_settle(100, &config, "peer-x", "work-2")
+            .unwrap()
+            .expect("expected settlement receipt");
+        // No rail configured — internal_only, fee/payment split still computed
+        assert_eq!(receipt.rail, SettlementRail::None);
+        assert_eq!(receipt.fee_ucr + receipt.mech_payment_ucr, 100);
+    }
+
+    #[test]
+    fn maybe_auto_settle_custom_threshold() {
+        let manager = SettlementManager::from_config(&cfg(&[]));
+        let config = SettlementConfig {
+            min_settle_threshold: 1000,
+            ..SettlementConfig::default()
+        };
+        // 999 < 1000: no-op
+        assert!(manager
+            .maybe_auto_settle(999, &config, "peer-x", "work-3")
+            .unwrap()
+            .is_none());
+        // 1000 >= 1000: triggers
+        assert!(manager
+            .maybe_auto_settle(1000, &config, "peer-x", "work-4")
+            .unwrap()
+            .is_some());
     }
 }

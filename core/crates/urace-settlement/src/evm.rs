@@ -37,14 +37,39 @@ impl EvmSettlementAdapter {
         EvmSettlementAdapter { config }
     }
 
-    /// Simulate a transaction. Returns simulated gas estimate.
-    /// Full implementation requires a live JSON-RPC call — stub returns estimate.
-    pub fn simulate_transfer(&self, _to: &str, _amount_ucr: i64) -> Result<u64, SettlementError> {
+    /// Simulate a transaction. Returns a gas estimate.
+    ///
+    /// When `rpc_url` is configured and `token_settlement` is enabled, calls
+    /// `eth_estimateGas` via JSON-RPC using the ERC-20 `transfer` selector as calldata.
+    /// Falls back to a conservative static estimate when RPC is not configured.
+    pub fn simulate_transfer(&self, to: &str, _amount_ucr: i64) -> Result<u64, SettlementError> {
         if !self.config.token_settlement || self.config.rpc_url.is_none() {
-            return Ok(21_000); // stub gas estimate
+            return Ok(21_000); // static estimate — no RPC configured
         }
-        // TODO(R-11): live eth_estimateGas call
-        Ok(65_000) // ERC-20 transfer typical gas
+
+        // Use the contract address as `from` placeholder (no signing needed for estimation).
+        let from = self
+            .config
+            .contract_address
+            .as_deref()
+            .unwrap_or("0x0000000000000000000000000000000000000000");
+
+        let contract = self
+            .config
+            .contract_address
+            .as_deref()
+            .unwrap_or("0x0000000000000000000000000000000000000000");
+
+        // ERC-20 transfer(address,uint256) selector = 0xa9059cbb (first 4 bytes of keccak256).
+        // Pad `to` as a 32-byte address slot + 32-byte amount slot (zero amount for estimation).
+        let clean_to = to.trim_start_matches("0x");
+        let data = format!(
+            "0xa9059cbb{:0>64}{:0>64}",
+            clean_to,
+            "0" // amount = 0 for gas estimation
+        );
+
+        self.estimate_gas_blocking(from, contract, &data)
     }
 
     /// Submit an ERC-20 transfer to `to` for `amount_ucr`.
@@ -424,6 +449,103 @@ fn rlp_length_prefix(len: usize, offset: u8) -> Vec<u8> {
         out.extend_from_slice(len_bytes);
         out
     }
+}
+
+// ── Generic raw-calldata tx builder ──────────────────────────────────────────
+
+/// Build and sign an EIP-155 legacy transaction with arbitrary calldata.
+///
+/// Used by `chain_anchor.rs` to submit ABI-encoded contract calls without
+/// adding `alloy` as a dependency.  The signing pattern is identical to
+/// `build_signed_erc20_tx` — only the calldata and destination differ.
+///
+/// # Parameters
+/// - `from_private_key_bytes`: 32-byte secp256k1 private scalar.
+/// - `contract_address`: destination contract address (`0x` + 40 hex chars).
+/// - `calldata`: raw ABI-encoded calldata bytes.
+/// - `gas_limit`: gas limit for the transaction.
+///
+/// The nonce, chain_id and gas_price are sourced from env-vars if set
+/// (`URACE_EVM_NONCE`, `URACE_EVM_CHAIN_ID`, `URACE_EVM_GAS_PRICE_GWEI`),
+/// otherwise safe defaults are used (nonce=0, chain_id=137 Polygon, gas_price=30 Gwei).
+pub fn build_signed_erc20_tx_raw(
+    from_private_key_bytes: &[u8],
+    contract_address: &str,
+    calldata: &[u8],
+    gas_limit: u64,
+) -> Result<String, SettlementError> {
+    use k256::ecdsa::{RecoveryId, SigningKey};
+    use k256::ecdsa::signature::hazmat::PrehashSigner;
+    use sha3::{Digest, Keccak256};
+
+    let clean_contract = contract_address.trim();
+    if !clean_contract.starts_with("0x") || clean_contract.len() != 42 {
+        return Err(SettlementError::Rpc(format!(
+            "invalid contract_address format: {clean_contract}"
+        )));
+    }
+    let contract_bytes = hex::decode(&clean_contract[2..])
+        .map_err(|_| SettlementError::Rpc(format!("non-hex contract address: {clean_contract}")))?;
+
+    // Read optional env-var overrides; fall back to safe defaults.
+    let nonce: u64 = std::env::var("URACE_EVM_NONCE")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let chain_id: u64 = std::env::var("URACE_EVM_CHAIN_ID")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(POLYGON_CHAIN_ID);
+    let gas_price_gwei: u64 = std::env::var("URACE_EVM_GAS_PRICE_GWEI")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(POLYGON_GAS_PRICE_GWEI);
+
+    let gas_price_wei: u128 = (gas_price_gwei as u128) * 1_000_000_000;
+
+    let unsigned_rlp = rlp_encode_list(&[
+        rlp_encode_uint64(nonce),
+        rlp_encode_uint128(gas_price_wei),
+        rlp_encode_uint64(gas_limit),
+        rlp_encode_bytes(&contract_bytes),
+        rlp_encode_uint64(0), // value = 0
+        rlp_encode_bytes(calldata),
+        rlp_encode_uint64(chain_id),
+        rlp_encode_bytes(&[]),
+        rlp_encode_bytes(&[]),
+    ]);
+
+    let tx_hash: [u8; 32] = {
+        let mut h = Keccak256::new();
+        h.update(&unsigned_rlp);
+        h.finalize().into()
+    };
+
+    let signing_key = SigningKey::from_bytes(from_private_key_bytes.into())
+        .map_err(|e| SettlementError::Rpc(format!("invalid private key: {e}")))?;
+
+    let (sig, recid): (k256::ecdsa::Signature, RecoveryId) = signing_key
+        .sign_prehash(&tx_hash)
+        .map_err(|e| SettlementError::Rpc(format!("signing failed: {e}")))?;
+
+    let sig_bytes = sig.to_bytes();
+    let r = &sig_bytes[..32];
+    let s = &sig_bytes[32..];
+    let v: u64 = recid.to_byte() as u64 + chain_id * 2 + 35;
+
+    let signed_rlp = rlp_encode_list(&[
+        rlp_encode_uint64(nonce),
+        rlp_encode_uint128(gas_price_wei),
+        rlp_encode_uint64(gas_limit),
+        rlp_encode_bytes(&contract_bytes),
+        rlp_encode_uint64(0),
+        rlp_encode_bytes(calldata),
+        rlp_encode_uint64(v),
+        rlp_encode_bytes(r),
+        rlp_encode_bytes(s),
+    ]);
+
+    Ok(format!("0x{}", hex::encode(signed_rlp)))
 }
 
 // ── ContractRegistry ─────────────────────────────────────────────────────────

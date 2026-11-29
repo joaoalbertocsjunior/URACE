@@ -82,15 +82,15 @@ pub use chain_anchor::{
     ChainAnchorConfig, ChainAnchorError, SealRow, StakeEvent, StakeKind,
 };
 pub use evm::{
-    build_signed_erc20_tx, ContractEntry, ContractRegistry, EvmConfig, EvmSettlementAdapter,
-    POLYGON_CHAIN_ID, POLYGON_ERC20_GAS_LIMIT, POLYGON_GAS_PRICE_GWEI,
+    build_signed_erc20_tx, build_signed_erc20_tx_raw, ContractEntry, ContractRegistry, EvmConfig,
+    EvmSettlementAdapter, POLYGON_CHAIN_ID, POLYGON_ERC20_GAS_LIMIT, POLYGON_GAS_PRICE_GWEI,
     POLYGON_MAINNET_RPC, POLYGON_USDC_ADDRESS,
 };
 pub use lightning::LightningRail;
 pub use managed_lightning::{
     LightningProvider, ManagedLightningClient, ManagedLightningReceipt, MANAGED_LIGHTNING_RAIL,
 };
-pub use settlement_manager::{PaymentSettler, SettlementManager, SettlementReceipt};
+pub use settlement_manager::{PaymentSettler, SettlementConfig, SettlementManager, SettlementReceipt};
 
 #[cfg(feature = "lightning")]
 pub use lightning::LightningSettlementAdapter;
