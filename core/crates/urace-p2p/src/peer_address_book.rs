@@ -8,7 +8,12 @@ use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-pub const MAX_PEERS: usize = 500;
+/// Maximum peers tracked in the address book per node.
+///
+/// 10 000 entries × ~200 bytes each ≈ 2 MB RAM — well within home-PC budget.
+/// The address book is a *cache* of discovered peers; routing itself uses the
+/// 256-bucket Kademlia table (max 5 120 contacts, ~2 MB).
+pub const MAX_PEERS: usize = 10_000;
 pub const MAX_ADDRS_PER_PEER: usize = 5;
 
 /// A single peer address book entry.

@@ -28,6 +28,13 @@ pub const RPC_TIMEOUT_SECS: u64 = 5;
 /// Maximum number of queued inbound messages before dropping.
 pub const INBOUND_QUEUE_DEPTH: usize = 256;
 
+/// Maximum node contacts per FindNode/FindValue response datagram.
+///
+/// Each `NodeContact` serialises to ~90 bytes (64-char node_id + addr + JSON).
+/// 8 contacts × 90 B + ~200 B header overhead ≈ 920 B — safely under 1 472 B.
+/// The querier issues follow-up iterative lookups until it has K=20 results.
+pub const MAX_NODES_PER_RESPONSE: usize = 8;
+
 #[derive(Debug, Error)]
 pub enum TransportError {
     #[error("bind failed: {0}")]
@@ -98,6 +105,33 @@ pub struct NodeContact {
     pub addr: String,
 }
 
+/// Return a copy of `msg` with node lists truncated to `MAX_NODES_PER_RESPONSE`.
+/// For all other message types the original is returned unchanged.
+fn truncate_nodes_to_mtu(msg: &KademliaMessage) -> std::borrow::Cow<'_, KademliaMessage> {
+    match msg {
+        KademliaMessage::FindNodeResponse { node_id, transaction_id, nodes }
+            if nodes.len() > MAX_NODES_PER_RESPONSE =>
+        {
+            std::borrow::Cow::Owned(KademliaMessage::FindNodeResponse {
+                node_id: node_id.clone(),
+                transaction_id: transaction_id.clone(),
+                nodes: nodes[..MAX_NODES_PER_RESPONSE].to_vec(),
+            })
+        }
+        KademliaMessage::FindValueResponse { node_id, transaction_id, value, nodes }
+            if nodes.len() > MAX_NODES_PER_RESPONSE =>
+        {
+            std::borrow::Cow::Owned(KademliaMessage::FindValueResponse {
+                node_id: node_id.clone(),
+                transaction_id: transaction_id.clone(),
+                value: value.clone(),
+                nodes: nodes[..MAX_NODES_PER_RESPONSE].to_vec(),
+            })
+        }
+        other => std::borrow::Cow::Borrowed(other),
+    }
+}
+
 impl KademliaMessage {
     pub fn transaction_id(&self) -> &str {
         match self {
@@ -155,12 +189,18 @@ impl UdpTransport {
     }
 
     /// Send a `KademliaMessage` to `addr`.
+    ///
+    /// Automatically truncates `FindNodeResponse` / `FindValueResponse` node
+    /// lists to `MAX_NODES_PER_RESPONSE` so the datagram always fits in one
+    /// UDP packet (≤ 1 472 bytes).  Callers receive a partial list and issue
+    /// iterative follow-up lookups to reach K=20 total.
     pub async fn send(
         &self,
         addr: &str,
         msg: &KademliaMessage,
     ) -> Result<(), TransportError> {
-        let encoded = serde_json::to_vec(msg)
+        let msg = truncate_nodes_to_mtu(msg);
+        let encoded = serde_json::to_vec(&msg)
             .map_err(|e| TransportError::Encode(e.to_string()))?;
         if encoded.len() > MAX_UDP_PAYLOAD {
             return Err(TransportError::MessageTooLarge(encoded.len()));

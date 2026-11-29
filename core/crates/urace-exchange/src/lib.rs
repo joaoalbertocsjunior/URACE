@@ -7,6 +7,7 @@ pub mod feature_matcher;
 pub mod feature_policy;
 pub mod local_feature_sources;
 pub mod runtime_features;
+pub mod semantic_dedup;
 
 pub use equity_auto_trade::{
     evaluate_auto_buy_listing, evaluate_auto_sell_position, feature_depletion_status,
@@ -16,6 +17,9 @@ pub use equity_auto_trade::{
     EquityListing, ListingState,
 };
 pub use feature_catalog::{AtomDescriptor, CatalogError, FeatureAtom, FeatureCatalog, Lifecycle};
+pub use semantic_dedup::{
+    MetaLogicEvidence, SemanticBackend, SemanticDedup, SemanticDupError, SemanticFingerprinter,
+};
 pub use feature_equity::{EquityError, EquityPosition, FeatureEquityLedger};
 pub use feature_matcher::{best_match, match_features, MatchScore};
 pub use feature_policy::{EffectivePolicy, FeaturePolicy, PolicyError};

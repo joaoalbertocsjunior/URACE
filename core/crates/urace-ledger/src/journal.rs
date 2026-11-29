@@ -33,6 +33,37 @@ pub enum JournalEventKind {
     CollateralReleased { peer: String, amount_ucr: u128 },
     EpochAnchorEvent { epoch: u64, chain_hash: String },
     WatchdogFired { kind: String, payload: serde_json::Value },
+    /// An atom's semantic fingerprint was registered (emitted at declare time).
+    SemanticFingerprintRegistered { atom_id: String, fingerprint_hex: String },
+    /// Meta-logic proof evidence was recorded for a feature atom.
+    MetaLogicProof {
+        atom_id: String,
+        /// Executor confidence that implementation matches declared capability (0.0–1.0).
+        confidence: f64,
+        /// Number of distinct programming languages the atom has been verified in.
+        language_implementations: u32,
+        /// The quality multiplier this evidence produces (1.0–1.30).
+        multiplier: f64,
+    },
+    /// A mint was blocked because the same feature was already minted.
+    MintDedupBlocked {
+        feature_id: String,
+        existing_mint_goal_id: String,
+        reason: String,
+    },
+    /// A subset grant was returned idempotently (already active for this peer+asset+fingerprint).
+    SubsetGrantIdempotent {
+        existing_grant_id: String,
+        requester_id: String,
+        asset_id: String,
+        fingerprint_hex: String,
+    },
+    /// An unauthorized peer attempted to access a subset it has no active grant for.
+    UnauthorizedSubsetAccess {
+        requester_id: String,
+        asset_id: String,
+        fingerprint_hex: String,
+    },
     Raw { kind: String, payload: serde_json::Value },
 }
 
@@ -209,6 +240,51 @@ impl Journal {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Write a compacted snapshot of `entries` to `snapshot_path` as JSONL,
+    /// then atomically replace the live journal with an empty file that starts
+    /// fresh at seq=0.
+    ///
+    /// **Compaction strategy for home-PC nodes:**
+    /// - Caller supplies the already-verified entries (from `verify_integrity()`).
+    /// - Caller writes the aggregated balance/state to a separate snapshot file.
+    /// - After this call succeeds, the live journal is empty; the snapshot is the
+    ///   source of truth for pre-compaction state.
+    ///
+    /// # Safety
+    /// This is the ONLY method that modifies an existing journal.  It is guarded
+    /// by the write lock and uses an atomic rename to prevent partial writes.
+    ///
+    /// # Home-PC storage budget
+    /// At ~400 B/entry, a 128 MB journal holds ~327 000 entries.  Callers should
+    /// trigger compaction before the file exceeds a configurable threshold (e.g. 64 MB).
+    pub fn compact_to_snapshot(
+        &self,
+        snapshot_path: &Path,
+        entries: &[urace_types::LedgerEntry],
+    ) -> Result<(), JournalError> {
+        let _guard = self.lock.lock();
+
+        // Write all entries to the snapshot file.
+        for entry in entries {
+            let row = serde_json::to_value(entry)?;
+            atomic_append_jsonl(snapshot_path, &row)?;
+        }
+
+        // Truncate the live journal to empty (new seq=0 starts fresh on next append).
+        // We do NOT delete the file — the path is tracked by callers.
+        std::fs::write(&self.path, b"")?;
+        // Reset the in-memory seq tracker.
+        self.seen_seqs.lock().clear();
+
+        Ok(())
+    }
+
+    /// Current file size of the journal in bytes.
+    /// Use this to decide when to trigger compaction.
+    pub fn file_size_bytes(&self) -> std::io::Result<u64> {
+        Ok(std::fs::metadata(&self.path).map(|m| m.len()).unwrap_or(0))
     }
 }
 

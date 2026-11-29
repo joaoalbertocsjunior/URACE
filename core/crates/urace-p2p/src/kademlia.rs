@@ -26,8 +26,13 @@ pub const SUBNET_DIVERSITY_D: usize = 4;
 /// admitted to the routing table when collateral enforcement is active.
 pub const MIN_COLLATERAL_UCR: u128 = 1_000;
 
-/// Target number of active peers for a healthy network.
-pub const TARGET_PEER_COUNT: usize = 500;
+/// Target number of *directly connected* peers for a healthy home-PC node.
+///
+/// This is NOT a cap on the total network size. Kademlia routing is O(log N) —
+/// a node with 50 direct peers can route to any node in a billion-node network
+/// in ~30 hops.  Home PCs can sustain ~50 open UDP connections with minimal
+/// CPU/bandwidth overhead.  The actual network can grow without bound.
+pub const TARGET_PEER_COUNT: usize = 50;
 
 /// Minimum fraction of routing table buckets that must be non-empty (70%).
 pub const MIN_ROUTING_TABLE_FILL_FRACTION: f64 = 0.70;

@@ -62,22 +62,40 @@ pub enum SubsetGrantError {
     NotFound(String),
     #[error("grant '{0}' has expired at epoch {1}")]
     Expired(String, u64),
+    #[error("unauthorized: peer '{requester}' has no active grant for asset '{asset}' subset '{fingerprint}'")]
+    Unauthorized { requester: String, asset: String, fingerprint: String },
 }
 
 // ── SubsetGrantLedger ─────────────────────────────────────────────────────────
 
 /// In-memory index of all subset grants, keyed by `grant_id`.
 ///
-/// The ledger is append-only: `record()` is the only mutation. Grants are
-/// never deleted; expiry is checked at query time.
+/// # Guarantees
+/// - Append-only: `record()` is the only mutation; grants are never deleted.
+/// - Idempotency: `idempotent_record()` returns the existing grant if the same
+///   (requester_id, asset_id, fingerprint_hex) triple already has an active grant.
+///   This prevents double-granting the same subset to the same peer.
+/// - Ownership: `verify_access()` enforces that only granted peers can access a
+///   subset — unauthorized access attempts are surfaced as errors, not silently allowed.
+/// - Availability: `active_for_asset()` lists all peers holding valid grants for an
+///   asset, enabling the P2P layer to route distribution-reads to authorized holders.
 pub struct SubsetGrantLedger {
     grants: HashMap<String, SubsetGrant>,
+    /// Compound index: (requester_id, asset_id, fingerprint_hex) → grant_id.
+    /// Enables O(1) idempotency checks without scanning all grants.
+    compound_index: HashMap<(String, String, String), String>,
+    /// Asset-level index: asset_id → Vec<grant_id>.
+    /// Enables O(active_grants_for_asset) lookup without scanning all grants,
+    /// critical for P2P routing calls to `authorized_peers_for_asset()`.
+    asset_index: HashMap<String, Vec<String>>,
 }
 
 impl SubsetGrantLedger {
     pub fn new() -> Self {
         SubsetGrantLedger {
             grants: HashMap::new(),
+            compound_index: HashMap::new(),
+            asset_index: HashMap::new(),
         }
     }
 
@@ -86,8 +104,89 @@ impl SubsetGrantLedger {
         if self.grants.contains_key(&grant.grant_id) {
             return Err(SubsetGrantError::Duplicate(grant.grant_id.clone()));
         }
+        let ck = compound_key(&grant.requester_id, &grant.asset_id, &grant.fingerprint_hex);
+        self.compound_index.insert(ck, grant.grant_id.clone());
+        self.asset_index
+            .entry(grant.asset_id.clone())
+            .or_default()
+            .push(grant.grant_id.clone());
         self.grants.insert(grant.grant_id.clone(), grant);
         Ok(())
+    }
+
+    /// Idempotent record: if an active grant already exists for the same
+    /// (requester_id, asset_id, fingerprint_hex), return it unchanged instead
+    /// of creating a duplicate.  Callers should emit a `SubsetGrantIdempotent`
+    /// journal event when this path is taken so the audit trail stays complete.
+    ///
+    /// Returns `Ok(Some(existing_grant))` on idempotent hit, `Ok(None)` when
+    /// the grant was freshly inserted, `Err` if `grant_id` already exists for
+    /// a DIFFERENT triple (structural corruption guard).
+    pub fn idempotent_record(
+        &mut self,
+        grant: SubsetGrant,
+        current_epoch: u64,
+    ) -> Result<Option<SubsetGrant>, SubsetGrantError> {
+        // Check for existing active grant with same semantic triple
+        let ck = compound_key(&grant.requester_id, &grant.asset_id, &grant.fingerprint_hex);
+        if let Some(existing_id) = self.compound_index.get(&ck) {
+            if let Some(existing) = self.grants.get(existing_id) {
+                if existing.is_active(current_epoch) {
+                    return Ok(Some(existing.clone()));
+                }
+                // Expired: allow re-issuing (fall through to insert new grant)
+            }
+        }
+        self.record(grant)?;
+        Ok(None)
+    }
+
+    /// Verify that `requester_id` holds an active grant for the given
+    /// (asset_id, fingerprint_hex) at `current_epoch`.
+    ///
+    /// Returns `Ok(grant)` on success, `Err(Unauthorized)` when no active grant
+    /// exists.  Call this at every access point — do NOT allow access without it.
+    pub fn verify_access(
+        &self,
+        requester_id: &str,
+        asset_id: &str,
+        fingerprint_hex: &str,
+        current_epoch: u64,
+    ) -> Result<&SubsetGrant, SubsetGrantError> {
+        let ck = compound_key(requester_id, asset_id, fingerprint_hex);
+        if let Some(grant_id) = self.compound_index.get(&ck) {
+            if let Some(grant) = self.grants.get(grant_id) {
+                if grant.is_active(current_epoch) {
+                    return Ok(grant);
+                }
+                return Err(SubsetGrantError::Expired(grant_id.clone(), current_epoch));
+            }
+        }
+        Err(SubsetGrantError::Unauthorized {
+            requester: requester_id.to_owned(),
+            asset: asset_id.to_owned(),
+            fingerprint: fingerprint_hex.to_owned(),
+        })
+    }
+
+    /// All peers holding an active grant for `asset_id` at `current_epoch`.
+    ///
+    /// Uses the asset-level index for O(grants_for_asset) rather than O(total_grants).
+    /// Artifact chunks should only be routed to peers in this set.
+    pub fn authorized_peers_for_asset(
+        &self,
+        asset_id: &str,
+        current_epoch: u64,
+    ) -> Vec<&str> {
+        let Some(grant_ids) = self.asset_index.get(asset_id) else {
+            return vec![];
+        };
+        grant_ids
+            .iter()
+            .filter_map(|gid| self.grants.get(gid))
+            .filter(|g| g.is_active(current_epoch))
+            .map(|g| g.requester_id.as_str())
+            .collect()
     }
 
     /// Look up a grant by `grant_id`.
@@ -146,6 +245,10 @@ impl Default for SubsetGrantLedger {
     fn default() -> Self {
         Self::new()
     }
+}
+
+fn compound_key(requester: &str, asset: &str, fingerprint: &str) -> (String, String, String) {
+    (requester.to_owned(), asset.to_owned(), fingerprint.to_owned())
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────

@@ -21,6 +21,7 @@ parking_lot.workspace = true
 dashmap.workspace    = true
 urace-types          = { path = "../urace-types" }
 urace-authority      = { path = "../urace-authority" }
+unicode-normalization = "0.1"
 
 [dev-dependencies]
 tempfile.workspace = true

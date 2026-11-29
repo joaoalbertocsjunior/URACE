@@ -22,8 +22,11 @@ use dashmap::DashMap;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
+use std::sync::Mutex;
 use thiserror::Error;
 use time::OffsetDateTime;
+
+use crate::semantic_dedup::{SemanticDedup, SemanticDupError, SemanticFingerprinter};
 
 // ---------------------------------------------------------------------------
 // Constants mirroring Python module-level values
@@ -57,7 +60,9 @@ pub enum CatalogError {
     AliasConflict,
     #[error("dependency {0:?} does not exist in the catalog")]
     UnknownDependency(String),
-    #[error("semantic duplicate: outcome fingerprint already proven by atom {0:?}")]
+    #[error("content duplicate: same interface+acceptance contract already declared as atom {0:?}")]
+    ContentDuplicate(String),
+    #[error("semantic duplicate: same logical intent already declared as atom {0:?}")]
     SemanticDuplicate(String),
     #[error("quality already proven for atom {0:?}")]
     AlreadyQualified(String),
@@ -144,6 +149,13 @@ pub struct FeatureAtom {
     pub digest: String,
     /// Replacement atom ID when lifecycle is deprecated/obsolete.
     pub replacement: Option<String>,
+    /// Language-agnostic semantic fingerprint of the capability text.
+    ///
+    /// Computed at declaration time via [`SemanticFingerprinter`].  Used for
+    /// L3 deduplication: two atoms describing the same logical intent in
+    /// different natural languages or with different identifier styles will
+    /// produce the same fingerprint and be blocked.
+    pub semantic_fingerprint: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -244,9 +256,17 @@ pub fn validate_descriptor(desc: AtomDescriptor) -> Result<AtomDescriptor, Catal
 ///
 /// Thread-safe; individual operations acquire per-shard locks via DashMap.
 /// Alias → atom ID mapping is stored in a separate DashMap.
+///
+/// # Deduplication
+/// Three layers of duplicate detection are enforced at declaration time:
+/// - L1 (exact): same descriptor bytes → same `id` → idempotent return
+/// - L2 (content): same `interface_sha384 + acceptance_sha384` → `ContentDuplicate`
+/// - L3 (semantic): same keyword fingerprint of `capability` text → `SemanticDuplicate`
 pub struct FeatureCatalog {
     atoms: DashMap<String, FeatureAtom>,
     aliases: DashMap<String, String>,
+    /// L2 + L3 semantic deduplication index (Mutex for interior mutability).
+    dedup: Mutex<SemanticDedup>,
 }
 
 impl FeatureCatalog {
@@ -255,6 +275,7 @@ impl FeatureCatalog {
         Self {
             atoms: DashMap::new(),
             aliases: DashMap::new(),
+            dedup: Mutex::new(SemanticDedup::new_without_backend()),
         }
     }
 
@@ -273,10 +294,9 @@ impl FeatureCatalog {
         let id = atom_digest(&desc);
         let digest = id.clone();
 
-        // Idempotency: same alias + same id → already declared
+        // ── L1: exact descriptor match (idempotency) ──────────────────────────
         if let Some(existing_id) = self.aliases.get(title) {
             if *existing_id == id {
-                // Already declared with identical content
                 return self
                     .atoms
                     .get(&id)
@@ -287,25 +307,57 @@ impl FeatureCatalog {
             }
         }
 
-        // Check all dependencies exist
+        // ── L2 + L3: semantic deduplication ──────────────────────────────────
+        {
+            let mut dedup = self.dedup.lock().unwrap_or_else(|p| p.into_inner());
+            if let Err(e) = dedup.pre_declare_check(
+                &desc.interface_sha384,
+                &desc.acceptance_sha384,
+                &desc.capability,
+            ) {
+                return Err(match e {
+                    SemanticDupError::ContentDuplicate { existing_atom } =>
+                        CatalogError::ContentDuplicate(existing_atom),
+                    SemanticDupError::SemanticDuplicate { existing_atom } =>
+                        CatalogError::SemanticDuplicate(existing_atom),
+                });
+            }
+        }
+
+        // ── Dependency check ──────────────────────────────────────────────────
         for dep in &desc.dependencies {
             if !self.atoms.contains_key(dep.as_str()) {
                 return Err(CatalogError::UnknownDependency(dep.clone()));
             }
         }
 
+        // ── Semantic fingerprint ──────────────────────────────────────────────
+        let semantic_fingerprint = Some(SemanticFingerprinter::compute(&desc.capability));
+
         let now = current_unix();
         let atom = FeatureAtom {
             id: id.clone(),
             title: title.to_owned(),
-            kind: desc,
+            kind: desc.clone(),
             lifecycle: Lifecycle::Active,
             quality_proven: false,
             reward_eligible: false,
             introduced_at: now,
             digest,
             replacement: None,
+            semantic_fingerprint,
         };
+
+        // ── Register in dedup index ───────────────────────────────────────────
+        {
+            let mut dedup = self.dedup.lock().unwrap_or_else(|p| p.into_inner());
+            dedup.register(
+                &id,
+                &desc.interface_sha384,
+                &desc.acceptance_sha384,
+                &desc.capability,
+            );
+        }
 
         self.atoms.insert(id.clone(), atom.clone());
         self.aliases.insert(title.to_owned(), id);

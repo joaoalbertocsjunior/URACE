@@ -59,6 +59,43 @@ impl QualificationEngine {
         QualificationEngine
     }
 
+    /// Qualify with a meta-logic quality multiplier (1.0–1.30).
+    ///
+    /// `meta_multiplier` is computed by `MetaLogicEvidence::multiplier()` in
+    /// `urace-exchange`.  Pass `1.0` when no cross-language evidence exists.
+    /// The multiplier scales the raw `score_delta` before clamping to the peer
+    /// cap, allowing better-proven features to earn proportionally more tokens.
+    ///
+    /// # Invariant
+    /// - Multiplier is clamped to [1.0, 1.30] regardless of caller value.
+    /// - `should_mint` invariant is unchanged: only positive deltas mint.
+    pub fn qualify_with_meta_logic(
+        &self,
+        trial_id: &str,
+        feature_id: &str,
+        baseline_score: i64,
+        candidate_score: i64,
+        meta_multiplier: f64,
+    ) -> Result<QualificationResult, QualificationError> {
+        let score = QualificationScore::new(baseline_score, candidate_score);
+        let should_mint = score.score_delta > 0;
+        let mint_amount = if should_mint {
+            let peer_cap_units: u64 = 50 * UNIT;
+            let multiplier = meta_multiplier.clamp(1.0, 1.30);
+            let raw = (score.score_delta as f64 * multiplier) as u64;
+            Some(raw.clamp(1, peer_cap_units))
+        } else {
+            None
+        };
+        Ok(QualificationResult {
+            trial_id: trial_id.to_owned(),
+            feature_id: feature_id.to_owned(),
+            score,
+            should_mint,
+            mint_amount,
+        })
+    }
+
     /// Qualify a trial run. Minting is authorised **only** when `score_delta > 0`.
     ///
     /// # Invariant
@@ -148,5 +185,44 @@ mod tests {
         let result = engine.qualify("trial-1", "feat-a", 0, huge_delta).unwrap();
         assert!(result.should_mint);
         assert_eq!(result.mint_amount.unwrap(), 50 * UNIT);
+    }
+
+    #[test]
+    fn meta_logic_multiplier_scales_mint() {
+        let engine = QualificationEngine::new();
+        // delta=100, multiplier=1.20 → 120 tokens
+        let result = engine
+            .qualify_with_meta_logic("t1", "f1", 0, 100, 1.20)
+            .unwrap();
+        assert!(result.should_mint);
+        assert_eq!(result.mint_amount.unwrap(), 120);
+    }
+
+    #[test]
+    fn meta_logic_no_evidence_uses_1x() {
+        let engine = QualificationEngine::new();
+        let r1 = engine.qualify("t", "f", 0, 50).unwrap();
+        let r2 = engine.qualify_with_meta_logic("t", "f", 0, 50, 1.0).unwrap();
+        assert_eq!(r1.mint_amount.unwrap(), r2.mint_amount.unwrap());
+    }
+
+    #[test]
+    fn meta_logic_multiplier_clamped_to_1_30() {
+        let engine = QualificationEngine::new();
+        // multiplier=2.0 is clamped to 1.30 → 100 * 1.30 = 130
+        let result = engine
+            .qualify_with_meta_logic("t", "f", 0, 100, 2.0)
+            .unwrap();
+        assert_eq!(result.mint_amount.unwrap(), 130);
+    }
+
+    #[test]
+    fn meta_logic_negative_delta_does_not_mint() {
+        let engine = QualificationEngine::new();
+        let result = engine
+            .qualify_with_meta_logic("t", "f", 100, 90, 1.30)
+            .unwrap();
+        assert!(!result.should_mint);
+        assert!(result.mint_amount.is_none());
     }
 }
