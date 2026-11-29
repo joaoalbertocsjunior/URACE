@@ -40,7 +40,11 @@ pub mod peer_selection;
 pub mod peer_task_router;
 pub mod pattern_registry;
 
-pub use cartel_guard::{check_chunk_concentration, CartelCheckResult, IpBucketGuard};
+pub use cartel_guard::{
+    check_chunk_concentration, check_subset_coordination, detect_subset_overreach,
+    CartelCheckResult, IpBucketGuard, SubsetCoordinationResult, SubsetOverreachResult,
+    SUBSET_OVERREACH_MIN_GRANTS, SUBSET_OVERREACH_THRESHOLD,
+};
 pub use domain_concentration::{
     DomainConcentrationError, DomainConcentrationGuard, DomainConcentrationResult, DomainSlot,
     DOMAIN_CONCENTRATION_THRESHOLD, MAX_DOMAIN_SLOTS_PER_PEER,

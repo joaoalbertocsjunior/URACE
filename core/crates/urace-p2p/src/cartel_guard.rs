@@ -198,6 +198,160 @@ impl Default for IpBucketGuard {
     }
 }
 
+// ── Subset overreach detection ────────────────────────────────────────────────
+
+/// Maximum fraction of an asset's subsets a single peer may hold active grants for
+/// before triggering an overreach flag.
+pub const SUBSET_OVERREACH_THRESHOLD: f64 = 0.5;
+
+/// Minimum number of active grants required before the overreach check applies.
+pub const SUBSET_OVERREACH_MIN_GRANTS: usize = 3;
+
+/// Result of a subset overreach detection check.
+#[derive(Debug, Clone)]
+pub struct SubsetOverreachResult {
+    /// True if the peer's grant portfolio exceeds the overreach threshold.
+    pub flagged: bool,
+    /// Peer whose grants were analysed.
+    pub peer_id: String,
+    /// Fraction of distinct assets for which the peer holds active grants.
+    pub asset_fraction: f64,
+    /// Number of distinct assets granted.
+    pub granted_assets: usize,
+    /// Total assets visible in the grant ledger sample.
+    pub total_assets: usize,
+    pub flag_reason: String,
+}
+
+/// Detect whether a single peer holds an excessive fraction of subset grants
+/// across the asset space.
+///
+/// A peer that holds active grants for more than `SUBSET_OVERREACH_THRESHOLD`
+/// fraction of the available assets (and at least `SUBSET_OVERREACH_MIN_GRANTS`)
+/// is flagged as a potential data-concentration actor.
+///
+/// # Arguments
+/// - `peer_id`: The peer to audit.
+/// - `peer_grant_assets`: Asset IDs for which `peer_id` holds active grants.
+/// - `total_asset_count`: Total number of distinct assets in the system.
+pub fn detect_subset_overreach(
+    peer_id: &str,
+    peer_grant_assets: &[String],
+    total_asset_count: usize,
+) -> SubsetOverreachResult {
+    let granted = peer_grant_assets.len();
+
+    if total_asset_count == 0 || granted < SUBSET_OVERREACH_MIN_GRANTS {
+        return SubsetOverreachResult {
+            flagged: false,
+            peer_id: peer_id.to_owned(),
+            asset_fraction: 0.0,
+            granted_assets: granted,
+            total_assets: total_asset_count,
+            flag_reason: String::new(),
+        };
+    }
+
+    let fraction = granted as f64 / total_asset_count as f64;
+    let (flagged, flag_reason) = if fraction > SUBSET_OVERREACH_THRESHOLD {
+        (
+            true,
+            format!(
+                "peer holds grants for {granted}/{total_asset_count} assets ({:.1}%) > threshold {:.1}%",
+                fraction * 100.0,
+                SUBSET_OVERREACH_THRESHOLD * 100.0
+            ),
+        )
+    } else {
+        (false, String::new())
+    };
+
+    SubsetOverreachResult {
+        flagged,
+        peer_id: peer_id.to_owned(),
+        asset_fraction: fraction,
+        granted_assets: granted,
+        total_assets: total_asset_count,
+        flag_reason,
+    }
+}
+
+/// A detected subset coordination pattern between peers.
+#[derive(Debug, Clone)]
+pub struct SubsetCoordinationResult {
+    pub flagged: bool,
+    /// Fingerprints that multiple peers hold grants for simultaneously.
+    pub shared_fingerprints: Vec<String>,
+    /// Peers involved in the coordination pattern.
+    pub involved_peers: Vec<String>,
+    pub flag_reason: String,
+}
+
+/// Check whether multiple peers hold grants for the same subset fingerprints,
+/// indicating potential coordinated data-concentration or sybil behaviour.
+///
+/// A flag is raised when `min_peer_overlap` or more peers share grants for
+/// any single fingerprint.
+///
+/// # Arguments
+/// - `grants`: Slice of `(peer_id, fingerprint_hex)` pairs representing active grants.
+/// - `min_peer_overlap`: Minimum number of distinct peers sharing a fingerprint to flag.
+pub fn check_subset_coordination(
+    grants: &[(String, String)],
+    min_peer_overlap: usize,
+) -> SubsetCoordinationResult {
+    if grants.is_empty() || min_peer_overlap < 2 {
+        return SubsetCoordinationResult {
+            flagged: false,
+            shared_fingerprints: vec![],
+            involved_peers: vec![],
+            flag_reason: String::new(),
+        };
+    }
+
+    // fingerprint → set of peer IDs holding grants for it
+    let mut fp_peers: HashMap<String, HashSet<String>> = HashMap::new();
+    for (peer_id, fingerprint) in grants {
+        fp_peers
+            .entry(fingerprint.clone())
+            .or_default()
+            .insert(peer_id.clone());
+    }
+
+    let mut shared_fingerprints: Vec<String> = vec![];
+    let mut all_involved: HashSet<String> = HashSet::new();
+
+    for (fp, peers) in &fp_peers {
+        if peers.len() >= min_peer_overlap {
+            shared_fingerprints.push(fp.clone());
+            all_involved.extend(peers.iter().cloned());
+        }
+    }
+
+    shared_fingerprints.sort();
+    let mut involved_peers: Vec<String> = all_involved.into_iter().collect();
+    involved_peers.sort();
+
+    let flagged = !shared_fingerprints.is_empty();
+    let flag_reason = if flagged {
+        format!(
+            "{} fingerprints shared by >= {} peers: {:?}",
+            shared_fingerprints.len(),
+            min_peer_overlap,
+            shared_fingerprints
+        )
+    } else {
+        String::new()
+    };
+
+    SubsetCoordinationResult {
+        flagged,
+        shared_fingerprints,
+        involved_peers,
+        flag_reason,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -266,5 +420,68 @@ mod tests {
         assert_eq!(N_TOTAL, 6);
         assert!((DEFAULT_THRESHOLD - 1.0 / 3.0).abs() < 1e-9);
         assert_eq!(DEFAULT_MAX_CLUSTER_SLOTS, 3);
+    }
+
+    // ── Subset overreach ──────────────────────────────────────────────────────
+
+    #[test]
+    fn overreach_not_triggered_below_threshold() {
+        let assets: Vec<String> = (0..3).map(|i| format!("asset-{i}")).collect();
+        let result = detect_subset_overreach("peer-a", &assets, 10);
+        assert!(!result.flagged, "3/10 = 30% < 50% threshold, should not flag");
+    }
+
+    #[test]
+    fn overreach_triggered_above_threshold() {
+        let assets: Vec<String> = (0..6).map(|i| format!("asset-{i}")).collect();
+        let result = detect_subset_overreach("peer-b", &assets, 10);
+        assert!(result.flagged, "6/10 = 60% > 50% threshold, should flag");
+    }
+
+    #[test]
+    fn overreach_requires_min_grants() {
+        // Only 2 grants — below SUBSET_OVERREACH_MIN_GRANTS=3
+        let assets: Vec<String> = vec!["asset-0".to_owned(), "asset-1".to_owned()];
+        let result = detect_subset_overreach("peer-c", &assets, 2);
+        assert!(!result.flagged, "fewer than min_grants should not flag");
+    }
+
+    #[test]
+    fn overreach_zero_total_assets_safe() {
+        let assets: Vec<String> = vec!["asset-0".to_owned()];
+        let result = detect_subset_overreach("peer-d", &assets, 0);
+        assert!(!result.flagged, "zero total assets should not cause panic or flag");
+    }
+
+    // ── Subset coordination ───────────────────────────────────────────────────
+
+    #[test]
+    fn coordination_flagged_when_peers_share_fingerprint() {
+        let grants = vec![
+            ("peer-a".to_owned(), "fp-abc".to_owned()),
+            ("peer-b".to_owned(), "fp-abc".to_owned()),
+            ("peer-c".to_owned(), "fp-abc".to_owned()),
+        ];
+        let result = check_subset_coordination(&grants, 3);
+        assert!(result.flagged);
+        assert!(result.shared_fingerprints.contains(&"fp-abc".to_owned()));
+        assert_eq!(result.involved_peers.len(), 3);
+    }
+
+    #[test]
+    fn coordination_not_flagged_when_no_shared_fingerprint() {
+        let grants = vec![
+            ("peer-a".to_owned(), "fp-001".to_owned()),
+            ("peer-b".to_owned(), "fp-002".to_owned()),
+            ("peer-c".to_owned(), "fp-003".to_owned()),
+        ];
+        let result = check_subset_coordination(&grants, 2);
+        assert!(!result.flagged, "all distinct fingerprints should not flag");
+    }
+
+    #[test]
+    fn coordination_empty_grants_safe() {
+        let result = check_subset_coordination(&[], 2);
+        assert!(!result.flagged);
     }
 }
