@@ -94,6 +94,8 @@ tempfile          = "3"
 flate2            = "1"
 libc              = "0.2"
 petgraph          = "0.6"
+stop-words        = "0.10"
+whatlang          = "0.18"
 axum-extra        = { version = "0.9", features = ["typed-header"] }
 
 # Web UI (urace-web)

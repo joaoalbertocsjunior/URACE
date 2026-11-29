@@ -15,3 +15,5 @@ time.workspace       = true
 uuid.workspace       = true
 hex.workspace        = true
 urace-crypto         = { path = "../urace-crypto" }
+stop-words.workspace = true
+whatlang.workspace = true

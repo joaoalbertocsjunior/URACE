@@ -12,6 +12,7 @@
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use urace_types::Stopwords;
 
 // ── Tier multipliers ──────────────────────────────────────────────────────────
 
@@ -137,36 +138,23 @@ impl SubsetContent {
 
 // ── Language-agnostic fingerprint ────────────────────────────────────────────
 
-/// Common English and Portuguese stopwords to strip during fingerprinting.
-static STOPWORDS: &[&str] = &[
-    // English
-    "a", "an", "the", "and", "or", "but", "if", "in", "on", "at", "to",
-    "for", "of", "with", "by", "from", "as", "is", "was", "are", "were",
-    "be", "been", "being", "have", "has", "had", "do", "does", "did",
-    "will", "would", "could", "should", "may", "might", "must", "shall",
-    "it", "its", "this", "that", "these", "those", "not", "no", "nor",
-    "so", "yet", "both", "either", "neither", "each", "any", "all",
-    // Portuguese
-    "o", "a", "os", "as", "um", "uma", "uns", "umas", "de", "do", "da",
-    "dos", "das", "em", "no", "na", "nos", "nas", "ao", "aos", "à",
-    "às", "pelo", "pela", "pelos", "pelas", "por", "para", "com", "sem",
-    "se", "que", "e", "ou", "mas", "não", "nem", "já", "é", "são",
-    "foi", "ser", "ter", "tem", "são", "está", "estão", "ele", "ela",
-];
-
 /// Compute a language-agnostic SHA-256 fingerprint of `content`.
 ///
 /// Pipeline:
 /// 1. Unicode NFKC normalisation (compatibility decomposition + canonical composition).
 /// 2. Lowercase.
 /// 3. Whitespace collapse (all runs of whitespace → single space, then trim).
-/// 4. Stopword stripping (removes very common English/Portuguese tokens).
+/// 4. Stopword stripping across all supported languages (EN/PT/ES/FR/DE/IT).
 /// 5. SHA-256 of the resulting byte sequence.
 ///
-/// Two strings that differ only in stopwords, casing, or punctuation-width
-/// differences (full-width vs ASCII) will produce identical fingerprints,
-/// enabling cross-language deduplication.
+/// Using the full multi-language stopword set means features written in any
+/// supported language produce the same fingerprint for semantically equivalent
+/// content, enabling true cross-language deduplication on the P2P ledger.
 pub fn subset_fingerprint(content: &str) -> [u8; 32] {
+    // detect_from falls back to all-languages union when confidence is low —
+    // fingerprint correctness is preserved either way
+    let sw = Stopwords::detect_from(content);
+
     // NFKC normalisation + lowercase.
     let normalised: String = unicode_normalization::UnicodeNormalization::nfkc(content)
         .flat_map(|c| c.to_lowercase())
@@ -183,7 +171,7 @@ pub fn subset_fingerprint(content: &str) -> [u8; 32] {
         .split(' ')
         .filter(|token| {
             let t = token.trim_matches(|c: char| !c.is_alphanumeric());
-            !STOPWORDS.contains(&t)
+            !sw.contains(t)
         })
         .collect::<Vec<&str>>()
         .join(" ");

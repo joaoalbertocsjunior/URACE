@@ -18,6 +18,7 @@ rand       = { workspace = true }
 unicode-normalization = "0.1"
 urace-crypto = { path = "../urace-crypto" }
 urace-ledger = { path = "../urace-ledger" }
+urace-types  = { path = "../urace-types" }
 
 [dev-dependencies]
 tempfile = { workspace = true }

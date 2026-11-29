@@ -16,21 +16,9 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use urace_types::Stopwords;
 
 use crate::feature_catalog::{FeatureAtom, FeatureCatalog, Lifecycle};
-
-// ---------------------------------------------------------------------------
-// Stop-words (port of Python `_STOPWORDS`)
-// ---------------------------------------------------------------------------
-
-static STOPWORDS: &[&str] = &[
-    "a", "an", "the", "and", "or", "is", "in", "of", "to", "for", "with", "that", "this", "it",
-    "on", "as", "by", "at", "be", "are", "was", "has",
-];
-
-fn stopwords() -> HashSet<&'static str> {
-    STOPWORDS.iter().copied().collect()
-}
 
 // ---------------------------------------------------------------------------
 // Domain types
@@ -53,12 +41,17 @@ pub struct MatchScore {
 // ---------------------------------------------------------------------------
 
 /// Extract non-stopword tokens of length > 2 from `text`, lower-cased.
-/// Mirrors Python `_keywords()`.
+///
+/// Uses [`Stopwords::detect_from`] so only the detected language's stopwords
+/// are applied.  This prevents cross-language conflicts (e.g. the English
+/// stopword "or" accidentally filtering the French word for "gold").  When
+/// detection confidence is low the fallback is the full multi-language union,
+/// which is more aggressive but never worse than no filtering.
 fn keywords(text: &str) -> HashSet<String> {
-    let sw = stopwords();
+    let sw = Stopwords::detect_from(text);
     text.to_lowercase()
-        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-        .filter(|t| t.len() > 2 && !sw.contains(*t))
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .filter(|t| !t.is_empty() && t.chars().count() > 2 && !sw.contains(t))
         .map(|t| t.to_owned())
         .collect()
 }
