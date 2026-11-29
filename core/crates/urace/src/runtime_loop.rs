@@ -116,6 +116,7 @@ impl LoopContext {
             allowed_scopes: vec![],         // all scopes permitted
             require_authority_check: false, // authority checked externally (§62z)
             max_concurrent_jobs: 16,
+            governance_budget_threshold: i64::MAX,
         }));
 
         let goal_store =

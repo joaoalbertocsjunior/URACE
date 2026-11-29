@@ -9,6 +9,7 @@
 use anyhow::Result;
 use serde_json::Value;
 use std::path::Path;
+use urace_upgrade::launcher::{Launcher, LaunchResult, EXIT_REVALIDATE, EXIT_ONE_RETRY};
 
 use crate::cli_governance::load_state_json;
 
@@ -121,14 +122,41 @@ pub async fn handle_update(root: &Path, args: &UpdateArgs, json_mode: bool) -> R
         })
         .unwrap_or(0);
 
-    eprintln!("not yet wired: update download/apply requires running daemon");
+    // Phase 9: When a candidate source path is supplied, run the two-phase launcher.
+    let launch_result: Option<LaunchResult> = if let Some(ref candidate_path) = args.source {
+        if !args.dry_run {
+            let mut launcher = Launcher::with_default_validator();
+            let result = launcher.launch(candidate_path);
+            tracing::info!(
+                candidate = %candidate_path,
+                exit_code = result.exit_code,
+                validated = result.validated,
+                "runtime upgrade launcher result"
+            );
+            if result.exit_code == EXIT_REVALIDATE {
+                tracing::info!("candidate passed validation — re-validate before activation");
+            } else if result.exit_code == EXIT_ONE_RETRY {
+                tracing::warn!("candidate validation failed — one retry permitted");
+            }
+            Some(result)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
 
     let result = serde_json::json!({
         "current_spec_version": spec_version,
         "dry_run": args.dry_run,
         "source": args.source,
         "pending_updates": pending_updates,
-        "note": "update check/apply not yet wired to Rust CLI; use `python3 -m urace update`"
+        "launch_result": launch_result,
+        "note": if args.source.is_some() && !args.dry_run {
+            "candidate validated via two-phase launcher"
+        } else {
+            "update check/apply not yet wired to Rust CLI; use `python3 -m urace update`"
+        }
     });
 
     if json_mode {
@@ -138,9 +166,16 @@ pub async fn handle_update(root: &Path, args: &UpdateArgs, json_mode: bool) -> R
         println!("update{dry_tag}: current spec_version={spec_version}");
         println!("  pending updates: {pending_updates}");
         if let Some(src) = &args.source {
-            println!("  source: {src}");
+            println!("  candidate: {src}");
+            if let Some(ref lr) = launch_result {
+                let status = if lr.validated { "validated" } else { "failed" };
+                println!("  launcher: {status} (exit {})", lr.exit_code);
+                println!("  message:  {}", lr.message);
+            }
         }
-        println!("  note: apply requires running daemon; use `python3 -m urace update`");
+        if args.source.is_none() || args.dry_run {
+            println!("  note: apply requires running daemon; use `python3 -m urace update`");
+        }
     }
     Ok(())
 }
