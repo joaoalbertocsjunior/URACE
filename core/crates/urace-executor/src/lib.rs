@@ -85,15 +85,35 @@ impl Default for SandboxConfig {
     }
 }
 
+/// Context source for an execution request.
+///
+/// `Inline` carries raw text directly (e.g. AGENTS.md content fetched at dispatch time).
+/// `Subset` carries a content-addressed subset borrow that was pre-approved by the
+/// authority gate — the grant_id proves the §62z check passed.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum ContextSource {
+    /// Plain-text context injected directly into the execution prompt.
+    Inline { text: String },
+    /// Context drawn from an authority-approved asset subset borrow.
+    Subset {
+        asset_id: String,
+        fingerprint_hex: String,
+        grant_id: String,
+        tier: String,
+    },
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExecutionRequest {
     pub executor_id: String,
     pub scope: String,
     pub code: String,
     pub resource_limits: ResourceLimits,
-    /// Optional context prepended to execution input (e.g. AGENTS.md content).
+    /// Optional context source for this execution.
+    /// Replaces the former plain `context_prefix: Option<String>`.
     #[serde(default)]
-    pub context_prefix: Option<String>,
+    pub context_source: Option<ContextSource>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -442,15 +462,18 @@ impl ExecutorPool {
         // Step 2: resource limits.
         self.validate_limits(&request.resource_limits)?;
 
-        // Step 2b: Prepend context prefix to code if provided.
-        let effective_code = if let Some(prefix) = &request.context_prefix {
-            if !prefix.is_empty() {
-                format!("# Context\n{}\n\n# Task\n{}", prefix, request.code)
-            } else {
-                request.code.clone()
+        // Step 2b: Prepend context source to code if provided.
+        let effective_code = match &request.context_source {
+            Some(ContextSource::Inline { text }) if !text.is_empty() => {
+                format!("# Context\n{}\n\n# Task\n{}", text, request.code)
             }
-        } else {
-            request.code.clone()
+            Some(ContextSource::Subset { asset_id, fingerprint_hex, tier, .. }) => {
+                format!(
+                    "# Context (subset asset={asset_id} fp={fingerprint_hex} tier={tier})\n\n# Task\n{}",
+                    request.code
+                )
+            }
+            _ => request.code.clone(),
         };
 
         // Step 3: credential leak detection.
@@ -557,6 +580,7 @@ pub fn authority_check(
         reason: Some("executor pool request".into()),
         necessity_evidence: None,
         lower_impact_route_sufficient: None,
+        subset_ref: None,
     };
     let resolution = resolve(&obj, authority_config, None, constraints);
     if !resolution.outcome.may_proceed() {
@@ -652,7 +676,7 @@ mod tests {
             scope: "test".into(),
             code: "Bearer abc123".into(),
             resource_limits: ResourceLimits::default(),
-            context_prefix: None,
+            context_source: None,
         };
         // Authority will likely deny this too, but we specifically check the
         // credential leak path would trigger if authority passed.

@@ -173,6 +173,7 @@ async fn handle_github_webhook(
         reason: Some(format!("github webhook: {}", event_type)),
         necessity_evidence: None,
         lower_impact_route_sufficient: Some(true),
+        subset_ref: None,
     };
     let resolution = authority_resolve(
         &objective,
@@ -336,6 +337,7 @@ async fn tools_call_handler(
             reason: Some(format!("MCP client invoked tool '{}'", params.name)),
             necessity_evidence: None,
             lower_impact_route_sufficient: None,
+            subset_ref: None,
         };
 
         let resolution = authority_resolve(

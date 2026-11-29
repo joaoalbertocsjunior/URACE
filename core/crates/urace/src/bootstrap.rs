@@ -235,6 +235,7 @@ pub fn check_authority_policy(
         reason: Some("startup sequence authority check".to_string()),
         necessity_evidence: None,
         lower_impact_route_sufficient: Some(true),
+        subset_ref: None,
     };
 
     // Minimal authority config: grant documentation + implementation by default

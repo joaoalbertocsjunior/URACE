@@ -387,6 +387,7 @@ mod tests {
             reason: Some("automated improvement cycle".into()),
             necessity_evidence: None,
             lower_impact_route_sufficient: None,
+            subset_ref: None,
         }
     }
 

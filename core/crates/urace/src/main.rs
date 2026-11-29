@@ -10,6 +10,8 @@
 //! - `urace status` reads state from `~/.urace/state.json`.
 
 pub mod bootstrap;
+pub mod source_adapter;
+pub mod source_boundary;
 pub mod circuit_breaker;
 pub mod cli;
 pub mod cli_exchange;

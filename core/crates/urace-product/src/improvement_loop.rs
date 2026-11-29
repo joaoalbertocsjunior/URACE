@@ -175,6 +175,7 @@ impl ImprovementLoop {
                 reason: Some(format!("optimising {}", self.goal.metric)),
                 necessity_evidence: None,
                 lower_impact_route_sufficient: None,
+                subset_ref: None,
             };
 
             let resolution = resolve_with_budget(
@@ -206,7 +207,7 @@ impl ImprovementLoop {
                 scope: "implementation".into(),
                 code,
                 resource_limits: ResourceLimits::default(),
-                context_prefix: None,
+                context_source: None,
             });
 
             let approved = exec_result.map(|r| r.success).unwrap_or(false);

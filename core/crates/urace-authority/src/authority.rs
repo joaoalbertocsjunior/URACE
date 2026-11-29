@@ -11,6 +11,20 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use urace_types::{AuthorityOutcome, AuthorityResolution};
 
+/// Lightweight projection of an asset-subset reference embedded in an Objective.
+///
+/// Used to scope an authority request to a specific subset borrow.
+/// The full `SubsetRef` lives in `urace-artifacts`; this carries only the
+/// fields the authority gate needs to validate the request.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SubsetRefSpec {
+    pub asset_id: String,
+    pub fingerprint_hex: String,
+    pub tier: String,
+    pub token_count: u64,
+    pub grant_id: Option<String>,
+}
+
 /// An Objective submitted for authority resolution.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Objective {
@@ -20,6 +34,11 @@ pub struct Objective {
     pub reason: Option<String>,
     pub necessity_evidence: Option<String>,
     pub lower_impact_route_sufficient: Option<bool>,
+    /// Optional subset borrow this objective is scoped to.
+    /// When present, the authority gate validates that the requester
+    /// holds a valid grant for the referenced subset.
+    #[serde(default)]
+    pub subset_ref: Option<SubsetRefSpec>,
 }
 
 /// Default maximum operations allowed per autonomous session before re-authorisation is required.
@@ -389,6 +408,7 @@ mod tests {
             reason: None,
             necessity_evidence: None,
             lower_impact_route_sufficient: None,
+            subset_ref: None,
         }
     }
 

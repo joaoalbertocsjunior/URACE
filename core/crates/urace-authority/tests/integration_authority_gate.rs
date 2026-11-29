@@ -28,6 +28,7 @@ fn obj(scope: &str, title: &str) -> Objective {
         reason: None,
         necessity_evidence: None,
         lower_impact_route_sufficient: None,
+        subset_ref: None,
     }
 }
 
