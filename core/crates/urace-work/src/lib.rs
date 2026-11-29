@@ -41,7 +41,7 @@ pub use exchange_endpoint::{
 pub use implementation_sequence::PlanningContext;
 pub use urace_work_types::{WorkBid, WorkReceipt, WorkTask};
 pub use matching::{match_score, select_best_bid, DemandCounter};
-pub use planner::{AutoPlanner, Planner, TopologicalPlanner};
+pub use planner::{AutoPlanner, ClaudeAutoPlanner, ClaudeError, Planner, TopologicalPlanner};
 pub use price_history::{PriceEntry, PriceHistory, PriceHistoryError};
 pub use purchase_settlement::{PurchaseSettlement, SettlementError, SettlementStore};
 pub use receipt::{ReceiptError, ReceiptStore};

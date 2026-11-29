@@ -146,6 +146,51 @@ impl DirectCallBaseline {
             .map(|s| s >= MIN_NET_SAVINGS_BPS / 100.0)
             .unwrap_or(false)
     }
+
+    // ── Cost comparison helpers ────────────────────────────────────────────────
+
+    /// Estimate the USD cost of calling `model` directly at list price.
+    ///
+    /// Returns `0.0` if the model is not in the pricing table (logs a warning).
+    pub fn estimate_direct_cost(&self, model: &str, input_tokens: u64, output_tokens: u64) -> f64 {
+        match self.table.get(model) {
+            Ok(rates) => rates.cost_usd(input_tokens, output_tokens, 0, 0),
+            Err(e) => {
+                tracing::warn!(
+                    "estimate_direct_cost: unknown model {model:?}: {e}; returning 0.0"
+                );
+                0.0
+            }
+        }
+    }
+
+    /// Estimate the USD cost of borrowing execution capacity from a P2P peer.
+    ///
+    /// `ucr_amount` is the amount of UCR the peer bids, expressed in the
+    /// smallest unit (1 UCR = 10^8 units).
+    /// `ucr_to_usd_rate` is the current UCR/USD exchange rate (e.g. 0.001 means
+    /// 1 UCR = $0.001).
+    pub fn estimate_p2p_borrow_cost(ucr_amount: u64, ucr_to_usd_rate: f64) -> f64 {
+        // Convert from token units to whole UCR (10^8 units per UCR).
+        let ucr = ucr_amount as f64 / 1e8;
+        ucr * ucr_to_usd_rate
+    }
+
+    /// Returns `true` when P2P borrowing is cheaper than the direct-call baseline.
+    pub fn cheaper_to_borrow(direct_usd: f64, borrow_usd: f64) -> bool {
+        borrow_usd < direct_usd
+    }
+
+    /// Percentage savings of using P2P over direct call.
+    ///
+    /// Returns 0.0 when `direct_usd` is zero (no meaningful baseline).
+    /// Negative values mean P2P is *more* expensive than direct.
+    pub fn savings_percent(direct_usd: f64, borrow_usd: f64) -> f64 {
+        if direct_usd <= 0.0 {
+            return 0.0;
+        }
+        (direct_usd - borrow_usd) / direct_usd * 100.0
+    }
 }
 
 impl Default for DirectCallBaseline {
@@ -228,5 +273,98 @@ mod tests {
             recorded_at: "0".into(),
         };
         assert!(DirectCallBaseline::promise_held(&[c]));
+    }
+
+    // ── New helper method tests ───────────────────────────────────────────────
+
+    #[test]
+    fn estimate_direct_cost_known_model() {
+        let bl = DirectCallBaseline::new();
+        // gpt-4o: $2.50/1M input, $10/1M output
+        // 1M input tokens = $2.50
+        let cost = bl.estimate_direct_cost("gpt-4o", 1_000_000, 0);
+        assert!((cost - 2.50).abs() < 1e-9, "expected 2.50, got {cost}");
+    }
+
+    #[test]
+    fn estimate_direct_cost_claude_sonnet() {
+        let bl = DirectCallBaseline::new();
+        // claude-sonnet-4-6: $3/1M input, $15/1M output
+        // 500k input + 500k output = 0.5*3 + 0.5*15 = 1.5 + 7.5 = $9.00
+        let cost = bl.estimate_direct_cost("claude-sonnet-4-6", 500_000, 500_000);
+        assert!((cost - 9.00).abs() < 1e-9, "expected 9.00, got {cost}");
+    }
+
+    #[test]
+    fn estimate_direct_cost_haiku_alias() {
+        let bl = DirectCallBaseline::new();
+        // claude-haiku-4-5: $0.80/1M input
+        let cost = bl.estimate_direct_cost("claude-haiku-4-5", 1_000_000, 0);
+        assert!((cost - 0.80).abs() < 1e-9, "expected 0.80, got {cost}");
+    }
+
+    #[test]
+    fn estimate_direct_cost_claude_opus() {
+        let bl = DirectCallBaseline::new();
+        // claude-opus-4-7: $15/1M input, $75/1M output
+        let cost = bl.estimate_direct_cost("claude-opus-4-7", 1_000_000, 0);
+        assert!((cost - 15.0).abs() < 1e-9, "expected 15.0, got {cost}");
+    }
+
+    #[test]
+    fn estimate_direct_cost_unknown_model_returns_zero() {
+        let bl = DirectCallBaseline::new();
+        let cost = bl.estimate_direct_cost("no-such-model", 1_000_000, 1_000_000);
+        assert_eq!(cost, 0.0);
+    }
+
+    #[test]
+    fn estimate_p2p_borrow_cost_calculation() {
+        // 100 UCR (at 10^8 units each) = 100 * 10^8 units total
+        // At $0.001 per UCR: cost = 100 * 0.001 = $0.10
+        let ucr_units = 100 * 100_000_000_u64; // 100 UCR in smallest units
+        let cost = DirectCallBaseline::estimate_p2p_borrow_cost(ucr_units, 0.001);
+        assert!((cost - 0.10).abs() < 1e-9, "expected 0.10, got {cost}");
+    }
+
+    #[test]
+    fn estimate_p2p_borrow_cost_zero_rate() {
+        let cost = DirectCallBaseline::estimate_p2p_borrow_cost(1_000_000, 0.0);
+        assert_eq!(cost, 0.0);
+    }
+
+    #[test]
+    fn cheaper_to_borrow_true_when_p2p_cheaper() {
+        assert!(DirectCallBaseline::cheaper_to_borrow(1.0, 0.5));
+    }
+
+    #[test]
+    fn cheaper_to_borrow_false_when_p2p_equal() {
+        assert!(!DirectCallBaseline::cheaper_to_borrow(1.0, 1.0));
+    }
+
+    #[test]
+    fn cheaper_to_borrow_false_when_p2p_more_expensive() {
+        assert!(!DirectCallBaseline::cheaper_to_borrow(0.5, 1.0));
+    }
+
+    #[test]
+    fn savings_percent_calculation() {
+        // direct=$1.00, borrow=$0.80 → 20% savings
+        let pct = DirectCallBaseline::savings_percent(1.0, 0.8);
+        assert!((pct - 20.0).abs() < 1e-9, "expected 20.0, got {pct}");
+    }
+
+    #[test]
+    fn savings_percent_negative_when_p2p_more_expensive() {
+        // direct=$0.80, borrow=$1.00 → -25% savings (P2P is worse)
+        let pct = DirectCallBaseline::savings_percent(0.8, 1.0);
+        assert!(pct < 0.0, "expected negative savings, got {pct}");
+    }
+
+    #[test]
+    fn savings_percent_zero_when_no_baseline() {
+        let pct = DirectCallBaseline::savings_percent(0.0, 0.5);
+        assert_eq!(pct, 0.0);
     }
 }

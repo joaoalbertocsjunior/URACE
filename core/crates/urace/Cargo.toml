@@ -46,6 +46,7 @@ ratatui               = "0.29"
 urace-web             = { path = "../urace-web" }
 
 urace-product         = { path = "../urace-product" }
+urace-upgrade         = { path = "../urace-upgrade" }
 
 [dev-dependencies]
 tempfile = "3"

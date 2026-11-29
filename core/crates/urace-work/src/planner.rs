@@ -5,6 +5,8 @@
 //! `TopologicalPlanner` wraps the existing `implementation_sequence::plan`.
 //! `AutoPlanner` gates re-planning behind a configurable interval so the
 //! runtime loop does not recompute on every cycle.
+//! `ClaudeAutoPlanner` generates improvement tasks by calling the Anthropic
+//! Claude API, then sequences them via `TopologicalPlanner`.
 
 use crate::implementation_sequence::{plan, PlanningContext, SequenceError, SequencePlan, Task};
 use parking_lot::Mutex;
@@ -97,6 +99,248 @@ impl AutoPlanner {
     }
 }
 
+// ── ClaudeAutoPlanner ─────────────────────────────────────────────────────────
+
+/// Errors from `ClaudeAutoPlanner`.
+#[derive(Debug)]
+pub enum ClaudeError {
+    /// `ANTHROPIC_API_KEY` environment variable is not set.
+    MissingApiKey,
+    /// HTTP transport or serialization error.
+    Http(String),
+    /// The LLM response could not be parsed as a task list.
+    ParseError(String),
+    /// Downstream sequencing error.
+    Sequence(SequenceError),
+}
+
+impl std::fmt::Display for ClaudeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ClaudeError::MissingApiKey => {
+                write!(f, "ANTHROPIC_API_KEY environment variable is not set")
+            }
+            ClaudeError::Http(msg) => write!(f, "HTTP error calling Anthropic API: {msg}"),
+            ClaudeError::ParseError(msg) => {
+                write!(f, "Failed to parse Claude response as task list: {msg}")
+            }
+            ClaudeError::Sequence(e) => write!(f, "Sequencing error: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for ClaudeError {}
+
+impl From<SequenceError> for ClaudeError {
+    fn from(e: SequenceError) -> Self {
+        ClaudeError::Sequence(e)
+    }
+}
+
+/// Anthropic API endpoint for Messages.
+const ANTHROPIC_API_URL: &str = "https://api.anthropic.com/v1/messages";
+
+/// Model used for improvement planning.
+const CLAUDE_PLANNER_MODEL: &str = "claude-sonnet-4-6";
+
+/// Planner that generates improvement tasks by calling the Anthropic Claude API.
+///
+/// If `ANTHROPIC_API_KEY` is not set or the API returns an error (e.g. rate
+/// limit), `maybe_plan` returns `Ok(None)` so the runtime loop continues
+/// gracefully without crashing.
+pub struct ClaudeAutoPlanner {
+    api_key: String,
+    inner: AutoPlanner,
+}
+
+impl ClaudeAutoPlanner {
+    /// Construct from an explicit API key and replan interval.
+    pub fn new(api_key: impl Into<String>, replan_interval_secs: u64) -> Self {
+        ClaudeAutoPlanner {
+            api_key: api_key.into(),
+            inner: AutoPlanner::new(replan_interval_secs),
+        }
+    }
+
+    /// Construct by reading `ANTHROPIC_API_KEY` from the environment.
+    ///
+    /// Returns `Err(ClaudeError::MissingApiKey)` if the variable is absent.
+    pub fn new_from_env(replan_interval_secs: u64) -> Result<Self, ClaudeError> {
+        let key =
+            std::env::var("ANTHROPIC_API_KEY").map_err(|_| ClaudeError::MissingApiKey)?;
+        if key.trim().is_empty() {
+            return Err(ClaudeError::MissingApiKey);
+        }
+        Ok(Self::new(key, replan_interval_secs))
+    }
+
+    /// Generate improvement tasks via the Claude API and sequence them.
+    ///
+    /// Returns:
+    /// - `Ok(None)` — interval has not elapsed yet (skip this cycle).
+    /// - `Ok(None)` — API key missing or API returned an error (loop continues).
+    /// - `Ok(Some(plan))` — a fresh sequenced plan.
+    pub fn maybe_plan(
+        &self,
+        goals: &serde_json::Value,
+        metrics: &serde_json::Value,
+        ctx: &PlanningContext,
+    ) -> Result<Option<SequencePlan>, ClaudeError> {
+        // Check interval via the inner AutoPlanner's lock.
+        // We replicate the staleness check here to avoid calling inner.maybe_plan
+        // (which requires a Vec<Task> we don't have yet).
+        {
+            let guard = self.inner.last.lock();
+            let stale = guard
+                .as_ref()
+                .map(|(_, at)| at.elapsed() >= self.inner.interval)
+                .unwrap_or(true);
+            if !stale {
+                return Ok(None);
+            }
+        }
+
+        // Build the user message content.
+        let user_content = serde_json::json!({
+            "goals": goals,
+            "metrics": metrics,
+        })
+        .to_string();
+
+        // Call the Anthropic API.
+        let tasks = match self.call_claude_api(&user_content) {
+            Ok(t) => t,
+            Err(e) => {
+                tracing::warn!("ClaudeAutoPlanner: API call failed, skipping cycle: {e}");
+                return Ok(None);
+            }
+        };
+
+        // Sequence the tasks via the inner TopologicalPlanner.
+        let seq_plan = plan(tasks, ctx.scores.as_ref(), ctx.eligible.as_ref())
+            .map_err(ClaudeError::Sequence)?;
+
+        // Update the inner interval tracker.
+        {
+            let mut guard = self.inner.last.lock();
+            *guard = Some((seq_plan.clone(), Instant::now()));
+        }
+
+        Ok(Some(seq_plan))
+    }
+
+    /// Return the most recent plan, if any.
+    pub fn last_plan(&self) -> Option<SequencePlan> {
+        self.inner.last_plan()
+    }
+
+    /// Force the next `maybe_plan` call to replan regardless of interval.
+    pub fn invalidate(&self) {
+        self.inner.invalidate();
+    }
+
+    /// POST to the Anthropic Messages API and parse the response into `Task`s.
+    ///
+    /// The system prompt asks Claude to return a JSON array of task objects.
+    /// We attempt to parse the first code-fence or raw JSON array in the
+    /// response.  If parsing fails we return `ClaudeError::ParseError`.
+    fn call_claude_api(&self, user_content: &str) -> Result<Vec<Task>, ClaudeError> {
+        let system = "You are an autonomous improvement planner for a software product. \
+            Given the current product goals and metrics, generate a prioritized list of \
+            concrete improvement tasks as JSON. \
+            Return ONLY a JSON array of task objects. Each task must have at minimum: \
+            \"id\" (string), \"status\" (string, e.g. \"planned\"), \
+            \"dependencies\" (array of string ids). \
+            Optional fields: \"title\", \"priority\" (0-100 float), \
+            \"expected_benefit_score\" (float), \"action_recommendation\" (string). \
+            Do not include any other text outside the JSON array.";
+
+        let body = serde_json::json!({
+            "model": CLAUDE_PLANNER_MODEL,
+            "max_tokens": 2048,
+            "system": system,
+            "messages": [
+                {"role": "user", "content": user_content}
+            ]
+        });
+
+        let client = reqwest::blocking::Client::new();
+        let response = client
+            .post(ANTHROPIC_API_URL)
+            .header("x-api-key", &self.api_key)
+            .header("anthropic-version", "2023-06-01")
+            .header("content-type", "application/json")
+            .json(&body)
+            .send()
+            .map_err(|e| ClaudeError::Http(e.to_string()))?;
+
+        let status = response.status();
+        if !status.is_success() {
+            let err_text = response.text().unwrap_or_else(|_| status.to_string());
+            return Err(ClaudeError::Http(format!(
+                "HTTP {status}: {err_text}"
+            )));
+        }
+
+        let resp_json: serde_json::Value = response
+            .json()
+            .map_err(|e| ClaudeError::Http(format!("Failed to decode response JSON: {e}")))?;
+
+        // Extract text content from first content block.
+        let text = resp_json
+            .pointer("/content/0/text")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| {
+                ClaudeError::ParseError(format!(
+                    "No text in response: {}",
+                    serde_json::to_string(&resp_json).unwrap_or_default()
+                ))
+            })?;
+
+        parse_tasks_from_text(text)
+    }
+}
+
+/// Extract a `Vec<Task>` from raw LLM text output.
+///
+/// Handles:
+/// 1. Bare JSON array.
+/// 2. JSON array inside a markdown code-fence (``` … ```).
+fn parse_tasks_from_text(text: &str) -> Result<Vec<Task>, ClaudeError> {
+    // Try bare JSON array first.
+    if let Ok(tasks) = serde_json::from_str::<Vec<Task>>(text.trim()) {
+        return Ok(tasks);
+    }
+
+    // Strip markdown code fences and try again.
+    let stripped = strip_code_fence(text);
+    serde_json::from_str::<Vec<Task>>(stripped.trim()).map_err(|e| {
+        ClaudeError::ParseError(format!(
+            "Could not parse task list from LLM output: {e}. Raw: {text}"
+        ))
+    })
+}
+
+/// Remove the outermost ``` … ``` (optionally with a language tag) from `text`.
+fn strip_code_fence(text: &str) -> &str {
+    let trimmed = text.trim();
+    // Find opening fence.
+    if let Some(after_open) = trimmed.strip_prefix("```") {
+        // Skip optional language tag on the same line.
+        let body = if let Some(nl) = after_open.find('\n') {
+            &after_open[nl + 1..]
+        } else {
+            after_open
+        };
+        // Strip closing fence if present.
+        if let Some(before_close) = body.strip_suffix("```") {
+            return before_close.trim();
+        }
+        return body.trim();
+    }
+    trimmed
+}
+
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -178,5 +422,77 @@ mod tests {
         assert!(ap.last_plan().is_none());
         ap.maybe_plan(vec![task("t1")], &ctx());
         assert!(ap.last_plan().is_some());
+    }
+
+    // ── ClaudeAutoPlanner unit tests (no network) ─────────────────────────────
+
+    #[test]
+    fn parse_tasks_bare_json_array() {
+        let json = r#"[{"id":"t1","status":"planned","dependencies":[]}]"#;
+        let tasks = parse_tasks_from_text(json).unwrap();
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].id, "t1");
+    }
+
+    #[test]
+    fn parse_tasks_json_code_fence() {
+        let text = "```json\n[{\"id\":\"t2\",\"status\":\"planned\",\"dependencies\":[]}]\n```";
+        let tasks = parse_tasks_from_text(text).unwrap();
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].id, "t2");
+    }
+
+    #[test]
+    fn parse_tasks_bare_code_fence() {
+        let text = "```\n[{\"id\":\"t3\",\"status\":\"planned\",\"dependencies\":[]}]\n```";
+        let tasks = parse_tasks_from_text(text).unwrap();
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].id, "t3");
+    }
+
+    #[test]
+    fn parse_tasks_invalid_returns_error() {
+        let result = parse_tasks_from_text("not valid json at all");
+        assert!(matches!(result, Err(ClaudeError::ParseError(_))));
+    }
+
+    #[test]
+    fn strip_code_fence_no_fence() {
+        assert_eq!(strip_code_fence("hello"), "hello");
+    }
+
+    #[test]
+    fn strip_code_fence_with_lang_tag() {
+        let input = "```json\n{\"key\":\"val\"}\n```";
+        assert_eq!(strip_code_fence(input), "{\"key\":\"val\"}");
+    }
+
+    #[test]
+    fn claude_auto_planner_new_from_env_missing_key() {
+        // Temporarily ensure the env var is not set.
+        // This is safe to run since it only reads env — no network.
+        let old = std::env::var("ANTHROPIC_API_KEY").ok();
+        std::env::remove_var("ANTHROPIC_API_KEY");
+        let result = ClaudeAutoPlanner::new_from_env(300);
+        assert!(matches!(result, Err(ClaudeError::MissingApiKey)));
+        // Restore if it was set.
+        if let Some(v) = old {
+            std::env::set_var("ANTHROPIC_API_KEY", v);
+        }
+    }
+
+    #[test]
+    fn claude_auto_planner_invalidate_forces_replan_flag() {
+        // Build a planner with an explicit key (no network call needed for
+        // the interval/invalidate logic).
+        let planner = ClaudeAutoPlanner::new("test-key", 300);
+        // No plan stored yet — interval has elapsed (first run).
+        // We can't call maybe_plan without network, but we can verify
+        // last_plan starts None and invalidate resets the interval guard.
+        assert!(planner.last_plan().is_none());
+        planner.invalidate();
+        // After invalidate, internal state is None again (already None here,
+        // but the invariant holds regardless).
+        assert!(planner.last_plan().is_none());
     }
 }

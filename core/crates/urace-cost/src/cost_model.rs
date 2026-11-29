@@ -108,9 +108,20 @@ impl PricingTable {
             "anthropic.com/pricing",
             "2025-11"
         );
-        // Alias
+        // Alias (versioned)
         rate!(
             "claude-haiku-4-5-20251001",
+            0.80,
+            4.00,
+            1.00,
+            0.08,
+            "anthropic",
+            "anthropic.com/pricing",
+            "2025-11"
+        );
+        // Short alias
+        rate!(
+            "claude-haiku-4-5",
             0.80,
             4.00,
             1.00,
