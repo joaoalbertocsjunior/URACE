@@ -24,7 +24,7 @@ use urace_authority::authority::{resolve_with_budget, Objective, SessionBudget};
 use urace_executor::{ExecutionRequest, ExecutorPool, ResourceLimits};
 use urace_goals::product_goal::{ProductDeltaRecord, ProductGoal};
 use urace_goals::planner_model::PlannerModel;
-use urace_ledger::{Journal, JournalError};
+use urace_ledger::{Journal, JournalError, KarmaLedger};
 use urace_types::AuthorityOutcome;
 
 #[derive(Debug, Error)]
@@ -90,6 +90,9 @@ pub struct ImprovementLoop {
     journal: Journal,
     /// Optional stall watchdog. When set, the loop checks for stalls after each cycle.
     pub watchdog: Option<Arc<LoopWatchdog>>,
+    /// Optional karma ledger. When set, global and pairwise karma are updated after each
+    /// qualifying acceptance (score_delta > 0).
+    pub karma_ledger: Option<KarmaLedger>,
 }
 
 impl ImprovementLoop {
@@ -105,6 +108,7 @@ impl ImprovementLoop {
             executor_pool,
             journal,
             watchdog: None,
+            karma_ledger: None,
         }
     }
 
@@ -122,7 +126,14 @@ impl ImprovementLoop {
             executor_pool,
             journal,
             watchdog: Some(watchdog),
+            karma_ledger: None,
         }
+    }
+
+    /// Attach a karma ledger to this loop.
+    pub fn with_karma_ledger(mut self, ledger: KarmaLedger) -> Self {
+        self.karma_ledger = Some(ledger);
+        self
     }
 
     /// Run up to `config.max_cycles` improvement cycles.
@@ -132,7 +143,7 @@ impl ImprovementLoop {
     /// - the session budget is exhausted
     /// - an unrecoverable executor error occurs
     pub fn run(
-        &self,
+        &mut self,
         config: &mut LoopConfig,
         sampler: &dyn MetricSampler,
         generator: &dyn TaskGenerator,
@@ -202,15 +213,36 @@ impl ImprovementLoop {
             let (task_type, code) = generator.generate(&self.product_id, &self.goal, cycle);
 
             // Execute.
+            let executor_id = format!("loop-{cycle}");
             let exec_result = self.executor_pool.submit(ExecutionRequest {
-                executor_id: format!("loop-{cycle}"),
+                executor_id: executor_id.clone(),
                 scope: "implementation".into(),
                 code,
                 resource_limits: ResourceLimits::default(),
                 context_source: None,
             });
 
-            let approved = exec_result.map(|r| r.success).unwrap_or(false);
+            // Phase 0-A: security risk gate — block admission if risk is High or Critical.
+            let security_blocked = match &exec_result {
+                Ok(r) if r.security_risk.is_blocking() => {
+                    self.journal.append(
+                        "security_risk_blocked",
+                        serde_json::json!({
+                            "product_id": self.product_id,
+                            "executor_id": executor_id,
+                            "cycle": cycle,
+                            "risk_level": format!("{:?}", r.security_risk),
+                        }),
+                    )?;
+                    true
+                }
+                _ => false,
+            };
+            let approved = if security_blocked {
+                false
+            } else {
+                exec_result.map(|r| r.success).unwrap_or(false)
+            };
 
             // Sample metric after change (only meaningful if approved).
             let current = if approved {
@@ -243,6 +275,15 @@ impl ImprovementLoop {
                 "improvement_cycle",
                 serde_json::to_value(&outcome)?,
             )?;
+
+            // Phase 0-B: karma update after qualifying acceptance.
+            if record.is_improvement && record.delta > 0.0 {
+                if let Some(ref mut karma) = self.karma_ledger {
+                    let delta_int = record.delta.round() as i64;
+                    let _ = karma.update_global(&executor_id, delta_int, cycle);
+                    let _ = karma.update_pairwise(&self.product_id, &executor_id, delta_int, cycle);
+                }
+            }
 
             // Record cycle completion with the watchdog.
             if let Some(ref wd) = self.watchdog {
@@ -338,7 +379,7 @@ mod tests {
         let generator = AlwaysImprovingGenerator { value: Arc::clone(&metric_val) };
 
         let mut planner = PlannerModel::open(planner_f.path(), [0u8; 32]).unwrap();
-        let lp = ImprovementLoop::new("prod-1", goal, pool, journal);
+        let mut lp = ImprovementLoop::new("prod-1", goal, pool, journal);
 
         let mut config = LoopConfig {
             max_cycles: 5,

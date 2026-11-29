@@ -84,7 +84,7 @@ fn claim1_product_improves_autonomously() {
         value: Arc::clone(&metric_val),
     };
     let mut planner = PlannerModel::open(planner_f.path(), [0u8; 32]).unwrap();
-    let lp = ImprovementLoop::new("test-product", goal, pool, journal);
+    let mut lp = ImprovementLoop::new("test-product", goal, pool, journal);
 
     let mut config = LoopConfig {
         max_cycles: 20,
@@ -260,7 +260,7 @@ fn e2e_promise_full() {
     let sampler = SteppingMetric { value: Arc::clone(&metric_val) };
     let generator = ApprovedGenerator { value: Arc::clone(&metric_val) };
     let mut planner = PlannerModel::open(planner_f.path(), [0u8; 32]).unwrap();
-    let lp = ImprovementLoop::new("e2e-product", goal, pool, journal);
+    let mut lp = ImprovementLoop::new("e2e-product", goal, pool, journal);
     let mut config = LoopConfig {
         max_cycles: 20,
         authority_config: authority_config(),
