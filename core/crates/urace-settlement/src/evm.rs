@@ -20,6 +20,36 @@
 use crate::{SettlementError, SettlementRail, SettlementResult};
 use serde::{Deserialize, Serialize};
 
+// ── Retry helper (EVM) ────────────────────────────────────────────────────────
+
+/// Retry `op` up to `attempts` times with exponential back-off starting at
+/// `base_delay_ms` milliseconds (doubles on each attempt).
+///
+/// Only `NetworkError` is retried — `RpcError` and `NotConfigured` are permanent.
+fn with_evm_retry<T, F>(attempts: u8, base_delay_ms: u64, op: F) -> Result<T, SettlementError>
+where
+    F: Fn() -> Result<T, SettlementError>,
+{
+    let mut last_err = SettlementError::NetworkError("no attempts made".into());
+    let mut delay_ms = base_delay_ms;
+    for attempt in 0..attempts {
+        match op() {
+            Ok(val) => return Ok(val),
+            Err(e) => {
+                if !matches!(e, SettlementError::NetworkError(_)) {
+                    return Err(e); // permanent — do not retry
+                }
+                last_err = e;
+                if attempt + 1 < attempts {
+                    std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+                    delay_ms *= 2;
+                }
+            }
+        }
+    }
+    Err(last_err)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EvmConfig {
     pub rpc_url: Option<String>,
@@ -143,6 +173,9 @@ impl EvmSettlementAdapter {
     ///
     /// Returns the transaction hash on success, or a `SettlementError` on failure.
     /// Blocks synchronously — wrap in `tokio::task::spawn_blocking` for async contexts.
+    ///
+    /// Retries up to 3 times (1s, 2s, 4s back-off) on network errors.
+    /// RPC-level errors (e.g. invalid nonce, insufficient gas) are not retried.
     pub fn submit_live_blocking(
         &self,
         raw_tx_hex: &str,
@@ -151,7 +184,8 @@ impl EvmSettlementAdapter {
             .config
             .rpc_url
             .as_ref()
-            .ok_or_else(|| SettlementError::NotConfigured("rpc_url not set".into()))?;
+            .ok_or_else(|| SettlementError::NotConfigured("rpc_url not set".into()))?
+            .clone();
 
         let body = serde_json::json!({
             "jsonrpc": "2.0",
@@ -160,27 +194,31 @@ impl EvmSettlementAdapter {
             "id": 1
         });
 
-        let client = reqwest::blocking::Client::builder()
-            .timeout(std::time::Duration::from_secs(30))
-            .build()
-            .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
+        let attempt = || -> Result<String, SettlementError> {
+            let client = reqwest::blocking::Client::builder()
+                .timeout(std::time::Duration::from_secs(30))
+                .build()
+                .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
 
-        let resp: serde_json::Value = client
-            .post(rpc_url)
-            .json(&body)
-            .send()
-            .map_err(|e| SettlementError::NetworkError(e.to_string()))?
-            .json()
-            .map_err(|e| SettlementError::NetworkError(format!("response parse: {e}")))?;
+            let resp: serde_json::Value = client
+                .post(&rpc_url)
+                .json(&body)
+                .send()
+                .map_err(|e| SettlementError::NetworkError(e.to_string()))?
+                .json()
+                .map_err(|e| SettlementError::NetworkError(format!("response parse: {e}")))?;
 
-        if let Some(err) = resp.get("error") {
-            return Err(SettlementError::RpcError(err.to_string()));
-        }
+            if let Some(err) = resp.get("error") {
+                return Err(SettlementError::RpcError(err.to_string()));
+            }
 
-        resp.get("result")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_owned())
-            .ok_or_else(|| SettlementError::RpcError("no result in response".into()))
+            resp.get("result")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_owned())
+                .ok_or_else(|| SettlementError::RpcError("no result in response".into()))
+        };
+
+        with_evm_retry(3, 1_000, attempt)
     }
 
     /// Query the receipt for a submitted transaction (blocking).
@@ -225,6 +263,9 @@ impl EvmSettlementAdapter {
     }
 
     /// Estimate gas for an ERC-20 transfer call (blocking).
+    ///
+    /// Retries up to 3 times (1s, 2s, 4s back-off) on network errors.
+    /// RPC-level errors are not retried.
     pub fn estimate_gas_blocking(
         &self,
         from: &str,
@@ -235,7 +276,8 @@ impl EvmSettlementAdapter {
             .config
             .rpc_url
             .as_ref()
-            .ok_or_else(|| SettlementError::NotConfigured("rpc_url not set".into()))?;
+            .ok_or_else(|| SettlementError::NotConfigured("rpc_url not set".into()))?
+            .clone();
 
         let body = serde_json::json!({
             "jsonrpc": "2.0",
@@ -244,30 +286,34 @@ impl EvmSettlementAdapter {
             "id": 1
         });
 
-        let client = reqwest::blocking::Client::builder()
-            .timeout(std::time::Duration::from_secs(15))
-            .build()
-            .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
+        let attempt = || -> Result<u64, SettlementError> {
+            let client = reqwest::blocking::Client::builder()
+                .timeout(std::time::Duration::from_secs(15))
+                .build()
+                .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
 
-        let resp: serde_json::Value = client
-            .post(rpc_url)
-            .json(&body)
-            .send()
-            .map_err(|e| SettlementError::NetworkError(e.to_string()))?
-            .json()
-            .map_err(|e| SettlementError::NetworkError(format!("response parse: {e}")))?;
+            let resp: serde_json::Value = client
+                .post(&rpc_url)
+                .json(&body)
+                .send()
+                .map_err(|e| SettlementError::NetworkError(e.to_string()))?
+                .json()
+                .map_err(|e| SettlementError::NetworkError(format!("response parse: {e}")))?;
 
-        if let Some(err) = resp.get("error") {
-            return Err(SettlementError::RpcError(err.to_string()));
-        }
+            if let Some(err) = resp.get("error") {
+                return Err(SettlementError::RpcError(err.to_string()));
+            }
 
-        let hex_gas = resp
-            .get("result")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| SettlementError::RpcError("no gas estimate in response".into()))?;
+            let hex_gas = resp
+                .get("result")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| SettlementError::RpcError("no gas estimate in response".into()))?;
 
-        u64::from_str_radix(hex_gas.trim_start_matches("0x"), 16)
-            .map_err(|e| SettlementError::RpcError(format!("gas parse: {e}")))
+            u64::from_str_radix(hex_gas.trim_start_matches("0x"), 16)
+                .map_err(|e| SettlementError::RpcError(format!("gas parse: {e}")))
+        };
+
+        with_evm_retry(3, 1_000, attempt)
     }
 
     /// Simulate cartel penalty submission (stub).

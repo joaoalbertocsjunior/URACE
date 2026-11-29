@@ -14,6 +14,18 @@ use crate::{SettlementError, SettlementRail, SettlementResult};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
+use thiserror::Error;
+
+/// Errors that occur during settlement configuration validation.
+#[derive(Debug, Error)]
+pub enum SettlementConfigError {
+    /// `evm_rpc_url` is set but `evm_contract_address` is missing.
+    #[error(
+        "incomplete EVM config: `evm_rpc_url` is set but `evm_contract_address` is missing; \
+         both must be provided together"
+    )]
+    IncompleteEvmConfig,
+}
 
 /// Configuration for the settlement manager, including auto-settle thresholds.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -46,6 +58,19 @@ impl Default for SettlementConfig {
     }
 }
 
+impl SettlementConfig {
+    /// Validate the config for internal consistency.
+    ///
+    /// Returns `Err(IncompleteEvmConfig)` when `evm_rpc_url` is set but
+    /// `evm_contract_address` is not — both must be present together for EVM settlement.
+    pub fn validate(&self) -> Result<(), SettlementConfigError> {
+        if self.evm_rpc_url.is_some() && self.evm_contract_address.is_none() {
+            return Err(SettlementConfigError::IncompleteEvmConfig);
+        }
+        Ok(())
+    }
+}
+
 /// Receipt returned by any `PaymentSettler` implementation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SettlementReceipt {
@@ -53,6 +78,23 @@ pub struct SettlementReceipt {
     pub fee_ucr: u128,
     pub mech_payment_ucr: u128,
     pub rail: SettlementRail,
+}
+
+/// Result of a dry-run settlement simulation (no actual transaction).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SimulateSettleResult {
+    /// Rail that would be used.
+    pub rail: String,
+    /// Amount that would be settled.
+    pub amount_ucr: u64,
+    /// Estimated protocol fee in UCR (50 bps = 0.5%).
+    pub estimated_fee_ucr: u128,
+    /// Estimated gas units for EVM rail (`None` for non-EVM rails).
+    pub estimated_gas: Option<u64>,
+    /// True if a rail (other than "none") is configured.
+    pub rail_configured: bool,
+    /// Human-readable description for CLI output.
+    pub description: String,
 }
 
 /// Pluggable payment settlement trait — Autonolas MechMarketplace pattern.
@@ -200,6 +242,55 @@ impl SettlementManager {
 }
 
 impl SettlementManager {
+    /// Simulate a settlement — reports rail config status and estimated gas/fee
+    /// without submitting any actual transaction.
+    ///
+    /// Returns a human-readable description of what would happen and an estimated
+    /// fee in UCR. Used by the `urace settle --dry-run` CLI command.
+    pub fn simulate_settle(&self, amount_ucr: u64) -> SimulateSettleResult {
+        let rail_name = match self.rail {
+            SettlementRail::Evm => "evm",
+            SettlementRail::Lightning => {
+                if self.managed_lightning.is_some() {
+                    "managed_lightning"
+                } else {
+                    "mesh_llm_passthrough"
+                }
+            }
+            SettlementRail::None => "none",
+        };
+
+        // Estimate gas for EVM rail.
+        let estimated_gas = if let Some(ref evm) = self.evm {
+            evm.simulate_transfer(
+                "0x0000000000000000000000000000000000000001",
+                amount_ucr as i64,
+            ).ok()
+        } else {
+            None
+        };
+
+        // Protocol fee: 50 bps = 0.5%
+        const PROTOCOL_FEE_BPS: u128 = 50;
+        let total = amount_ucr as u128;
+        let fee_ucr = total * PROTOCOL_FEE_BPS / 10_000;
+
+        SimulateSettleResult {
+            rail: rail_name.to_owned(),
+            amount_ucr,
+            estimated_fee_ucr: fee_ucr,
+            estimated_gas,
+            rail_configured: self.rail != SettlementRail::None,
+            description: format!(
+                "dry-run: would settle {amount_ucr} UCR via '{rail_name}' rail \
+                 (est. fee = {fee_ucr} UCR, gas = {gas})",
+                gas = estimated_gas
+                    .map(|g| g.to_string())
+                    .unwrap_or_else(|| "N/A".to_owned()),
+            ),
+        }
+    }
+
     /// Conditionally trigger settlement when balance exceeds the configured threshold.
     ///
     /// Returns `Ok(None)` if `balance_ucr < config.min_settle_threshold`.

@@ -20,6 +20,46 @@
 use crate::{SettlementError, SettlementRail, SettlementResult};
 use serde::{Deserialize, Serialize};
 
+// ── Retry helper ──────────────────────────────────────────────────────────────
+
+/// Retry `op` up to `attempts` times with exponential back-off starting at
+/// `base_delay_ms` milliseconds (doubles on each attempt: 1s, 2s, 4s, …).
+///
+/// Only network/timeout errors are retried — `NotConfigured` and other
+/// permanent errors (e.g. 401/403 auth failures) are returned immediately.
+fn with_retry<T, F>(attempts: u8, base_delay_ms: u64, op: F) -> Result<T, SettlementError>
+where
+    F: Fn() -> Result<T, SettlementError>,
+{
+    let mut last_err = SettlementError::NetworkError("no attempts made".into());
+    let mut delay_ms = base_delay_ms;
+    for attempt in 0..attempts {
+        match op() {
+            Ok(val) => return Ok(val),
+            Err(e) => {
+                // Permanent errors — do not retry.
+                if !is_retryable(&e) {
+                    return Err(e);
+                }
+                last_err = e;
+                if attempt + 1 < attempts {
+                    std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+                    delay_ms *= 2;
+                }
+            }
+        }
+    }
+    Err(last_err)
+}
+
+/// Returns `true` for transient errors that are safe to retry.
+///
+/// `NotConfigured` and RPC-level errors (bad params, auth) are permanent and
+/// must NOT be retried.
+fn is_retryable(e: &SettlementError) -> bool {
+    matches!(e, SettlementError::NetworkError(_))
+}
+
 /// Settlement rail identifier for managed Lightning providers.
 pub const MANAGED_LIGHTNING_RAIL: &str = "managed_lightning";
 
@@ -107,6 +147,9 @@ impl ManagedLightningClient {
     /// POSTs to `{base_url}/v1/payments` with the invoice in the body.
     /// Uses Bearer token authentication from the API key.
     ///
+    /// Retries up to 3 times (1s, 2s, 4s back-off) on network/timeout errors.
+    /// Auth errors (401/403) and bad-request errors are NOT retried.
+    ///
     /// Returns a `SettlementResult` — does not panic on API errors.
     pub fn pay_invoice_blocking(
         &self,
@@ -120,24 +163,33 @@ impl ManagedLightningClient {
             "amount_msat": amount_msat,
         });
 
-        let result = reqwest::blocking::Client::builder()
-            .timeout(std::time::Duration::from_secs(30))
-            .build()
-            .map_err(|e| format!("http client build: {e}"))
-            .and_then(|client| {
-                client
-                    .post(&url)
-                    .bearer_auth(&self.api_key)
-                    .json(&body)
-                    .send()
-                    .map_err(|e| format!("request failed: {e}"))
-            })
-            .and_then(|resp| {
-                resp.json::<serde_json::Value>()
-                    .map_err(|e| format!("response parse: {e}"))
-            });
+        let attempt = || -> Result<serde_json::Value, SettlementError> {
+            let client = reqwest::blocking::Client::builder()
+                .timeout(std::time::Duration::from_secs(30))
+                .build()
+                .map_err(|e| SettlementError::NetworkError(format!("http client build: {e}")))?;
 
-        match result {
+            let resp = client
+                .post(&url)
+                .bearer_auth(&self.api_key)
+                .json(&body)
+                .send()
+                .map_err(|e| SettlementError::NetworkError(format!("request failed: {e}")))?;
+
+            // 4xx responses are permanent failures — do not retry.
+            let status = resp.status();
+            if status.is_client_error() {
+                return Err(SettlementError::RpcError(format!(
+                    "client error {}: auth or bad request",
+                    status.as_u16()
+                )));
+            }
+
+            resp.json::<serde_json::Value>()
+                .map_err(|e| SettlementError::NetworkError(format!("response parse: {e}")))
+        };
+
+        match with_retry(3, 1_000, attempt) {
             Ok(json) => {
                 let payment_id = json
                     .get("payment_id")
@@ -152,7 +204,7 @@ impl ManagedLightningClient {
                     .unwrap_or("unknown")
                     .to_owned();
                 SettlementResult {
-                    status: state.clone(),
+                    status: state,
                     tx_hash: Some(payment_id),
                     error: None,
                     rail: SettlementRail::Lightning,
@@ -161,7 +213,7 @@ impl ManagedLightningClient {
             Err(e) => SettlementResult {
                 status: "error".into(),
                 tx_hash: None,
-                error: Some(e),
+                error: Some(e.to_string()),
                 rail: SettlementRail::Lightning,
             },
         }
@@ -170,6 +222,9 @@ impl ManagedLightningClient {
     /// Generate a BOLT-11 receive invoice via the managed provider API (blocking).
     ///
     /// POSTs to `{base_url}/v1/invoices` and returns the BOLT-11 string on success.
+    ///
+    /// Retries up to 3 times (1s, 2s, 4s back-off) on network/timeout errors.
+    /// Auth errors (401/403) and bad-request errors are NOT retried.
     pub fn generate_invoice_blocking(
         &self,
         amount_msat: u64,
@@ -182,17 +237,33 @@ impl ManagedLightningClient {
             "description": description,
         });
 
-        let resp = reqwest::blocking::Client::builder()
-            .timeout(std::time::Duration::from_secs(30))
-            .build()
-            .map_err(|e| SettlementError::NetworkError(e.to_string()))?
-            .post(&url)
-            .bearer_auth(&self.api_key)
-            .json(&body)
-            .send()
-            .map_err(|e| SettlementError::NetworkError(e.to_string()))?
-            .json::<serde_json::Value>()
-            .map_err(|e| SettlementError::NetworkError(format!("response parse: {e}")))?;
+        let attempt = || -> Result<serde_json::Value, SettlementError> {
+            let client = reqwest::blocking::Client::builder()
+                .timeout(std::time::Duration::from_secs(30))
+                .build()
+                .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
+
+            let resp = client
+                .post(&url)
+                .bearer_auth(&self.api_key)
+                .json(&body)
+                .send()
+                .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
+
+            // 4xx responses are permanent failures — do not retry.
+            let status = resp.status();
+            if status.is_client_error() {
+                return Err(SettlementError::RpcError(format!(
+                    "client error {}: auth or bad request",
+                    status.as_u16()
+                )));
+            }
+
+            resp.json::<serde_json::Value>()
+                .map_err(|e| SettlementError::NetworkError(format!("response parse: {e}")))
+        };
+
+        let resp = with_retry(3, 1_000, attempt)?;
 
         resp.get("bolt11")
             .or_else(|| resp.get("payment_request"))

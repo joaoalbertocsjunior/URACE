@@ -90,7 +90,10 @@ pub use lightning::LightningRail;
 pub use managed_lightning::{
     LightningProvider, ManagedLightningClient, ManagedLightningReceipt, MANAGED_LIGHTNING_RAIL,
 };
-pub use settlement_manager::{PaymentSettler, SettlementConfig, SettlementManager, SettlementReceipt};
+pub use settlement_manager::{
+    PaymentSettler, SettlementConfig, SettlementConfigError, SettlementManager, SettlementReceipt,
+    SimulateSettleResult,
+};
 
 #[cfg(feature = "lightning")]
 pub use lightning::LightningSettlementAdapter;
