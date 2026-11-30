@@ -33,7 +33,7 @@ pub use outcome_verification::{
     OutcomeVerificationError, OutcomeVerificationResult,
 };
 pub use preflight::{hints, Hint, HintLevel, PreflightError, FORMAT_VERSION, MIN_FORMAT_VERSION};
-pub use qualification::{QualificationEngine, QualificationError, QualificationResult};
+pub use qualification::{QualificationEngine, QualificationError, QualificationResult, QualificationScore};
 pub use receipt_handler::{
     DeliveryOutcome, LocalReceiptHandler, P2PReceiptHandler, ReceiptHandler, ReceiptHandlerError,
     SettlementConfirmation,

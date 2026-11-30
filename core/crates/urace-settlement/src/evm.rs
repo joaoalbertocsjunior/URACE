@@ -680,6 +680,51 @@ impl ContractRegistry {
     }
 }
 
+impl EvmConfig {
+    /// Build config from environment variables.
+    ///
+    /// Required env vars:
+    /// - `URACE_EVM_RPC_URL` — JSON-RPC endpoint URL
+    /// - `URACE_EVM_CONTRACT_ADDR` — ERC-20 contract address (must be `0x` + 40 hex chars)
+    ///
+    /// Optional:
+    /// - `URACE_EVM_CHAIN_ID` — numeric chain id (defaults to `POLYGON_CHAIN_ID = 137`)
+    ///
+    /// Returns `SettlementError::NotConfigured` when required vars are absent or invalid.
+    pub fn from_env() -> Result<Self, SettlementError> {
+        let rpc_url = std::env::var("URACE_EVM_RPC_URL")
+            .map_err(|_| SettlementError::NotConfigured("URACE_EVM_RPC_URL not set".into()))?;
+        if rpc_url.is_empty() {
+            return Err(SettlementError::NotConfigured("URACE_EVM_RPC_URL is empty".into()));
+        }
+        let contract_address = std::env::var("URACE_EVM_CONTRACT_ADDR")
+            .map_err(|_| SettlementError::NotConfigured("URACE_EVM_CONTRACT_ADDR not set".into()))?;
+        if !contract_address.starts_with("0x") || contract_address.len() != 42 {
+            return Err(SettlementError::NotConfigured(format!(
+                "URACE_EVM_CONTRACT_ADDR has invalid format (expected 0x + 40 hex chars, got {:?})",
+                contract_address
+            )));
+        }
+        let chain_id = std::env::var("URACE_EVM_CHAIN_ID")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(POLYGON_CHAIN_ID);
+        Ok(EvmConfig {
+            rpc_url: Some(rpc_url),
+            chain_id,
+            contract_address: Some(contract_address),
+            token_settlement: true,
+        })
+    }
+}
+
+impl EvmSettlementAdapter {
+    /// Build adapter from environment variables — see `EvmConfig::from_env()`.
+    pub fn from_env() -> Result<Self, SettlementError> {
+        Ok(Self::new(EvmConfig::from_env()?))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -790,5 +835,59 @@ mod tests {
         });
         let entry = reg.get("DAI", POLYGON_CHAIN_ID).unwrap();
         assert_eq!(entry.gas_limit, 70_000);
+    }
+
+    // ── EvmConfig::from_env ───────────────────────────────────────────────────
+
+    #[test]
+    fn from_env_returns_not_configured_when_rpc_missing() {
+        std::env::remove_var("URACE_EVM_RPC_URL");
+        std::env::remove_var("URACE_EVM_CONTRACT_ADDR");
+        let err = EvmConfig::from_env().unwrap_err();
+        assert!(matches!(err, SettlementError::NotConfigured(_)));
+    }
+
+    #[test]
+    fn from_env_returns_not_configured_when_contract_missing() {
+        std::env::set_var("URACE_EVM_RPC_URL", "http://localhost:8545");
+        std::env::remove_var("URACE_EVM_CONTRACT_ADDR");
+        let err = EvmConfig::from_env().unwrap_err();
+        assert!(matches!(err, SettlementError::NotConfigured(_)));
+        std::env::remove_var("URACE_EVM_RPC_URL");
+    }
+
+    #[test]
+    fn from_env_validates_contract_address_format() {
+        std::env::set_var("URACE_EVM_RPC_URL", "http://localhost:8545");
+        std::env::set_var("URACE_EVM_CONTRACT_ADDR", "not-an-address");
+        let err = EvmConfig::from_env().unwrap_err();
+        assert!(matches!(err, SettlementError::NotConfigured(_)));
+        std::env::remove_var("URACE_EVM_RPC_URL");
+        std::env::remove_var("URACE_EVM_CONTRACT_ADDR");
+    }
+
+    #[test]
+    fn from_env_succeeds_with_valid_vars() {
+        std::env::set_var("URACE_EVM_RPC_URL", "http://localhost:8545");
+        std::env::set_var("URACE_EVM_CONTRACT_ADDR", "0xdAC17F958D2ee523a2206206994597C13D831ec7");
+        std::env::set_var("URACE_EVM_CHAIN_ID", "1");
+        let cfg = EvmConfig::from_env().unwrap();
+        assert_eq!(cfg.rpc_url.as_deref(), Some("http://localhost:8545"));
+        assert_eq!(cfg.chain_id, 1);
+        assert!(cfg.token_settlement);
+        std::env::remove_var("URACE_EVM_RPC_URL");
+        std::env::remove_var("URACE_EVM_CONTRACT_ADDR");
+        std::env::remove_var("URACE_EVM_CHAIN_ID");
+    }
+
+    #[test]
+    fn from_env_defaults_chain_id_to_polygon() {
+        std::env::set_var("URACE_EVM_RPC_URL", "http://localhost:8545");
+        std::env::set_var("URACE_EVM_CONTRACT_ADDR", "0xdAC17F958D2ee523a2206206994597C13D831ec7");
+        std::env::remove_var("URACE_EVM_CHAIN_ID");
+        let cfg = EvmConfig::from_env().unwrap();
+        assert_eq!(cfg.chain_id, POLYGON_CHAIN_ID);
+        std::env::remove_var("URACE_EVM_RPC_URL");
+        std::env::remove_var("URACE_EVM_CONTRACT_ADDR");
     }
 }

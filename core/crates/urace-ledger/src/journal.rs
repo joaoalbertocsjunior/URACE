@@ -12,11 +12,16 @@ use hmac::{Hmac, Mac};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 use urace_types::LedgerEntry;
+
+/// Number of journal entries between automatic epoch anchors.
+/// An anchor commits the cumulative HMAC chain hash to the journal so any fork
+/// (two nodes with diverging histories) becomes detectable by comparing anchors.
+pub const EPOCH_ANCHOR_INTERVAL: u64 = 100;
 
 /// Typed journal event enum — all new journal writes should use `append_typed`.
 /// The `Raw` variant is an escape hatch for callers not yet migrated.
@@ -89,11 +94,28 @@ pub struct Journal {
     hmac_key: [u8; 32],
     /// In-memory dedup set: tracks seq numbers written this session.
     seen_seqs: Mutex<HashSet<u64>>,
+    /// Accumulated HMAC bytes since the last epoch anchor.
+    /// Each `append()` call appends its HMAC hex to this buffer.
+    /// When seq is a multiple of `anchor_interval`, the buffer is SHA-256-hashed,
+    /// an `EpochAnchorEvent` is written, and the buffer is cleared.
+    hmac_accumulator: Mutex<Vec<u8>>,
+    /// How many entries between automatic epoch anchors. Default: `EPOCH_ANCHOR_INTERVAL`.
+    anchor_interval: u64,
 }
 
 impl Journal {
     /// Open (or create) a journal at `path` with HMAC key `hmac_key`.
     pub fn open(path: impl AsRef<Path>, hmac_key: [u8; 32]) -> Result<Self, JournalError> {
+        Self::open_with_anchor_interval(path, hmac_key, EPOCH_ANCHOR_INTERVAL)
+    }
+
+    /// Open with a custom epoch anchor interval.  Use small values (e.g. 3) in
+    /// tests to exercise anchor emission without writing 100 entries first.
+    pub fn open_with_anchor_interval(
+        path: impl AsRef<Path>,
+        hmac_key: [u8; 32],
+        anchor_interval: u64,
+    ) -> Result<Self, JournalError> {
         let path = path.as_ref().to_path_buf();
         if path.is_symlink() {
             return Err(JournalError::SymlinkProhibited);
@@ -106,6 +128,8 @@ impl Journal {
             lock: Mutex::new(()),
             hmac_key,
             seen_seqs: Mutex::new(HashSet::new()),
+            hmac_accumulator: Mutex::new(Vec::new()),
+            anchor_interval: anchor_interval.max(1),
         })
     }
 
@@ -137,6 +161,12 @@ impl Journal {
     }
 
     /// Append a row of `kind` with `payload`. Returns the written `LedgerEntry`.
+    ///
+    /// After every `anchor_interval` entries (when `seq % anchor_interval == 0`
+    /// and `seq > 0`), an `EpochAnchorEvent` is automatically appended carrying
+    /// the SHA-256 hash of all HMAC values written since the previous anchor.
+    /// This creates a cross-node verifiable chain: two nodes with identical
+    /// journals produce identical anchor hashes at every epoch boundary.
     pub fn append(&self, kind: &str, payload: Value) -> Result<LedgerEntry, JournalError> {
         let _guard = self.lock.lock();
 
@@ -163,7 +193,59 @@ impl Journal {
         atomic_append_jsonl(&self.path, &row)?;
         self.seen_seqs.lock().insert(seq);
 
+        // Accumulate this entry's HMAC into the epoch chain.
+        {
+            let mut acc = self.hmac_accumulator.lock();
+            acc.extend_from_slice(hmac.as_bytes());
+        }
+
+        // Emit epoch anchor after every `anchor_interval`-th data entry (never at seq=0).
+        // Using (seq+1) % interval so anchor fires AFTER the N-th data entry (1-indexed count),
+        // not at seq=N which would only fire if N+1 entries had been written first.
+        if seq > 0 && (seq + 1) % self.anchor_interval == 0 {
+            let chain_hash = {
+                let mut acc = self.hmac_accumulator.lock();
+                let hash = hex::encode(Sha256::digest(&*acc));
+                acc.clear();
+                hash
+            };
+            let epoch = (seq + 1) / self.anchor_interval;
+            // Write the anchor directly (bypasses the trigger to avoid infinite recursion).
+            self.append_anchor_internal(epoch, &chain_hash)?;
+        }
+
         Ok(entry)
+    }
+
+    /// Write an `EpochAnchorEvent` directly to the journal file.
+    ///
+    /// This is intentionally separate from `append()` so the anchor itself
+    /// does not count toward the interval counter and cannot trigger another anchor.
+    fn append_anchor_internal(&self, epoch: u64, chain_hash: &str) -> Result<(), JournalError> {
+        // next_seq() reads the file — the write lock is already held by the caller.
+        let seq = self.next_seq()?;
+        let payload = json!({ "epoch": epoch, "chain_hash": chain_hash });
+        let hmac = self.compute_hmac(seq, "EpochAnchorEvent", &payload);
+
+        let now = {
+            use std::time::{SystemTime, UNIX_EPOCH};
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs_f64().to_string())
+                .unwrap_or_else(|_| "0".to_string())
+        };
+
+        let entry = LedgerEntry {
+            seq,
+            kind: "EpochAnchorEvent".to_owned(),
+            payload: payload.clone(),
+            hmac,
+            written_at: now,
+        };
+        let row = serde_json::to_value(&entry)?;
+        atomic_append_jsonl(&self.path, &row)?;
+        self.seen_seqs.lock().insert(seq);
+        Ok(())
     }
 
     /// Append a typed event. Serializes the event to `kind` + `payload` and
@@ -401,5 +483,73 @@ mod tests {
             Journal::open(&link, KEY),
             Err(JournalError::SymlinkProhibited)
         ));
+    }
+
+    // ── Epoch anchor tests ──────────────────────────────────────────────────
+
+    #[test]
+    fn anchor_emitted_at_interval() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("anchor.jsonl");
+        // Interval = 3: after seq=0,1,2 are written, an anchor fires.
+        let j = Journal::open_with_anchor_interval(&path, KEY, 3).unwrap();
+        for i in 0..3u32 {
+            j.append("EVT", json!({"i": i})).unwrap();
+        }
+        let entries = j.verify_integrity().unwrap();
+        // 3 data entries + 1 anchor = 4 total
+        assert_eq!(entries.len(), 4, "entries: {entries:?}");
+        let anchor = entries.iter().find(|e| e.kind == "EpochAnchorEvent");
+        assert!(anchor.is_some(), "EpochAnchorEvent must be present");
+        let anchor_payload = &anchor.unwrap().payload;
+        assert_eq!(anchor_payload["epoch"], 1, "epoch must be 1 (seq=2 / interval=3 … rounded down)");
+        assert!(anchor_payload["chain_hash"].as_str().unwrap().len() == 64, "chain_hash must be 64-char hex");
+    }
+
+    #[test]
+    fn anchor_chain_hash_deterministic() {
+        let dir = tempdir().unwrap();
+        let p1 = dir.path().join("j1.jsonl");
+        let p2 = dir.path().join("j2.jsonl");
+        let j1 = Journal::open_with_anchor_interval(&p1, KEY, 3).unwrap();
+        let j2 = Journal::open_with_anchor_interval(&p2, KEY, 3).unwrap();
+        for i in 0..3u32 {
+            j1.append("EVT", json!({"i": i})).unwrap();
+            j2.append("EVT", json!({"i": i})).unwrap();
+        }
+        let e1 = j1.verify_integrity().unwrap();
+        let e2 = j2.verify_integrity().unwrap();
+        let h1 = e1.iter().find(|e| e.kind == "EpochAnchorEvent").unwrap().payload["chain_hash"].as_str().unwrap().to_owned();
+        let h2 = e2.iter().find(|e| e.kind == "EpochAnchorEvent").unwrap().payload["chain_hash"].as_str().unwrap().to_owned();
+        assert_eq!(h1, h2, "identical journals must produce identical chain hashes");
+    }
+
+    #[test]
+    fn no_anchor_at_seq_zero() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("noanchor.jsonl");
+        let j = Journal::open_with_anchor_interval(&path, KEY, 1).unwrap();
+        // With interval=1, anchor would fire at seq=1 (not seq=0).
+        // After 1 entry (seq=0), no anchor yet.
+        j.append("EVT", json!({})).unwrap();
+        let entries = j.verify_integrity().unwrap();
+        // seq=0 does NOT trigger anchor because seq > 0 is required.
+        assert_eq!(entries.len(), 1, "only 1 entry, no anchor at seq=0");
+        assert!(entries.iter().all(|e| e.kind != "EpochAnchorEvent"));
+    }
+
+    #[test]
+    fn multiple_anchors_emitted() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("multi.jsonl");
+        let j = Journal::open_with_anchor_interval(&path, KEY, 3).unwrap();
+        for i in 0..6u32 {
+            j.append("EVT", json!({"i": i})).unwrap();
+        }
+        let entries = j.verify_integrity().unwrap();
+        let anchors: Vec<_> = entries.iter().filter(|e| e.kind == "EpochAnchorEvent").collect();
+        assert_eq!(anchors.len(), 2, "two anchor events expected for 6 entries at interval=3");
+        assert_eq!(anchors[0].payload["epoch"], 1);
+        assert_eq!(anchors[1].payload["epoch"], 2);
     }
 }

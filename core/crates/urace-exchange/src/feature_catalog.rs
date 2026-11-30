@@ -395,8 +395,40 @@ impl FeatureCatalog {
             })
     }
 
-    /// Mark an atom as quality-proven (requires ≥ 2 peer confirmations).
-    pub fn set_quality_proven(&self, id: &str, proven: bool) -> Result<(), CatalogError> {
+    /// Mark an atom as quality-proven.
+    ///
+    /// `confirming_peers` must contain ≥ 2 unique peer IDs that are **not** the
+    /// atom's publisher.  Publisher self-confirmation is stripped before the count
+    /// is checked, so a publisher submitting their own ID in the list cannot
+    /// contribute to the threshold.
+    ///
+    /// Revoking quality proof (`proven = false`) skips the peer check.
+    pub fn set_quality_proven(
+        &self,
+        id: &str,
+        proven: bool,
+        confirming_peers: &[String],
+    ) -> Result<(), CatalogError> {
+        if proven {
+            let publisher_id = self
+                .atoms
+                .get(id)
+                .ok_or_else(|| CatalogError::NotFound(id.to_owned()))?
+                .kind
+                .publisher_id
+                .clone();
+
+            let unique_non_publisher: std::collections::HashSet<&str> = confirming_peers
+                .iter()
+                .map(String::as_str)
+                .filter(|&p| p != publisher_id.as_str())
+                .collect();
+
+            if unique_non_publisher.len() < 2 {
+                return Err(CatalogError::InsufficientPeers);
+            }
+        }
+
         self.atoms
             .get_mut(id)
             .ok_or_else(|| CatalogError::NotFound(id.to_owned()))
@@ -536,10 +568,54 @@ mod tests {
         let cat = FeatureCatalog::new();
         let atom = cat.declare_atom("f3", sample_desc("cap"), None).unwrap();
         assert!(!cat.get(&atom.id).unwrap().quality_proven);
-        cat.set_quality_proven(&atom.id, true).unwrap();
+        let peers = vec!["peer-b".to_owned(), "peer-c".to_owned()];
+        cat.set_quality_proven(&atom.id, true, &peers).unwrap();
         let updated = cat.get(&atom.id).unwrap();
         assert!(updated.quality_proven);
         assert!(updated.reward_eligible);
+    }
+
+    #[test]
+    fn set_quality_proven_rejects_publisher_self_confirm() {
+        let cat = FeatureCatalog::new();
+        let atom = cat.declare_atom("f-pub", sample_desc("cap"), None).unwrap();
+        // publisher_id == "peer-alice"; including it leaves only 1 non-publisher
+        let peers = vec!["peer-alice".to_owned(), "peer-b".to_owned()];
+        assert!(matches!(
+            cat.set_quality_proven(&atom.id, true, &peers),
+            Err(CatalogError::InsufficientPeers)
+        ));
+    }
+
+    #[test]
+    fn set_quality_proven_rejects_duplicate_peers() {
+        let cat = FeatureCatalog::new();
+        let atom = cat.declare_atom("f-dup", sample_desc("cap"), None).unwrap();
+        // "peer-b" appears twice — dedup leaves only 1 unique non-publisher peer
+        let peers = vec!["peer-b".to_owned(), "peer-b".to_owned()];
+        assert!(matches!(
+            cat.set_quality_proven(&atom.id, true, &peers),
+            Err(CatalogError::InsufficientPeers)
+        ));
+    }
+
+    #[test]
+    fn set_quality_proven_revoke_no_peers_required() {
+        let cat = FeatureCatalog::new();
+        let atom = cat.declare_atom("f-rev", sample_desc("cap"), None).unwrap();
+        let peers = vec!["peer-b".to_owned(), "peer-c".to_owned()];
+        cat.set_quality_proven(&atom.id, true, &peers).unwrap();
+        // Revoke with empty slice — no peer check on revocation
+        cat.set_quality_proven(&atom.id, false, &[]).unwrap();
+        assert!(!cat.get(&atom.id).unwrap().quality_proven);
+    }
+
+    #[test]
+    fn set_quality_proven_exactly_two_accepted() {
+        let cat = FeatureCatalog::new();
+        let atom = cat.declare_atom("f-exact2", sample_desc("cap"), None).unwrap();
+        let peers = vec!["peer-b".to_owned(), "peer-c".to_owned()];
+        assert!(cat.set_quality_proven(&atom.id, true, &peers).is_ok());
     }
 
     #[test]

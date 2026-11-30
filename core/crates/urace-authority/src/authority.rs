@@ -641,6 +641,62 @@ pub fn resolve_with_config(
     result
 }
 
+/// Resolve an objective with automatic operation-class enforcement.
+///
+/// | Class    | Behaviour |
+/// |----------|-----------|
+/// | Standard | Routes directly to `resolve_with_config()`. |
+/// | HighValue | Checks that `first_requested_secs + HIGH_VALUE_TIMELOCK_SECS ≤ now_secs` before resolving. Returns `RequiresAuthoritativeDecision` while the timelock is pending. |
+/// | Critical  | Always returns `RequiresAuthoritativeDecision` with gate `"governance_required"`. Human governance vote must approve these operations; this crate does not handle the vote. |
+///
+/// `first_requested_secs` is ignored for `Standard` and `Critical` operations.
+/// For `HighValue`, pass the Unix timestamp when the operation was first submitted.
+/// Pass `None` to use `now_secs` (meaning the timelock always starts fresh — not
+/// recommended for HighValue operations).
+pub fn resolve_with_class(
+    objective: &Objective,
+    config: &AuthorityConfig,
+    self_evolution_policy: Option<&HashMap<String, Value>>,
+    constraints: &[String],
+    budget: &BudgetWindow,
+    first_requested_secs: Option<u64>,
+    now_secs: u64,
+) -> AuthorityResolution {
+    let class = classify_operation(&objective.scope);
+    match class {
+        OperationClass::Standard => {
+            resolve_with_config(objective, config, self_evolution_policy, constraints, budget)
+        }
+        OperationClass::HighValue => {
+            let req_at = first_requested_secs.unwrap_or(now_secs);
+            if !timelock_elapsed(req_at, now_secs, HIGH_VALUE_TIMELOCK_SECS) {
+                let remaining_secs = (req_at + HIGH_VALUE_TIMELOCK_SECS).saturating_sub(now_secs);
+                return resolution(
+                    AuthorityOutcome::RequiresAuthoritativeDecision,
+                    format!(
+                        "HighValue operation '{}' is in timelock: {remaining_secs}s remaining \
+                         before autonomous execution is permitted",
+                        objective.scope
+                    ),
+                    "high_value_timelock",
+                );
+            }
+            resolve_with_config(objective, config, self_evolution_policy, constraints, budget)
+        }
+        OperationClass::Critical => {
+            resolution(
+                AuthorityOutcome::RequiresAuthoritativeDecision,
+                format!(
+                    "Critical operation '{}' requires a governance vote; \
+                     it cannot be autonomously authorized",
+                    objective.scope
+                ),
+                "governance_required",
+            )
+        }
+    }
+}
+
 /// Evaluate whether an Objective is within the delegated Authority boundary.
 pub fn resolve(
     objective: &Objective,
@@ -1143,6 +1199,86 @@ mod tests {
         // Balanced mode skips the budget-exhaustion halt.
         let r = resolve_with_config(&obj("implementation", "task"), &cfg, None, &[], &bw);
         assert_eq!(r.outcome, AuthorityOutcome::AutonomouslyAuthorized);
+    }
+
+    // ── resolve_with_class tests ───────────────────────────────────────────────
+
+    fn full_config() -> AuthorityConfig {
+        AuthorityConfig {
+            autonomy: Autonomy::Full,
+            delegated: vec![
+                "runtime self-evolution and re-bootstrap with validated rollback".into(),
+            ],
+            reserved: vec![],
+        }
+    }
+
+    #[test]
+    fn standard_class_routes_through_config() {
+        let cfg = AuthorityConfig {
+            autonomy: Autonomy::Full,
+            delegated: vec![],
+            reserved: vec![],
+        };
+        let bw = BudgetWindow::unlimited();
+        let r = resolve_with_class(
+            &obj("implementation", "add test"),
+            &cfg, None, &[], &bw, None, 1_000,
+        );
+        assert_eq!(r.outcome, AuthorityOutcome::AutonomouslyAuthorized);
+    }
+
+    #[test]
+    fn high_value_timelock_pending_requires_decision() {
+        let bw = BudgetWindow::unlimited();
+        let r = resolve_with_class(
+            &obj("runtime", "upgrade runtime"),
+            &full_config(), None, &[], &bw,
+            Some(1_000),  // first_requested_secs
+            1_100,        // now_secs — only 100s elapsed, need 300
+        );
+        assert_eq!(r.outcome, AuthorityOutcome::RequiresAuthoritativeDecision);
+        assert_eq!(r.gate, "high_value_timelock");
+        assert!(r.basis.contains("200s remaining"), "basis should report remaining: {}", r.basis);
+    }
+
+    #[test]
+    fn high_value_timelock_elapsed_resolves() {
+        let bw = BudgetWindow::unlimited();
+        let policy = HashMap::from([("mode".to_string(), Value::String("ENABLED".into()))]);
+        let r = resolve_with_class(
+            &obj("runtime", "upgrade runtime"),
+            &full_config(), Some(&policy), &[], &bw,
+            Some(1_000),  // first_requested_secs
+            1_400,        // now_secs — 400s elapsed ≥ HIGH_VALUE_TIMELOCK_SECS (300)
+        );
+        // Full autonomy + policy enabled + timelock elapsed → authorized
+        assert_eq!(r.outcome, AuthorityOutcome::AutonomouslyAuthorized);
+    }
+
+    #[test]
+    fn critical_class_always_requires_governance() {
+        let bw = BudgetWindow::unlimited();
+        let r = resolve_with_class(
+            &obj("unknown_critical_scope", "do something drastic"),
+            &full_config(), None, &[], &bw, None, 9_999,
+        );
+        assert_eq!(r.outcome, AuthorityOutcome::RequiresAuthoritativeDecision);
+        assert_eq!(r.gate, "governance_required");
+    }
+
+    #[test]
+    fn high_value_no_first_requested_uses_now_so_always_pending() {
+        let bw = BudgetWindow::unlimited();
+        let policy = HashMap::from([("mode".to_string(), Value::String("ENABLED".into()))]);
+        // first_requested_secs = None → defaults to now_secs = 5_000
+        // timelock_elapsed(5000, 5000, 300) = 5000 >= 5000+300 = false → pending
+        let r = resolve_with_class(
+            &obj("runtime", "upgrade"),
+            &full_config(), Some(&policy), &[], &bw, None, 5_000,
+        );
+        assert_eq!(r.outcome, AuthorityOutcome::RequiresAuthoritativeDecision);
+        assert_eq!(r.gate, "high_value_timelock");
     }
 
     #[test]

@@ -6,8 +6,8 @@ pub mod intent_trace;
 pub mod policy_store;
 
 pub use authority::{
-    classify_operation, resolve, resolve_with_budget, resolve_with_config, timelock_elapsed,
-    AuthorityConfig, Autonomy, BudgetWindow, HIGH_VALUE_TIMELOCK_SECS,
+    classify_operation, resolve, resolve_with_budget, resolve_with_class, resolve_with_config,
+    timelock_elapsed, AuthorityConfig, Autonomy, BudgetWindow, HIGH_VALUE_TIMELOCK_SECS,
     BALANCED_BUDGET_MAX_OPS, BALANCED_BUDGET_WINDOW_SECS, CONSERVATIVE_BUDGET_MAX_OPS,
     Objective, OperationClass, SessionBudget,
 };

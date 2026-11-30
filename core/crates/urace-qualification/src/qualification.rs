@@ -9,12 +9,18 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::mint_gate_proof::{MintGateError, MintGateProof};
+use crate::multi_evaluator::{ConsensusResult, MIN_EVALUATOR_COUNT};
 use crate::UNIT;
 
 #[derive(Debug, Error)]
 pub enum QualificationError {
     #[error("invalid score: {0}")]
     InvalidScore(String),
+    #[error("consensus not reached: {0}")]
+    ConsensusNotReached(String),
+    #[error("mint gate proof error: {0}")]
+    MintGateProof(#[from] MintGateError),
 }
 
 /// A qualification score capturing baseline and candidate metric values.
@@ -49,6 +55,11 @@ pub struct QualificationResult {
     pub should_mint: bool,
     /// Mint amount in base UCR units (None when should_mint is false).
     pub mint_amount: Option<u64>,
+    /// Verifiable proof that score_delta > 0 (present when should_mint is true).
+    /// Any recipient of this result can call `mint_proof.verify()` to confirm
+    /// the mint was legitimately triggered without trusting the sender.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mint_proof: Option<MintGateProof>,
 }
 
 /// Qualification engine: evaluates a trial and determines minting eligibility.
@@ -87,16 +98,28 @@ impl QualificationEngine {
         } else {
             None
         };
+        let mint_proof = if should_mint {
+            Some(MintGateProof::generate(trial_id, score.score_delta as f64, feature_id)?)
+        } else {
+            None
+        };
+
         Ok(QualificationResult {
             trial_id: trial_id.to_owned(),
             feature_id: feature_id.to_owned(),
             score,
             should_mint,
             mint_amount,
+            mint_proof,
         })
     }
 
     /// Qualify a trial run. Minting is authorised **only** when `score_delta > 0`.
+    ///
+    /// A `MintGateProof` is generated and embedded in the result whenever
+    /// `should_mint` is true.  Downstream recipients can call
+    /// `result.mint_proof.as_ref().unwrap().verify()` to confirm the mint
+    /// without trusting the submitting node.
     ///
     /// # Invariant
     /// - `result.should_mint == true` IFF `score.score_delta > 0`.
@@ -112,13 +135,13 @@ impl QualificationEngine {
 
         // §mint-invariant: only positive score_delta authorises minting.
         let should_mint = score.score_delta > 0;
-        let mint_amount = if should_mint {
-            // Clamp delta to [1, PEER_CAP / UNIT] tokens, expressed in base units.
-            let peer_cap_units: u64 = 50 * UNIT; // 50 UCR
-            let raw = score.score_delta as u64;
-            Some(raw.clamp(1, peer_cap_units))
+        let peer_cap_units: u64 = 50 * UNIT;
+        let (mint_amount, mint_proof) = if should_mint {
+            let raw = (score.score_delta as u64).clamp(1, peer_cap_units);
+            let proof = MintGateProof::generate(trial_id, score.score_delta as f64, feature_id)?;
+            (Some(raw), Some(proof))
         } else {
-            None
+            (None, None)
         };
 
         Ok(QualificationResult {
@@ -127,6 +150,62 @@ impl QualificationEngine {
             score,
             should_mint,
             mint_amount,
+            mint_proof,
+        })
+    }
+
+    /// Qualify with a distributed `ConsensusResult` from `MultiEvaluatorRound`.
+    ///
+    /// Minting is authorised only when **all three** conditions hold:
+    /// 1. `consensus` is `ConsensusResult::Approved` (strict evaluator majority).
+    /// 2. The vote count meets `MIN_EVALUATOR_COUNT` (≥ 3 independent evaluators).
+    /// 3. `score_delta > 0`.
+    ///
+    /// The mean evaluator score from the consensus result scales the mint amount
+    /// by up to 1.0× (poor quality → lower reward), clamped to `[0.0, 1.0]`.
+    /// This penalises work that barely passes the majority threshold.
+    pub fn qualify_with_consensus(
+        &self,
+        trial_id: &str,
+        feature_id: &str,
+        baseline_score: i64,
+        candidate_score: i64,
+        consensus: &ConsensusResult,
+    ) -> Result<QualificationResult, QualificationError> {
+        let (mean_score, vote_count) = match consensus {
+            ConsensusResult::Approved { mean_score, vote_count } => (*mean_score, *vote_count),
+            ConsensusResult::Rejected { approve_count, reject_count } => {
+                return Err(QualificationError::ConsensusNotReached(format!(
+                    "evaluators rejected: {approve_count} approve, {reject_count} reject"
+                )));
+            }
+            ConsensusResult::Pending { votes_received, votes_needed } => {
+                return Err(QualificationError::ConsensusNotReached(format!(
+                    "pending: {votes_received}/{votes_needed} votes"
+                )));
+            }
+        };
+
+        if vote_count < MIN_EVALUATOR_COUNT {
+            return Err(QualificationError::ConsensusNotReached(format!(
+                "insufficient evaluators: {vote_count} < {MIN_EVALUATOR_COUNT}"
+            )));
+        }
+
+        let base = self.qualify(trial_id, feature_id, baseline_score, candidate_score)?;
+        if !base.should_mint {
+            return Ok(base);
+        }
+
+        // Scale mint amount by mean evaluator score (quality signal).
+        let peer_cap_units: u64 = 50 * UNIT;
+        let quality_factor = mean_score.clamp(0.0, 1.0);
+        let scaled = ((base.mint_amount.unwrap_or(0) as f64) * quality_factor) as u64;
+        let mint_amount = Some(scaled.clamp(1, peer_cap_units));
+
+        Ok(QualificationResult {
+            mint_amount,
+            ..base
         })
     }
 }
@@ -149,6 +228,62 @@ mod tests {
         assert!(result.should_mint, "score_delta=5 must trigger mint");
         assert!(result.mint_amount.is_some());
         assert_eq!(result.mint_amount.unwrap(), 5);
+        // MintGateProof must be present and verifiable
+        let proof = result.mint_proof.as_ref().expect("proof must exist when minting");
+        assert!(proof.verify().is_ok(), "mint proof must verify");
+    }
+
+    #[test]
+    fn no_mint_proof_when_no_mint() {
+        let engine = QualificationEngine::new();
+        let result = engine.qualify("t", "f", 100, 100).unwrap();
+        assert!(result.mint_proof.is_none(), "no proof when no mint");
+    }
+
+    #[test]
+    fn qualify_with_consensus_approved_mints() {
+        use crate::multi_evaluator::{EvaluatorVote, MultiEvaluatorRound};
+        let engine = QualificationEngine::new();
+        let mut round = MultiEvaluatorRound::new("work-1", MIN_EVALUATOR_COUNT);
+        for i in 0..MIN_EVALUATOR_COUNT {
+            round.submit_vote(&format!("e{i}"), EvaluatorVote::Approve { score: 0.9 }).unwrap();
+        }
+        let consensus = round.current_result();
+        let result = engine
+            .qualify_with_consensus("trial-c", "feat-c", 100, 110, &consensus)
+            .unwrap();
+        assert!(result.should_mint);
+        assert!(result.mint_proof.is_some());
+        // mean_score=0.9, raw delta=10 → scaled = floor(10 * 0.9) = 9
+        assert_eq!(result.mint_amount.unwrap(), 9);
+    }
+
+    #[test]
+    fn qualify_with_consensus_rejected_does_not_mint() {
+        use crate::multi_evaluator::{EvaluatorVote, MultiEvaluatorRound};
+        let engine = QualificationEngine::new();
+        let mut round = MultiEvaluatorRound::new("work-2", MIN_EVALUATOR_COUNT);
+        round.submit_vote("e1", EvaluatorVote::Reject { reason: "bad".into() }).unwrap();
+        round.submit_vote("e2", EvaluatorVote::Reject { reason: "bad".into() }).unwrap();
+        round.submit_vote("e3", EvaluatorVote::Approve { score: 0.9 }).unwrap();
+        let consensus = round.current_result();
+        let err = engine
+            .qualify_with_consensus("trial-r", "feat-r", 100, 110, &consensus)
+            .unwrap_err();
+        assert!(matches!(err, QualificationError::ConsensusNotReached(_)));
+    }
+
+    #[test]
+    fn qualify_with_consensus_pending_errors() {
+        use crate::multi_evaluator::{EvaluatorVote, MultiEvaluatorRound};
+        let engine = QualificationEngine::new();
+        let mut round = MultiEvaluatorRound::new("work-3", MIN_EVALUATOR_COUNT);
+        round.submit_vote("e1", EvaluatorVote::Approve { score: 1.0 }).unwrap();
+        let consensus = round.current_result(); // Pending
+        let err = engine
+            .qualify_with_consensus("trial-p", "feat-p", 100, 110, &consensus)
+            .unwrap_err();
+        assert!(matches!(err, QualificationError::ConsensusNotReached(_)));
     }
 
     #[test]

@@ -74,5 +74,8 @@ pub use stake_slash::{
     apply_slash, compute_slash, SlashReason, SlashRecord,
     SLASH_RATE_FRAUD, SLASH_RATE_INVALID_WORK, SLASH_RATE_PROTOCOL_VIOLATION,
 };
-pub use wash_trade::{detect_wash_trades, TransferRecord, WashTradePair, WASH_TRADE_WINDOW_SECS};
-pub use subset_grant::{SubsetGrant, SubsetGrantError, SubsetGrantLedger};
+pub use wash_trade::{
+    canonicalise_ring, detect_collusion_rings, detect_wash_trades, CollusionRing, TransferRecord,
+    WashTradePair, MAX_RING_DEPTH, WASH_TRADE_WINDOW_SECS,
+};
+pub use subset_grant::{GrantDhtBackend, SubsetGrant, SubsetGrantError, SubsetGrantLedger};
