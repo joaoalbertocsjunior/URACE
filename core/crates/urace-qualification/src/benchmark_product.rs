@@ -3,6 +3,28 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use thiserror::Error;
 
+/// Convert a Gregorian date to days since the Unix epoch (1970-01-01).
+/// Uses the Julian Day Number formula — no external crate required.
+fn julian_days_since_epoch(year: i64, month: i64, day: i64) -> i64 {
+    // Julian Day Number (JDN) for Gregorian calendar:
+    let a = (14 - month) / 12;
+    let y = year + 4800 - a;
+    let m = month + 12 * a - 3;
+    let jdn = day + (153 * m + 2) / 5 + 365 * y + y / 4 - y / 100 + y / 400 - 32045;
+    // JDN for 1970-01-01 = 2440588
+    jdn - 2_440_588
+}
+
+/// Days since the Unix epoch for today (using SystemTime).
+fn unix_days_now() -> i64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    (secs / 86_400) as i64
+}
+
 /// URACE unit = 10^8 base units (satoshi-style).
 pub const UNIT: u64 = crate::UNIT;
 
@@ -135,9 +157,12 @@ impl BudgetTracker {
         if parts.len() != 3 {
             return None;
         }
-        // Return positive days since epoch (simplified: just return a non-negative placeholder)
-        // In a real port this would use chrono; we return 0 as a safe placeholder.
-        Some(0)
+        // Convert parsed YYYY-MM-DD to days-since-Unix-epoch using the standard JDN formula
+        // (no chrono dependency required).
+        let (y, m, d) = (parts[0] as i64, parts[1] as i64, parts[2] as i64);
+        let last_days = julian_days_since_epoch(y, m, d);
+        let today_days = unix_days_now();
+        Some((today_days - last_days).max(0))
     }
 
     /// Implemented: merge transactions from another tracker.

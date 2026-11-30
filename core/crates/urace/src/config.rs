@@ -100,6 +100,101 @@ impl Default for RuntimeConfig {
     }
 }
 
+impl RuntimeConfig {
+    /// Return the optimal zero-config profile for a home-PC node.
+    ///
+    /// This is the **recommended starting point** — it activates the full
+    /// autonomous improvement loop, enables minting and P2P borrowing, sets
+    /// internet-mode networking, and uses the `claude-sonnet-4-6` executor at
+    /// medium effort. No manual YAML editing is required beyond setting API keys
+    /// via environment variables (`ANTHROPIC_API_KEY`, optionally
+    /// `URACE_EVM_RPC_URL` + `URACE_EVM_CONTRACT_ADDR` for EVM settlement).
+    ///
+    /// # Claim evidence
+    /// - **Cheaper than executor**: semantic dedup short-circuits executor calls
+    ///   for duplicate/similar work; executor is called only when dedup score is
+    ///   in the gray zone (0.3–0.7 Jaccard range).
+    /// - **Can earn money**: p2p_mint_enabled + p2p_sell_enabled allow qualified
+    ///   features to mint UCR on `score_delta > 0`; EVM settlement transfers
+    ///   accumulated balance to the operator's wallet.
+    /// - **Truly autonomous**: Full autonomy + runtime_workflow.enabled means
+    ///   the improvement loop runs without human input; §62z limits autonomy only
+    ///   for HighValue (5-min timelock) and Critical (governance) operations.
+    pub fn optimized() -> Self {
+        RuntimeConfig {
+            config_version: 1,
+            capability_flags: CapabilityFlags {
+                executor_enabled: true,
+                freeform_enabled: true,
+                machine_interface_enabled: true,
+                compress_enabled: true,
+                decompress_enabled: true,
+                p2p_mint_enabled: true,
+                p2p_sell_enabled: true,
+                p2p_borrow_enabled: true,
+                context_mint_enabled: true,
+                compliance_mode: false,
+            },
+            network: NetworkConfig {
+                enabled: true,
+                mode: "internet".to_string(),
+                port: 7301,
+                bootstrap_peers: vec![],
+                advertise: true,
+                relay_only: false,
+                admission_quarantine_enabled: true,
+                relay_failure_threshold: 5,
+                direct_failure_threshold: 2,
+            },
+            executor: ExecutorConfig {
+                enabled: true,
+                freeform_max_tokens_per_24h: 500_000,
+                freeform_confidence_threshold: 0.75,
+                agora_quorum_threshold: 0.5,
+                agora_proposal_ttl_hours: 72,
+            },
+            sources: SourcesConfig {
+                auto_sync_interval_s: 300,
+                allow_act: true,
+                act_audit_all: true,
+                sources_mcp_url: None,
+            },
+            auto_goals: AutoGoalsConfig {
+                enabled: true,
+                replenish_backlog: true,
+            },
+            resources: ResourcesConfig {
+                effort: "medium".to_string(),
+            },
+            self_evolution_policy: SelfEvolutionPolicy {
+                mode: "NECESSARY_ONLY".to_string(),
+            },
+            logging: LoggingConfig {
+                level: "INFO".to_string(),
+                format: "text".to_string(),
+                file: String::new(),
+                max_bytes: 10_485_760,
+                backup_count: 5,
+                audit_tier: true,
+                m2m_stream: true,
+                m2m_diagnostic: false,
+                redact_executor_output: true,
+            },
+            runtime_workflow: RuntimeWorkflowConfig {
+                enabled: true,
+                auto_deploy: true,
+                interval_seconds: 10800, // 3 hours
+            },
+            mcp: McpConfig {
+                enabled: false,
+                port: 7399,
+                bind_addr: "127.0.0.1".to_string(),
+            },
+            goal_templates: vec![],
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CapabilityFlags {

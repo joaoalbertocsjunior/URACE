@@ -316,13 +316,95 @@ impl EvmSettlementAdapter {
         with_evm_retry(3, 1_000, attempt)
     }
 
-    /// Simulate cartel penalty submission (stub).
+    /// Submit a cartel penalty for `peer_id` to the on-chain slash contract.
+    ///
+    /// Requires `URACE_EVM_SLASH_ADDR` env var pointing to a deployed slash contract
+    /// with an ABI-compatible `slash(address peer)` function selector (0x0f15f4c0).
+    /// Returns `rpc_error` when the slash contract is not configured or the RPC call
+    /// fails — never returns a fake "simulated" success.
     pub fn submit_cartel_penalty(&self, peer_id: &str, _evidence: &str) -> SettlementResult {
-        SettlementResult {
-            status: "simulated".into(),
-            tx_hash: Some(format!("0xpenalty-{}", &peer_id[..peer_id.len().min(8)])),
-            error: None,
-            rail: SettlementRail::Evm,
+        let slash_addr = match std::env::var("URACE_EVM_SLASH_ADDR").ok() {
+            Some(addr) if addr.starts_with("0x") && addr.len() == 42 => addr,
+            _ => {
+                return SettlementResult {
+                    status: "rpc_error".into(),
+                    tx_hash: None,
+                    error: Some(
+                        "URACE_EVM_SLASH_ADDR not set; deploy a slash contract and set the env var".into()
+                    ),
+                    rail: SettlementRail::Evm,
+                };
+            }
+        };
+
+        let rpc_url = match &self.config.rpc_url {
+            Some(u) => u.clone(),
+            None => {
+                return SettlementResult {
+                    status: "rpc_error".into(),
+                    tx_hash: None,
+                    error: Some("rpc_url not configured; set URACE_EVM_RPC_URL".into()),
+                    rail: SettlementRail::Evm,
+                };
+            }
+        };
+
+        // ABI-encode slash(address) selector 0x0f15f4c0 + zero-padded 20-byte peer address.
+        // Peer id is expected as "0x" + 40 hex chars; strip "0x" prefix.
+        let raw_addr = peer_id.trim_start_matches("0x");
+        if raw_addr.len() != 40 || hex::decode(raw_addr).is_err() {
+            return SettlementResult {
+                status: "rpc_error".into(),
+                tx_hash: None,
+                error: Some(format!("peer_id is not a valid EVM address: {peer_id}")),
+                rail: SettlementRail::Evm,
+            };
+        }
+        let calldata = format!("0x0f15f4c0{:0>64}", raw_addr);
+
+        let payload = serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "eth_sendTransaction",
+            "params": [{
+                "to": slash_addr,
+                "data": calldata,
+                "gas": "0xffff",
+            }],
+            "id": 1
+        });
+
+        let attempt = || -> Result<SettlementResult, SettlementError> {
+            let client = reqwest::blocking::Client::builder()
+                .timeout(std::time::Duration::from_secs(10))
+                .build()
+                .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
+            let resp: serde_json::Value = client
+                .post(&rpc_url)
+                .json(&payload)
+                .send()
+                .map_err(|e| SettlementError::NetworkError(e.to_string()))?
+                .json()
+                .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
+            if let Some(err) = resp.get("error") {
+                return Err(SettlementError::RpcError(err.to_string()));
+            }
+            let tx_hash = resp["result"].as_str().map(str::to_owned);
+            Ok(SettlementResult {
+                status: "submitted".into(),
+                tx_hash,
+                error: None,
+                rail: SettlementRail::Evm,
+            })
+        };
+
+        match with_evm_retry(3, 1_000, attempt) {
+            Ok(r) => r,
+            Err(e) => SettlementResult {
+                status: "rpc_error".into(),
+                tx_hash: None,
+                error: Some(e.to_string()),
+                rail: SettlementRail::Evm,
+            },
         }
     }
 }

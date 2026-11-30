@@ -3,8 +3,10 @@
 //! Cross-federation requests require valid authority proofs.
 //! Anti-replay: sequence IDs are monotonically increasing per network_id.
 //!
-//! Security invariant: `validate_authority_proof` MUST NOT default to true;
-//! it returns false until wired to urace-authority (see TODO below).
+//! Security invariant: `validate_authority_proof` MUST NOT default to true.
+//! It calls `urace_authority::authority::resolve()` and returns true only for
+//! `AutonomouslyAuthorized`. All other outcomes (Denied, RequiresAuthoritativeDecision,
+//! Unresolved) return false.
 
 use dashmap::DashMap;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};

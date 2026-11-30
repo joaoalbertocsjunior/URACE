@@ -337,17 +337,56 @@ impl ChainAnchorAdapter {
                 stake_ledger: None,
             };
         }
-        // TODO(chain-anchor): live block_number probe via JSON-RPC when alloy is wired.
+        // Probe connectivity via eth_blockNumber — fast, read-only, no signing required.
+        let (connected, latest_block) = self
+            .config
+            .rpc_url
+            .as_ref()
+            .and_then(|url| probe_block_number(url).ok())
+            .map(|b| (true, Some(b)))
+            .unwrap_or((false, None));
+
         AnchorStatus {
             enabled: true,
             network: Some(self.config.network.clone()),
-            connected: false, // stub — no live RPC yet
-            latest_block: None,
+            connected,
+            latest_block,
             dry_run: self.config.dry_run,
             hash_registry: self.config.hash_registry_address.clone(),
             stake_ledger: self.config.stake_ledger_address.clone(),
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// RPC connectivity probe
+// ---------------------------------------------------------------------------
+
+/// Call `eth_blockNumber` on `rpc_url` and return the block number as `u64`.
+/// Used by `status()` to report live connectivity without signing anything.
+fn probe_block_number(rpc_url: &str) -> Result<u64, ChainAnchorError> {
+    let body = serde_json::json!({
+        "jsonrpc": "2.0",
+        "method": "eth_blockNumber",
+        "params": [],
+        "id": 1
+    });
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+        .map_err(|e| ChainAnchorError::NetworkError(e.to_string()))?;
+    let resp: serde_json::Value = client
+        .post(rpc_url)
+        .json(&body)
+        .send()
+        .map_err(|e| ChainAnchorError::NetworkError(e.to_string()))?
+        .json()
+        .map_err(|e| ChainAnchorError::NetworkError(e.to_string()))?;
+    let hex_block = resp["result"]
+        .as_str()
+        .ok_or_else(|| ChainAnchorError::NotConfigured("eth_blockNumber returned no result".into()))?;
+    u64::from_str_radix(hex_block.trim_start_matches("0x"), 16)
+        .map_err(|e| ChainAnchorError::NotConfigured(format!("block number parse: {e}")))
 }
 
 // ---------------------------------------------------------------------------
