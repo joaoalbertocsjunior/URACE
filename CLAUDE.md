@@ -78,3 +78,12 @@ The 30% floor is the CI-enforced minimum on model-formula data; actual savings d
 ## Two-phase upgrade
 
 Exit code 75 = re-validate, 76 = one retry. Never bypass the validation path in `launcher.rs`.
+
+## Known security gaps (future milestones)
+
+| Gap | Location | Required fix |
+|-----|----------|--------------|
+| Cross-node distributed sybil | `sybil_gate.rs` | DHT-backed shared subnet admission registry |
+| Peer cap circumvention (N identities) | `credit_ledger.rs` | Sybil-resistant identity layer |
+| Cartel timing evasion (register/withdraw) | `cartel_guard.rs` | Real-time prevention (time-locked registrations) |
+| Settlement rail substitution | `settlement_manager.rs` | Governance-controlled config (quorum-gated) |

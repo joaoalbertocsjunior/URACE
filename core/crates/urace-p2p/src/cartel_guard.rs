@@ -6,14 +6,8 @@
 //!
 //! Sybil constraint: a single IP must not occupy multiple bucket slots.
 //!
-//! # Known limitation — cartel timing evasion (future milestone)
-//!
-//! This guard operates on a snapshot of replica registration rows. A sophisticated
-//! attacker can register chunks, withdraw before the next detection window, and
-//! re-register after — cycling in and out of the detection window without
-//! accumulating a concentration flag. Closing this requires real-time prevention
-//! (e.g. time-locked registrations, registration mempool monitoring) rather than
-//! audit-time detection. This is a future milestone.
+//! Known gap: snapshot-based detection; register/withdraw cycling evades it —
+//! requires real-time prevention (future milestone).
 
 use dashmap::DashMap;
 use serde_json::Value;

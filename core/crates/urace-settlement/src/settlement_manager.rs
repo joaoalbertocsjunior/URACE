@@ -126,15 +126,8 @@ pub trait PaymentSettler: Send + Sync {
 ///
 /// Rail priority: mesh_llm_passthrough (1) → managed_lightning (2) → evm (3) → none
 ///
-/// # Known limitation — settlement rail substitution by attacker (future milestone)
-///
-/// The active settlement rail is determined by operator configuration. If an attacker
-/// gains write access to the config file or environment variables, they could redirect
-/// settlement payments to an attacker-controlled executor by setting
-/// `settlement_rail = "mesh_llm_passthrough"` with `executor_endpoint` pointing at
-/// their server. Closing this requires governance-controlled config (config changes
-/// gated by a quorum vote) — a separate milestone that depends on the distributed
-/// governance infrastructure not yet present.
+/// Known gap: rail is operator-config-controlled; governance-gated config changes
+/// are needed to prevent attacker-controlled rail substitution (future milestone).
 pub struct SettlementManager {
     pub rail: SettlementRail,
     pub evm: Option<EvmSettlementAdapter>,

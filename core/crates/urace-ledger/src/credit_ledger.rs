@@ -3,16 +3,7 @@
 //! Invariants:
 //! - Every debit checks balance before deducting (read-modify-write under lock).
 //! - Balance is derived by replaying the journal — no mutable balance field.
-//! - `UNIT = 10^8 UCR`. Peer cap: 50 UNIT.
-//!
-//! # Known limitation — peer cap circumvention via multiple identities
-//!
-//! `PEER_CAP` (50 UNIT) is enforced per `peer_id`. A participant can create N
-//! distinct peer identities, each accumulating up to 50 UNIT independently, so
-//! total holdings are unbounded across identities. This is inherent to a
-//! permissionless identity model. A future Sybil-resistant identity layer
-//! (stake-weighted or proof-of-work identity binding) is required to enforce a
-//! per-person cap rather than a per-identity cap.
+//! - `UNIT = 10^8 UCR`. Peer cap: 50 UNIT per identity (not per person).
 
 use crate::journal::{Journal, JournalError};
 use parking_lot::Mutex;

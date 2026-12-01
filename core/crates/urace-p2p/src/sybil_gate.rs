@@ -1,22 +1,7 @@
 //! M25 — Sybil admission gate: rate-limit new peer admissions per /24 subnet.
 //!
-//! # Known limitation — cross-node distributed sybil (future milestone)
-//!
-//! This gate is per-node: each node enforces `MAX_NEW_PEERS_PER_SUBNET_PER_HOUR`
-//! independently. An attacker with 100 peers across 20 nodes can place ≤5 peers
-//! per /24 on each node while exceeding the global subnet quota. Closing this
-//! requires a DHT-backed shared admission registry (cross-node gossip of subnet
-//! counts) — a separate milestone that needs distributed consensus infrastructure
-//! not yet present in this codebase.
-//!
-//! # Known limitation — peer cap circumvention via multiple identities
-//!
-//! The 50-UNIT peer cap (`PEER_CAP` in `credit_ledger.rs`) is enforced per
-//! identity. A participant can create N distinct peer IDs, each accumulating up
-//! to 50 UNIT, making total supply unbounded across identities. This is inherent
-//! to a permissionless identity model and cannot be closed without a Sybil-resistant
-//! identity layer (e.g. proof-of-work, stake-weighted identity, or a trusted
-//! identity oracle). Planned for a future identity-binding milestone.
+//! Known gap: enforcement is per-node only; cross-node distributed sybil requires
+//! a DHT-backed shared admission registry (future milestone).
 
 use crate::net_utils;
 use std::collections::{HashMap, VecDeque};
