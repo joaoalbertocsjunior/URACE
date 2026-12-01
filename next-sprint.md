@@ -256,7 +256,21 @@ The module mapping table in §1a satisfies all three steps of this phase. **Begi
 
 ## 5a. Dependency Selection Rule & License Audit (URACE is Apache-2.0)
 
-**The Rule:** Reach for a proven crate at every cross-cutting correctness or security boundary; write native Rust only for URACE's governance logic that no crate can know. A boundary qualifies when: (1) wrong custom code equals a vulnerability or correctness bug, (2) the problem has real edge cases custom code handles poorly, (3) a trusted author with a stable API already solved it, and (4) the dependency reduces long-term maintenance burden versus a custom implementation. Ergonomics, convenience, and domain logic that is unique to URACE's governance model do not qualify — those stay native.
+**Dependency Selection Rule:** Reach for a proven crate at every cross-cutting correctness or security boundary; write native Rust only for URACE's governance logic that no crate can know. A boundary qualifies when: (1) wrong custom code equals a vulnerability or correctness bug, (2) the problem has real edge cases custom code handles poorly, (3) a trusted author with a stable API already solved it, and (4) the dependency reduces long-term maintenance burden versus a custom implementation. Ergonomics, convenience, and domain logic that is unique to URACE's governance model do not qualify — those stay native.
+
+**License Evaluation Rule:** Before adding any dependency, answer two questions in order:
+
+1. **How tightly is this coupled to the governance kernel?**
+   - Statically linked into kernel crates → must be MIT, Apache-2.0, or BSD-3-Clause
+   - Adapter boundary (severable) → LGPL acceptable
+   - Read-only integration, never patched → MPL-2.0 acceptable
+   - GPL, AGPL, SSPL → reject regardless of coupling
+
+2. **Can it be replaced without rewriting governance logic?**
+   - No → the license terms bind URACE's Apache-2.0 distribution permanently — treat as an architectural constraint, not a dependency choice; reject anything beyond BSD-3-Clause
+   - Yes → risk is bounded; add it, document coupling level and replaceability in this table
+
+The specific license thresholds are the output of these two answers, not the rule itself. When in doubt: if removing the dependency would require touching `urace-authority`, `urace-ledger`, `urace-qualification`, `urace-settlement`, or `urace-p2p`, the coupling is kernel-level and only MIT/Apache-2.0/BSD-3-Clause applies.
 
 All tools and libraries referenced in this plan were audited against Apache-2.0 compatibility. Two require ongoing constraints; all others are clear.
 
