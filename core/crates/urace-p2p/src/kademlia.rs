@@ -8,6 +8,7 @@
 //! Transport uses the existing peer_exchange RPC path (Python) or the
 //! `mainline` crate DHT socket (Rust) during R-7.
 
+use crate::net_utils::{subnet24_from_endpoint, Subnet24};
 use crate::transport::{new_txid, KademliaMessage, UdpTransport, RPC_TIMEOUT_SECS};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -36,33 +37,6 @@ pub const TARGET_PEER_COUNT: usize = 50;
 
 /// Minimum fraction of routing table buckets that must be non-empty (70%).
 pub const MIN_ROUTING_TABLE_FILL_FRACTION: f64 = 0.70;
-
-/// First 3 octets of an IPv4 address, representing a /24 subnet.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct Subnet24(pub [u8; 3]);
-
-/// Parse the /24 subnet from an endpoint string like `"1.2.3.4:9000"`.
-/// Returns `None` if the endpoint does not contain a valid IPv4 address.
-pub fn subnet24_from_endpoint(endpoint: &str) -> Option<Subnet24> {
-    // Strip port: take the part before the last ':'
-    let host = if let Some(pos) = endpoint.rfind(':') {
-        &endpoint[..pos]
-    } else {
-        endpoint
-    };
-    // Strip brackets for IPv6 (we only handle IPv4 here)
-    let host = host.trim_matches('[').trim_matches(']');
-    let parts: Vec<&str> = host.split('.').collect();
-    if parts.len() == 4 {
-        let a = parts[0].parse::<u8>().ok()?;
-        let b = parts[1].parse::<u8>().ok()?;
-        let c = parts[2].parse::<u8>().ok()?;
-        let _d = parts[3].parse::<u8>().ok()?; // validate 4th octet but don't store
-        Some(Subnet24([a, b, c]))
-    } else {
-        None
-    }
-}
 
 /// Returns `true` iff `endpoint` is non-empty and contains a colon (host:port).
 pub fn is_valid_endpoint(endpoint: &str) -> bool {
@@ -190,23 +164,38 @@ impl KBucket {
     ///
     /// M22 subnet diversity: If the node's /24 subnet already has `floor(K / D)` peers
     /// in this bucket, the insert is silently skipped (no eviction). The refresh path
-    /// (peer already present) bypasses the subnet check.
+    /// (peer already present) applies the subnet check only when the endpoint changes
+    /// to a different /24 — prevents eclipse via refresh bypass.
     pub fn add(&mut self, node: NodeInfo) {
         // Minimum 1 so small test buckets are not completely blocked.
         let max_per_subnet = (self.k / SUBNET_DIVERSITY_D).max(1);
 
-        // Refresh path: if already present, remove-and-reinsert without subnet check.
+        // Refresh path: if already present, remove-and-reinsert.
         if let Some(pos) = self.nodes.iter().position(|n| n.peer_id == node.peer_id) {
-            // Update subnet counts on removal then re-add
-            if let Some(old_subnet) = subnet24_from_endpoint(&self.nodes[pos].endpoint) {
-                let count = self.subnet_counts.entry(old_subnet).or_insert(0);
+            let old_subnet = subnet24_from_endpoint(&self.nodes[pos].endpoint);
+            let new_subnet = subnet24_from_endpoint(&node.endpoint);
+
+            // If the endpoint migrated to a different subnet, enforce diversity on the
+            // new subnet before accepting — prevents eclipse via endpoint rotation.
+            if old_subnet != new_subnet {
+                if let Some(ref ns) = new_subnet {
+                    let current_count = *self.subnet_counts.get(ns).unwrap_or(&0);
+                    if current_count >= max_per_subnet {
+                        return; // new subnet is saturated; reject the endpoint change
+                    }
+                }
+            }
+
+            // Decrement the old subnet slot.
+            if let Some(ref os) = old_subnet {
+                let count = self.subnet_counts.entry(os.clone()).or_insert(0);
                 if *count > 0 {
                     *count -= 1;
                 }
             }
             self.nodes.remove(pos);
-            // Re-add at tail
-            if let Some(subnet) = subnet24_from_endpoint(&node.endpoint) {
+            // Re-add at tail with updated subnet count.
+            if let Some(subnet) = new_subnet {
                 *self.subnet_counts.entry(subnet).or_insert(0) += 1;
             }
             self.nodes.push_back(node);
@@ -307,8 +296,8 @@ impl KademliaTable {
         if node.collateral_locked_ucr < self.min_collateral_ucr {
             return;
         }
-        // Input validation: reject empty peer_id or malformed endpoint.
-        if node.peer_id.is_empty() || !is_valid_endpoint(&node.endpoint) {
+        // Input validation: reject empty peer_id, oversized peer_id, or malformed endpoint.
+        if node.peer_id.is_empty() || node.peer_id.len() > 128 || !is_valid_endpoint(&node.endpoint) {
             return;
         }
         let idx = bucket_index(&self.own_id, &node.node_id);
@@ -498,6 +487,60 @@ impl KademliaTable {
     }
 }
 
+/// Tracks per-bucket refresh state to detect and remediate eclipse attacks.
+///
+/// A bucket is "stale" when no new node has been observed in it for
+/// `refresh_interval_secs`. Stale buckets should trigger a FIND_NODE lookup
+/// for a random ID in that bucket's range.
+pub struct BucketRefreshScheduler {
+    /// bucket_idx -> last_refresh_unix_secs
+    last_refresh: HashMap<usize, u64>,
+    refresh_interval_secs: u64,
+}
+
+impl BucketRefreshScheduler {
+    /// Create a new scheduler with the given refresh interval.
+    ///
+    /// A refresh interval of 600 seconds (10 minutes) is recommended.
+    pub fn new(refresh_interval_secs: u64) -> Self {
+        BucketRefreshScheduler {
+            last_refresh: HashMap::new(),
+            refresh_interval_secs,
+        }
+    }
+
+    /// Returns `true` if `bucket_idx` has not been refreshed within the interval.
+    pub fn needs_refresh(&self, bucket_idx: usize, now_secs: u64) -> bool {
+        match self.last_refresh.get(&bucket_idx) {
+            None => true, // never refreshed
+            Some(&last) => now_secs.saturating_sub(last) >= self.refresh_interval_secs,
+        }
+    }
+
+    /// Mark `bucket_idx` as refreshed at `now_secs`.
+    pub fn mark_refreshed(&mut self, bucket_idx: usize, now_secs: u64) {
+        self.last_refresh.insert(bucket_idx, now_secs);
+    }
+
+    /// Return bucket indices in `table` that are non-empty and stale.
+    ///
+    /// These are the candidates for FIND_NODE refresh lookups.
+    pub fn stale_buckets(&self, table: &KademliaTable, now_secs: u64) -> Vec<usize> {
+        table
+            .buckets
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, bucket)| {
+                if !bucket.is_empty() && self.needs_refresh(idx, now_secs) {
+                    Some(idx)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+}
+
 /// Phase 2: Per-peer collateral record — sybil-resistance lock backed by the ledger.
 ///
 /// A node must lock `MIN_COLLATERAL_UCR` before being admitted to routing tables
@@ -618,9 +661,49 @@ mod tests {
         let mut bucket = KBucket::new(20);
         bucket.add(NodeInfo::new("peer-refresh", "1.2.3.4:9000"));
         assert_eq!(bucket.len(), 1);
-        // Re-inserting same peer is a refresh — should not be blocked.
+        // Re-inserting same peer with same endpoint is a refresh — should not be blocked.
         bucket.add(NodeInfo::new("peer-refresh", "1.2.3.4:9000"));
         assert_eq!(bucket.len(), 1, "refresh must keep bucket len at 1");
+    }
+
+    #[test]
+    fn subnet_diversity_refresh_blocked_when_new_subnet_saturated() {
+        // Fill the 2.3.4.x subnet to max_per_subnet (K=20, D=4 → max=5).
+        let mut bucket = KBucket::new(20);
+        for i in 0..5u8 {
+            bucket.add(NodeInfo::new(format!("peer-{i}"), format!("2.3.4.{}:9000", i + 1)));
+        }
+        assert_eq!(bucket.len(), 5);
+
+        // A peer with an existing slot in a different subnet tries to migrate to 2.3.4.x.
+        bucket.add(NodeInfo::new("peer-migrant", "9.9.9.1:9000"));
+        assert_eq!(bucket.len(), 6);
+
+        // Attempt refresh with new endpoint in saturated 2.3.4.x subnet — must be rejected.
+        bucket.add(NodeInfo::new("peer-migrant", "2.3.4.100:9000"));
+        // peer-migrant must stay at its original endpoint (9.9.9.x subnet).
+        let migrant = bucket.nodes().iter().find(|n| n.peer_id == "peer-migrant");
+        assert!(migrant.is_some(), "peer-migrant must still be in bucket");
+        assert_eq!(
+            migrant.unwrap().endpoint, "9.9.9.1:9000",
+            "endpoint must not change to saturated subnet"
+        );
+    }
+
+    #[test]
+    fn oversized_peer_id_rejected() {
+        let mut table = KademliaTable::new("self");
+        let long_id = "a".repeat(129);
+        table.add(NodeInfo::new(long_id, "1.2.3.4:9000"));
+        assert_eq!(table.total_nodes(), 0, "peer_id longer than 128 chars must be rejected");
+    }
+
+    #[test]
+    fn max_length_peer_id_accepted() {
+        let mut table = KademliaTable::new("self");
+        let exact_id = "b".repeat(128);
+        table.add(NodeInfo::new(exact_id, "1.2.3.4:9000"));
+        assert_eq!(table.total_nodes(), 1, "peer_id of exactly 128 chars must be accepted");
     }
 
     // ── Phase 2: Collateral enforcement tests ────────────────────────────────

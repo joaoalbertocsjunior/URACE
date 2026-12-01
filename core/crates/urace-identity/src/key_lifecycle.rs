@@ -9,10 +9,76 @@ use parking_lot::RwLock;
 use rand_core::{CryptoRng, RngCore};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::path::Path;
 use thiserror::Error;
 use tracing::{info, warn};
 use urace_crypto::{aes_decrypt, aes_encrypt, Keypair};
 use zeroize::Zeroizing;
+
+/// Default maximum key age before rotation is mandatory (90 days).
+pub const DEFAULT_KEY_ROTATION_INTERVAL_SECS: u64 = 90 * 24 * 3_600; // 7_776_000s
+
+/// Warning threshold: warn when key is within this many days of mandatory rotation.
+pub const KEY_ROTATION_WARNING_DAYS: u64 = 14;
+
+/// Result of a rotation policy check.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RotationPolicyResult {
+    /// Key is within its valid age window.
+    Ok,
+    /// Key is approaching expiry; operator should plan rotation.
+    WarningSoon { days_remaining: u64 },
+    /// Key is overdue for rotation; signing is blocked.
+    OverdueBlock { days_overdue: u64 },
+}
+
+/// Mandatory key rotation policy.
+///
+/// When configured and attached to a `KeyStore`, signing calls on keys that
+/// have exceeded `max_key_age_secs` will be blocked with `KeyError::RotationOverdue`.
+#[derive(Debug, Clone)]
+pub struct RotationPolicy {
+    max_key_age_secs: u64,
+    warning_threshold_secs: u64,
+}
+
+impl RotationPolicy {
+    /// Create a new rotation policy.
+    ///
+    /// - `max_key_age_secs`: Keys older than this are overdue and blocked.
+    pub fn new(max_key_age_secs: u64) -> Self {
+        RotationPolicy {
+            max_key_age_secs,
+            warning_threshold_secs: KEY_ROTATION_WARNING_DAYS * 24 * 3_600,
+        }
+    }
+
+    pub fn default_policy() -> Self {
+        Self::new(DEFAULT_KEY_ROTATION_INTERVAL_SECS)
+    }
+
+    /// Check the age of a `KeyRecord` against this policy.
+    ///
+    /// `created_at_unix_str`: the key's creation timestamp as a Unix second string.
+    /// `now_unix`: current Unix time in seconds.
+    pub fn check(&self, created_at_unix_str: &str, now_unix: u64) -> RotationPolicyResult {
+        let created: u64 = created_at_unix_str.trim().parse().unwrap_or(0);
+        let age_secs = now_unix.saturating_sub(created);
+
+        if age_secs >= self.max_key_age_secs {
+            let days_overdue = (age_secs - self.max_key_age_secs) / 86_400;
+            return RotationPolicyResult::OverdueBlock { days_overdue };
+        }
+
+        let remaining = self.max_key_age_secs - age_secs;
+        if remaining <= self.warning_threshold_secs {
+            let days_remaining = remaining / 86_400;
+            return RotationPolicyResult::WarningSoon { days_remaining };
+        }
+
+        RotationPolicyResult::Ok
+    }
+}
 
 /// Errors emitted by KeyStore operations.
 #[derive(Debug, Error)]
@@ -29,6 +95,8 @@ pub enum KeyError {
     Serialization(String),
     #[error("invalid key seed length in blob")]
     InvalidSeedLength,
+    #[error("key rotation overdue by {0} days; rotate this key before signing")]
+    RotationOverdue(u64),
 }
 
 /// Lifecycle state of a managed key.
@@ -81,6 +149,9 @@ fn new_uuid() -> String {
 pub struct KeyStore {
     // Maps key_id → (KeyRecord, Keypair)
     store: RwLock<HashMap<String, (KeyRecord, Keypair)>>,
+    /// Optional rotation policy. When set, `sign()` will be blocked for keys
+    /// that are overdue according to the policy.
+    rotation_policy: Option<RotationPolicy>,
 }
 
 impl Default for KeyStore {
@@ -93,6 +164,15 @@ impl KeyStore {
     pub fn new() -> Self {
         KeyStore {
             store: RwLock::new(HashMap::new()),
+            rotation_policy: None,
+        }
+    }
+
+    /// Create a KeyStore with a mandatory rotation policy.
+    pub fn with_rotation_policy(policy: RotationPolicy) -> Self {
+        KeyStore {
+            store: RwLock::new(HashMap::new()),
+            rotation_policy: Some(policy),
         }
     }
 
@@ -247,6 +327,103 @@ impl KeyStore {
         self.store.read().get(key_id).map(|(r, _)| r.clone())
     }
 
+    /// List all KeyRecords currently held (no private key material).
+    pub fn list(&self) -> Vec<KeyRecord> {
+        self.store.read().values().map(|(r, _)| r.clone()).collect()
+    }
+
+    /// Persist all keys to `path` as an AES-256-GCM encrypted JSONL file.
+    ///
+    /// Each line is a JSON object with fields: `key_id`, `public_key_hex`,
+    /// `state`, `created_at`, and `encrypted_seed_hex` (hex-encoded ciphertext).
+    /// The file can be loaded back with `KeyStore::load`.
+    ///
+    /// Revoked keys are skipped — they cannot be re-imported and carry no signing value.
+    pub fn persist<R: RngCore + CryptoRng>(
+        &self,
+        path: &Path,
+        encryption_key: &[u8; 32],
+        rng: &mut R,
+    ) -> Result<(), KeyError> {
+        use std::io::Write;
+        let guard = self.store.read();
+        let tmp = path.with_extension("jsonl.tmp");
+        let mut file = std::fs::File::create(&tmp)
+            .map_err(|e| KeyError::Serialization(e.to_string()))?;
+        for (key_id, (record, keypair)) in guard.iter() {
+            if matches!(record.state, KeyState::Revoked { .. }) {
+                continue;
+            }
+            let seed: Zeroizing<[u8; 32]> = keypair.to_seed();
+            let blob = aes_encrypt(encryption_key, seed.as_ref(), rng);
+            let entry = serde_json::json!({
+                "key_id": key_id,
+                "public_key_hex": record.public_key_hex,
+                "state": record.state,
+                "created_at": record.created_at,
+                "encrypted_seed_hex": hex::encode(&blob),
+            });
+            let line = serde_json::to_string(&entry)
+                .map_err(|e| KeyError::Serialization(e.to_string()))?;
+            writeln!(file, "{}", line).map_err(|e| KeyError::Serialization(e.to_string()))?;
+        }
+        drop(file);
+        std::fs::rename(&tmp, path).map_err(|e| KeyError::Serialization(e.to_string()))?;
+        info!(path = %path.display(), keys = guard.len(), "keystore persisted");
+        Ok(())
+    }
+
+    /// Load a keystore from an encrypted JSONL file produced by `persist`.
+    ///
+    /// Returns a new `KeyStore` with the rotation policy from `policy` applied.
+    /// Keys whose `state` was `Rotated` are imported as-is (non-signing, metadata only).
+    pub fn load(
+        path: &Path,
+        encryption_key: &[u8; 32],
+        policy: Option<RotationPolicy>,
+    ) -> Result<Self, KeyError> {
+        let content = std::fs::read_to_string(path)
+            .map_err(|e| KeyError::Serialization(e.to_string()))?;
+        let store = KeyStore {
+            store: RwLock::new(HashMap::new()),
+            rotation_policy: policy,
+        };
+        for (line_no, line) in content.lines().enumerate() {
+            let line = line.trim();
+            if line.is_empty() { continue; }
+            let entry: serde_json::Value = serde_json::from_str(line)
+                .map_err(|e| KeyError::Serialization(format!("line {line_no}: {e}")))?;
+            let key_id = entry["key_id"].as_str()
+                .ok_or_else(|| KeyError::Serialization(format!("line {line_no}: missing key_id")))?
+                .to_owned();
+            let public_key_hex = entry["public_key_hex"].as_str()
+                .ok_or_else(|| KeyError::Serialization(format!("line {line_no}: missing public_key_hex")))?
+                .to_owned();
+            let state: KeyState = serde_json::from_value(entry["state"].clone())
+                .map_err(|e| KeyError::Serialization(format!("line {line_no}: bad state: {e}")))?;
+            let created_at = entry["created_at"].as_str()
+                .ok_or_else(|| KeyError::Serialization(format!("line {line_no}: missing created_at")))?
+                .to_owned();
+            let seed_hex = entry["encrypted_seed_hex"].as_str()
+                .ok_or_else(|| KeyError::Serialization(format!("line {line_no}: missing encrypted_seed_hex")))?;
+            let blob = hex::decode(seed_hex)
+                .map_err(|e| KeyError::Serialization(format!("line {line_no}: bad hex: {e}")))?;
+            let plaintext = aes_decrypt(encryption_key, &blob)
+                .map_err(|_| KeyError::DecryptionFailed)?;
+            if plaintext.len() != 32 {
+                return Err(KeyError::InvalidSeedLength);
+            }
+            let mut seed = Zeroizing::new([0u8; 32]);
+            seed.copy_from_slice(&plaintext);
+            let keypair = Keypair::from_seed(&seed);
+            let record = KeyRecord { key_id: key_id.clone(), public_key_hex, state, created_at };
+            store.store.write().insert(key_id, (record, keypair));
+        }
+        let count = store.store.read().len();
+        info!(path = %path.display(), keys = count, "keystore loaded");
+        Ok(store)
+    }
+
     /// Sign `msg` with the key identified by `key_id`.  Requires Active state.
     pub fn sign(&self, key_id: &str, msg: &[u8]) -> Result<[u8; 64], KeyError> {
         let guard = self.store.read();
@@ -255,6 +432,24 @@ impl KeyStore {
             .ok_or_else(|| KeyError::NotFound(key_id.to_string()))?;
         if !matches!(record.state, KeyState::Active) {
             return Err(KeyError::NotActive(key_id.to_string()));
+        }
+        // Check rotation policy if configured.
+        if let Some(ref policy) = self.rotation_policy {
+            use std::time::{SystemTime, UNIX_EPOCH};
+            let now_unix = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            match policy.check(&record.created_at, now_unix) {
+                RotationPolicyResult::OverdueBlock { days_overdue } => {
+                    warn!(key_id = %key_id, days_overdue = days_overdue, "signing blocked: key rotation overdue");
+                    return Err(KeyError::RotationOverdue(days_overdue));
+                }
+                RotationPolicyResult::WarningSoon { days_remaining } => {
+                    warn!(key_id = %key_id, days_remaining = days_remaining, "key rotation warning: rotate soon");
+                }
+                RotationPolicyResult::Ok => {}
+            }
         }
         Ok(keypair.sign(msg))
     }
@@ -374,5 +569,116 @@ mod tests {
             store.revoke("nonexistent"),
             Err(KeyError::NotFound(_))
         ));
+    }
+
+    // ── Rotation policy tests ─────────────────────────────────────────────────
+
+    #[test]
+    fn rotation_policy_ok_for_fresh_key() {
+        let policy = RotationPolicy::new(DEFAULT_KEY_ROTATION_INTERVAL_SECS);
+        let now = 1_000_000u64;
+        let created = (now - 1_000).to_string(); // 1000 seconds old
+        let r = policy.check(&created, now);
+        assert_eq!(r, RotationPolicyResult::Ok);
+    }
+
+    #[test]
+    fn rotation_policy_warns_near_expiry() {
+        let policy = RotationPolicy::new(DEFAULT_KEY_ROTATION_INTERVAL_SECS);
+        // Use a large enough `now` to avoid underflow: DEFAULT_KEY_ROTATION_INTERVAL_SECS = 7_776_000s
+        let now = 100_000_000u64;
+        // Key is 10 days before the deadline (90 - 10 = 80 days old, within 14-day warning)
+        let age_secs = DEFAULT_KEY_ROTATION_INTERVAL_SECS - (10 * 86_400);
+        let created = (now - age_secs).to_string();
+        let r = policy.check(&created, now);
+        assert!(matches!(r, RotationPolicyResult::WarningSoon { days_remaining } if days_remaining <= 14));
+    }
+
+    #[test]
+    fn rotation_policy_blocks_overdue_key() {
+        let policy = RotationPolicy::new(DEFAULT_KEY_ROTATION_INTERVAL_SECS);
+        // Use a large enough `now` to avoid underflow: 100 days = 8_640_000s
+        let now = 100_000_000u64;
+        // Key is 100 days old (10 days overdue for 90-day policy)
+        let age_secs = 100 * 86_400u64;
+        let created = (now - age_secs).to_string();
+        let r = policy.check(&created, now);
+        assert!(matches!(r, RotationPolicyResult::OverdueBlock { days_overdue } if days_overdue >= 10));
+    }
+
+    #[test]
+    fn keystore_with_policy_blocks_overdue_signing() {
+        // Create a KeyStore with a 1-second rotation policy (immediately overdue after 1s)
+        let policy = RotationPolicy::new(1);
+        let store = KeyStore::with_rotation_policy(policy);
+        let rec = store.generate(&mut rng());
+        // Sleep a bit to let key age
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        let result = store.sign(&rec.key_id, b"hello");
+        assert!(matches!(result, Err(KeyError::RotationOverdue(_))), "overdue signing should be blocked: {:?}", result);
+    }
+
+    #[test]
+    fn keystore_without_policy_allows_old_key_signing() {
+        let store = KeyStore::new(); // no policy
+        let rec = store.generate(&mut rng());
+        // Should sign fine regardless of key age
+        let result = store.sign(&rec.key_id, b"hello");
+        assert!(result.is_ok());
+    }
+
+    // ── Persist / load tests ──────────────────────────────────────────────────
+
+    #[test]
+    fn persist_and_load_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("keystore.jsonl");
+        let enc_key = b"urace-persist-enc-key-32bytes-!!";
+
+        let store = KeyStore::new();
+        let rec1 = store.generate(&mut rng());
+        let _rec2 = store.generate(&mut rng());
+
+        store.persist(&path, enc_key, &mut rng()).unwrap();
+        assert!(path.exists(), "persist must create the file");
+
+        let loaded = KeyStore::load(&path, enc_key, None).unwrap();
+        assert_eq!(loaded.list().len(), 2, "loaded store must contain 2 keys");
+        assert!(loaded.is_valid_key(&rec1.key_id), "key1 must be valid after reload");
+        // Verify signing still works after reload.
+        let sig = loaded.sign(&rec1.key_id, b"test").unwrap();
+        assert_eq!(sig.len(), 64);
+    }
+
+    #[test]
+    fn persist_skips_revoked_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("keystore.jsonl");
+        let enc_key = b"urace-persist-enc-key-32bytes-!!";
+
+        let store = KeyStore::new();
+        let active = store.generate(&mut rng());
+        let to_revoke = store.generate(&mut rng());
+        store.revoke(&to_revoke.key_id).unwrap();
+
+        store.persist(&path, enc_key, &mut rng()).unwrap();
+        let loaded = KeyStore::load(&path, enc_key, None).unwrap();
+        assert_eq!(loaded.list().len(), 1, "revoked key must not be persisted");
+        assert!(loaded.is_valid_key(&active.key_id));
+    }
+
+    #[test]
+    fn load_with_wrong_key_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("keystore.jsonl");
+        let enc_key = b"urace-persist-enc-key-32bytes-!!";
+        let bad_key = b"wrong-enc-key-32bytes-padding-!!";
+
+        let store = KeyStore::new();
+        store.generate(&mut rng());
+        store.persist(&path, enc_key, &mut rng()).unwrap();
+
+        let result = KeyStore::load(&path, bad_key, None);
+        assert!(matches!(result, Err(KeyError::DecryptionFailed)));
     }
 }

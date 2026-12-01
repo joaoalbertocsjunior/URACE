@@ -25,6 +25,9 @@ pub enum SettlementConfigError {
          both must be provided together"
     )]
     IncompleteEvmConfig,
+    /// `rail` is not one of the known settlement rail identifiers.
+    #[error("unknown settlement rail '{0}'; valid values: managed_lightning, evm, mesh_llm_passthrough, none")]
+    InvalidRail(String),
 }
 
 /// Configuration for the settlement manager, including auto-settle thresholds.
@@ -48,8 +51,11 @@ pub struct SettlementConfig {
 impl Default for SettlementConfig {
     fn default() -> Self {
         SettlementConfig {
-            min_settle_threshold: 100,
-            rail: "none".into(),
+            min_settle_threshold: 1,
+            // Default to managed_lightning so operators who export STRIKE_API_KEY
+            // or VOLTAGE_API_KEY get automatic settlement without extra config.
+            // Falls back gracefully to internal_only when no env key is present.
+            rail: "managed_lightning".into(),
             evm_rpc_url: None,
             evm_chain_id: 137,
             evm_contract_address: None,
@@ -64,6 +70,11 @@ impl SettlementConfig {
     /// Returns `Err(IncompleteEvmConfig)` when `evm_rpc_url` is set but
     /// `evm_contract_address` is not — both must be present together for EVM settlement.
     pub fn validate(&self) -> Result<(), SettlementConfigError> {
+        const VALID_RAILS: &[&str] =
+            &["managed_lightning", "evm", "mesh_llm_passthrough", "none"];
+        if !VALID_RAILS.contains(&self.rail.as_str()) {
+            return Err(SettlementConfigError::InvalidRail(self.rail.clone()));
+        }
         if self.evm_rpc_url.is_some() && self.evm_contract_address.is_none() {
             return Err(SettlementConfigError::IncompleteEvmConfig);
         }
@@ -122,6 +133,62 @@ pub struct SettlementManager {
 }
 
 impl SettlementManager {
+    /// Auto-detect the best available settlement rail from environment variables.
+    ///
+    /// Priority order (highest → lowest):
+    ///   1. `managed_lightning` — if `STRIKE_API_KEY`, `VOLTAGE_API_KEY`, or
+    ///      `LIGHTNING_API_KEY` is set in the environment.
+    ///   2. `none`              — internal UCR accounting only (no credentials found).
+    ///
+    /// This constructor is intended for zero-config deployments where operators
+    /// export their Lightning API key and want URACE to pick it up automatically.
+    pub fn auto_detect() -> Self {
+        // Try Strike → Voltage → Custom in preference order.
+        let providers = [
+            LightningProvider::Strike,
+            LightningProvider::Voltage,
+            LightningProvider::Custom,
+        ];
+        for provider in providers {
+            if let Ok(client) = ManagedLightningClient::from_env(provider) {
+                return SettlementManager {
+                    rail: SettlementRail::Lightning,
+                    evm: None,
+                    mesh_llm: None,
+                    managed_lightning: Some(client),
+                };
+            }
+        }
+        // No credentials found — fall back to internal accounting.
+        SettlementManager {
+            rail: SettlementRail::None,
+            evm: None,
+            mesh_llm: None,
+            managed_lightning: None,
+        }
+    }
+}
+
+impl SettlementManager {
+    /// Build from a typed `SettlementConfig`.
+    ///
+    /// This is the preferred constructor — it ensures the manager's rail matches the
+    /// config's `rail` field. The `from_config(&HashMap::new())` path defaults to
+    /// `"none"` when the map is empty, which silently ignores `SettlementConfig::default()`.
+    pub fn from_settlement_config(cfg: &SettlementConfig) -> Self {
+        let mut map: HashMap<String, Value> = HashMap::new();
+        map.insert("settlement_rail".into(), Value::String(cfg.rail.clone()));
+        if let Some(ref url) = cfg.evm_rpc_url {
+            map.insert("evm_rpc_url".into(), Value::String(url.clone()));
+        }
+        map.insert("evm_chain_id".into(), Value::Number(cfg.evm_chain_id.into()));
+        if let Some(ref addr) = cfg.evm_contract_address {
+            map.insert("evm_contract_address".into(), Value::String(addr.clone()));
+        }
+        map.insert("evm_token_settlement".into(), Value::Bool(cfg.evm_token_settlement));
+        Self::from_config(&map)
+    }
+
     /// Build from operator config map.
     ///
     /// Priority (Option 3 → Option 2 → none):
@@ -232,6 +299,14 @@ impl SettlementManager {
         }
 
         // None: internal accounting only — no on-chain settlement.
+        // Warn operators so they know tokens are accumulating but cannot be transferred.
+        if amount_ucr > 0 {
+            tracing::warn!(
+                amount_ucr,
+                "settlement rail is None — {amount_ucr} UCR recorded internally only; \
+                 set STRIKE_API_KEY / VOLTAGE_API_KEY or configure evm_rpc_url to enable real transfers"
+            );
+        }
         SettlementResult {
             status: "internal_only".into(),
             tx_hash: None,
@@ -432,7 +507,7 @@ mod tests {
     #[test]
     fn maybe_auto_settle_below_threshold_returns_none() {
         let manager = SettlementManager::from_config(&cfg(&[]));
-        let config = SettlementConfig::default(); // threshold = 100
+        let config = SettlementConfig { min_settle_threshold: 100, ..SettlementConfig::default() };
         let result = manager
             .maybe_auto_settle(50, &config, "peer-x", "work-1")
             .unwrap();
@@ -442,7 +517,7 @@ mod tests {
     #[test]
     fn maybe_auto_settle_at_threshold_triggers_settlement() {
         let manager = SettlementManager::from_config(&cfg(&[]));
-        let config = SettlementConfig::default(); // threshold = 100
+        let config = SettlementConfig { min_settle_threshold: 100, ..SettlementConfig::default() };
         // balance == threshold: should trigger
         let receipt = manager
             .maybe_auto_settle(100, &config, "peer-x", "work-2")
@@ -470,5 +545,188 @@ mod tests {
             .maybe_auto_settle(1000, &config, "peer-x", "work-4")
             .unwrap()
             .is_some());
+    }
+
+    /// RAII guard that saves, sets, and restores environment variables.
+    /// Prevents env-var-sensitive tests from leaking state to parallel test threads.
+    struct EnvGuard(Vec<(&'static str, Option<String>)>);
+
+    impl EnvGuard {
+        fn set(vars: &[(&'static str, &str)]) -> Self {
+            let mut saved = Vec::new();
+            for &(k, v) in vars {
+                saved.push((k, std::env::var(k).ok()));
+                std::env::set_var(k, v);
+            }
+            EnvGuard(saved)
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            for (k, orig) in &self.0 {
+                match orig {
+                    Some(val) => std::env::set_var(k, val),
+                    None => std::env::remove_var(k),
+                }
+            }
+        }
+    }
+
+    // ── Mock-HTTP settlement integration tests ────────────────────────────────
+
+    /// RAII guard that keeps the mock server alive for the duration of a test.
+    /// When dropped, signals the server thread to stop accepting new connections.
+    struct MockServerGuard {
+        pub port: u16,
+        stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl Drop for MockServerGuard {
+        fn drop(&mut self) {
+            self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// Spin up a minimal HTTP server on a random loopback port that returns a
+    /// canned Lightning payment response, then verify `settle()` returns a
+    /// non-null `tx_hash`.  No external credentials required.
+    ///
+    /// Returns a `MockServerGuard` whose `port` field gives the bound port.
+    /// The server thread stops when the guard is dropped.
+    fn start_mock_lightning_server() -> MockServerGuard {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::{atomic::AtomicBool, Arc};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_clone = Arc::clone(&stop);
+
+        std::thread::spawn(move || {
+            // Accept up to 4 connections (3 retries + 1 successful).
+            for stream in listener.incoming().take(4) {
+                if stop_clone.load(std::sync::atomic::Ordering::Relaxed) {
+                    break;
+                }
+                if let Ok(mut s) = stream {
+                    let mut buf = [0u8; 4096];
+                    let _ = s.read(&mut buf);
+                    let body =
+                        r#"{"payment_id":"mock_tx_abc123","state":"COMPLETED"}"#;
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                         Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = s.write_all(response.as_bytes());
+                }
+            }
+        });
+
+        // Give the listener thread a moment to bind before the client connects.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        MockServerGuard { port, stop }
+    }
+
+    /// End-to-end: ManagedLightningClient → mock server → SettlementResult with
+    /// non-null `tx_hash`.  Proves the "can earn money" rail delivers a receipt.
+    #[test]
+    fn managed_lightning_settle_returns_non_null_tx_hash() {
+        use crate::managed_lightning::{LightningProvider, ManagedLightningClient};
+
+        let guard = start_mock_lightning_server();
+        let client = ManagedLightningClient::with_config(
+            LightningProvider::Custom,
+            format!("http://127.0.0.1:{}", guard.port),
+            "test-api-key",
+        );
+        let result = client.pay_invoice_blocking("lnbc1test", 1_000);
+        assert!(
+            result.tx_hash.is_some(),
+            "tx_hash must be non-null for a successful Lightning settlement: {result:?}",
+        );
+        assert_eq!(
+            result.tx_hash.as_deref(),
+            Some("mock_tx_abc123"),
+            "tx_hash should match mock payment_id"
+        );
+    }
+
+    /// End-to-end: SettlementManager wired with managed_lightning via
+    /// `with_config` → `settle()` returns a receipt with non-null `tx_hash`.
+    #[test]
+    fn settlement_manager_managed_lightning_e2e() {
+        use crate::managed_lightning::{LightningProvider, ManagedLightningClient};
+
+        let guard = start_mock_lightning_server();
+        let client = ManagedLightningClient::with_config(
+            LightningProvider::Custom,
+            format!("http://127.0.0.1:{}", guard.port),
+            "test-api-key",
+        );
+        let manager = SettlementManager {
+            rail: SettlementRail::Lightning,
+            evm: None,
+            mesh_llm: None,
+            managed_lightning: Some(client),
+        };
+        // `recipient` is the BOLT-11 invoice when using managed_lightning.
+        let result = manager.settle(500, "lnbc1payee", "work-ref-1");
+        assert!(
+            result.tx_hash.is_some(),
+            "settlement_manager.settle() must return tx_hash via managed_lightning"
+        );
+        assert_eq!(result.rail, SettlementRail::Lightning);
+    }
+
+    /// `auto_detect()` without env keys → rail is None, settle falls through to internal_only.
+    #[test]
+    fn auto_detect_no_env_falls_back_to_internal() {
+        // Scrub all Lightning env vars so auto_detect cannot find credentials.
+        std::env::remove_var("STRIKE_API_KEY");
+        std::env::remove_var("VOLTAGE_API_KEY");
+        std::env::remove_var("LIGHTNING_API_KEY");
+
+        let manager = SettlementManager::auto_detect();
+        assert_eq!(manager.rail, SettlementRail::None);
+        let result = manager.settle(100, "peer-x", "work-1");
+        assert_eq!(result.status, "internal_only");
+    }
+
+    /// `auto_detect()` with a Strike key wired → rail is Lightning.
+    #[test]
+    fn auto_detect_with_strike_key_selects_lightning() {
+        let _guard = EnvGuard::set(&[("STRIKE_API_KEY", "sk-test-auto-detect")]);
+        let manager = SettlementManager::auto_detect();
+        assert_eq!(manager.rail, SettlementRail::Lightning);
+        assert!(manager.managed_lightning.is_some());
+    }
+
+    /// Live Lightning integration test.
+    ///
+    /// Run with:
+    ///   STRIKE_API_KEY=sk-live-... URACE_LIGHTNING_INVOICE=lnbc1... \
+    ///     cargo test settlement_live_lightning_integration -- --ignored
+    #[test]
+    #[ignore = "requires STRIKE_API_KEY and URACE_LIGHTNING_INVOICE env vars"]
+    fn settlement_live_lightning_integration() {
+        use crate::managed_lightning::{LightningProvider, ManagedLightningClient};
+        let api_key = std::env::var("STRIKE_API_KEY")
+            .expect("STRIKE_API_KEY must be set");
+        let invoice = std::env::var("URACE_LIGHTNING_INVOICE")
+            .expect("URACE_LIGHTNING_INVOICE must be set");
+        let client = ManagedLightningClient::with_config(
+            LightningProvider::Strike,
+            LightningProvider::Strike.default_base_url(),
+            api_key,
+        );
+        let result = client.pay_invoice_blocking(&invoice, 1_000);
+        assert!(
+            result.tx_hash.is_some(),
+            "live Lightning settlement must return non-null tx_hash: {result:?}"
+        );
     }
 }

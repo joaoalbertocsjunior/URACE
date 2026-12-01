@@ -1,5 +1,6 @@
 //! M25 — Sybil admission gate: rate-limit new peer admissions per /24 subnet.
 
+use crate::net_utils;
 use std::collections::{HashMap, VecDeque};
 
 pub const MAX_NEW_PEERS_PER_SUBNET_PER_HOUR: usize = 5;
@@ -24,48 +25,9 @@ impl SybilGate {
         }
     }
 
-    /// Extract the /24 subnet prefix from a peer address string "1.2.3.4:port" → "1.2.3".
-    /// For IPv6 "::1" or bare IPs without port, returns the first two colon-separated
-    /// segments as a best-effort /48 prefix. Falls back to the full address string.
-    pub fn subnet_prefix(addr: &str) -> String {
-        // Strip brackets for "[::1]:port" style IPv6.
-        let addr = addr.trim_start_matches('[');
-
-        // IPv4: "1.2.3.4:port" or "1.2.3.4"
-        // Split on ':' — if the right-most token looks like a port number, strip it.
-        let ip_part = if let Some(colon) = addr.rfind(':') {
-            let after = &addr[colon + 1..];
-            // If everything after the last colon is digits, treat it as a port.
-            if after.chars().all(|c| c.is_ascii_digit()) {
-                &addr[..colon]
-            } else {
-                addr
-            }
-        } else {
-            addr
-        };
-
-        // Remove trailing bracket.
-        let ip_part = ip_part.trim_end_matches(']');
-
-        // IPv4: take first three octets.
-        let octets: Vec<&str> = ip_part.split('.').collect();
-        if octets.len() == 4 {
-            return format!("{}.{}.{}", octets[0], octets[1], octets[2]);
-        }
-
-        // IPv6: take first three groups (/:48).
-        let groups: Vec<&str> = ip_part.split(':').collect();
-        if groups.len() >= 3 {
-            return format!("{}:{}:{}", groups[0], groups[1], groups[2]);
-        }
-
-        ip_part.to_string()
-    }
-
     /// Sliding-window gate: allow up to MAX_NEW_PEERS_PER_SUBNET_PER_HOUR per subnet per hour.
     pub fn check_and_record(&mut self, peer_addr: &str, now_unix: u64) -> SybilAdmissionResult {
-        let subnet = Self::subnet_prefix(peer_addr);
+        let subnet = net_utils::subnet_prefix_str(peer_addr).unwrap_or_default();
         let window = self.admissions.entry(subnet.clone()).or_default();
 
         // Evict entries outside the sliding window.
@@ -93,6 +55,40 @@ impl SybilGate {
 impl Default for SybilGate {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Minimum collateral (UCR base units) required for a peer to be admitted when
+/// enforcement is active. Set to 0 explicitly in `KademliaTable::new()` for
+/// backward compatibility — operators SHOULD use `KademliaTable::with_min_collateral`
+/// with this value (or `MIN_COLLATERAL_UCR` from `kademlia.rs`) to enable sybil protection.
+pub const MIN_ADMISSION_COLLATERAL_UCR: u128 = 1;
+
+/// Result of a collateral admission check.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CollateralAdmissionResult {
+    Admitted,
+    InsufficientCollateral { required: u128, provided: u128 },
+}
+
+/// Check whether a peer meets the minimum collateral requirement for admission.
+///
+/// Returns `Admitted` when `collateral_locked_ucr >= min_collateral_ucr`.
+/// Returns `InsufficientCollateral` otherwise.
+///
+/// When `min_collateral_ucr == 0` (default), all peers are admitted regardless
+/// of their collateral balance — this preserves backward compatibility.
+pub fn check_collateral_admission(
+    collateral_locked_ucr: u128,
+    min_collateral_ucr: u128,
+) -> CollateralAdmissionResult {
+    if collateral_locked_ucr >= min_collateral_ucr {
+        CollateralAdmissionResult::Admitted
+    } else {
+        CollateralAdmissionResult::InsufficientCollateral {
+            required: min_collateral_ucr,
+            provided: collateral_locked_ucr,
+        }
     }
 }
 
@@ -161,7 +157,42 @@ mod tests {
 
     #[test]
     fn test_subnet_prefix_ipv4() {
-        assert_eq!(SybilGate::subnet_prefix("192.168.1.5:443"), "192.168.1");
-        assert_eq!(SybilGate::subnet_prefix("10.0.0.1:0"), "10.0.0");
+        use crate::net_utils::subnet_prefix_str;
+        assert_eq!(subnet_prefix_str("192.168.1.5:443"), Some("192.168.1".into()));
+        assert_eq!(subnet_prefix_str("10.0.0.1:0"), Some("10.0.0".into()));
+    }
+
+    #[test]
+    fn collateral_admission_zero_min_always_admits() {
+        // Explicit 0 minimum (backward-compat override) always admits regardless of balance.
+        let r = check_collateral_admission(0, 0);
+        assert_eq!(r, CollateralAdmissionResult::Admitted);
+        // MIN_ADMISSION_COLLATERAL_UCR = 1; a peer with 0 collateral is rejected.
+        let r2 = check_collateral_admission(0, MIN_ADMISSION_COLLATERAL_UCR);
+        assert_eq!(
+            r2,
+            CollateralAdmissionResult::InsufficientCollateral {
+                required: MIN_ADMISSION_COLLATERAL_UCR,
+                provided: 0,
+            }
+        );
+        // A peer with exactly 1 UCR meets the minimum.
+        let r3 = check_collateral_admission(MIN_ADMISSION_COLLATERAL_UCR, MIN_ADMISSION_COLLATERAL_UCR);
+        assert_eq!(r3, CollateralAdmissionResult::Admitted);
+    }
+
+    #[test]
+    fn collateral_admission_below_min_rejected() {
+        let r = check_collateral_admission(500, 1_000);
+        assert_eq!(
+            r,
+            CollateralAdmissionResult::InsufficientCollateral { required: 1_000, provided: 500 }
+        );
+    }
+
+    #[test]
+    fn collateral_admission_exact_min_admitted() {
+        let r = check_collateral_admission(1_000, 1_000);
+        assert_eq!(r, CollateralAdmissionResult::Admitted);
     }
 }
