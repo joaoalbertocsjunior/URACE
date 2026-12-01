@@ -59,6 +59,7 @@ pub async fn serve(root: PathBuf, port: u16, bind: &str, token: String) -> Resul
         .nest("/api/logs", routes::logs::router())
         .nest("/api/metrics", routes::metrics::router())
         .nest("/api/skills", routes::skills::router())
+        .nest("/api/tasks", routes::tasks::router())
         .nest("/api/shell", routes::shell::router())
         // static files
         .nest_service("/static", ServeDir::new(static_dir))

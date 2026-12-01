@@ -17,4 +17,5 @@ pub mod rules;
 pub mod shell;
 pub mod skills;
 pub mod sources;
+pub mod tasks;
 pub mod vitals;
