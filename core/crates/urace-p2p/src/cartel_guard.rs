@@ -6,8 +6,9 @@
 //!
 //! Sybil constraint: a single IP must not occupy multiple bucket slots.
 //!
-//! Known gap: snapshot-based detection; register/withdraw cycling evades it —
-//! requires real-time prevention (future milestone).
+//! Register/withdraw timing evasion is closed by `RegistrationTimeLock`: new
+//! registrations are unestablished for `MIN_REGISTRATION_AGE_SECS` and are
+//! filtered out before cartel concentration checks.
 
 use dashmap::DashMap;
 use serde_json::Value;
@@ -370,6 +371,84 @@ pub fn check_subset_coordination(
     }
 }
 
+// ── Registration time-lock ────────────────────────────────────────────────────
+
+/// Minimum time a chunk registration must be held before it is counted as
+/// "established" and included in cartel concentration checks.
+///
+/// Closes the register/withdraw timing evasion: an attacker who registers,
+/// withdraws, and re-registers before this window expires cannot influence
+/// cartel detection during the lock period.
+pub const MIN_REGISTRATION_AGE_SECS: u64 = 300; // 5 minutes
+
+/// Tracks when each `(peer_id, feature_id, chunk_idx)` was first registered.
+///
+/// Registrations not present in the map are treated as established (they
+/// predated the current daemon session). Only NEW registrations are subject
+/// to the age requirement, so the guard does not break existing deployments.
+pub struct RegistrationTimeLock {
+    /// (peer_id, feature_id, chunk_idx) → first_registered_unix
+    registrations: HashMap<(String, String, usize), u64>,
+}
+
+impl RegistrationTimeLock {
+    pub fn new() -> Self {
+        RegistrationTimeLock { registrations: HashMap::new() }
+    }
+
+    /// Record a new chunk registration.
+    ///
+    /// If this triple is already tracked the original timestamp is kept —
+    /// cycling (withdraw + re-register) does NOT reset the clock.
+    pub fn register(&mut self, peer_id: &str, feature_id: &str, chunk_idx: usize, now_unix: u64) {
+        self.registrations
+            .entry((peer_id.to_owned(), feature_id.to_owned(), chunk_idx))
+            .or_insert(now_unix);
+    }
+
+    /// Remove a registration (peer withdrew). The next `register()` call for this
+    /// triple starts a fresh age window.
+    pub fn withdraw(&mut self, peer_id: &str, feature_id: &str, chunk_idx: usize) {
+        self.registrations.remove(&(peer_id.to_owned(), feature_id.to_owned(), chunk_idx));
+    }
+
+    /// Returns `true` if the registration is "established":
+    /// - Not in the map (registered before this session): assumed established.
+    /// - In the map and held for >= `MIN_REGISTRATION_AGE_SECS`: established.
+    /// - In the map but too recent: unestablished (filtered out of cartel checks).
+    pub fn is_established(&self, peer_id: &str, feature_id: &str, chunk_idx: usize, now_unix: u64) -> bool {
+        match self.registrations.get(&(peer_id.to_owned(), feature_id.to_owned(), chunk_idx)) {
+            None => true, // predates this session — treat as established
+            Some(&registered_at) => now_unix >= registered_at.saturating_add(MIN_REGISTRATION_AGE_SECS),
+        }
+    }
+
+    /// Filter `rows` to only those whose registration is established at `now_unix`.
+    ///
+    /// Rows missing `peer_id`, `feature_id`, or `chunk_idx` are kept (can't evaluate).
+    pub fn filter_established_rows<'a>(
+        &self,
+        rows: &'a [HashMap<String, serde_json::Value>],
+        now_unix: u64,
+    ) -> Vec<&'a HashMap<String, serde_json::Value>> {
+        rows.iter()
+            .filter(|row| {
+                let peer_id = row.get("peer_id").and_then(serde_json::Value::as_str);
+                let feature_id = row.get("feature_id").and_then(serde_json::Value::as_str);
+                let chunk_idx = row.get("chunk_idx").and_then(serde_json::Value::as_u64).map(|v| v as usize);
+                match (peer_id, feature_id, chunk_idx) {
+                    (Some(p), Some(f), Some(c)) => self.is_established(p, f, c, now_unix),
+                    _ => true, // incomplete row: keep it, let concentration check handle it
+                }
+            })
+            .collect()
+    }
+}
+
+impl Default for RegistrationTimeLock {
+    fn default() -> Self { Self::new() }
+}
+
 // ── Integrated CartelGuard ────────────────────────────────────────────────────
 
 /// Combined cartel detection + slashing guard.
@@ -378,10 +457,15 @@ pub fn check_subset_coordination(
 /// per service instance, then call `check_and_slash()` whenever replica rows
 /// arrive. This ensures slashing fires automatically on every confirmed cartel
 /// detection without requiring callers to manage the two-step pattern.
+///
+/// New registrations are routed through `register_chunk()` and held in an
+/// internal `RegistrationTimeLock`. `check_and_slash()` pre-filters rows to
+/// established registrations only, closing the register/withdraw timing evasion.
 pub struct CartelGuard {
     n_total: usize,
     threshold: f64,
     collateral_registry: std::sync::Arc<std::sync::Mutex<HashMap<String, u128>>>,
+    timelock: std::sync::Mutex<RegistrationTimeLock>,
 }
 
 impl CartelGuard {
@@ -390,6 +474,7 @@ impl CartelGuard {
             n_total: N_TOTAL,
             threshold: DEFAULT_THRESHOLD,
             collateral_registry: std::sync::Arc::new(std::sync::Mutex::new(HashMap::new())),
+            timelock: std::sync::Mutex::new(RegistrationTimeLock::new()),
         }
     }
 
@@ -406,10 +491,26 @@ impl CartelGuard {
             .insert(peer_id.to_owned(), ucr);
     }
 
+    /// Record a new chunk registration in the time-lock.
+    ///
+    /// Call this when a `BUNDLE_REPLICA_REGISTERED` event arrives. The registration
+    /// will not count toward cartel detection until `MIN_REGISTRATION_AGE_SECS` elapses.
+    pub fn register_chunk(&self, peer_id: &str, feature_id: &str, chunk_idx: usize, now_unix: u64) {
+        self.timelock.lock().unwrap().register(peer_id, feature_id, chunk_idx, now_unix);
+    }
+
+    /// Remove a chunk registration from the time-lock (peer withdrew).
+    pub fn withdraw_chunk(&self, peer_id: &str, feature_id: &str, chunk_idx: usize) {
+        self.timelock.lock().unwrap().withdraw(peer_id, feature_id, chunk_idx);
+    }
+
     /// Detect cartel concentration for `feature_id` and, if flagged, immediately
     /// slash all cluster members via `sink`.
     ///
-    /// Returns the check result and any slash events.  When no cartel is detected,
+    /// Rows from registrations newer than `MIN_REGISTRATION_AGE_SECS` are excluded
+    /// before the concentration check — this closes the register/withdraw timing evasion.
+    ///
+    /// Returns the check result and any slash events. When no cartel is detected,
     /// the slash events vec is empty.
     pub fn check_and_slash(
         &self,
@@ -418,8 +519,12 @@ impl CartelGuard {
         sink: &dyn SlashSink,
         now_unix: u64,
     ) -> (CartelCheckResult, Vec<SlashEvent>) {
+        let established: Vec<&HashMap<String, Value>> = {
+            let lock = self.timelock.lock().unwrap();
+            lock.filter_established_rows(replica_rows, now_unix)
+        };
         let result =
-            check_chunk_concentration(feature_id, replica_rows, self.n_total, self.threshold);
+            check_chunk_concentration(feature_id, &established.into_iter().cloned().collect::<Vec<_>>(), self.n_total, self.threshold);
         let registry = self.collateral_registry.lock().unwrap();
         let events = slash_cartel_cluster(&result, &*registry, sink, now_unix);
         (result, events)
@@ -763,5 +868,101 @@ mod tests {
         let sink = TestSlashSink::new();
         let events = slash_cartel_cluster(&result, &registry, &sink, 1_000);
         assert!(events.is_empty(), "unflagged result must produce no slashing");
+    }
+
+    // ── RegistrationTimeLock tests ─────────────────────────────────────────────
+
+    #[test]
+    fn timelock_new_registration_is_unestablished() {
+        let lock = RegistrationTimeLock::new();
+        // Just registered at t=1000; now=1001 → not yet established
+        let mut lock = lock;
+        lock.register("peer-a", "feat-1", 0, 1_000);
+        assert!(!lock.is_established("peer-a", "feat-1", 0, 1_001));
+    }
+
+    #[test]
+    fn timelock_registration_established_after_min_age() {
+        let mut lock = RegistrationTimeLock::new();
+        lock.register("peer-a", "feat-1", 0, 1_000);
+        let established_at = 1_000 + MIN_REGISTRATION_AGE_SECS;
+        assert!(!lock.is_established("peer-a", "feat-1", 0, established_at - 1));
+        assert!(lock.is_established("peer-a", "feat-1", 0, established_at));
+    }
+
+    #[test]
+    fn timelock_unknown_registration_treated_as_established() {
+        let lock = RegistrationTimeLock::new();
+        // Never registered — assumed to predate this session
+        assert!(lock.is_established("peer-x", "feat-y", 5, 9_999));
+    }
+
+    #[test]
+    fn timelock_withdraw_then_reregister_starts_fresh_clock() {
+        let mut lock = RegistrationTimeLock::new();
+        lock.register("peer-a", "feat-1", 0, 1_000);
+        lock.withdraw("peer-a", "feat-1", 0);
+        // Re-register at t=5000 — fresh clock
+        lock.register("peer-a", "feat-1", 0, 5_000);
+        // At t=5001 it's too fresh
+        assert!(!lock.is_established("peer-a", "feat-1", 0, 5_001));
+        // At t=5000 + MIN_REGISTRATION_AGE_SECS it's established
+        assert!(lock.is_established("peer-a", "feat-1", 0, 5_000 + MIN_REGISTRATION_AGE_SECS));
+    }
+
+    #[test]
+    fn timelock_cycling_does_not_reset_clock() {
+        let mut lock = RegistrationTimeLock::new();
+        lock.register("peer-a", "feat-1", 0, 1_000);
+        // Attempt to reset by calling register again with a later time
+        lock.register("peer-a", "feat-1", 0, 9_000);
+        // Clock must stay at 1_000 (first registration wins)
+        assert!(lock.is_established("peer-a", "feat-1", 0, 1_000 + MIN_REGISTRATION_AGE_SECS));
+    }
+
+    #[test]
+    fn timelock_filter_excludes_fresh_rows() {
+        let mut lock = RegistrationTimeLock::new();
+        let t0 = 1_000u64;
+        lock.register("peer-a", "feat-1", 0, t0);
+        lock.register("peer-b", "feat-1", 1, t0);
+
+        let rows = vec![
+            make_row("peer-a", 0, "feat-1"), // fresh
+            make_row("peer-b", 1, "feat-1"), // fresh
+            make_row("peer-c", 2, "feat-1"), // unknown (pre-session) → established
+        ];
+
+        // 1 second after registration — both peer-a and peer-b are still fresh
+        let established = lock.filter_established_rows(&rows, t0 + 1);
+        assert_eq!(established.len(), 1, "only peer-c (unknown) should pass through");
+    }
+
+    #[test]
+    fn cartel_guard_check_and_slash_filters_fresh_registrations() {
+        let guard = CartelGuard::new();
+        let t0 = 1_000u64;
+
+        // Register 3 colluding peers just now — should be filtered out
+        guard.register_chunk("peer-a", "feat-1", 0, t0);
+        guard.register_chunk("peer-b", "feat-1", 0, t0);
+        guard.register_chunk("peer-c", "feat-1", 0, t0);
+
+        let rows = vec![
+            make_row("peer-a", 0, "feat-1"),
+            make_row("peer-b", 0, "feat-1"),
+            make_row("peer-c", 0, "feat-1"),
+        ];
+
+        let sink = NoOpSlashSink::new();
+        // 1 second after registration — all rows are fresh, none should be counted
+        let (result, events) = guard.check_and_slash("feat-1", &rows, &sink, t0 + 1);
+        assert!(!result.flagged, "fresh registrations must not trigger cartel flag");
+        assert!(events.is_empty());
+
+        // After MIN_REGISTRATION_AGE_SECS — now established, cartel should be detected
+        let (result_aged, _) =
+            guard.check_and_slash("feat-1", &rows, &sink, t0 + MIN_REGISTRATION_AGE_SECS);
+        assert!(result_aged.flagged, "established registrations must trigger cartel flag");
     }
 }

@@ -4,7 +4,7 @@
 //! admission gate, and peer state. No business logic lives here — this is a
 //! seam, not an implementation, exactly mirroring the Python module.
 
-use crate::kademlia::{peer_id_to_node_id, KademliaTable, NodeInfo};
+use crate::kademlia::{peer_id_to_node_id, KademliaTable, MIN_COLLATERAL_UCR, NodeInfo};
 use crate::net_rate_limit::{NetRateLimiter, NetRateResult};
 use crate::peer_discovery::AdmissionGate;
 use crate::peer_task_router::PeerTaskRouter;
@@ -114,7 +114,9 @@ pub struct P2PService {
 impl P2PService {
     /// Create a new (stopped) service from `config`.
     pub fn new(config: P2PServiceConfig) -> Self {
-        let routing_table = Arc::new(RwLock::new(KademliaTable::new(&config.peer_id)));
+        let routing_table = Arc::new(RwLock::new(
+            KademliaTable::with_min_collateral(&config.peer_id, MIN_COLLATERAL_UCR),
+        ));
         P2PService {
             config,
             running: Arc::new(AtomicBool::new(false)),
@@ -207,10 +209,13 @@ impl P2PService {
         // Create a tokio-RwLock routing table for async paths (PeerTaskRouter + inbound handler).
         // Bootstrap peers are pre-populated so the router has initial candidates.
         let async_table = {
+            // Discovery table: no collateral enforcement — all peers accepted for routing.
+            // Collateral is enforced at the admission gate and work-dispatch level.
             let mut t = KademliaTable::new(&self.config.peer_id);
             for peer_addr in &self.config.bootstrap_peers {
                 if let Some((peer_id, addr)) = parse_peer_addr(peer_addr) {
-                    t.add(NodeInfo::new(&peer_id, &addr));
+                    // Bootstrap peers are operator-trusted; grant min collateral implicitly.
+                    t.add(NodeInfo::with_collateral(&peer_id, &addr, MIN_COLLATERAL_UCR));
                 }
             }
             Arc::new(tokio::sync::RwLock::new(t))

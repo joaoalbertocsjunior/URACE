@@ -25,10 +25,12 @@ use tokio::time::interval;
 use tracing::{debug, error, info, warn};
 use urace_audit::{AuditEvent, AuditKind, AuditLedger};
 use urace_authority::{AuthorityConfig, BudgetWindow};
+use urace_authority::authority::{Objective, resolve_with_config};
 use urace_upgrade::launcher::{Launcher, EXIT_REVALIDATE, EXIT_ONE_RETRY};
 use urace_goals::{AutoGoalEngine, GoalStore, MintSignal, TelemetryEmitter, TelemetryEvent};
 use urace_p2p::p2p_service::{P2PService, P2PServiceConfig};
 use urace_settlement::settlement_manager::{SettlementConfig, SettlementManager};
+use urace_settlement::{ConfigChanged, SettlementConfigGuard};
 use urace_cost::{AutoTuner, CostLedger, SavingsStack};
 use urace_executor::{ExecutionRequest, ExecutorPool, ResourceLimits};
 use urace_executor::result_cache::ResultCache;
@@ -165,7 +167,7 @@ pub struct LoopContext {
 }
 
 impl LoopContext {
-    pub fn new(config: RuntimeConfig, root: PathBuf, state: RuntimeState) -> Self {
+    pub fn new(config: RuntimeConfig, root: PathBuf, state: RuntimeState) -> anyhow::Result<Self> {
         let state_dir = root.join("state");
         if let Err(e) = std::fs::create_dir_all(&state_dir) {
             tracing::warn!(error = %e, path = %state_dir.display(), "failed to create state dir");
@@ -295,6 +297,36 @@ impl LoopContext {
         let settlement_manager = Arc::new(SettlementManager::auto_detect());
         info!(rail = ?settlement_manager.rail, "settlement rail auto-detected");
 
+        // D: settlement config integrity guard — detect unauthorized rail/address/key
+        // changes across restarts. First run saves the baseline; subsequent runs compare.
+        // Mismatch → daemon refuses to start until operator acknowledges by deleting
+        // state/settlement_config.fingerprint.
+        let settlement_guard = SettlementConfigGuard::new(&state_dir);
+        let settlement_fp = SettlementManager::runtime_fingerprint(&settlement_config);
+        match settlement_guard.check(&settlement_fp) {
+            Ok(()) => {
+                if let Err(e) = settlement_guard.trust(&settlement_fp) {
+                    warn!(error = %e, "failed to persist settlement config fingerprint");
+                }
+            }
+            Err(ConfigChanged { stored, current }) => {
+                error!(
+                    stored = %stored,
+                    current = %current,
+                    fingerprint_file = %settlement_guard.path().display(),
+                    "settlement config changed since last trusted startup; refusing to start. \
+                     Delete the fingerprint file to acknowledge the change."
+                );
+                anyhow::bail!(
+                    "settlement config integrity check failed: fingerprint changed \
+                     ({} → {}). Delete {} to acknowledge.",
+                    &stored[..8.min(stored.len())],
+                    &current[..8.min(current.len())],
+                    settlement_guard.path().display()
+                );
+            }
+        }
+
         let initial_status = LoopStatus {
             running: true,
             ..Default::default()
@@ -349,7 +381,7 @@ impl LoopContext {
             None
         };
 
-        LoopContext {
+        Ok(LoopContext {
             config,
             root,
             state: Arc::new(Mutex::new(state)),
@@ -377,7 +409,7 @@ impl LoopContext {
             event_tx,
             event_rx: tokio::sync::Mutex::new(event_rx),
             p2p_service,
-        }
+        })
     }
 }
 
@@ -740,7 +772,6 @@ async fn fetch_agents_md(source_id: &str, sources_url: &str) -> String {
 
 /// Dispatch work items — runs in a separate tokio task (non-blocking).
 async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
-    use urace_authority::authority::{Objective, resolve_with_config};
     use urace_types::AuthorityOutcome;
 
     let obj = Objective {
@@ -1084,21 +1115,49 @@ async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSignal, goal_id:
                 // F5: use cumulative balance, not per-mint amount, for settlement threshold.
                 let balance_ucr = ctx.credit_ledger.balance("daemon").unwrap_or(0).max(0) as u64;
                 let work_ref = format!("goal-{}", goal_id);
-                match ctx.settlement_manager.maybe_auto_settle(
-                    balance_ucr,
-                    &ctx.settlement_config,
-                    "daemon",
-                    &work_ref,
-                ) {
-                    Ok(Some(receipt)) => info!(
+
+                // §62z gate: settlement is a financial operation and requires explicit
+                // delegation even under Full autonomy (FINANCIAL_SCOPES exemption).
+                let settlement_obj = Objective {
+                    id: Some(format!("settlement-{}", goal_id)),
+                    scope: "settlement".into(),
+                    title: format!("auto-settle accumulated UCR balance after goal {}", goal_id),
+                    reason: Some("threshold-triggered settlement after mint".into()),
+                    necessity_evidence: None,
+                    lower_impact_route_sufficient: Some(false),
+                    subset_ref: None,
+                };
+                let settlement_auth = resolve_with_config(
+                    &settlement_obj,
+                    &ctx.authority_config,
+                    Some(&ctx.self_evolution_policy),
+                    &[],
+                    &ctx.budget_window,
+                );
+                if !matches!(settlement_auth.outcome, urace_types::AuthorityOutcome::AutonomouslyAuthorized) {
+                    warn!(
                         goal_id = %goal_id,
+                        outcome = ?settlement_auth.outcome,
+                        gate = %settlement_auth.gate,
+                        "settlement blocked by §62z authority gate"
+                    );
+                } else {
+                    match ctx.settlement_manager.maybe_auto_settle(
                         balance_ucr,
-                        rail = ?receipt.rail,
-                        fee_ucr = receipt.fee_ucr,
-                        "auto-settlement triggered after mint"
-                    ),
-                    Ok(None) => {}
-                    Err(e) => warn!(error = %e, goal_id = %goal_id, "auto-settlement error after mint"),
+                        &ctx.settlement_config,
+                        "daemon",
+                        &work_ref,
+                    ) {
+                        Ok(Some(receipt)) => info!(
+                            goal_id = %goal_id,
+                            balance_ucr,
+                            rail = ?receipt.rail,
+                            fee_ucr = receipt.fee_ucr,
+                            "auto-settlement triggered after mint"
+                        ),
+                        Ok(None) => {}
+                        Err(e) => warn!(error = %e, goal_id = %goal_id, "auto-settlement error after mint"),
+                    }
                 }
             }
             Err(e) => warn!(error = %e, goal_id = %goal_id, "credit ledger error after mint"),
@@ -1168,7 +1227,6 @@ async fn run_improvement_step(ctx: &Arc<LoopContext>) {
     }
 
     {
-        use urace_authority::authority::{Objective, resolve_with_config};
         use urace_types::AuthorityOutcome;
 
         let obj = Objective {
@@ -1418,7 +1476,7 @@ mod tests {
     fn make_ctx(dir: &Path) -> Arc<LoopContext> {
         let cfg = RuntimeConfig::default();
         let state = RuntimeState::default();
-        Arc::new(LoopContext::new(cfg, dir.to_path_buf(), state))
+        Arc::new(LoopContext::new(cfg, dir.to_path_buf(), state).unwrap())
     }
 
     #[tokio::test]
@@ -1530,7 +1588,7 @@ mod tests {
         // Port 0 — OS assigns a free port; no bootstrap peers so it stays local.
         let cfg = RuntimeConfig::default().with_p2p(0, vec![]);
         let state = RuntimeState::default();
-        let ctx = Arc::new(LoopContext::new(cfg, dir.path().to_path_buf(), state));
+        let ctx = Arc::new(LoopContext::new(cfg, dir.path().to_path_buf(), state).unwrap());
         // Should not panic even with P2P enabled (no bootstrap peers → local-only).
         let outcome = run_one_cycle(&ctx).await.unwrap();
         assert_eq!(outcome, "dormant");

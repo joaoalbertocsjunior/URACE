@@ -1,7 +1,11 @@
 //! M25 — Sybil admission gate: rate-limit new peer admissions per /24 subnet.
 //!
-//! Known gap: enforcement is per-node only; cross-node distributed sybil requires
-//! a DHT-backed shared admission registry (future milestone).
+//! Collateral enforcement (`check_and_record_collateral`) combines the sliding-window
+//! rate limit with a minimum staked-UCR requirement, making sybil attacks economically
+//! costly even without cross-node coordination.
+//!
+//! Known limitation: enforcement is per-node only. Cross-node distributed sybil
+//! requires a DHT-backed shared admission registry (deferred — needs live network).
 
 use crate::net_utils;
 use std::collections::{HashMap, VecDeque};
@@ -19,6 +23,8 @@ pub struct SybilGate {
 pub enum SybilAdmissionResult {
     Allowed,
     Blocked { subnet: String, admitted_in_window: usize },
+    /// Peer was rejected because its staked collateral is below the minimum.
+    InsufficientCollateral { required: u128, provided: u128 },
 }
 
 impl SybilGate {
@@ -26,6 +32,28 @@ impl SybilGate {
         SybilGate {
             admissions: HashMap::new(),
         }
+    }
+
+    /// Combined collateral + sliding-window gate.
+    ///
+    /// Checks collateral first (no state mutation on failure), then the rate limit.
+    /// When `min_collateral_ucr == 0` the collateral check is skipped (backward compat).
+    pub fn check_and_record_collateral(
+        &mut self,
+        peer_addr: &str,
+        now_unix: u64,
+        collateral_locked_ucr: u128,
+        min_collateral_ucr: u128,
+    ) -> SybilAdmissionResult {
+        if min_collateral_ucr > 0 {
+            match check_collateral_admission(collateral_locked_ucr, min_collateral_ucr) {
+                CollateralAdmissionResult::InsufficientCollateral { required, provided } => {
+                    return SybilAdmissionResult::InsufficientCollateral { required, provided };
+                }
+                CollateralAdmissionResult::Admitted => {}
+            }
+        }
+        self.check_and_record(peer_addr, now_unix)
     }
 
     /// Sliding-window gate: allow up to MAX_NEW_PEERS_PER_SUBNET_PER_HOUR per subnet per hour.
@@ -61,10 +89,11 @@ impl Default for SybilGate {
     }
 }
 
-/// Minimum collateral (UCR base units) required for a peer to be admitted when
-/// enforcement is active. Set to 0 explicitly in `KademliaTable::new()` for
-/// backward compatibility — operators SHOULD use `KademliaTable::with_min_collateral`
-/// with this value (or `MIN_COLLATERAL_UCR` from `kademlia.rs`) to enable sybil protection.
+/// Minimum collateral (UCR base units) required for a peer to be admitted.
+///
+/// Used by `check_and_record_collateral()` and `KademliaTable::with_min_collateral()`.
+/// The `P2PService` uses `kademlia::MIN_COLLATERAL_UCR` (1 000 UCR) for its routing
+/// table; this constant (1 UCR) is the absolute floor for the sybil gate.
 pub const MIN_ADMISSION_COLLATERAL_UCR: u128 = 1;
 
 /// Result of a collateral admission check.
@@ -123,6 +152,7 @@ mod tests {
                 assert_eq!(admitted_in_window, MAX_NEW_PEERS_PER_SUBNET_PER_HOUR);
             }
             SybilAdmissionResult::Allowed => panic!("sixth peer should be blocked"),
+            SybilAdmissionResult::InsufficientCollateral { .. } => panic!("unexpected collateral rejection"),
         }
     }
 
@@ -197,5 +227,46 @@ mod tests {
     fn collateral_admission_exact_min_admitted() {
         let r = check_collateral_admission(1_000, 1_000);
         assert_eq!(r, CollateralAdmissionResult::Admitted);
+    }
+
+    // ── check_and_record_collateral tests ──────────────────────────────────────
+
+    #[test]
+    fn combined_gate_zero_min_collateral_skips_collateral_check() {
+        let mut gate = SybilGate::new();
+        // min=0 → collateral check skipped, only rate-limit applies
+        let r = gate.check_and_record_collateral("1.2.3.4:9000", 1_000, 0, 0);
+        assert_eq!(r, SybilAdmissionResult::Allowed);
+    }
+
+    #[test]
+    fn combined_gate_insufficient_collateral_rejected_before_rate_limit() {
+        let mut gate = SybilGate::new();
+        let r = gate.check_and_record_collateral("1.2.3.4:9000", 1_000, 0, 1_000);
+        assert_eq!(
+            r,
+            SybilAdmissionResult::InsufficientCollateral { required: 1_000, provided: 0 }
+        );
+        // Rate-limit state must NOT have advanced (no admission recorded)
+        // A fresh gate should still allow via check_and_record
+        assert_eq!(gate.check_and_record("1.2.3.4:9000", 1_000), SybilAdmissionResult::Allowed);
+    }
+
+    #[test]
+    fn combined_gate_sufficient_collateral_then_rate_limit_applied() {
+        let mut gate = SybilGate::new();
+        let now = 1_000u64;
+        // Fill the subnet up to the limit with collateral-passing peers
+        for i in 0..MAX_NEW_PEERS_PER_SUBNET_PER_HOUR {
+            let addr = format!("9.8.7.{}:80", i + 1);
+            let r = gate.check_and_record_collateral(&addr, now, 2_000, 1_000);
+            assert_eq!(r, SybilAdmissionResult::Allowed, "peer {} should pass", i + 1);
+        }
+        // Next peer has sufficient collateral but subnet is full
+        let r = gate.check_and_record_collateral("9.8.7.99:80", now, 2_000, 1_000);
+        assert!(
+            matches!(r, SybilAdmissionResult::Blocked { .. }),
+            "rate-limit must still apply after collateral check passes"
+        );
     }
 }

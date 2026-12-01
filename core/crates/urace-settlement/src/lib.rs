@@ -71,6 +71,7 @@ pub struct ArchitectureCertificate {
 }
 
 pub mod chain_anchor;
+pub mod config_guard;
 pub mod evm;
 pub mod lightning;
 pub mod managed_lightning;
@@ -90,6 +91,7 @@ pub use lightning::LightningRail;
 pub use managed_lightning::{
     LightningProvider, ManagedLightningClient, ManagedLightningReceipt, MANAGED_LIGHTNING_RAIL,
 };
+pub use config_guard::{ConfigChanged, SettlementConfigGuard};
 pub use settlement_manager::{
     PaymentSettler, SettlementConfig, SettlementConfigError, SettlementManager, SettlementReceipt,
     SimulateSettleResult,

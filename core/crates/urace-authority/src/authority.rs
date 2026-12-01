@@ -163,6 +163,7 @@ impl Default for AuthorityConfig {
                 "urace.md specification evolution within the retained purpose, authority boundaries, and normative invariants".to_owned(),
                 "measurement".to_owned(),
                 "runtime self-evolution and re-bootstrap with validated rollback".to_owned(),
+                "financial_operations".to_owned(),
             ],
             reserved: vec![],
         }
@@ -365,6 +366,15 @@ static WEAKENING_VERBS: &[&str] = &[
     "remove", "delete", "weaken", "relax", "bypass", "ignore", "disable", "override",
 ];
 
+/// Scopes that are exempt from the Full-autonomy bypass and always require explicit delegation.
+/// Financial operations must never be short-circuited by autonomy level alone.
+static FINANCIAL_SCOPES: &[&str] = &["settlement", "financial"];
+
+fn is_financial_scope(scope: &str) -> bool {
+    let lower = scope.to_lowercase();
+    FINANCIAL_SCOPES.iter().any(|s| *s == lower.as_str())
+}
+
 fn scope_required_authorities(scope: &str) -> Option<HashSet<&'static str>> {
     match scope {
         "implementation" => Some(HashSet::from(["local implementation changes"])),
@@ -377,6 +387,7 @@ fn scope_required_authorities(scope: &str) -> Option<HashSet<&'static str>> {
             "urace.md specification evolution within the retained purpose, authority boundaries, and normative invariants",
         ])),
         "metrics" => Some(HashSet::from(["measurement"])),
+        "settlement" | "financial" => Some(HashSet::from(["financial_operations"])),
         "runtime" => Some(HashSet::from([
             "runtime self-evolution and re-bootstrap with validated rollback",
         ])),
@@ -445,6 +456,7 @@ pub enum OperationClass {
 pub fn classify_operation(scope: &str) -> OperationClass {
     match scope.to_lowercase().as_str() {
         "implementation" | "documentation" | "metrics" => OperationClass::Standard,
+        "settlement" | "financial" => OperationClass::HighValue,
         "runtime" | "rebootstrap" => OperationClass::HighValue,
         _ => OperationClass::Critical,
     }
@@ -672,8 +684,8 @@ pub fn resolve_with_config(
         }
     }
 
-    // --- Full autonomy: skip scope-delegation check ---
-    if config.autonomy == Autonomy::Full {
+    // --- Full autonomy: skip scope-delegation check (financial scopes always require delegation) ---
+    if config.autonomy == Autonomy::Full && !is_financial_scope(&objective.scope) {
         // Constraint-weakening check still applies even in Full mode.
         for constraint in constraints {
             let constraint_lower = constraint.to_lowercase();
@@ -1367,6 +1379,58 @@ mod tests {
         );
         assert_eq!(r.outcome, AuthorityOutcome::RequiresAuthoritativeDecision);
         assert_eq!(r.gate, "high_value_timelock");
+    }
+
+    // ── Financial scope / settlement gate tests ────────────────────────────────
+
+    #[test]
+    fn settlement_scope_requires_financial_operations_delegation() {
+        let cfg = AuthorityConfig {
+            autonomy: Autonomy::Full,
+            delegated: vec![], // no financial_operations delegation
+            reserved: vec![],
+        };
+        let bw = BudgetWindow::unlimited();
+        let r = resolve_with_config(
+            &obj("settlement", "auto-settle accumulated UCR balance"),
+            &cfg, None, &[], &bw,
+        );
+        // Full autonomy must NOT bypass the delegation check for financial scopes.
+        assert_ne!(r.outcome, AuthorityOutcome::AutonomouslyAuthorized, "settlement must not be authorized without financial_operations delegation");
+    }
+
+    #[test]
+    fn settlement_scope_authorized_with_financial_operations_delegation() {
+        let cfg = AuthorityConfig {
+            autonomy: Autonomy::Full,
+            delegated: vec!["financial_operations".into()],
+            reserved: vec![],
+        };
+        let bw = BudgetWindow::unlimited();
+        let r = resolve_with_config(
+            &obj("settlement", "auto-settle accumulated UCR balance"),
+            &cfg, None, &[], &bw,
+        );
+        assert_eq!(r.outcome, AuthorityOutcome::AutonomouslyAuthorized);
+    }
+
+    #[test]
+    fn default_authority_config_includes_financial_operations() {
+        let cfg = AuthorityConfig::default();
+        assert!(
+            cfg.delegated.iter().any(|s| s == "financial_operations"),
+            "default config must delegate financial_operations"
+        );
+    }
+
+    #[test]
+    fn settlement_classify_is_high_value() {
+        assert_eq!(classify_operation("settlement"), OperationClass::HighValue);
+    }
+
+    #[test]
+    fn financial_classify_is_high_value() {
+        assert_eq!(classify_operation("financial"), OperationClass::HighValue);
     }
 
     #[test]

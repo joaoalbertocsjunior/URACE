@@ -265,7 +265,7 @@ async fn handle_run(
         cfg,
         root.to_path_buf(),
         runtime_state,
-    ));
+    )?);
 
     tracing::info!(
         autonomy = ?ctx.authority_config.autonomy,

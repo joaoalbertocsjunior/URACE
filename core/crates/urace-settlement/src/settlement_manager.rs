@@ -13,6 +13,7 @@ use crate::mesh_llm_passthrough::MeshLlmPassthrough;
 use crate::{SettlementError, SettlementRail, SettlementResult};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use thiserror::Error;
 
@@ -65,6 +66,26 @@ impl Default for SettlementConfig {
 }
 
 impl SettlementConfig {
+    /// Compute a stable SHA-256 fingerprint of the settlement-critical fields.
+    ///
+    /// Used by `SettlementManager::runtime_fingerprint()` as the config-only component.
+    /// \x00 byte separators prevent cross-field hash collisions.
+    pub fn fingerprint(&self) -> String {
+        let mut h = Sha256::new();
+        h.update(self.rail.as_bytes());
+        h.update([0u8]);
+        if let Some(ref url) = self.evm_rpc_url {
+            h.update(url.as_bytes());
+        }
+        h.update([0u8]);
+        h.update(self.evm_chain_id.to_le_bytes());
+        h.update([0u8]);
+        if let Some(ref addr) = self.evm_contract_address {
+            h.update(addr.as_bytes());
+        }
+        hex::encode(h.finalize())
+    }
+
     /// Validate the config for internal consistency.
     ///
     /// Returns `Err(IncompleteEvmConfig)` when `evm_rpc_url` is set but
@@ -125,9 +146,6 @@ pub trait PaymentSettler: Send + Sync {
 /// Active settlement manager — dispatches to the configured rail.
 ///
 /// Rail priority: mesh_llm_passthrough (1) → managed_lightning (2) → evm (3) → none
-///
-/// Known gap: rail is operator-config-controlled; governance-gated config changes
-/// are needed to prevent attacker-controlled rail substitution (future milestone).
 pub struct SettlementManager {
     pub rail: SettlementRail,
     pub evm: Option<EvmSettlementAdapter>,
@@ -136,6 +154,27 @@ pub struct SettlementManager {
 }
 
 impl SettlementManager {
+    /// Compute a full runtime fingerprint covering both config fields and env-var-derived
+    /// Lightning credentials. The API key value is SHA-256-hashed before inclusion so
+    /// substitution is detected without storing the secret.
+    ///
+    /// Persisted to `state/settlement_config.fingerprint` by `SettlementConfigGuard`.
+    /// A change in this fingerprint across restarts triggers a startup integrity failure
+    /// requiring operator acknowledgment.
+    pub fn runtime_fingerprint(config: &SettlementConfig) -> String {
+        let mut h = Sha256::new();
+        h.update(config.fingerprint().as_bytes());
+        // Incorporate Lightning key presence and identity (not the key itself).
+        for key_var in &["STRIKE_API_KEY", "VOLTAGE_API_KEY", "LIGHTNING_API_KEY"] {
+            if let Ok(val) = std::env::var(key_var) {
+                h.update(key_var.as_bytes());
+                h.update(Sha256::digest(val.as_bytes()));
+                break; // first found key wins (matches auto_detect priority)
+            }
+        }
+        hex::encode(h.finalize())
+    }
+
     /// Auto-detect the best available settlement rail from environment variables.
     ///
     /// Priority order (highest → lowest):
