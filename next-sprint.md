@@ -254,6 +254,31 @@ The module mapping table in §1a satisfies all three steps of this phase. **Begi
 
 ---
 
+## 5a. Dependency License Audit (URACE is Apache-2.0)
+
+All tools and libraries referenced in this plan were audited against Apache-2.0 compatibility. Two require ongoing constraints; all others are clear.
+
+| Dependency | License | Status | Constraint |
+| :--- | :--- | :--- | :--- |
+| OpenHands | MIT | Clear | — |
+| OpenTelemetry | Apache-2.0 | Clear | — |
+| Temporal | MIT | Clear | — |
+| Cedar | Apache-2.0 | Clear | — |
+| OPA | Apache-2.0 | Clear | — |
+| in-toto | Apache-2.0 | Clear | — |
+| Sigstore | Apache-2.0 | Clear | — |
+| SPIFFE / SPIRE | Apache-2.0 | Clear | — |
+| libp2p (Rust) | MIT / Apache-2.0 | Clear | — |
+| LangGraph | MIT | Clear | — |
+| immudb | Apache-2.0 | Clear | — |
+| AGNTCY (SHADI, SLIM, Observe) | Apache-2.0 | Clear | — |
+| Agentic Resource Registry / Observal | Apache-2.0 | Clear | — |
+| `globset` | MIT / Apache-2.0 | Clear | — |
+| **Olas (Autonolas)** | **LGPL-3.0** | **Caution** | Compatible with Apache-2.0 only when integrated via adapter boundary — never statically embedded. The Tier 3 adapter pattern already enforces this; do not change the integration model. |
+| **OpenBao** | **MPL-2.0** | **Caution** | File-level copyleft: binary integration with Apache-2.0 is permitted, but any modifications to OpenBao source files must be released under MPL-2.0. Treat as read-only integration; never fork or patch OpenBao within this repository. |
+
+---
+
 ## 6. Agent Change Controls & Constraints
 
 To prevent architectural drift during implementation, the AI agent must obey these operational constraints:
