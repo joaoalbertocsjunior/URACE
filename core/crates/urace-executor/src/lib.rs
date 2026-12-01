@@ -279,11 +279,34 @@ pub struct ExecutionResult {
 pub enum SandboxAdmissionError {
     #[error("ledger admission denied: execution result for '{0}' has no sandbox_hash")]
     MissingSandboxHash(String),
+    /// Raised when `require_seccomp` is true but the result ran without a seccomp filter.
+    /// On non-Linux platforms this is expected; callers on Linux must treat it as a violation.
+    #[error("ledger admission denied: execution '{0}' ran without seccomp filter (non-Linux or install failed)")]
+    SeccompNotActive(String),
 }
 
 pub fn assert_sandbox_hash_present(result: &ExecutionResult) -> Result<(), SandboxAdmissionError> {
     if result.sandbox_hash.is_none() {
         return Err(SandboxAdmissionError::MissingSandboxHash(
+            result.executor_id.clone(),
+        ));
+    }
+    Ok(())
+}
+
+/// Assert that the execution result was produced under an active seccomp filter.
+///
+/// Pass `require_seccomp: cfg!(target_os = "linux")` from the runtime loop so
+/// that seccomp is mandatory on Linux (where it must always install) but
+/// optional on other platforms.  Returns `Err(SeccompNotActive)` when
+/// `require_seccomp` is true but `sandbox_seccomp_active` is false — this means
+/// the filter failed to install or was bypassed, which must block ledger admission.
+pub fn assert_sandbox_active(
+    result: &ExecutionResult,
+    require_seccomp: bool,
+) -> Result<(), SandboxAdmissionError> {
+    if require_seccomp && !result.sandbox_seccomp_active {
+        return Err(SandboxAdmissionError::SeccompNotActive(
             result.executor_id.clone(),
         ));
     }
@@ -967,5 +990,41 @@ mod tests {
         let cfg1 = SandboxConfig::default();
         let cfg2 = SandboxConfig { cpu_ms: 1000, ..cfg1.clone() };
         assert_ne!(compute_sandbox_hash(&cfg1), compute_sandbox_hash(&cfg2));
+    }
+
+    // ── assert_sandbox_active tests ───────────────────────────────────────────
+
+    fn make_result(seccomp: bool) -> ExecutionResult {
+        ExecutionResult {
+            executor_id: "test".into(),
+            success: true,
+            output: None,
+            error: None,
+            duration_ms: 1,
+            sandbox_hash: Some("deadbeef".into()),
+            sandbox_seccomp_active: seccomp,
+            security_risk: RiskLevel::Safe,
+        }
+    }
+
+    #[test]
+    fn assert_sandbox_active_passes_when_seccomp_on() {
+        let r = make_result(true);
+        assert!(assert_sandbox_active(&r, true).is_ok());
+    }
+
+    #[test]
+    fn assert_sandbox_active_passes_when_not_required() {
+        let r = make_result(false);
+        assert!(assert_sandbox_active(&r, false).is_ok());
+    }
+
+    #[test]
+    fn assert_sandbox_active_fails_when_required_but_inactive() {
+        let r = make_result(false);
+        assert!(matches!(
+            assert_sandbox_active(&r, true),
+            Err(SandboxAdmissionError::SeccompNotActive(_))
+        ));
     }
 }

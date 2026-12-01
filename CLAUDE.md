@@ -77,7 +77,7 @@ Settlement fires: `handle_mint_signal()` → §62z authority check (scope `"sett
 
 `UNIT = 10^8 UCR`. Peer cap: 50 UNIT per peer_id (not per person — sybil deterrent is collateral staking, not identity). Mint on qualified acceptance only (`score_delta > 0`). EVM settlement is a stub — no live Polygon RPC by default.
 
-URACE achieves up to ~50% cost savings under cache-optimal conditions (60–75% cache hit rate). Real per-call savings recorded in `state/savings_history.jsonl`; replayable via `load_real_savings_from_history()`. The 30% floor is CI-enforced on model-formula data.
+URACE achieves up to ~50% cost savings under P2P cache-optimal conditions (60–75% cache hit rate). Savings require P2P routing — standalone mode has no cost-reduction mechanism. The savings baseline is computed from the compiled pricing table (not caller-supplied), making it tamper-resistant. The 30% floor is CI-enforced on model-formula data.
 
 ---
 
@@ -96,3 +96,7 @@ URACE achieves up to ~50% cost savings under cache-optimal conditions (60–75% 
 |-----|----------|-------------------|
 | Cartel timing evasion | `cartel_guard.rs` | `RegistrationTimeLock`: 300 s before a registration counts in cartel checks |
 | Settlement rail substitution | `settlement_manager.rs` `authority.rs` | §62z financial gate + `SettlementConfigGuard` startup fingerprint |
+| EVM nonce=0 footgun | `evm.rs` `chain_anchor.rs` | `build_signed_erc20_tx_raw` now takes explicit `nonce`/`chain_id`/`gas_price_gwei` params; `ChainAnchorAdapter` seeds nonce from chain via `EvmSettlementAdapter` |
+| Fake savings baseline | `cost_tracker.rs` | `record_call_with_baseline` computes `direct_usd` from pricing table; caller hint only used for unknown models |
+| Non-Linux sandbox silent skip | `lib.rs` | `assert_sandbox_active(result, require_seccomp)` added; use `require_seccomp: cfg!(target_os = "linux")` at ledger admission |
+| Journal integrity unverified at read | `state_reader.rs` | `seq_monotonic` field on `CostTotals`/`CreditTotals`; gap in seq numbers signals tampering |

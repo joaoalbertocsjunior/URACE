@@ -53,12 +53,29 @@ pub struct ChainAnchorConfig {
     pub asset_registry_address: Option<String>,
     /// Environment variable name holding the hex private key (never hardcode).
     pub wallet_key_env: String,
+    /// Sender address (`0x` + 40 hex) for nonce seeding — must match the key in `wallet_key_env`.
+    /// Required for live submission; nonce is seeded from `eth_getTransactionCount` on first use.
+    pub wallet_address: Option<String>,
     /// Log tx but do not broadcast — safe default.
     pub dry_run: bool,
     /// Gas limit for contract calls.
     pub gas_limit: u64,
     /// Anchor every N seals (1 = every seal).
     pub publish_every_n_seals: u32,
+    /// EIP-155 chain ID (default: 137 = Polygon Mainnet).
+    #[serde(default = "default_chain_id")]
+    pub chain_id: u64,
+    /// Gas price in Gwei (default: 30 for Polygon).
+    #[serde(default = "default_gas_price_gwei")]
+    pub gas_price_gwei: u64,
+}
+
+fn default_chain_id() -> u64 {
+    crate::evm::POLYGON_CHAIN_ID
+}
+
+fn default_gas_price_gwei() -> u64 {
+    crate::evm::POLYGON_GAS_PRICE_GWEI
 }
 
 impl Default for ChainAnchorConfig {
@@ -71,9 +88,12 @@ impl Default for ChainAnchorConfig {
             stake_ledger_address: None,
             asset_registry_address: None,
             wallet_key_env: "URACE_CHAIN_KEY".into(),
+            wallet_address: None,
             dry_run: true,
             gas_limit: 60_000,
             publish_every_n_seals: 1,
+            chain_id: crate::evm::POLYGON_CHAIN_ID,
+            gas_price_gwei: crate::evm::POLYGON_GAS_PRICE_GWEI,
         }
     }
 }
@@ -169,17 +189,50 @@ pub struct AnchorReceipt {
 /// Thin adapter over the EVM contracts for chain anchoring.
 pub struct ChainAnchorAdapter {
     config: ChainAnchorConfig,
+    /// Tracks per-address nonce across live submissions.  Seeded from
+    /// `eth_getTransactionCount` on first use, then incremented in-process.
+    evm_nonces: crate::evm::EvmSettlementAdapter,
 }
 
 impl ChainAnchorAdapter {
     pub fn new(config: ChainAnchorConfig) -> Self {
-        ChainAnchorAdapter { config }
+        let evm_config = crate::evm::EvmConfig {
+            rpc_url: config.rpc_url.clone(),
+            chain_id: config.chain_id,
+            contract_address: None,
+            token_settlement: false,
+            default_gas_price_gwei: config.gas_price_gwei,
+        };
+        ChainAnchorAdapter {
+            evm_nonces: crate::evm::EvmSettlementAdapter::new(evm_config),
+            config,
+        }
     }
 
     pub fn with_defaults() -> Self {
-        ChainAnchorAdapter {
-            config: ChainAnchorConfig::default(),
+        Self::new(ChainAnchorConfig::default())
+    }
+
+    /// Return the next nonce for the configured wallet address, seeding from
+    /// the chain on first use.  Falls back to 0 when `wallet_address` is not
+    /// configured — callers must set `wallet_address` for live submission.
+    fn next_nonce_for_wallet(&self) -> u64 {
+        let addr = self.config.wallet_address.as_deref().unwrap_or(
+            "0x0000000000000000000000000000000000000000",
+        );
+        // Best-effort: seed nonce from chain on first call; log and continue on failure.
+        if let Err(e) = self.evm_nonces.seed_nonce_from_chain(addr) {
+            tracing::warn!(address = %addr, error = %e, "chain_anchor: failed to seed nonce; using cached value");
         }
+        self.evm_nonces.next_nonce(addr)
+    }
+
+    /// Advance the in-process nonce after a successful submission.
+    fn advance_wallet_nonce(&self) {
+        let addr = self.config.wallet_address.as_deref().unwrap_or(
+            "0x0000000000000000000000000000000000000000",
+        );
+        self.evm_nonces.advance_nonce(addr);
     }
 
     /// Anchor a ledger block seal to the HashRegistry contract.
@@ -493,15 +546,20 @@ impl ChainAnchorAdapter {
         let height_slot = Self::u64_to_slot(seal.block_height);
         let calldata = Self::build_calldata("recordSeal(bytes32,uint64)", &[block_hash_slot, height_slot]);
 
+        let nonce = self.next_nonce_for_wallet();
         let raw_tx = crate::evm::build_signed_erc20_tx_raw(
             &key_bytes,
             contract_addr,
             &calldata,
             self.config.gas_limit,
+            nonce,
+            self.config.chain_id,
+            self.config.gas_price_gwei,
         )
         .map_err(|e| ChainAnchorError::LiveNotImplemented(e.to_string()))?;
 
         let tx_hash = self.send_raw_tx(&raw_tx)?;
+        self.advance_wallet_nonce();
         tracing::info!(
             "chain_anchor seal anchored height={} tx={}",
             seal.block_height,
@@ -537,15 +595,20 @@ impl ChainAnchorAdapter {
             &[feature_slot, peer_slot, amount_slot, kind_slot],
         );
 
+        let nonce = self.next_nonce_for_wallet();
         let raw_tx = crate::evm::build_signed_erc20_tx_raw(
             &key_bytes,
             contract_addr,
             &calldata,
             self.config.gas_limit,
+            nonce,
+            self.config.chain_id,
+            self.config.gas_price_gwei,
         )
         .map_err(|e| ChainAnchorError::LiveNotImplemented(e.to_string()))?;
 
         let tx_hash = self.send_raw_tx(&raw_tx)?;
+        self.advance_wallet_nonce();
         tracing::info!(
             "chain_anchor stake anchored feature={} kind={:?} tx={}",
             event.feature_id,
@@ -582,15 +645,20 @@ impl ChainAnchorAdapter {
             &[feature_slot, owner_slot, earn_slot, cumulative_slot],
         );
 
+        let nonce = self.next_nonce_for_wallet();
         let raw_tx = crate::evm::build_signed_erc20_tx_raw(
             &key_bytes,
             contract_addr,
             &calldata,
             self.config.gas_limit,
+            nonce,
+            self.config.chain_id,
+            self.config.gas_price_gwei,
         )
         .map_err(|e| ChainAnchorError::LiveNotImplemented(e.to_string()))?;
 
         let tx_hash = self.send_raw_tx(&raw_tx)?;
+        self.advance_wallet_nonce();
         tracing::info!(
             "chain_anchor asset earning anchored feature={} earn={} tx={}",
             earning.feature_id,
@@ -627,15 +695,20 @@ impl ChainAnchorAdapter {
             &[feature_slot, from_slot, to_slot, cumulative_slot],
         );
 
+        let nonce = self.next_nonce_for_wallet();
         let raw_tx = crate::evm::build_signed_erc20_tx_raw(
             &key_bytes,
             contract_addr,
             &calldata,
             self.config.gas_limit,
+            nonce,
+            self.config.chain_id,
+            self.config.gas_price_gwei,
         )
         .map_err(|e| ChainAnchorError::LiveNotImplemented(e.to_string()))?;
 
         let tx_hash = self.send_raw_tx(&raw_tx)?;
+        self.advance_wallet_nonce();
         tracing::info!(
             "chain_anchor asset transfer anchored feature={} -> {} tx={}",
             transfer.from_peer_id,

@@ -598,6 +598,74 @@ impl EvmSettlementAdapter {
             },
         }
     }
+
+    /// Query the token or native balance for `address`.
+    ///
+    /// - When `token_settlement` is `true` and `contract_address` is configured: calls
+    ///   `eth_call` with the ERC-20 `balanceOf(address)` selector (0x70a08231).
+    /// - Otherwise: calls `eth_getBalance` for the native coin balance.
+    /// - Returns `Err(NotConfigured)` when `rpc_url` is unset (no live RPC configured).
+    ///
+    /// Retries up to 3 times on network errors; RPC-level errors are permanent.
+    pub fn get_balance_blocking(&self, address: &str) -> Result<u128, SettlementError> {
+        let rpc_url = self
+            .config
+            .rpc_url
+            .as_ref()
+            .ok_or_else(|| SettlementError::NotConfigured("rpc_url not set".into()))?
+            .clone();
+
+        let body = if self.config.token_settlement {
+            if let Some(contract) = &self.config.contract_address {
+                // balanceOf(address) selector = 0x70a08231, address zero-padded to 32 bytes.
+                let clean = address.trim_start_matches("0x");
+                let data = format!("0x70a08231{:0>64}", clean);
+                serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "method": "eth_call",
+                    "params": [{"to": contract, "data": data}, "latest"],
+                    "id": 1
+                })
+            } else {
+                serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "method": "eth_getBalance",
+                    "params": [address, "latest"],
+                    "id": 1
+                })
+            }
+        } else {
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "method": "eth_getBalance",
+                "params": [address, "latest"],
+                "id": 1
+            })
+        };
+
+        with_evm_retry(3, 500, || {
+            let client = reqwest::blocking::Client::builder()
+                .timeout(std::time::Duration::from_secs(10))
+                .build()
+                .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
+            let resp: serde_json::Value = client
+                .post(&rpc_url)
+                .json(&body)
+                .send()
+                .map_err(|e| SettlementError::NetworkError(e.to_string()))?
+                .json()
+                .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
+            if let Some(err) = resp.get("error") {
+                return Err(SettlementError::RpcError(err.to_string()));
+            }
+            let hex = resp
+                .get("result")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| SettlementError::RpcError("no result in balance response".into()))?;
+            u128::from_str_radix(hex.trim_start_matches("0x"), 16)
+                .map_err(|e| SettlementError::RpcError(format!("balance parse: {e}")))
+        })
+    }
 }
 
 // ── Standalone tx-building helper ─────────────────────────────────────────────
@@ -783,15 +851,20 @@ fn rlp_length_prefix(len: usize, offset: u8) -> Vec<u8> {
 /// - `contract_address`: destination contract address (`0x` + 40 hex chars).
 /// - `calldata`: raw ABI-encoded calldata bytes.
 /// - `gas_limit`: gas limit for the transaction.
-///
-/// The nonce, chain_id and gas_price are sourced from env-vars if set
-/// (`URACE_EVM_NONCE`, `URACE_EVM_CHAIN_ID`, `URACE_EVM_GAS_PRICE_GWEI`),
-/// otherwise safe defaults are used (nonce=0, chain_id=137 Polygon, gas_price=30 Gwei).
+/// - `nonce`: account transaction nonce. **Must be seeded from the chain** via
+///   `EvmSettlementAdapter::seed_nonce_from_chain()` before first call.
+///   Callers must NOT default this to 0 — doing so causes all subsequent
+///   transactions to be rejected after the first one is accepted on-chain.
+/// - `chain_id`: EIP-155 chain ID (e.g. `POLYGON_CHAIN_ID = 137`).
+/// - `gas_price_gwei`: gas price in Gwei (use `fetch_or_default_gas_price()`).
 pub fn build_signed_erc20_tx_raw(
     from_private_key_bytes: &[u8],
     contract_address: &str,
     calldata: &[u8],
     gas_limit: u64,
+    nonce: u64,
+    chain_id: u64,
+    gas_price_gwei: u64,
 ) -> Result<String, SettlementError> {
     use k256::ecdsa::{RecoveryId, SigningKey};
     use k256::ecdsa::signature::hazmat::PrehashSigner;
@@ -805,20 +878,6 @@ pub fn build_signed_erc20_tx_raw(
     }
     let contract_bytes = hex::decode(&clean_contract[2..])
         .map_err(|_| SettlementError::Rpc(format!("non-hex contract address: {clean_contract}")))?;
-
-    // Read optional env-var overrides; fall back to safe defaults.
-    let nonce: u64 = std::env::var("URACE_EVM_NONCE")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
-    let chain_id: u64 = std::env::var("URACE_EVM_CHAIN_ID")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(POLYGON_CHAIN_ID);
-    let gas_price_gwei: u64 = std::env::var("URACE_EVM_GAS_PRICE_GWEI")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(POLYGON_GAS_PRICE_GWEI);
 
     let gas_price_wei: u128 = (gas_price_gwei as u128) * 1_000_000_000;
 
@@ -1012,6 +1071,15 @@ mod tests {
             token_settlement: true,
             default_gas_price_gwei: POLYGON_GAS_PRICE_GWEI,
         }
+    }
+
+    #[test]
+    fn get_balance_blocking_no_rpc_returns_not_configured() {
+        let adapter = EvmSettlementAdapter::new(make_test_config(None));
+        let err = adapter
+            .get_balance_blocking("0xdAC17F958D2ee523a2206206994597C13D831ec7")
+            .unwrap_err();
+        assert!(matches!(err, SettlementError::NotConfigured(_)));
     }
 
     #[test]

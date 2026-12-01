@@ -120,10 +120,14 @@ impl CostLedger {
         )
     }
 
-    /// Record a single LLM call with a known direct-call baseline for net savings computation.
+    /// Record a single LLM call with a direct-call baseline for net savings computation.
     ///
-    /// `direct_usd` is the cost of calling the model directly without P2P routing.
-    /// When non-zero, the journal event records the real net savings percentage.
+    /// `direct_usd` is accepted as a hint but the authoritative baseline is always
+    /// computed from the compiled pricing table using `(model, input_tokens,
+    /// output_tokens)` with zero cache tokens (list price).  When the model is
+    /// known in the table the hint is ignored, preventing callers from inflating
+    /// the baseline to manufacture fake savings.  The hint is only used as a
+    /// fallback when the model is not in the pricing table.
     #[allow(clippy::too_many_arguments)]
     pub fn record_call_with_baseline(
         &self,
@@ -146,6 +150,21 @@ impl CostLedger {
             cache_read_tokens,
             cache_write_tokens,
         );
+
+        // Authoritative baseline: list price from the pricing table (no cache discount).
+        // If the model is unknown to the table, fall back to the caller-supplied hint.
+        let table_direct_usd = self.adapter.cost_for_usage(
+            &model,
+            input_tokens,
+            output_tokens,
+            0,
+            0,
+        );
+        let effective_direct_usd = match table_direct_usd {
+            Some(t) => t,
+            None => direct_usd,
+        };
+
         let rec = CostRecord {
             provider: provider.into(),
             model,
@@ -164,7 +183,9 @@ impl CostLedger {
         // E1: persist to journal for durability across restarts.
         if let Some(ref mut j) = *self.journal.lock() {
             let net_savings_pct = match rec.cost_usd {
-                Some(c) if direct_usd > 0.0 => (direct_usd - c) / direct_usd * 100.0,
+                Some(c) if effective_direct_usd > 0.0 => {
+                    (effective_direct_usd - c) / effective_direct_usd * 100.0
+                }
                 _ => 0.0,
             };
             let event = JournalEventKind::CostComparison {
@@ -173,7 +194,7 @@ impl CostLedger {
                 provider: rec.provider.clone(),
                 model: rec.model.clone(),
                 actual_usd: rec.cost_usd.unwrap_or(0.0),
-                direct_usd,
+                direct_usd: effective_direct_usd,
                 net_savings_pct,
             };
             if let Err(e) = j.append_typed(event) {
