@@ -4,12 +4,12 @@
 //! admission gate, and peer state. No business logic lives here — this is a
 //! seam, not an implementation, exactly mirroring the Python module.
 
-use crate::kademlia::{peer_id_to_node_id, KademliaTable, MIN_COLLATERAL_UCR, NodeInfo};
+use crate::kademlia::{peer_id_to_node_id, KademliaTable, BucketRefreshScheduler, MIN_COLLATERAL_UCR, NodeInfo, ALPHA};
 use crate::sybil_registry::{CollateralRecord, SybilRegistry};
 use crate::net_rate_limit::{NetRateLimiter, NetRateResult, NET_RATE_MESSAGES_PER_SEC};
 use crate::peer_discovery::AdmissionGate;
 use crate::peer_task_router::PeerTaskRouter;
-use crate::transport::{InboundMessage, KademliaMessage, NodeContact, UdpTransport};
+use crate::transport::{new_txid, InboundMessage, KademliaMessage, NodeContact, UdpTransport};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -256,6 +256,90 @@ impl P2PService {
             &self.config.peer_id,
         ));
 
+        // B6: DHT self-lookup — after Pong responses arrive, issue FIND_NODE for
+        // our own ID so bootstrap peers return their K-closest neighbours.
+        // The existing inbound handler's FindNodeResponse branch adds those nodes
+        // to the routing table automatically; no second receive loop is needed.
+        {
+            let transport_sl = Arc::clone(&transport);
+            let local_id_sl = self.config.peer_id.clone();
+            let bootstrap_addrs_sl: Vec<String> = self
+                .config
+                .bootstrap_peers
+                .iter()
+                .filter_map(|s| s.split_once('@').map(|(_, addr)| addr.to_string()))
+                .collect();
+            tokio::spawn(async move {
+                // Wait for Pong responses to populate the routing table.
+                tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+                if bootstrap_addrs_sl.is_empty() {
+                    return;
+                }
+                let own_id_hex = hex::encode(peer_id_to_node_id(&local_id_sl));
+                let txid = new_txid();
+                let msg = KademliaMessage::FindNode {
+                    node_id: local_id_sl.clone(),
+                    target_id: own_id_hex,
+                    transaction_id: txid,
+                };
+                for addr in &bootstrap_addrs_sl {
+                    if let Err(e) = transport_sl.send(addr, &msg).await {
+                        tracing::debug!(addr = %addr, error = %e, "DHT self-lookup: send failed");
+                    }
+                }
+                tracing::info!(peers = bootstrap_addrs_sl.len(), "DHT self-lookup: FindNode sent to bootstrap peers");
+            });
+        }
+
+        // B7: Periodic bucket refresh — every 10 minutes, issue FIND_NODE for stale buckets.
+        {
+            let table_br = Arc::clone(&async_table);
+            let transport_br = Arc::clone(&transport);
+            let local_id_br = self.config.peer_id.clone();
+            tokio::spawn(async move {
+                const REFRESH_INTERVAL_SECS: u64 = 600;
+                let mut ticker = tokio::time::interval(
+                    tokio::time::Duration::from_secs(REFRESH_INTERVAL_SECS)
+                );
+                // Skip first tick (fires immediately).
+                ticker.tick().await;
+                let own_id = peer_id_to_node_id(&local_id_br);
+                let mut scheduler = BucketRefreshScheduler::new(REFRESH_INTERVAL_SECS);
+                loop {
+                    ticker.tick().await;
+                    let now_secs = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs();
+                    let stale = {
+                        let t = table_br.read().await;
+                        scheduler.stale_buckets(&t, now_secs)
+                    };
+                    for bucket_idx in stale {
+                        let target = target_id_for_bucket(&own_id, bucket_idx);
+                        let endpoints: Vec<String> = {
+                            let t = table_br.read().await;
+                            t.closest(&target, ALPHA).into_iter().map(|n| n.endpoint.clone()).collect()
+                        };
+                        if endpoints.is_empty() {
+                            continue;
+                        }
+                        let txid = new_txid();
+                        let msg = KademliaMessage::FindNode {
+                            node_id: local_id_br.clone(),
+                            target_id: hex::encode(target),
+                            transaction_id: txid,
+                        };
+                        for ep in &endpoints {
+                            let _ = transport_br.send(ep, &msg).await;
+                        }
+                        scheduler.mark_refreshed(bucket_idx, now_secs);
+                        tracing::debug!(bucket = bucket_idx, "DHT bucket refresh sent");
+                    }
+                }
+            });
+        }
+
         self.transport = Some(transport);
         self.task_router = Some(router);
         self.async_routing_table = Some(async_table);
@@ -340,6 +424,23 @@ impl P2PService {
     pub fn is_running(&self) -> bool {
         self.running.load(Ordering::SeqCst)
     }
+}
+
+// ── DHT helpers ──────────────────────────────────────────────────────────────
+
+/// Generate a target node ID that falls into bucket `bucket_idx` relative to `own_id`.
+///
+/// Flips the bit at position `bucket_idx` (from the most-significant bit) of `own_id`,
+/// producing an ID whose XOR distance from `own_id` has exactly that bit set.
+/// Used for bucket refresh FIND_NODE queries.
+fn target_id_for_bucket(own_id: &[u8; 32], bucket_idx: usize) -> [u8; 32] {
+    let mut target = *own_id;
+    if bucket_idx < 256 {
+        let byte_idx = bucket_idx / 8;
+        let bit_shift = 7 - (bucket_idx % 8);
+        target[byte_idx] ^= 1 << bit_shift;
+    }
+    target
 }
 
 // ── Config-based helpers ──────────────────────────────────────────────────────

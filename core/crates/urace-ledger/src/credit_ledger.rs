@@ -43,6 +43,10 @@ impl CreditLedger {
         })
     }
 
+    pub fn journal(&self) -> &Journal {
+        &self.journal
+    }
+
     /// Replay journal to compute balances for all peers.
     pub fn balances(&self) -> Result<HashMap<String, i64>, CreditError> {
         let entries = self.journal.verify_integrity()?;

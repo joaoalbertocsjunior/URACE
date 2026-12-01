@@ -1,4 +1,5 @@
 pub mod atomic_write;
+pub mod genesis_anchor;
 pub mod subset_grant;
 pub mod burn_schedule;
 pub mod compaction;
@@ -79,4 +80,5 @@ pub use wash_trade::{
     canonicalise_ring, detect_collusion_rings, detect_wash_trades, CollusionRing, TransferRecord,
     WashTradePair, MAX_RING_DEPTH, WASH_TRADE_WINDOW_SECS,
 };
+pub use genesis_anchor::{GenesisAnchorGuard, GenesisChanged};
 pub use subset_grant::{GrantDhtBackend, SubsetGrant, SubsetGrantError, SubsetGrantLedger};

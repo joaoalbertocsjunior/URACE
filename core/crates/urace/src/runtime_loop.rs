@@ -35,7 +35,7 @@ use urace_cost::{AutoTuner, CostLedger, SavingsStack};
 use urace_executor::{ExecutionRequest, ExecutorPool, ResourceLimits};
 use urace_executor::result_cache::ResultCache;
 use urace_ledger::credit_ledger::CreditLedger;
-use urace_ledger::{AttestationSet, mint_amount_with_attestation};
+use urace_ledger::{AttestationSet, GenesisAnchorGuard, mint_amount_with_attestation};
 use urace_work::{
     implementation_sequence::{Task as PlanTask, TaskStatus},
     AnyPlanner, AutoPlanner, ClaudeAutoPlanner, PlannerKind, PlanningContext,
@@ -390,6 +390,38 @@ impl LoopContext {
                     .expect("temp-dir credit ledger must open")
                 }),
         );
+
+        // Phase 4.1: genesis anchor — detect silent credit ledger deletion across restarts.
+        {
+            let credit_journal_path = state_dir.join("credit.jsonl");
+            let anchor = GenesisAnchorGuard::for_journal(&credit_journal_path);
+            if let Some(genesis_hmac) = credit_ledger.journal().genesis_hmac() {
+                match anchor.check(&genesis_hmac) {
+                    Ok(()) if anchor.is_first_run() => {
+                        if let Err(e) = anchor.save(&genesis_hmac) {
+                            warn!(error = %e, "failed to persist genesis anchor");
+                        }
+                    }
+                    Ok(()) => {}
+                    Err(e) => {
+                        error!(
+                            error = %e,
+                            anchor_file = %anchor.path().display(),
+                            "credit journal genesis mismatch — journal was deleted and restarted. \
+                             Delete the anchor file to acknowledge a legitimate state wipe."
+                        );
+                        anyhow::bail!(
+                            "credit journal integrity check failed: {}. \
+                             Delete {} to acknowledge.",
+                            e,
+                            anchor.path().display()
+                        );
+                    }
+                }
+            } else if credit_journal_path.exists() {
+                warn!("credit journal exists but genesis HMAC could not be read; skipping anchor check");
+            }
+        }
 
         // F6+F9: instantiate P2PService with real executor when network is enabled.
         let p2p_service = if config.network.enabled {

@@ -447,6 +447,27 @@ impl Journal {
         &self.path
     }
 
+    /// Return the HMAC of the first journal entry (seq=0), or `None` if the journal is empty.
+    ///
+    /// This value is stable across sessions for a given journal file and HMAC key.
+    /// It is used by `GenesisAnchorGuard` to detect silent log deletion and restart.
+    pub fn genesis_hmac(&self) -> Option<String> {
+        if !self.path.exists() {
+            return None;
+        }
+        let content = std::fs::read_to_string(&self.path).ok()?;
+        for line in content.lines() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            let entry: LedgerEntry = serde_json::from_str(line).ok()?;
+            if entry.seq == 0 {
+                return Some(entry.hmac);
+            }
+        }
+        None
+    }
+
     /// Write a compacted snapshot of `entries` to `snapshot_path` as JSONL,
     /// then atomically replace the live journal with an empty file that starts
     /// fresh at seq=0.
