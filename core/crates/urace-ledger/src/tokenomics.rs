@@ -52,6 +52,63 @@ pub fn mint_amount(score_delta: i64) -> Option<i64> {
     Some(amount)
 }
 
+// ── M68 — Cross-peer score attestation ───────────────────────────────────────
+
+/// A set of attestations from executors that confirmed a score delta.
+///
+/// In P2P mode, minting requires at least two distinct peer_ids to attest
+/// the result, preventing single-executor self-report from triggering minting.
+/// In standalone mode, any non-empty executor_hash set is sufficient.
+#[derive(Debug, Clone)]
+pub struct AttestationSet {
+    /// Sandbox hash from each attesting executor (non-empty = at least one executor ran).
+    pub executor_hashes: Vec<String>,
+    /// P2P peer IDs of the attesting executors.
+    pub peer_ids: Vec<String>,
+}
+
+impl AttestationSet {
+    /// Returns true when the attestation set meets P2P quorum (≥ 2 distinct peers).
+    pub fn is_sufficient_for_p2p(&self) -> bool {
+        let unique_peers: std::collections::HashSet<_> = self.peer_ids.iter().collect();
+        unique_peers.len() >= 2
+    }
+
+    /// Returns true for standalone mode: any non-empty executor hash is sufficient.
+    pub fn is_sufficient_for_standalone(&self) -> bool {
+        !self.executor_hashes.is_empty()
+    }
+}
+
+/// Compute the mint amount with optional P2P attestation enforcement.
+///
+/// - `score_delta` — the quality-gate score delta for this acceptance.
+/// - `attestation` — attestation set from the execution path; `None` defaults to standalone.
+/// - `is_p2p` — when `true`, requires at least 2 distinct peer attestations.
+///
+/// Returns `None` (no mint) when:
+/// - `score_delta <= 0`, or
+/// - `is_p2p` is `true` and `attestation` does not meet P2P quorum.
+pub fn mint_amount_with_attestation(
+    score_delta: i64,
+    attestation: Option<&AttestationSet>,
+    is_p2p: bool,
+) -> Option<i64> {
+    if score_delta <= 0 {
+        return None;
+    }
+    if is_p2p {
+        let sufficient = attestation
+            .map(|a| a.is_sufficient_for_p2p())
+            .unwrap_or(false);
+        if !sufficient {
+            return None;
+        }
+    }
+    let amount = score_delta.clamp(1, PEER_CAP);
+    Some(amount)
+}
+
 // ---------------------------------------------------------------------------
 // M41 — Supply schedule enforcement
 // ---------------------------------------------------------------------------
@@ -197,5 +254,88 @@ mod tests {
         assert!(!within_peer_cap(PEER_CAP, 1));
         // Zero mint always allowed (vacuously)
         assert!(within_peer_cap(PEER_CAP, 0));
+    }
+
+    // M68 — AttestationSet and mint_amount_with_attestation tests
+
+    #[test]
+    fn attestation_p2p_requires_two_distinct_peers() {
+        let one_peer = AttestationSet {
+            executor_hashes: vec!["hash-a".into()],
+            peer_ids: vec!["peer-1".into()],
+        };
+        assert!(!one_peer.is_sufficient_for_p2p());
+
+        let two_peers = AttestationSet {
+            executor_hashes: vec!["hash-a".into(), "hash-b".into()],
+            peer_ids: vec!["peer-1".into(), "peer-2".into()],
+        };
+        assert!(two_peers.is_sufficient_for_p2p());
+    }
+
+    #[test]
+    fn attestation_p2p_deduplicates_peer_ids() {
+        // Same peer_id listed twice — not sufficient.
+        let dup = AttestationSet {
+            executor_hashes: vec!["hash-a".into(), "hash-a".into()],
+            peer_ids: vec!["peer-1".into(), "peer-1".into()],
+        };
+        assert!(!dup.is_sufficient_for_p2p());
+    }
+
+    #[test]
+    fn attestation_standalone_requires_nonempty_hash() {
+        let empty = AttestationSet { executor_hashes: vec![], peer_ids: vec![] };
+        assert!(!empty.is_sufficient_for_standalone());
+
+        let nonempty = AttestationSet {
+            executor_hashes: vec!["hash".into()],
+            peer_ids: vec![],
+        };
+        assert!(nonempty.is_sufficient_for_standalone());
+    }
+
+    #[test]
+    fn mint_with_attestation_standalone_no_p2p_flag() {
+        let att = AttestationSet {
+            executor_hashes: vec!["hash".into()],
+            peer_ids: vec!["peer-1".into()],
+        };
+        // is_p2p=false → standalone path, single peer sufficient
+        assert_eq!(mint_amount_with_attestation(10, Some(&att), false), Some(10));
+    }
+
+    #[test]
+    fn mint_with_attestation_p2p_single_peer_blocked() {
+        let att = AttestationSet {
+            executor_hashes: vec!["hash".into()],
+            peer_ids: vec!["peer-1".into()],
+        };
+        assert_eq!(mint_amount_with_attestation(10, Some(&att), true), None);
+    }
+
+    #[test]
+    fn mint_with_attestation_p2p_two_peers_allowed() {
+        let att = AttestationSet {
+            executor_hashes: vec!["hash-a".into(), "hash-b".into()],
+            peer_ids: vec!["peer-1".into(), "peer-2".into()],
+        };
+        assert_eq!(mint_amount_with_attestation(10, Some(&att), true), Some(10));
+    }
+
+    #[test]
+    fn mint_with_attestation_none_attestation_p2p_blocked() {
+        // No attestation set at all in P2P mode → blocked.
+        assert_eq!(mint_amount_with_attestation(10, None, true), None);
+    }
+
+    #[test]
+    fn mint_with_attestation_zero_delta_always_none() {
+        let att = AttestationSet {
+            executor_hashes: vec!["hash-a".into(), "hash-b".into()],
+            peer_ids: vec!["peer-1".into(), "peer-2".into()],
+        };
+        assert_eq!(mint_amount_with_attestation(0, Some(&att), true), None);
+        assert_eq!(mint_amount_with_attestation(-1, Some(&att), false), None);
     }
 }

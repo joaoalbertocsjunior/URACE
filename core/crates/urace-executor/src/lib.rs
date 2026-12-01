@@ -121,6 +121,7 @@ impl LedgerGrantValidator {
     pub fn new(ledger: SubsetGrantLedger, current_epoch: u64) -> Self {
         LedgerGrantValidator { ledger, current_epoch }
     }
+
 }
 
 impl GrantValidator for LedgerGrantValidator {
@@ -563,6 +564,9 @@ pub struct ExecutorPool {
     /// Optional grant validator. When set, `ContextSource::Subset` requests are
     /// checked against the ledger before execution proceeds.
     pub grant_validator: Option<Box<dyn GrantValidator>>,
+    /// Current protocol epoch. Incremented by the runtime loop on epoch transitions.
+    /// Passed to `GrantValidator::validate_grant()` so expired grants are correctly rejected.
+    pub current_epoch: u64,
 }
 
 impl ExecutorPool {
@@ -575,7 +579,14 @@ impl ExecutorPool {
             // On other platforms, fall back to plain subprocess execution.
             backend: Self::default_backend(),
             grant_validator: None,
+            current_epoch: 0,
         }
+    }
+
+    /// Advance the current epoch. The runtime loop calls this on epoch transitions
+    /// so that `GrantValidator::validate_grant()` sees the correct epoch for expiry checks.
+    pub fn advance_epoch(&mut self, epoch: u64) {
+        self.current_epoch = epoch;
     }
 
     /// Select the strongest available sandbox backend for the current platform.
@@ -605,6 +616,7 @@ impl ExecutorPool {
             sandbox: SandboxConfig::default(),
             backend,
             grant_validator: None,
+            current_epoch: 0,
         }
     }
 
@@ -636,11 +648,7 @@ impl ExecutorPool {
             }
             Some(ContextSource::Subset { asset_id, fingerprint_hex, grant_id, tier }) => {
                 if let Some(ref validator) = self.grant_validator {
-                    // FIXME(epoch): epoch is hardcoded to 0. Callers must inject
-                    // LedgerGrantValidator::with_epoch(current_epoch) so expired
-                    // grants are correctly rejected. Until then, all grants appear
-                    // as "epoch 0 or newer" — expired grants may be silently accepted.
-                    if !validator.validate_grant(grant_id, asset_id, fingerprint_hex, 0) {
+                    if !validator.validate_grant(grant_id, asset_id, fingerprint_hex, self.current_epoch) {
                         return Err(ExecutorError::InvalidGrant(format!(
                             "subset grant {grant_id} not active or invalid for asset {asset_id}"
                         )));

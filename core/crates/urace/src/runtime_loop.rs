@@ -35,6 +35,7 @@ use urace_cost::{AutoTuner, CostLedger, SavingsStack};
 use urace_executor::{ExecutionRequest, ExecutorPool, ResourceLimits};
 use urace_executor::result_cache::ResultCache;
 use urace_ledger::credit_ledger::CreditLedger;
+use urace_ledger::{AttestationSet, mint_amount_with_attestation};
 use urace_work::{
     implementation_sequence::{Task as PlanTask, TaskStatus},
     AnyPlanner, AutoPlanner, ClaudeAutoPlanner, PlannerKind, PlanningContext,
@@ -1087,10 +1088,41 @@ async fn advance_goal_from_task(ctx: &Arc<LoopContext>, task_id: &str) {
 
 /// F4+F5: credit UCR for a mint signal and trigger auto-settlement when the cumulative
 /// balance crosses the threshold.
+///
+/// In P2P mode (when `ctx.p2p_service` is `Some`), minting requires attestation from
+/// at least 2 distinct peer IDs to prevent single-executor score self-reporting.
+/// For now, a single-entry AttestationSet is built from the signal's executor_id and
+/// peer_id. Multi-peer collection is wired in the task result aggregation path (TODO).
 async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSignal, goal_id: &str) {
     if !signal.should_mint {
         return;
     }
+
+    // M68: attestation gate — in P2P mode require ≥ 2 distinct peers.
+    let is_p2p = ctx.p2p_service.is_some();
+    if is_p2p {
+        // Build a single-entry attestation from the signal. At this stage the signal
+        // carries one executor_id; the full multi-peer path is aggregated in the task
+        // result collector (TODO: wire multi-attestation from distributed_evaluator).
+        let attestation = AttestationSet {
+            executor_hashes: if signal.executor_id.is_empty() {
+                vec![]
+            } else {
+                vec![signal.executor_id.clone()]
+            },
+            // In standalone improvement loop the peer_id is "daemon" (single node).
+            peer_ids: vec![signal.executor_id.clone()],
+        };
+        if mint_amount_with_attestation(signal.amount, Some(&attestation), true).is_none() {
+            debug!(
+                goal_id = %goal_id,
+                executor_id = %signal.executor_id,
+                "P2P mint skipped: attestation insufficient (need ≥ 2 distinct peers)"
+            );
+            return;
+        }
+    }
+
     let evt = AuditEvent::new(
         AuditKind::MintTriggered,
         "daemon",

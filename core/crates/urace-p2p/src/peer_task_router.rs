@@ -11,11 +11,12 @@
 
 use crate::kademlia::{peer_id_to_node_id, KademliaTable, K_BUCKET_SIZE};
 use crate::rate_limiter::{PeerRateLimiter, RateLimitResult};
+use crate::replay_guard::{ReplayGuard, ReplayResult};
 use crate::service_registry::ServiceRegistry;
 use crate::transport::{new_txid, KademliaMessage, RPC_TIMEOUT_SECS, UdpTransport};
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::RwLock;
 use urace_cost::DirectCallBaseline;
 
@@ -68,6 +69,8 @@ pub struct PeerTaskRouter {
     rate_limiter: PeerRateLimiter,
     /// Optional service registry. When set, candidates are filtered to active services.
     pub service_registry: Option<ServiceRegistry>,
+    /// Replay guard — prevents the same task_id from being routed twice within the window.
+    replay_guard: Arc<Mutex<ReplayGuard>>,
 }
 
 impl PeerTaskRouter {
@@ -82,6 +85,7 @@ impl PeerTaskRouter {
             local_peer_id: peer_id.to_owned(),
             rate_limiter: PeerRateLimiter::new(),
             service_registry: None,
+            replay_guard: Arc::new(Mutex::new(ReplayGuard::new())),
         }
     }
 
@@ -103,6 +107,26 @@ impl PeerTaskRouter {
         estimated_tokens: u64,
         local_cost_usd: f64,
     ) -> TaskBid {
+        // Replay-guard check: reject routing the same task_id twice within the window.
+        // This prevents replay attacks where a stale bid request is re-injected.
+        let now_unix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let replay_result = self
+            .replay_guard
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .check_with_nonce(task_id, None, now_unix);
+        if replay_result != ReplayResult::Fresh {
+            tracing::debug!(
+                task_id = %task_id,
+                "route_task: replay detected, returning self-bid"
+            );
+            let txid = new_txid();
+            return self.self_bid(task_id, local_cost_usd, &txid);
+        }
+
         // Rate-limit check: each task_type has an independent token bucket.
         // When the bucket is exhausted, fall back to a self-bid immediately without
         // broadcasting to the network (prevents flooding under load).
@@ -279,7 +303,7 @@ impl PeerTaskRouter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kademlia::NodeInfo;
+    use crate::kademlia::{NodeInfo, MIN_COLLATERAL_UCR};
 
     #[tokio::test]
     async fn self_bid_when_no_peers() {
@@ -321,7 +345,7 @@ mod tests {
         {
             let mut t = table.write().await;
             // Add a peer pointing at a port that won't respond.
-            t.add(NodeInfo::new("unreachable-peer", "127.0.0.1:19999"));
+            t.add(NodeInfo::with_collateral("unreachable-peer", "127.0.0.1:19999", MIN_COLLATERAL_UCR));
         }
         let router = PeerTaskRouter::new(Arc::clone(&transport), table, "router-node");
 

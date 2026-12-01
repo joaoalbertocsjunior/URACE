@@ -7,7 +7,7 @@
 
 use dashmap::DashMap;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn now_secs() -> f64 {
@@ -183,6 +183,73 @@ pub fn select_canonical_fork(candidates: &[ForkCandidate]) -> Option<&ForkCandid
     })
 }
 
+// ── M27 — State root verification ────────────────────────────────────────────
+
+/// Lightweight quorum-based state root verifier.
+///
+/// Each peer reports its local state root (a hash of its journal entries). When
+/// `threshold` peers agree on the same root, that root is considered canonical.
+/// This provides Byzantine-fault-tolerant agreement without full Merkle trees.
+pub struct StateRootVerifier {
+    /// peer_id -> last known state_root_hex
+    peer_roots: BTreeMap<String, String>,
+    /// quorum threshold (number of peers that must agree)
+    threshold: usize,
+}
+
+impl StateRootVerifier {
+    pub fn new(threshold: usize) -> Self {
+        StateRootVerifier {
+            peer_roots: BTreeMap::new(),
+            threshold: threshold.max(1),
+        }
+    }
+
+    /// Record a state root claim from a peer.
+    ///
+    /// A peer's claim overwrites its previous claim (most-recent wins).
+    pub fn record_root(&mut self, peer_id: &str, root_hex: &str) {
+        self.peer_roots.insert(peer_id.to_string(), root_hex.to_string());
+    }
+
+    /// Return the root agreed upon by >= threshold peers, or None.
+    ///
+    /// When multiple roots meet the threshold, the one with the most votes wins.
+    /// Tie-breaking: lexicographically smallest root (deterministic).
+    pub fn quorum_root(&self) -> Option<&str> {
+        let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+        for root in self.peer_roots.values() {
+            *counts.entry(root.as_str()).or_insert(0) += 1;
+        }
+        counts
+            .into_iter()
+            .filter(|(_, count)| *count >= self.threshold)
+            .max_by(|(root_a, count_a), (root_b, count_b)| {
+                count_a.cmp(count_b).then_with(|| root_b.cmp(root_a))
+            })
+            .map(|(root, _)| root)
+    }
+
+    /// Compute our own state root from a slice of HMAC-chained JSONL lines.
+    ///
+    /// Uses `DefaultHasher` for a lightweight, non-cryptographic hash — sufficient
+    /// for detecting divergence between peers, not for security proofs.
+    pub fn compute_local_root(journal_lines: &[&str]) -> String {
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
+        let mut h = DefaultHasher::new();
+        for line in journal_lines {
+            line.hash(&mut h);
+        }
+        format!("{:016x}", h.finish())
+    }
+
+    /// Current number of distinct peers that have reported a root.
+    pub fn peer_count(&self) -> usize {
+        self.peer_roots.len()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,5 +343,63 @@ mod tests {
     #[test]
     fn fork_selection_empty_returns_none() {
         assert!(select_canonical_fork(&[]).is_none());
+    }
+
+    // ── StateRootVerifier tests ───────────────────────────────────────────────
+
+    #[test]
+    fn state_root_no_peers_returns_none() {
+        let verifier = StateRootVerifier::new(2);
+        assert!(verifier.quorum_root().is_none());
+    }
+
+    #[test]
+    fn state_root_below_threshold_returns_none() {
+        let mut verifier = StateRootVerifier::new(2);
+        verifier.record_root("peer-a", "aabbccdd00000001");
+        assert!(verifier.quorum_root().is_none());
+    }
+
+    #[test]
+    fn state_root_quorum_reached() {
+        let mut verifier = StateRootVerifier::new(2);
+        verifier.record_root("peer-a", "aabbccdd00000001");
+        verifier.record_root("peer-b", "aabbccdd00000001");
+        assert_eq!(verifier.quorum_root(), Some("aabbccdd00000001"));
+    }
+
+    #[test]
+    fn state_root_disagreement_no_quorum() {
+        let mut verifier = StateRootVerifier::new(2);
+        verifier.record_root("peer-a", "aaaa");
+        verifier.record_root("peer-b", "bbbb");
+        assert!(verifier.quorum_root().is_none());
+    }
+
+    #[test]
+    fn compute_local_root_deterministic() {
+        let lines = vec!["line1", "line2", "line3"];
+        let r1 = StateRootVerifier::compute_local_root(&lines);
+        let r2 = StateRootVerifier::compute_local_root(&lines);
+        assert_eq!(r1, r2);
+        assert_eq!(r1.len(), 16, "root should be 16-char hex");
+    }
+
+    #[test]
+    fn compute_local_root_differs_on_different_input() {
+        let r1 = StateRootVerifier::compute_local_root(&["line-a"]);
+        let r2 = StateRootVerifier::compute_local_root(&["line-b"]);
+        assert_ne!(r1, r2);
+    }
+
+    #[test]
+    fn state_root_peer_overwrites_previous() {
+        let mut verifier = StateRootVerifier::new(2);
+        verifier.record_root("peer-a", "old-root");
+        verifier.record_root("peer-a", "new-root");
+        // Only the latest root is stored.
+        assert_eq!(verifier.peer_count(), 1);
+        verifier.record_root("peer-b", "new-root");
+        assert_eq!(verifier.quorum_root(), Some("new-root"));
     }
 }

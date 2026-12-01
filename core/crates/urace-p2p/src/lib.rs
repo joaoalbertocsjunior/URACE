@@ -18,6 +18,7 @@
 
 pub mod net_utils;
 pub mod p2p_service;
+pub mod sybil_registry;
 pub mod task_execution_rpc;
 pub mod borrow_ledger;
 pub mod cartel_guard;
@@ -64,7 +65,7 @@ pub use gossip_integrity::{
 };
 pub use consensus::{
     consensus_threshold, select_canonical_fork, ForkCandidate, SealProposal, SealVote,
-    VoteCollector,
+    StateRootVerifier, VoteCollector,
 };
 pub use federation::{validate_authority_proof, FederationError, FederationStore, NetworkAnnounce};
 pub use kademlia::{BucketRefreshScheduler, KBucket, KademliaTable, NodeInfo, PeerCollateral, MIN_COLLATERAL_UCR};
@@ -94,6 +95,9 @@ pub use sybil_gate::{
     check_collateral_admission, CollateralAdmissionResult, SybilAdmissionResult, SybilGate,
     MAX_NEW_PEERS_PER_SUBNET_PER_HOUR, MIN_ADMISSION_COLLATERAL_UCR, SYBIL_WINDOW_SECS,
 };
+
+// M25-ext — Cross-node sybil registry
+pub use sybil_registry::{CollateralRecord, SybilRegistry};
 
 // M26 — Message replay guard
 pub use replay_guard::{ReplayGuard, ReplayResult, REPLAY_WINDOW_SECS};

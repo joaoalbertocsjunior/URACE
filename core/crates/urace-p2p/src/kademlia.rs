@@ -279,7 +279,7 @@ pub struct KademliaTable {
 
 impl KademliaTable {
     pub fn new(own_peer_id: &str) -> Self {
-        Self::with_min_collateral(own_peer_id, 0)
+        Self::with_min_collateral(own_peer_id, MIN_COLLATERAL_UCR)
     }
 
     /// Create a routing table that enforces a minimum collateral per node.
@@ -596,9 +596,10 @@ mod tests {
     fn add_and_find_closest() {
         let mut table = KademliaTable::new("self-peer");
         for i in 0..10u32 {
-            table.add(NodeInfo::new(
+            table.add(NodeInfo::with_collateral(
                 format!("peer-{i}"),
                 format!("127.0.0.1:1000{i}"),
+                MIN_COLLATERAL_UCR,
             ));
         }
         assert_eq!(table.total_nodes(), 10);
@@ -626,7 +627,7 @@ mod tests {
     #[test]
     fn self_not_added() {
         let mut table = KademliaTable::new("self-peer");
-        table.add(NodeInfo::new("self-peer", "127.0.0.1:0"));
+        table.add(NodeInfo::with_collateral("self-peer", "127.0.0.1:0", MIN_COLLATERAL_UCR));
         assert_eq!(table.total_nodes(), 0);
     }
 
@@ -668,9 +669,10 @@ mod tests {
         let mut table = KademliaTable::new("self-peer");
         // Add 20 peers with distinct peer IDs.
         for i in 0..20u32 {
-            table.add(NodeInfo::new(
+            table.add(NodeInfo::with_collateral(
                 format!("peer-diverse-{i}"),
                 format!("{}.0.0.1:9000", i + 1),
+                MIN_COLLATERAL_UCR,
             ));
         }
         let target = peer_id_to_node_id("peer-diverse-5");
@@ -717,7 +719,7 @@ mod tests {
     fn oversized_peer_id_rejected() {
         let mut table = KademliaTable::new("self");
         let long_id = "a".repeat(129);
-        table.add(NodeInfo::new(long_id, "1.2.3.4:9000"));
+        table.add(NodeInfo::with_collateral(long_id, "1.2.3.4:9000", MIN_COLLATERAL_UCR));
         assert_eq!(table.total_nodes(), 0, "peer_id longer than 128 chars must be rejected");
     }
 
@@ -725,7 +727,7 @@ mod tests {
     fn max_length_peer_id_accepted() {
         let mut table = KademliaTable::new("self");
         let exact_id = "b".repeat(128);
-        table.add(NodeInfo::new(exact_id, "1.2.3.4:9000"));
+        table.add(NodeInfo::with_collateral(exact_id, "1.2.3.4:9000", MIN_COLLATERAL_UCR));
         assert_eq!(table.total_nodes(), 1, "peer_id of exactly 128 chars must be accepted");
     }
 
@@ -749,8 +751,8 @@ mod tests {
 
     #[test]
     fn no_enforcement_admits_uncollateralized() {
-        // Default table (min=0) admits nodes without collateral.
-        let mut table = KademliaTable::new("self");
+        // A table created with min_collateral=0 admits nodes without collateral.
+        let mut table = KademliaTable::with_min_collateral("self", 0);
         table.add(NodeInfo::new("peer-plain", "1.2.3.4:9000"));
         assert_eq!(table.total_nodes(), 1);
     }
@@ -765,14 +767,14 @@ mod tests {
     #[test]
     fn empty_peer_id_rejected() {
         let mut table = KademliaTable::new("self");
-        table.add(NodeInfo::new("", "1.2.3.4:9000"));
+        table.add(NodeInfo::with_collateral("", "1.2.3.4:9000", MIN_COLLATERAL_UCR));
         assert_eq!(table.total_nodes(), 0, "empty peer_id must be rejected");
     }
 
     #[test]
     fn endpoint_without_port_rejected() {
         let mut table = KademliaTable::new("self");
-        table.add(NodeInfo::new("peer-bad", "1.2.3.4"));
+        table.add(NodeInfo::with_collateral("peer-bad", "1.2.3.4", MIN_COLLATERAL_UCR));
         assert_eq!(table.total_nodes(), 0, "endpoint without port must be rejected");
     }
 
@@ -780,9 +782,9 @@ mod tests {
     fn endpoint_claim_conflict_rejected() {
         let mut table = KademliaTable::new("owner");
         // First peer claims endpoint.
-        table.add(NodeInfo::new("peer-a", "1.2.3.4:9000"));
+        table.add(NodeInfo::with_collateral("peer-a", "1.2.3.4:9000", MIN_COLLATERAL_UCR));
         // Second peer tries to claim same endpoint — rejected.
-        table.add(NodeInfo::new("peer-b", "1.2.3.4:9000"));
+        table.add(NodeInfo::with_collateral("peer-b", "1.2.3.4:9000", MIN_COLLATERAL_UCR));
         // Only peer-a should be in the table.
         assert_eq!(table.total_nodes(), 1);
         let nodes: Vec<_> = table.closest(&peer_id_to_node_id("peer-a"), 10).into_iter().collect();
@@ -793,14 +795,14 @@ mod tests {
     #[test]
     fn empty_endpoint_rejected() {
         let mut table = KademliaTable::new("self");
-        table.add(NodeInfo::new("peer-no-ep", ""));
+        table.add(NodeInfo::with_collateral("peer-no-ep", "", MIN_COLLATERAL_UCR));
         assert_eq!(table.total_nodes(), 0, "empty endpoint must be rejected");
     }
 
     #[test]
     fn valid_endpoint_accepted() {
         let mut table = KademliaTable::new("self");
-        table.add(NodeInfo::new("peer-ok", "10.0.0.1:7000"));
+        table.add(NodeInfo::with_collateral("peer-ok", "10.0.0.1:7000", MIN_COLLATERAL_UCR));
         assert_eq!(table.total_nodes(), 1);
     }
 }

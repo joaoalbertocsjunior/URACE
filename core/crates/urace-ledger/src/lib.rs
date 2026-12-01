@@ -63,8 +63,9 @@ pub use signed_ledger::{
 };
 pub use token_ledger::{TokenLedger, TokenLedgerError, DEFAULT_BASELINE_GRANT};
 pub use tokenomics::{
-    mint_amount, mint_on_qualified_acceptance, soft_capped_mint, within_epoch_supply_cap,
-    within_peer_cap, DEFAULT_EPOCH_SUPPLY_CAP, UCR_TO_SAT,
+    mint_amount, mint_amount_with_attestation, mint_on_qualified_acceptance, soft_capped_mint,
+    within_epoch_supply_cap, within_peer_cap, AttestationSet, DEFAULT_EPOCH_SUPPLY_CAP,
+    UCR_TO_SAT,
 };
 pub use units::{
     earn_units as units_earn, from_chain_units, from_display, spend_units as units_spend,

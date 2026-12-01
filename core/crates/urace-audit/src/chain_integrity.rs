@@ -197,12 +197,13 @@ fn try_submit_to_evm(chain_root_hash: &str, rpc_url: Option<&str>) -> Option<Str
 
     #[cfg(feature = "chain-anchor")]
     {
-        use urace_settlement::evm::{EvmConfig, EvmSettlementAdapter};
+        use urace_settlement::evm::{EvmConfig, EvmSettlementAdapter, POLYGON_GAS_PRICE_GWEI};
         let config = EvmConfig {
             rpc_url: Some(rpc_url.to_owned()),
             chain_id: 1,
             contract_address: None,
             token_settlement: false,
+            default_gas_price_gwei: POLYGON_GAS_PRICE_GWEI,
         };
         let adapter = EvmSettlementAdapter::new(config);
         // Encode chain root as a 0x-prefixed hex raw transaction data field.

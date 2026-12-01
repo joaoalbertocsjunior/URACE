@@ -296,6 +296,10 @@ impl SettlementManager {
                         .get("evm_token_settlement")
                         .and_then(Value::as_bool)
                         .unwrap_or(false),
+                    default_gas_price_gwei: config
+                        .get("evm_default_gas_price_gwei")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(crate::evm::POLYGON_GAS_PRICE_GWEI),
                 };
                 SettlementManager {
                     rail: SettlementRail::Evm,

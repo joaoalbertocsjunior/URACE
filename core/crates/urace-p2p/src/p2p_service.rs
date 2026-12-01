@@ -5,7 +5,8 @@
 //! seam, not an implementation, exactly mirroring the Python module.
 
 use crate::kademlia::{peer_id_to_node_id, KademliaTable, MIN_COLLATERAL_UCR, NodeInfo};
-use crate::net_rate_limit::{NetRateLimiter, NetRateResult};
+use crate::sybil_registry::{CollateralRecord, SybilRegistry};
+use crate::net_rate_limit::{NetRateLimiter, NetRateResult, NET_RATE_MESSAGES_PER_SEC};
 use crate::peer_discovery::AdmissionGate;
 use crate::peer_task_router::PeerTaskRouter;
 use crate::transport::{InboundMessage, KademliaMessage, NodeContact, UdpTransport};
@@ -109,6 +110,11 @@ pub struct P2PService {
     /// Sandboxed executor pool — used to run inbound task-exec requests from P2P peers.
     /// When `None`, the stub echo path is used for graceful degradation.
     pub executor_pool: Option<Arc<std::sync::Mutex<ExecutorPool>>>,
+    /// Per-peer network rate limiter — shared with the inbound message handler.
+    /// Enforces message-count and bandwidth limits on all inbound P2P traffic.
+    pub rate_limiter: Arc<std::sync::Mutex<NetRateLimiter>>,
+    /// Cross-node sybil registry — tracks collateral records for all admitted peers.
+    pub sybil_registry: Arc<std::sync::Mutex<SybilRegistry>>,
 }
 
 impl P2PService {
@@ -129,6 +135,12 @@ impl P2PService {
             async_routing_table: None,
             _recv_handle: None,
             executor_pool: None,
+            rate_limiter: Arc::new(std::sync::Mutex::new(
+                NetRateLimiter::new(NET_RATE_MESSAGES_PER_SEC),
+            )),
+            sybil_registry: Arc::new(std::sync::Mutex::new(
+                SybilRegistry::new(MIN_COLLATERAL_UCR),
+            )),
         }
     }
 
@@ -211,7 +223,7 @@ impl P2PService {
         let async_table = {
             // Discovery table: no collateral enforcement — all peers accepted for routing.
             // Collateral is enforced at the admission gate and work-dispatch level.
-            let mut t = KademliaTable::new(&self.config.peer_id);
+            let mut t = KademliaTable::with_min_collateral(&self.config.peer_id, 0);
             for peer_addr in &self.config.bootstrap_peers {
                 if let Some((peer_id, addr)) = parse_peer_addr(peer_addr) {
                     // Bootstrap peers are operator-trusted; grant min collateral implicitly.
@@ -227,9 +239,7 @@ impl P2PService {
         let transport2 = Arc::clone(&transport);
         let local_id = self.config.peer_id.clone();
         let executor_pool2 = self.executor_pool.clone();
-        let rate_limiter = Arc::new(std::sync::Mutex::new(
-            NetRateLimiter::default_limiter()
-        ));
+        let rate_limiter = Arc::clone(&self.rate_limiter);
         let authority_config = Arc::new(AuthorityConfig::default());
         let rate_limiter2 = Arc::clone(&rate_limiter);
         let authority_config2 = Arc::clone(&authority_config);
@@ -267,16 +277,47 @@ impl P2PService {
     ///
     /// The admission gate is consulted; peers with invalid protocol_gen
     /// (checked via `AdmissionGate::admit`) are rejected silently.
+    /// The sybil registry is also consulted: peers without a registered collateral
+    /// record are admitted to the routing table with zero collateral (they may be
+    /// filtered at work-dispatch time by the collateral-enforcing routing table).
     pub fn announce(&self, peer_id: &str, addr: &str) {
         // Use protocol_gen=1 for announced peers (minimum supported).
         self.admission.admit(peer_id, 1);
-        let node = NodeInfo::new(peer_id, addr);
+        // Check sybil registry: admitted peers get min-collateral credit in the routing table.
+        let collateral = {
+            let reg = self.sybil_registry.lock().unwrap_or_else(|p| p.into_inner());
+            if reg.is_admitted(peer_id) { MIN_COLLATERAL_UCR } else { 0 }
+        };
+        let node = NodeInfo::with_collateral(peer_id, addr, collateral);
         if let Ok(mut table) = self.routing_table.write() {
             table.add(node);
         }
         if let Ok(mut peers) = self.peers.write() {
             peers.insert(peer_id.to_string(), addr.to_string());
         }
+    }
+
+    /// Register a peer in the sybil registry with a collateral record.
+    ///
+    /// This should be called alongside `CartelGuard::register_chunk()` to satisfy
+    /// the `RegistrationTimeLock` invariant documented in CLAUDE.md.
+    pub fn register_peer_collateral(
+        &self,
+        peer_id: &str,
+        collateral_ucr: u128,
+        registered_at: u64,
+        subnet: Option<String>,
+    ) -> Result<(), String> {
+        let record = CollateralRecord {
+            peer_id: peer_id.to_string(),
+            collateral_ucr,
+            registered_at,
+            subnet,
+        };
+        self.sybil_registry
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .register(record)
     }
 
     /// Return a snapshot of the service status.
@@ -413,7 +454,7 @@ async fn handle_inbound(
             }
         }
         // Phase C: inbound task-execution request from a remote requester.
-        KademliaMessage::StoreValue { node_id, key, value, transaction_id }
+        KademliaMessage::StoreValue { node_id, key, value, transaction_id: _ }
             if key.starts_with(crate::task_execution_rpc::TASK_EXEC_KEY_PREFIX) =>
         {
             if let Some(req) =

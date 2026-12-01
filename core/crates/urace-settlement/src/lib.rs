@@ -26,6 +26,18 @@ pub enum SettlementError {
     NotConfigured(String),
     #[error("transaction simulation failed: {0}")]
     SimulationFailed(String),
+    /// Nonce is lower than the on-chain nonce — tx would be rejected.
+    #[error("nonce too low for address {address}: submitted {submitted}, on-chain {on_chain}")]
+    NonceTooLow { address: String, submitted: u64, on_chain: u64 },
+    /// Gas price is too low to be included by miners.
+    #[error("gas price too low: {price_gwei} gwei")]
+    GasTooLow { price_gwei: u64 },
+    /// RPC endpoint is unreachable or returned an unexpected error.
+    #[error("RPC unavailable: {0}")]
+    RpcUnavailable(String),
+    /// On-chain contract call failed (reverted or errored).
+    #[error("contract error: {0}")]
+    ContractError(String),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -68,6 +80,48 @@ pub struct ArchitectureCertificate {
     pub certified_at: String,
     pub certifier_id: String,
     pub signature_hex: String,
+}
+
+impl TopologyLock {
+    /// Return the manifest hash for this topology.
+    pub fn manifest_hash(&self) -> &str {
+        &self.manifest_sha256
+    }
+
+    /// Validate that all stage layer ranges are non-overlapping.
+    ///
+    /// Stages are sorted by `layer_start` before checking for overlaps.
+    /// An empty stage list is rejected (a topology must have at least one stage).
+    pub fn validate(&self) -> Result<(), String> {
+        if self.stages.is_empty() {
+            return Err("topology has no stages".into());
+        }
+        let mut sorted = self.stages.clone();
+        sorted.sort_by_key(|s| s.layer_start);
+        for w in sorted.windows(2) {
+            if w[0].layer_end > w[1].layer_start {
+                return Err(format!(
+                    "stage overlap: {}-{} overlaps {}-{}",
+                    w[0].layer_start, w[0].layer_end, w[1].layer_start, w[1].layer_end
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl ArchitectureCertificate {
+    /// Verify that this certificate corresponds to the given topology.
+    ///
+    /// Checks:
+    /// - `topology_version` matches `lock.version`.
+    /// - `certifier_id` is non-empty.
+    /// - `signature_hex` is exactly 64 hex chars (32-byte signature).
+    pub fn verify_topology(&self, lock: &TopologyLock) -> bool {
+        self.topology_version == lock.version
+            && !self.certifier_id.is_empty()
+            && self.signature_hex.len() == 64
+    }
 }
 
 pub mod chain_anchor;

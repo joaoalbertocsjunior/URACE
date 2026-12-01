@@ -219,7 +219,8 @@ mod tests {
     #[test]
     fn test_ping_returns_pong() {
         let gate = AdmissionGate::new();
-        let mut table = KademliaTable::new("self");
+        // Use with_min_collateral(0): this test is about Ping/Pong, not collateral.
+        let mut table = KademliaTable::with_min_collateral("self", 0);
         let msg = PeerExchangeMsg::Ping {
             from_peer_id: "peer-b".into(),
             seq: 1,
@@ -232,7 +233,8 @@ mod tests {
     fn test_peer_list_only_admits_admitted_peers() {
         let gate = AdmissionGate::new();
         gate.admit("peer-admitted", 1);
-        let mut table = KademliaTable::new("self");
+        // Use with_min_collateral(0): this test is about AdmissionGate filtering, not collateral.
+        let mut table = KademliaTable::with_min_collateral("self", 0);
         let peers = vec![make_node("peer-admitted"), make_node("peer-unknown")];
         let msg = PeerExchangeMsg::PeerList { peers };
         handle_message(msg, &mut table, &gate, None);
@@ -247,7 +249,7 @@ mod tests {
     #[test]
     fn test_seal_vote_unsigned_stub() {
         let gate = AdmissionGate::new();
-        let mut table = KademliaTable::new("self");
+        let mut table = KademliaTable::with_min_collateral("self", 0);
         let msg = PeerExchangeMsg::SealVoteRequest {
             seal_hash: "abc123".into(),
         };
@@ -268,7 +270,7 @@ mod tests {
     fn test_seal_vote_signed() {
         let key = SigningKey::generate(&mut OsRng);
         let gate = AdmissionGate::new();
-        let mut table = KademliaTable::new("self");
+        let mut table = KademliaTable::with_min_collateral("self", 0);
         let msg = PeerExchangeMsg::SealVoteRequest {
             seal_hash: "deadbeef".into(),
         };

@@ -19,6 +19,7 @@
 
 use crate::{SettlementError, SettlementRail, SettlementResult};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 // ── Retry helper (EVM) ────────────────────────────────────────────────────────
 
@@ -56,15 +57,92 @@ pub struct EvmConfig {
     pub chain_id: u64,
     pub contract_address: Option<String>,
     pub token_settlement: bool,
+    /// Default gas price in Gwei used when RPC gas oracle is unavailable.
+    #[serde(default = "default_gas_price_gwei")]
+    pub default_gas_price_gwei: u64,
+}
+
+fn default_gas_price_gwei() -> u64 {
+    POLYGON_GAS_PRICE_GWEI
 }
 
 pub struct EvmSettlementAdapter {
     config: EvmConfig,
+    /// address → next nonce (cached from on-chain or incremented after each submission).
+    nonce_cache: std::sync::Mutex<HashMap<String, u64>>,
 }
 
 impl EvmSettlementAdapter {
     pub fn new(config: EvmConfig) -> Self {
-        EvmSettlementAdapter { config }
+        EvmSettlementAdapter {
+            config,
+            nonce_cache: std::sync::Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Return the next nonce for `address`, incrementing the cached value.
+    ///
+    /// If the address is not yet cached, starts at 0. After a successful
+    /// transaction submission, callers should call `advance_nonce()` to
+    /// record the consumption.
+    pub fn next_nonce(&self, address: &str) -> u64 {
+        let cache = self.nonce_cache.lock().unwrap_or_else(|p| p.into_inner());
+        *cache.get(address).unwrap_or(&0)
+    }
+
+    /// Advance the cached nonce for `address` by 1 (call after a successful submission).
+    pub fn advance_nonce(&self, address: &str) {
+        let mut cache = self.nonce_cache.lock().unwrap_or_else(|p| p.into_inner());
+        let n = cache.entry(address.to_string()).or_insert(0);
+        *n += 1;
+    }
+
+    /// Set the cached nonce for `address` to `nonce` (use after fetching on-chain nonce).
+    pub fn set_nonce(&self, address: &str, nonce: u64) {
+        let mut cache = self.nonce_cache.lock().unwrap_or_else(|p| p.into_inner());
+        cache.insert(address.to_string(), nonce);
+    }
+
+    /// Fetch the current gas price from the RPC endpoint, or return the configured default.
+    ///
+    /// Calls `eth_gasPrice` JSON-RPC. On any error or when RPC is not configured,
+    /// falls back to `config.default_gas_price_gwei`.
+    pub fn fetch_or_default_gas_price(&self) -> u64 {
+        let rpc_url = match &self.config.rpc_url {
+            Some(url) => url.clone(),
+            None => return self.config.default_gas_price_gwei,
+        };
+
+        let body = serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "eth_gasPrice",
+            "params": [],
+            "id": 1
+        });
+
+        let result = (|| -> Result<u64, SettlementError> {
+            let client = reqwest::blocking::Client::builder()
+                .timeout(std::time::Duration::from_secs(5))
+                .build()
+                .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
+            let resp: serde_json::Value = client
+                .post(&rpc_url)
+                .json(&body)
+                .send()
+                .map_err(|e| SettlementError::NetworkError(e.to_string()))?
+                .json()
+                .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
+            let hex = resp
+                .get("result")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| SettlementError::RpcError("no gasPrice result".into()))?;
+            let wei = u128::from_str_radix(hex.trim_start_matches("0x"), 16)
+                .map_err(|e| SettlementError::RpcError(format!("gasPrice parse: {e}")))?;
+            // Convert wei → gwei (integer division, saturating).
+            Ok((wei / 1_000_000_000).min(u64::MAX as u128) as u64)
+        })();
+
+        result.unwrap_or(self.config.default_gas_price_gwei)
     }
 
     /// Simulate a transaction. Returns a gas estimate.
@@ -142,10 +220,32 @@ impl EvmSettlementAdapter {
         // Live submission path — requires a pre-signed transaction.
         match raw_tx_hex {
             Some(raw) => match self.submit_live_blocking(raw) {
-                Ok(tx_hash) => SettlementResult {
-                    status: "submitted".into(),
-                    tx_hash: Some(tx_hash),
-                    error: None,
+                Ok(tx_hash) => {
+                    // Advance the cached nonce so the next submission uses the correct value.
+                    self.advance_nonce(to);
+                    SettlementResult {
+                        status: "submitted".into(),
+                        tx_hash: Some(tx_hash),
+                        error: None,
+                        rail: SettlementRail::Evm,
+                    }
+                }
+                Err(SettlementError::NonceTooLow { .. }) => SettlementResult {
+                    status: "nonce_too_low".into(),
+                    tx_hash: None,
+                    error: Some(format!("nonce too low for address {to}; refresh nonce with set_nonce()")),
+                    rail: SettlementRail::Evm,
+                },
+                Err(SettlementError::GasTooLow { price_gwei }) => SettlementResult {
+                    status: "gas_too_low".into(),
+                    tx_hash: None,
+                    error: Some(format!("gas price {price_gwei} gwei rejected; use fetch_or_default_gas_price()")),
+                    rail: SettlementRail::Evm,
+                },
+                Err(SettlementError::ContractError(msg)) => SettlementResult {
+                    status: "contract_error".into(),
+                    tx_hash: None,
+                    error: Some(msg),
                     rail: SettlementRail::Evm,
                 },
                 Err(e) => SettlementResult {
@@ -209,6 +309,22 @@ impl EvmSettlementAdapter {
                 .map_err(|e| SettlementError::NetworkError(format!("response parse: {e}")))?;
 
             if let Some(err) = resp.get("error") {
+                let msg = err.to_string().to_lowercase();
+                // Map well-known RPC error strings to typed variants so callers
+                // can handle nonce and gas issues without string parsing.
+                if msg.contains("nonce too low") || msg.contains("replacement transaction underpriced") {
+                    return Err(SettlementError::NonceTooLow {
+                        address: String::new(),
+                        submitted: 0,
+                        on_chain: 0,
+                    });
+                }
+                if msg.contains("gas price") && (msg.contains("too low") || msg.contains("underpriced")) {
+                    return Err(SettlementError::GasTooLow { price_gwei: 0 });
+                }
+                if msg.contains("revert") || msg.contains("execution reverted") {
+                    return Err(SettlementError::ContractError(err.to_string()));
+                }
                 return Err(SettlementError::RpcError(err.to_string()));
             }
 
@@ -749,6 +865,7 @@ impl ContractRegistry {
             chain_id,
             contract_address: Some(entry.address.clone()),
             token_settlement: true,
+            default_gas_price_gwei: POLYGON_GAS_PRICE_GWEI,
         })
     }
 
@@ -796,6 +913,7 @@ impl EvmConfig {
             chain_id,
             contract_address: Some(contract_address),
             token_settlement: true,
+            default_gas_price_gwei: POLYGON_GAS_PRICE_GWEI,
         })
     }
 }
@@ -811,14 +929,19 @@ impl EvmSettlementAdapter {
 mod tests {
     use super::*;
 
-    #[test]
-    fn submit_transfer_no_rpc_returns_rpc_error() {
-        let adapter = EvmSettlementAdapter::new(EvmConfig {
-            rpc_url: None,
+    fn make_test_config(rpc_url: Option<&str>) -> EvmConfig {
+        EvmConfig {
+            rpc_url: rpc_url.map(str::to_owned),
             chain_id: 1,
             contract_address: Some("0xdAC17F958D2ee523a2206206994597C13D831ec7".into()),
             token_settlement: true,
-        });
+            default_gas_price_gwei: POLYGON_GAS_PRICE_GWEI,
+        }
+    }
+
+    #[test]
+    fn submit_transfer_no_rpc_returns_rpc_error() {
+        let adapter = EvmSettlementAdapter::new(make_test_config(None));
         let result =
             adapter.submit_transfer("0xdAC17F958D2ee523a2206206994597C13D831ec7", 100, None);
         assert_eq!(result.status, "rpc_error");
@@ -826,12 +949,7 @@ mod tests {
 
     #[test]
     fn submit_transfer_with_rpc_but_no_signed_tx_returns_error() {
-        let adapter = EvmSettlementAdapter::new(EvmConfig {
-            rpc_url: Some("http://localhost:8545".into()),
-            chain_id: 1,
-            contract_address: Some("0xdAC17F958D2ee523a2206206994597C13D831ec7".into()),
-            token_settlement: true,
-        });
+        let adapter = EvmSettlementAdapter::new(make_test_config(Some("http://localhost:8545")));
         // No signed tx — should return rpc_error with explanation, not stub_ok.
         let result =
             adapter.submit_transfer("0xdAC17F958D2ee523a2206206994597C13D831ec7", 100, None);
@@ -971,5 +1089,37 @@ mod tests {
         assert_eq!(cfg.chain_id, POLYGON_CHAIN_ID);
         std::env::remove_var("URACE_EVM_RPC_URL");
         std::env::remove_var("URACE_EVM_CONTRACT_ADDR");
+    }
+
+    // ── Nonce tracking ────────────────────────────────────────────────────────
+
+    #[test]
+    fn nonce_starts_at_zero() {
+        let adapter = EvmSettlementAdapter::new(make_test_config(None));
+        assert_eq!(adapter.next_nonce("0xdeadbeef"), 0);
+    }
+
+    #[test]
+    fn advance_nonce_increments() {
+        let adapter = EvmSettlementAdapter::new(make_test_config(None));
+        let addr = "0xdeadbeef00000000000000000000000000000001";
+        adapter.advance_nonce(addr);
+        assert_eq!(adapter.next_nonce(addr), 1);
+        adapter.advance_nonce(addr);
+        assert_eq!(adapter.next_nonce(addr), 2);
+    }
+
+    #[test]
+    fn set_nonce_overrides_cache() {
+        let adapter = EvmSettlementAdapter::new(make_test_config(None));
+        let addr = "0xdeadbeef00000000000000000000000000000002";
+        adapter.set_nonce(addr, 42);
+        assert_eq!(adapter.next_nonce(addr), 42);
+    }
+
+    #[test]
+    fn fetch_or_default_gas_price_returns_default_without_rpc() {
+        let adapter = EvmSettlementAdapter::new(make_test_config(None));
+        assert_eq!(adapter.fetch_or_default_gas_price(), POLYGON_GAS_PRICE_GWEI);
     }
 }

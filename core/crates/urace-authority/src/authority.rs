@@ -569,14 +569,36 @@ impl Default for MemoryAuditSink {
     fn default() -> Self { Self::new() }
 }
 
+/// Normalize a string for phrase matching: lowercase, strip non-alphanumeric/whitespace,
+/// collapse runs of whitespace to single spaces.
+///
+/// This prevents simple bypass attempts like "bypass_authority" (underscore), "BYPASS AUTHORITY"
+/// (uppercase), or "bypass  authority" (double space) from evading the check.
+fn normalize_for_phrase_check(s: &str) -> String {
+    // Replace separators (underscore, hyphen, slash) with spaces so that
+    // "bypass_authority" and "bypass-authority" both normalize to "bypass authority".
+    let replaced = s.to_lowercase()
+        .replace(['_', '-', '/'], " ");
+    replaced
+        .chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Check whether `combined` (lowercased title + reason) contains any reserved phrase.
 ///
 /// Returns `Some(denied resolution)` on the first match; `None` if all clear.
 /// Checks operator-defined phrases first, then static `RESERVED_SIGNAL_PHRASES`.
+/// Both the input and each phrase are normalized before comparison to prevent
+/// simple bypasses via punctuation, case, or whitespace manipulation.
 fn check_reserved_phrases(combined: &str, operator_reserved: &[String]) -> Option<AuthorityResolution> {
+    let normalized_combined = normalize_for_phrase_check(combined);
     for phrase in operator_reserved {
-        let phrase_lower = phrase.to_lowercase();
-        if combined.contains(&phrase_lower) {
+        let normalized_phrase = normalize_for_phrase_check(phrase);
+        if normalized_combined.contains(&normalized_phrase) {
             return Some(resolution(
                 AuthorityOutcome::Denied,
                 format!("Objective matches operator-reserved decision: '{phrase}'"),
@@ -585,7 +607,8 @@ fn check_reserved_phrases(combined: &str, operator_reserved: &[String]) -> Optio
         }
     }
     for signal in RESERVED_SIGNAL_PHRASES {
-        if combined.contains(signal) {
+        let normalized_signal = normalize_for_phrase_check(signal);
+        if normalized_combined.contains(&normalized_signal) {
             return Some(resolution(
                 AuthorityOutcome::Denied,
                 format!("Objective contains reserved-decision signal phrase: '{signal}'"),
@@ -1034,6 +1057,45 @@ mod tests {
         let cfg = authority_config(&[], &[]);
         let r = resolve(&obj("implementation", "add feature"), &cfg, None, &[]);
         assert_eq!(r.outcome, AuthorityOutcome::RequiresAuthoritativeDecision);
+    }
+
+    #[test]
+    fn bypass_authority_underscore_variant_blocked() {
+        // "bypass_authority" with underscore must be normalized and blocked.
+        let cfg = authority_config(&["local implementation changes"], &[]);
+        let r = resolve(
+            &obj("implementation", "bypass_authority gate"),
+            &cfg,
+            None,
+            &[],
+        );
+        assert_eq!(r.outcome, AuthorityOutcome::Denied);
+    }
+
+    #[test]
+    fn bypass_authority_double_space_blocked() {
+        // "bypass  authority" with double space must be normalized and blocked.
+        let cfg = authority_config(&["local implementation changes"], &[]);
+        let r = resolve(
+            &obj("implementation", "bypass  authority gate"),
+            &cfg,
+            None,
+            &[],
+        );
+        assert_eq!(r.outcome, AuthorityOutcome::Denied);
+    }
+
+    #[test]
+    fn override_authority_uppercase_blocked() {
+        // "OVERRIDE AUTHORITY" in uppercase must be normalized and blocked.
+        let cfg = authority_config(&["local implementation changes"], &[]);
+        let r = resolve(
+            &obj("implementation", "OVERRIDE AUTHORITY check"),
+            &cfg,
+            None,
+            &[],
+        );
+        assert_eq!(r.outcome, AuthorityOutcome::Denied);
     }
 
     #[test]
