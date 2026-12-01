@@ -30,6 +30,54 @@ Any implementation adjustments performed by the AI agent must strictly enforce t
 
 ---
 
+## 1a. Current Implementation State (Phase 1 Audit Snapshot — 2026-12-01)
+
+This section records the module classification required by Phase 1 (§5). Do not re-run the read-only audit; begin at Phase 2.
+
+### Crates present in `core/crates/`
+
+| Crate | Classification | Notes |
+| :--- | :--- | :--- |
+| `urace-authority` | **Core Governance** | `authority.rs`, `policy_store.rs`, `intent_trace.rs`, `fleet_policy.rs`, `cognitive_resume.rs` — §62z gate present and tested |
+| `urace-qualification` | **Core Governance** | `qualification.rs`, `delivery_proof.rs`, `outcome_signal.rs`, `trial*.rs`, `quality_floor.rs` — scoring and evidence exist but **no source-type tagging** (G-03 open) |
+| `urace-product` | **Core Governance** | `improvement_loop.rs`, `product.rs`, `product_store.rs` — continuous-evolution loop present; **no `AcceptedStateResolver`** (G-01 open) |
+| `urace-ledger` | **Core Governance** | Append-only HMAC-chained JSONL ledger; `journal.rs`, `credit_ledger.rs` — closed invariants per CLAUDE.md |
+| `urace-settlement` | **Core Governance** | `settlement_manager.rs`, `config_guard.rs` — `SettlementConfigGuard` fingerprint present |
+| `urace-governance` | **Core Governance (thin)** | Only `voting_escrow.rs` — Reconciliation Engine absent (G-02 open) |
+| `urace-executor` | **Core → needs hardening** | `multi_executor.rs` (Agora plan-selection), `routing.rs`, `capabilities.rs`, `output_validator.rs`, `retry_engine.rs`, `codex_executor.rs` — **no `ExecutorAdapter` typed contract, no `BoundedWorkRequest`** (G-04 open) |
+| `urace-p2p` | **Specialized Differentiator** | `kademlia.rs`, `cartel_guard.rs`, `sybil_gate.rs`, `replay_guard.rs`, `peer_task_router.rs` — retain, integrate into Evidence/Trust |
+| `urace-p2p-analysis` | **Specialized Differentiator** | Peer analytics; keep native |
+| `urace-cost` | **Core Governance** | `cost_tracker.rs`, `cost_model.rs`, `cost_savings.rs` — pricing-table baseline present; pre-execution budget reservation absent (G-05 partial) |
+| `urace-economics` | **Core Governance** | UCR economy rules; marketplace settlement behind flag needed (G-05 partial) |
+| `urace-identity` / `urace-crypto` | **Core Governance** | Key lifecycle and crypto wallet — retain |
+| `urace-artifacts` | **Specialized Differentiator** | Artifact handling; integrate into Evidence admissibility |
+| `urace-audit` / `urace-audit-types` | **Core Governance** | Audit trail types — retain |
+| `urace-net` / `urace-net-types` | **Generic Infrastructure** | Custom transport — flag for `libp2p` adapter (Tier 3 optional) |
+| `urace-benchmarking` | **Core Governance** | Benchmark corpus and runner; keep for regression enforcement |
+| `urace-schema` / `urace-primitives` / `urace-types` | **Core Governance** | Shared types; retain |
+| `urace-state` | **Core Governance** | `state_reader.rs` with seq-gap tamper detection — retain; extend for `AcceptedStateResolver` |
+| `urace-upgrade` | **Core Governance** | Two-phase upgrade / launcher exit-code logic — retain |
+| `urace-work` / `urace-work-types` / `urace-project-work` | **Core Governance** | Work market and task types — retain |
+| `urace-goals` | **Core Governance** | Goal types — retain |
+| `urace-mcp` | **Generic Infrastructure** | MCP server adapter — optional, keep behind feature flag |
+| `urace-web` / `urace-tui` | **Generic Infrastructure** | UI surfaces — not on critical path for MVP |
+| `urace-exchange` | **Generic Infrastructure** | EVM token contract stub — Tier 3 |
+
+### Confirmed-absent components (must implement in Phase 2–3)
+
+| Component | Gap ID | Status |
+| :--- | :--- | :--- |
+| `AcceptedStateResolver` | G-01 | **Absent** — `urace-state` can be extended |
+| `EvidenceAdmissibility` pipeline with `source_type` tagging | G-03 | **Absent** — `urace-qualification` has delivery proofs but no admissibility classifier |
+| 7-stage `ReconciliationEngine` | G-02 | **Absent** — `urace-governance` is a stub |
+| `ExecutorAdapter` typed interface + `BoundedWorkRequest` | G-04 | **Absent** — `multi_executor.rs` is plan-selection only, not a bounded work contract |
+| OpenTelemetry spans/metrics | Phase 4 | **Absent** — references exist in `bootstrap.rs` and `lib.rs` but no instrumentation emitted |
+| OpenHands adapter | Phase 4 | **Absent** |
+| Pre-execution budget reservation | G-05 | **Partial** — cost tracking exists; reservation + reconciliation loop missing |
+| `ENABLE_P2P_MARKETPLACE` feature flag (default off) | G-05 | **Absent** — marketplace activation needs explicit gate |
+
+---
+
 ## 2. Assessment Rationale: What Was Evaluated, Considered & Decided
 
 | Domain / System | Why It Was Assessed | Key Considerations & Trade-offs | Verdict |
@@ -135,12 +183,12 @@ The audit identified **six critical under-specified areas** in the current repos
 
 | ID | Risk / Gap | Severity | Failure Consequence | Required Engineering Treatment |
 | :--- | :--- | :--- | :--- | :--- |
-| **G-01** | **Ambiguous Accepted-State Resolution** | **Critical** | Repository `HEAD` or an executor's local commit gets conflated with the authoritative Product state; executors work on stale baselines. | Implement a deterministic `AcceptedStateResolver` that tracks canonical baselines, applied Intent revisions, and pending vs. accepted diffs separately from raw Git `HEAD`. |
-| **G-02** | **Conceptual Reconciliation Logic** | **Critical** | Two individually valid executor outputs merge into a broken product state, or conflicting evidence is silently ignored. | Implement explicit 7-stage reconciliation: (1) Baseline, (2) Authority, (3) Artifact, (4) Evidence, (5) Intent, (6) Resource, (7) Acceptance. |
-| **G-03** | **Missing Evidence Admissibility Rules** | **Critical** | Executor self-reports, LLM confidence scores, or valid signatures on bad code are treated as proof of Product improvement. | Implement an admissibility classifier separating *Claims* (executor logs), *Process Proofs* (in-toto/tests), and *Authoritative Decisions* (independent validation/human approval). |
-| **G-04** | **Boundary Authority Leakage** | **Critical** | Scope restrictions in a work request are advisory only; an executor modifies out-of-scope files, leaks secrets, or escalates privileges. | Bind work requests to scoped credentials, restricted workspaces, strict tool allowlists, hard timeouts, and idempotent cancellation/retry tokens. |
-| **G-05** | **Unbounded Resource Consumption & Unvalidated Economy** | **High** | Autonomous continuation loops exhaust API/compute budgets, or rewards/UCR are issued for fabricated evidence, circular approvals, or unverified execution. | Enforce hard pre-execution budget caps, reconcile reported telemetry against native cost limits, gate UCR rewards strictly on quality-gate passes, and decouple UCR balance from trust weight. |
-| **G-06** | **Implicit Failure Semantics** | **High** | Process crashes, provider outages, or partial outputs corrupt lifecycle state or cause infinite retry loops. | Implement explicit state-machine transitions for all 10 failure modes (see Section 5.3). |
+| **G-01** | **Ambiguous Accepted-State Resolution** | **Critical** | Repository `HEAD` or an executor's local commit gets conflated with the authoritative Product state; executors work on stale baselines. | Implement a deterministic `AcceptedStateResolver` that tracks canonical baselines, applied Intent revisions, and pending vs. accepted diffs separately from raw Git `HEAD`. **Confirmed absent** — extend `urace-state`. |
+| **G-02** | **Conceptual Reconciliation Logic** | **Critical** | Two individually valid executor outputs merge into a broken product state, or conflicting evidence is silently ignored. | Implement explicit 7-stage reconciliation: (1) Baseline, (2) Authority, (3) Artifact, (4) Evidence, (5) Intent, (6) Resource, (7) Acceptance. **Confirmed absent** — `urace-governance` is a stub with only `voting_escrow.rs`. |
+| **G-03** | **Missing Evidence Admissibility Rules** | **Critical** | Executor self-reports, LLM confidence scores, or valid signatures on bad code are treated as proof of Product improvement. | Implement an admissibility classifier separating *Claims* (executor logs), *Process Proofs* (in-toto/tests), and *Authoritative Decisions* (independent validation/human approval). **Confirmed absent** — `urace-qualification` has `delivery_proof.rs` and `outcome_signal.rs` but no `source_type` tagging or admissibility classifier. |
+| **G-04** | **Boundary Authority Leakage** | **Critical** | Scope restrictions in a work request are advisory only; an executor modifies out-of-scope files, leaks secrets, or escalates privileges. | Bind work requests to scoped credentials, restricted workspaces, strict tool allowlists, hard timeouts, and idempotent cancellation/retry tokens. **Confirmed absent** — `urace-executor/multi_executor.rs` is a plan-selection helper, not a bounded work contract; no `BoundedWorkRequest` or `ExecutorAdapter` typed interface exists. |
+| **G-05** | **Unbounded Resource Consumption & Unvalidated Economy** | **High** | Autonomous continuation loops exhaust API/compute budgets, or rewards/UCR are issued for fabricated evidence, circular approvals, or unverified execution. | Enforce hard pre-execution budget caps, reconcile reported telemetry against native cost limits, gate UCR rewards strictly on quality-gate passes, and decouple UCR balance from trust weight. **Partial** — `urace-cost` tracks costs against a pricing table; pre-execution reservation loop and `ENABLE_P2P_MARKETPLACE=false` gate are absent. |
+| **G-06** | **Implicit Failure Semantics** | **High** | Process crashes, provider outages, or partial outputs corrupt lifecycle state or cause infinite retry loops. | Implement explicit state-machine transitions for all 10 failure modes (see Section 5.3). `urace-executor/retry_engine.rs` exists but lifecycle-level failure state machine is unverified. |
 
 ---
 
@@ -148,15 +196,9 @@ The audit identified **six critical under-specified areas** in the current repos
 
 Execute the following phases **sequentially**. Do not skip the audit phase or begin writing external adapters before the native governance contracts are verified.
 
-### Phase 1: Repository Audit & Component Classification (Read-Only Analysis)
+### Phase 1: Repository Audit & Component Classification ✓ COMPLETE — see §1a
 
-1. Inspect the existing URACE codebase (`docs/spec/runtime.md`, `docs/LATEST.md`, `docs/security/security-model.md`, and source modules).
-2. Classify every existing module into one of four buckets:
-   * **Core Governance & Economic Rules:** Intent, Authority, Lifecycle, Evidence, Acceptance, Reconciliation, Cost/Budget Controller, UCR Ledger $\rightarrow$ *Preserve & Harden*.
-   * **Generic Infrastructure:** Custom LLM routers, raw P2P transport sockets, custom workflow schedulers, custom crypto/logging $\rightarrow$ *Flag for Adapter Replacement (`Mesh-LLM`, `libp2p`, `Temporal`, `OpenTelemetry`)*.
-   * **Specialized Differentiator:** Quarantine, Sybil/Cartel detection, artifact sanitization $\rightarrow$ *Preserve & Integrate into Evidence/Trust*.
-   * **Redundant / Dead Code:** Unreferenced experimental stubs $\rightarrow$ *Flag for Removal after test verification*.
-3. Output a mapping table of existing files to these four classifications before modifying core logic.
+The module mapping table in §1a satisfies all three steps of this phase. **Begin at Phase 2.**
 
 ### Phase 2: Harden Core Kernel & Economic Contracts (Addresses G-01 through G-05)
 
@@ -214,10 +256,15 @@ Execute the following phases **sequentially**. Do not skip the audit phase or be
 
 To prevent architectural drift during implementation, the AI agent must obey these operational constraints:
 
-* **No Speculative Rewrites:** Never delete or rewrite a functioning URACE module until its replacement passes full behavioral equivalence and regression tests.
+* **No Speculative Rewrites:** Never delete or rewrite a functioning URACE module until its replacement passes full behavioral equivalence and regression tests. This applies in particular to `urace-authority`, `urace-ledger`, `urace-settlement`, `urace-qualification`, and `urace-p2p`, all of which carry closed security invariants per CLAUDE.md.
 * **No Dependency Bloat:** Do not add Tier 2/3 libraries (`Temporal`, `Cedar`, `SPIFFE`, `libp2p`, `immudb`, `LangGraph`, `Mesh-LLM`, `Olas`) as mandatory runtime imports in the core kernel package. Use dynamic plugin loading or clean dependency injection.
-* **No Lango Dependencies:** Do not import or depend on `langoai/lango` (archived repository).
-* **Documentation Sync:** Update `README.md` and `docs/spec/` to accurately reflect the new Governance-First Composition architecture, ownership splits, and remove obsolete claims.
+* **No Lango Dependencies:** Do not import or depend on `langoai/lango` (archived August 22, 2026). Study patterns only.
+* **No Phase Skip:** Do not begin writing external adapters (Phase 4) before native governance contracts (Phase 2–3) are verified. The Phase 1 audit is complete (§1a); start at Phase 2.
+* **No Self-Certification Path:** An executor returning `status: success` without admissible evidence (tagged `deterministic_test`, `independent_validator`, `cryptographic_attestation`, or `human_approval`) must not pass the acceptance gate or earn UCR. This is the highest regression risk in the current codebase.
+* **No HEAD = Accepted State:** `git HEAD` must never advance the canonical accepted product state without passing the Quality & Acceptance Gate. The `AcceptedStateResolver` must be built before any autonomous code-modification executor is wired in.
+* **No UCR → Authority coupling:** UCR balance must remain decoupled from governance/consensus trust weight. This is unverified at the kernel level and must be tested explicitly (DoD §7.7).
+* **No P2P marketplace by default:** Keep `ENABLE_P2P_MARKETPLACE=false` until single-node accounting invariants pass all tests.
+* **Documentation Sync:** Update `README.md` and `docs/spec/` to accurately reflect the new Governance-First Composition architecture, ownership splits, and remove obsolete claims. Per CLAUDE.md, documentation and implementation must land in the same PR.
 
 ---
 
