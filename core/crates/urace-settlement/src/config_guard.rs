@@ -63,6 +63,11 @@ impl SettlementConfigGuard {
         std::fs::write(&self.state_path, fingerprint)
     }
 
+    /// Returns `true` if no fingerprint has been persisted yet (first run).
+    pub fn is_first_run(&self) -> bool {
+        !self.state_path.exists()
+    }
+
     /// Path to the persisted fingerprint file (for operator instructions).
     pub fn path(&self) -> &Path {
         &self.state_path

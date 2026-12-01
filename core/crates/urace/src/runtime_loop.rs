@@ -30,7 +30,7 @@ use urace_upgrade::launcher::{Launcher, EXIT_REVALIDATE, EXIT_ONE_RETRY};
 use urace_goals::{AutoGoalEngine, GoalStore, MintSignal, TelemetryEmitter, TelemetryEvent};
 use urace_p2p::p2p_service::{P2PService, P2PServiceConfig};
 use urace_settlement::settlement_manager::{SettlementConfig, SettlementManager};
-use urace_settlement::{ConfigChanged, SettlementConfigGuard};
+use urace_settlement::{ConfigChanged, SettlementConfigGuard, SettlementRail};
 use urace_cost::{AutoTuner, CostLedger, SavingsStack};
 use urace_executor::{ExecutionRequest, ExecutorPool, ResourceLimits};
 use urace_executor::result_cache::ResultCache;
@@ -304,8 +304,32 @@ impl LoopContext {
         // state/settlement_config.fingerprint.
         let settlement_guard = SettlementConfigGuard::new(&state_dir);
         let settlement_fp = SettlementManager::runtime_fingerprint(&settlement_config);
+        let is_first_settlement_run = settlement_guard.is_first_run();
         match settlement_guard.check(&settlement_fp) {
             Ok(()) => {
+                // Phase 2.1: first-run acknowledgment gate.
+                // When a non-None rail is active on first run, require the operator to
+                // explicitly confirm the settlement config is correct before the daemon
+                // fingerprints it. This prevents silent misconfiguration of a hostile rail
+                // on the very first startup.
+                if is_first_settlement_run && settlement_manager.rail != SettlementRail::None {
+                    let ack = std::env::var("URACE_ACKNOWLEDGE_INITIAL_SETTLEMENT")
+                        .map(|v| v.trim() == "1" || v.trim().eq_ignore_ascii_case("true"))
+                        .unwrap_or(false);
+                    if !ack {
+                        anyhow::bail!(
+                            "first-run settlement config requires acknowledgment: \
+                             rail={:?} is active but URACE_ACKNOWLEDGE_INITIAL_SETTLEMENT is not set. \
+                             Verify the rail configuration is correct, then set \
+                             URACE_ACKNOWLEDGE_INITIAL_SETTLEMENT=1 and restart.",
+                            settlement_manager.rail
+                        );
+                    }
+                    info!(
+                        rail = ?settlement_manager.rail,
+                        "first-run settlement config acknowledged and fingerprinted"
+                    );
+                }
                 if let Err(e) = settlement_guard.trust(&settlement_fp) {
                     warn!(error = %e, "failed to persist settlement config fingerprint");
                 }
@@ -960,8 +984,9 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                                 }
                             }
                             // F3: advance goal if task_id is goal-prefixed.
+                            // P2P execution is always real (a live remote peer handled the task).
                             if remote_result.success {
-                                advance_goal_from_task(ctx, &task.task_id).await;
+                                advance_goal_from_task(ctx, &task.task_id, true).await;
                             }
                             debug!(task_id = %task.task_id, duration_ms, "task executed remotely via P2P");
                         }
@@ -1049,8 +1074,11 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                     }
                 }
                 // F3: advance goal if task_id is goal-prefixed.
+                // Mint only when a real AI provider handled this task; stub planner
+                // executions do not qualify (fake-work mint gate — Phase 1.1).
                 if result.success {
-                    advance_goal_from_task(ctx, &task.task_id).await;
+                    let real_work = ctx.planner_kind != "stub";
+                    advance_goal_from_task(ctx, &task.task_id, real_work).await;
                 }
                 debug!(task_id = %task.task_id, duration_ms, "task executed locally");
             }
@@ -1077,8 +1105,19 @@ async fn emit_telemetry(ctx: &Arc<LoopContext>, outcome: &str) {
 // ── Mint signal helpers ───────────────────────────────────────────────────────
 
 /// F3: if `task_id` has a `"goal-"` prefix, complete the matching goal and handle any mint.
-async fn advance_goal_from_task(ctx: &Arc<LoopContext>, task_id: &str) {
+///
+/// `real_work` must be `true` only when the task was executed by a live LLM provider
+/// (Claude or Codex). Stub-planner completions do not earn UCR to prevent zero-cost
+/// token accumulation (abuse vector: fake-work mint via stub executor).
+async fn advance_goal_from_task(ctx: &Arc<LoopContext>, task_id: &str, real_work: bool) {
     if let Some(goal_id) = task_id.strip_prefix("goal-") {
+        if !real_work {
+            debug!(
+                goal_id = %goal_id,
+                "stub planner active — mint suppressed (no real AI work performed)"
+            );
+            return;
+        }
         match ctx.goal_store.complete_with_executor(goal_id, 1, "daemon") {
             Ok(signal) => handle_mint_signal(ctx, signal, goal_id).await,
             Err(e) => debug!(error = %e, goal_id = %goal_id, "goal completion skipped"),

@@ -61,7 +61,7 @@ pub use output_validator::{
     assert_output_clean, scan_output_for_injections, validate_output, OutputSchema, ValidationError,
     MAX_OUTPUT_BYTES,
 };
-pub use prompt_sandbox::{safe_prompt, sanitise_prompt, SandboxResult};
+pub use prompt_sandbox::{safe_prompt, sanitise_prompt, wrap_task_content, SandboxResult};
 pub use retry_engine::{parse_retry_after, RetryEngine, RetryOutcome, RetryPolicy};
 pub use seccomp::{
     assert_dangerous_blocked, install_seccomp_filter, install_seccomp_filter_pre_exec,

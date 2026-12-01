@@ -14,6 +14,27 @@ use thiserror::Error;
 use tracing::{debug, warn};
 use urace_p2p::peer_task_router::{PeerTaskRouter, TaskBid};
 
+/// Maximum bids a single peer may submit per `BID_RATE_WINDOW_SECS` window.
+const MAX_BIDS_PER_PEER_PER_WINDOW: usize = 100;
+/// Rolling-window length for bid rate enforcement (60 seconds).
+const BID_RATE_WINDOW_SECS: u64 = 60;
+/// A peer may submit at most one bid per task (prevents flooding a single task).
+const MAX_BIDS_PER_TASK_PER_PEER: usize = 1;
+
+/// Per-peer rolling-window bid counter.
+#[derive(Debug)]
+struct BidRateWindow {
+    window_start_unix: u64,
+    count: usize,
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
 #[derive(Debug, Error)]
 pub enum WorkError {
     #[error("policy violation: {0}")]
@@ -30,6 +51,14 @@ pub enum WorkError {
 
     #[error("invalid task: {reason}")]
     InvalidTask { reason: &'static str },
+
+    /// Peer has exceeded the per-window bid submission rate limit.
+    #[error("bid rate limit exceeded for peer {peer_id}: {count} bids in window (max {max})")]
+    BidRateLimitExceeded { peer_id: String, count: usize, max: usize },
+
+    /// Peer has already submitted a bid for this task.
+    #[error("duplicate bid: peer {peer_id} already has a bid for task {task_id}")]
+    DuplicateBid { peer_id: String, task_id: String },
 }
 
 // ── M18 — Price attestation ───────────────────────────────────────────────────
@@ -82,6 +111,8 @@ pub struct WorkMarket {
     active_job_count: std::sync::atomic::AtomicUsize,
     /// Optional P2P router. When set, `post_and_route_task()` broadcasts to peers.
     pub peer_router: Option<PeerTaskRouter>,
+    /// Per-peer rolling-window bid rate tracker (Phase 3.2 — anti-flood).
+    bid_rate: DashMap<String, BidRateWindow>,
 }
 
 impl WorkMarket {
@@ -93,6 +124,7 @@ impl WorkMarket {
             demand: DemandCounter::new(),
             active_job_count: std::sync::atomic::AtomicUsize::new(0),
             peer_router: None,
+            bid_rate: DashMap::new(),
         }
     }
 
@@ -220,6 +252,49 @@ impl WorkMarket {
                 task_id: bid.task_id.clone(),
             });
         }
+
+        // Phase 3.2: per-task deduplication — one bid per peer per task.
+        {
+            let existing = self.active_bids.get(&bid.task_id);
+            if let Some(bids) = existing {
+                let already_bid = bids.iter().any(|b| b.executor_peer_id == bid.executor_peer_id);
+                if already_bid {
+                    return Err(WorkError::DuplicateBid {
+                        peer_id: bid.executor_peer_id.clone(),
+                        task_id: bid.task_id.clone(),
+                    });
+                }
+            }
+        }
+
+        // Phase 3.2: global per-peer rate limit — MAX_BIDS_PER_PEER_PER_WINDOW bids per window.
+        {
+            let now = unix_now();
+            let mut entry = self.bid_rate
+                .entry(bid.executor_peer_id.clone())
+                .or_insert_with(|| BidRateWindow { window_start_unix: now, count: 0 });
+
+            // Slide the window if it has expired.
+            if now.saturating_sub(entry.window_start_unix) >= BID_RATE_WINDOW_SECS {
+                entry.window_start_unix = now;
+                entry.count = 0;
+            }
+
+            if entry.count >= MAX_BIDS_PER_PEER_PER_WINDOW {
+                warn!(
+                    peer_id = %bid.executor_peer_id,
+                    task_id = %bid.task_id,
+                    "bid rate limit exceeded — rejecting bid"
+                );
+                return Err(WorkError::BidRateLimitExceeded {
+                    peer_id: bid.executor_peer_id.clone(),
+                    count: entry.count,
+                    max: MAX_BIDS_PER_PEER_PER_WINDOW,
+                });
+            }
+            entry.count += 1;
+        }
+
         debug!(bid_id = %bid.bid_id, task_id = %bid.task_id, "bid submitted");
         self.active_bids
             .entry(bid.task_id.clone())
@@ -329,7 +404,8 @@ mod tests {
     fn bid(id: &str, task_id: &str) -> WorkBid {
         WorkBid {
             bid_id: id.to_owned(),
-            executor_peer_id: "exec".to_owned(),
+            // Use bid_id as peer suffix so each bid comes from a distinct peer.
+            executor_peer_id: format!("exec-{id}"),
             task_id: task_id.to_owned(),
             bid_price_ucr: 400,
             capabilities: vec!["rust".to_owned()],

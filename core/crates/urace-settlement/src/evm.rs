@@ -70,6 +70,10 @@ pub struct EvmSettlementAdapter {
     config: EvmConfig,
     /// address → next nonce (cached from on-chain or incremented after each submission).
     nonce_cache: std::sync::Mutex<HashMap<String, u64>>,
+    /// Tracks addresses whose nonce has been seeded from the chain in this session.
+    /// An address not in this set will be queried via `eth_getTransactionCount` before
+    /// its first submission to prevent replay after daemon restart.
+    seeded_addresses: std::sync::Mutex<std::collections::HashSet<String>>,
 }
 
 impl EvmSettlementAdapter {
@@ -77,7 +81,68 @@ impl EvmSettlementAdapter {
         EvmSettlementAdapter {
             config,
             nonce_cache: std::sync::Mutex::new(HashMap::new()),
+            seeded_addresses: std::sync::Mutex::new(std::collections::HashSet::new()),
         }
+    }
+
+    /// Fetch the current account nonce from the chain via `eth_getTransactionCount`
+    /// and seed the nonce cache for `address`. Subsequent calls within the same session
+    /// for the same address are no-ops (the in-memory cache is authoritative after seeding).
+    ///
+    /// Returns the on-chain nonce on success, or a `SettlementError` if RPC is not configured
+    /// or the call fails. On failure the nonce cache is left unchanged.
+    pub fn seed_nonce_from_chain(&self, address: &str) -> Result<u64, SettlementError> {
+        // Skip if already seeded in this session.
+        {
+            let seeded = self.seeded_addresses.lock().unwrap_or_else(|p| p.into_inner());
+            if seeded.contains(address) {
+                let cache = self.nonce_cache.lock().unwrap_or_else(|p| p.into_inner());
+                return Ok(*cache.get(address).unwrap_or(&0));
+            }
+        }
+
+        let rpc_url = self
+            .config
+            .rpc_url
+            .as_ref()
+            .ok_or_else(|| SettlementError::NotConfigured("rpc_url not set".into()))?
+            .clone();
+
+        let body = serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "eth_getTransactionCount",
+            "params": [address, "latest"],
+            "id": 1
+        });
+
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
+
+        let resp: serde_json::Value = client
+            .post(&rpc_url)
+            .json(&body)
+            .send()
+            .map_err(|e| SettlementError::NetworkError(e.to_string()))?
+            .json()
+            .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
+
+        let hex = resp
+            .get("result")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| SettlementError::RpcError("eth_getTransactionCount: no result".into()))?;
+
+        let nonce = u64::from_str_radix(hex.trim_start_matches("0x"), 16)
+            .map_err(|e| SettlementError::RpcError(format!("nonce parse: {e}")))?;
+
+        self.set_nonce(address, nonce);
+        self.seeded_addresses
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(address.to_owned());
+
+        Ok(nonce)
     }
 
     /// Return the next nonce for `address`, incrementing the cached value.
@@ -216,6 +281,16 @@ impl EvmSettlementAdapter {
                 error: Some(format!("invalid address format: {to}")),
                 rail: SettlementRail::Evm,
             };
+        }
+        // Phase 2.2: seed nonce from chain on first submission to prevent replay after restart.
+        // On error (e.g. RPC temporarily unavailable) we log and proceed; a NonceTooLow
+        // error on submission will surface the problem to the caller explicitly.
+        if let Err(e) = self.seed_nonce_from_chain(to) {
+            tracing::warn!(
+                error = %e,
+                address = %to,
+                "failed to seed nonce from chain; proceeding with cached nonce"
+            );
         }
         // Live submission path — requires a pre-signed transaction.
         match raw_tx_hex {
