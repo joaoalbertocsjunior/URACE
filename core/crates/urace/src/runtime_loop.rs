@@ -15,6 +15,7 @@ use crate::config::RuntimeConfig;
 use crate::state::RuntimeState;
 use anyhow::Result;
 use sha2::{Digest, Sha256};
+use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -24,14 +25,18 @@ use tokio::time::interval;
 use tracing::{debug, error, info, warn};
 use urace_audit::{AuditEvent, AuditKind, AuditLedger};
 use urace_authority::{AuthorityConfig, BudgetWindow};
-use urace_goals::{AutoGoalEngine, GoalStore, TelemetryEmitter, TelemetryEvent};
+use urace_upgrade::launcher::{Launcher, EXIT_REVALIDATE, EXIT_ONE_RETRY};
+use urace_goals::{AutoGoalEngine, GoalStore, MintSignal, TelemetryEmitter, TelemetryEvent};
+use urace_p2p::p2p_service::{P2PService, P2PServiceConfig};
 use urace_settlement::settlement_manager::{SettlementConfig, SettlementManager};
-use urace_cost::{AutoTuner, SavingsStack};
+use urace_cost::{AutoTuner, CostLedger, SavingsStack};
+use urace_executor::{ExecutionRequest, ExecutorPool, ResourceLimits};
 use urace_executor::result_cache::ResultCache;
+use urace_ledger::credit_ledger::CreditLedger;
 use urace_work::{
     implementation_sequence::{Task as PlanTask, TaskStatus},
     AnyPlanner, AutoPlanner, ClaudeAutoPlanner, PlannerKind, PlanningContext,
-    WorkMarket, WorkPolicy, WorkTask,
+    WorkBid, WorkMarket, WorkPolicy, WorkTask,
 };
 
 /// Observable metrics captured at the end of each cycle.
@@ -126,6 +131,10 @@ pub struct LoopContext {
     pub prev_metrics: Arc<Mutex<Option<CycleMetrics>>>,
     /// §62z authority config — loaded once at startup from operator config (or default).
     pub authority_config: AuthorityConfig,
+    /// Self-evolution policy — `NECESSARY_ONLY` unblocks `runtime`/`rebootstrap`
+    /// scopes when `necessity_evidence` is provided. `DISABLED` (the prior default)
+    /// would prevent any autonomous runtime update.
+    pub self_evolution_policy: HashMap<String, Value>,
     /// Rolling-window budget — shared handle, persistent across all cycles.
     pub budget_window: BudgetWindow,
     /// Settlement manager — wired to the configured rail (or "none" by default).
@@ -138,6 +147,12 @@ pub struct LoopContext {
     pub planner_kind: &'static str,
     /// Local result cache — avoids re-running identical planning prompts.
     pub result_cache: Arc<std::sync::Mutex<ResultCache>>,
+    /// Sandboxed executor pool — runs tasks picked off the work market.
+    pub executor_pool: Arc<std::sync::Mutex<ExecutorPool>>,
+    /// Per-session cost ledger — records USD cost for every executor call.
+    pub cost_ledger: Arc<CostLedger>,
+    /// UCR credit ledger — append-only, HMAC-signed balance for the daemon peer.
+    pub credit_ledger: Arc<CreditLedger>,
     /// External event sender — callers inject `TriggerCycle` or `Shutdown`.
     ///
     /// `run_loop` holds the receiver end. If the loop is not yet running the
@@ -145,6 +160,8 @@ pub struct LoopContext {
     pub event_tx: tokio::sync::mpsc::Sender<LoopEvent>,
     /// Event receiver held by the loop (wrapped in a Mutex for interior mutability).
     pub(crate) event_rx: tokio::sync::Mutex<tokio::sync::mpsc::Receiver<LoopEvent>>,
+    /// P2P service — `Some` when `config.network.enabled = true`.
+    pub p2p_service: Option<Arc<tokio::sync::Mutex<P2PService>>>,
 }
 
 impl LoopContext {
@@ -219,9 +236,19 @@ impl LoopContext {
             AutoTuner::from_ledger(&state_dir.join("model_performance.jsonl"))
         );
 
+        // Warn if the compiled-in pricing table is >90 days old.
+        urace_cost::cost_model::warn_if_pricing_stale(90);
+
         // Authority config — Full autonomy by default; operator may override via
         // config map (not yet surfaced through RuntimeConfig, so we use the default).
         let authority_config = AuthorityConfig::default();
+
+        // D1: self-evolution policy — NECESSARY_ONLY unblocks runtime/rebootstrap
+        // scopes when the launcher validation path supplies necessity_evidence.
+        // This was formerly DISABLED, which prevented any autonomous runtime update.
+        let self_evolution_policy = HashMap::from([
+            ("mode".to_owned(), Value::String("NECESSARY_ONLY".to_owned())),
+        ]);
 
         // Validate authority config: window_secs and max_ops must be > 0 for
         // Conservative/Balanced modes (§62z — budget gates must be non-trivial).
@@ -263,7 +290,10 @@ impl LoopContext {
             );
         }
 
-        let settlement_manager = Arc::new(SettlementManager::from_config(&HashMap::new()));
+        // G3: auto-detect settlement rail from environment (STRIKE_API_KEY / VOLTAGE_API_KEY).
+        // Falls back to internal UCR accounting when no credentials are found.
+        let settlement_manager = Arc::new(SettlementManager::auto_detect());
+        info!(rail = ?settlement_manager.rail, "settlement rail auto-detected");
 
         let initial_status = LoopStatus {
             running: true,
@@ -278,6 +308,45 @@ impl LoopContext {
             let mut cache = ResultCache::with_persistence(512, 3600, &cache_path);
             cache.load_from_jsonl(&cache_path);
             Arc::new(std::sync::Mutex::new(cache))
+        };
+
+        let executor_pool = Arc::new(std::sync::Mutex::new(
+            ExecutorPool::new(HashMap::new(), vec![]),
+        ));
+
+        let cost_ledger = Arc::new(
+            CostLedger::new()
+                .with_journal(state_dir.join("cost_journal.jsonl"), hmac_key),
+        );
+
+        let credit_ledger = Arc::new(
+            CreditLedger::open(state_dir.join("credit.jsonl"), hmac_key)
+                .unwrap_or_else(|e| {
+                    tracing::warn!(
+                        error = %e,
+                        "credit ledger failed to open; falling back to temp path"
+                    );
+                    CreditLedger::open(
+                        std::env::temp_dir().join("urace-credit-fallback.jsonl"),
+                        hmac_key,
+                    )
+                    .expect("temp-dir credit ledger must open")
+                }),
+        );
+
+        // F6+F9: instantiate P2PService with real executor when network is enabled.
+        let p2p_service = if config.network.enabled {
+            let p2p_cfg = P2PServiceConfig {
+                port: config.network.port,
+                bootstrap_peers: config.network.bootstrap_peers.clone(),
+                relay_only: config.network.relay_only,
+                peer_id: derive_peer_id(&root),
+                max_peers: 50,
+            };
+            let svc = P2PService::new(p2p_cfg).with_executor(Arc::clone(&executor_pool));
+            Some(Arc::new(tokio::sync::Mutex::new(svc)))
+        } else {
+            None
         };
 
         LoopContext {
@@ -295,14 +364,19 @@ impl LoopContext {
             auto_tuner,
             prev_metrics: Arc::new(Mutex::new(None)),
             authority_config,
+            self_evolution_policy,
             budget_window,
             settlement_manager,
             settlement_config,
             planner_kinds,
             planner_kind,
             result_cache,
+            executor_pool,
+            cost_ledger,
+            credit_ledger,
             event_tx,
             event_rx: tokio::sync::Mutex::new(event_rx),
+            p2p_service,
         }
     }
 }
@@ -316,6 +390,14 @@ fn derive_journal_key(root: &Path) -> [u8; 32] {
     let mut key = [0u8; 32];
     key.copy_from_slice(&h.finalize());
     key
+}
+
+/// Derive a deterministic peer ID (hex string) from the runtime root path.
+fn derive_peer_id(root: &Path) -> String {
+    let mut h = Sha256::new();
+    h.update(b"urace-peer-id-v1\x00");
+    h.update(root.to_string_lossy().as_bytes());
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Run the main daemon loop.
@@ -333,7 +415,20 @@ pub async fn run_loop(
     let interval_secs = ctx.config.sources.auto_sync_interval_s.max(1);
     let mut tick = interval(Duration::from_secs(interval_secs));
 
+    // F6: start P2P service if enabled.
+    if let Some(ref svc) = ctx.p2p_service {
+        if let Err(e) = svc.lock().await.start_async().await {
+            warn!(error = %e, "P2P service failed to start; running local-only");
+        }
+    }
+
     info!(interval_secs, "runtime loop starting");
+    info!(
+        exit_revalidate = EXIT_REVALIDATE,
+        exit_one_retry = EXIT_ONE_RETRY,
+        "two-phase upgrade active: exit {} = re-validate candidate, exit {} = retry",
+        EXIT_REVALIDATE, EXIT_ONE_RETRY,
+    );
 
     loop {
         let mut event_rx = ctx.event_rx.lock().await;
@@ -660,7 +755,7 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
     let resolution = resolve_with_config(
         &obj,
         &ctx.authority_config,
-        None,
+        Some(&ctx.self_evolution_policy),
         &[],
         &ctx.budget_window,
     );
@@ -728,6 +823,209 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
     }
 
     debug!(posted, "work dispatch complete");
+
+    // Drain the work market and route each task — P2P when available, local otherwise.
+    let pending = ctx.work_market.list_active();
+    for task in pending {
+        let capability = task.required_capabilities.first().cloned().unwrap_or_else(|| "general".into());
+
+        // F2: build a meaningful code string for token estimation.
+        let code = if let Some(goal_id) = task.task_id.strip_prefix("goal-") {
+            ctx.goal_store
+                .active_goals()
+                .into_iter()
+                .find(|g| g.goal_id == goal_id)
+                .map(|g| g.title.clone())
+                .unwrap_or_else(|| task.task_id.clone())
+        } else {
+            format!("sync source: {}", task.task_id)
+        };
+
+        // F1: compute real direct-call baseline for net savings accounting.
+        let input_tokens = urace_executor::estimate_tokens(&code);
+        let baseline = urace_cost::DirectCallBaseline::new();
+        let direct_usd = baseline.estimate_direct_cost("claude-sonnet-4-6", input_tokens, 0);
+
+        // F7: route via P2P when a router is available; otherwise execute locally.
+        let use_p2p = if let Some(ref svc) = ctx.p2p_service {
+            let guard = svc.lock().await;
+            if let Some(ref router) = guard.task_router {
+                use urace_p2p::peer_task_router::RoutingDecision;
+                let routing = router
+                    .route_with_cost_check(&task.task_id, &capability, 0.0, "claude-sonnet-4-6", input_tokens, 0)
+                    .await;
+                match routing {
+                    RoutingDecision::Borrow { peer } => {
+                        // Telemetry: record bid-win event for P2P cost savings tracking.
+                        let evt = TelemetryEvent {
+                            event_type: "p2p.bid_win".to_string(),
+                            peer_id: peer.peer_id.clone(),
+                            payload: serde_json::json!({
+                                "task_id": task.task_id,
+                                "bid_usd": peer.bid_usd,
+                                "direct_usd": direct_usd,
+                                "savings_pct": if direct_usd > 0.0 {
+                                    (direct_usd - peer.bid_usd).max(0.0) / direct_usd * 100.0
+                                } else { 0.0 },
+                            }),
+                            at: utc_now(),
+                        };
+                        if let Err(e) = ctx.telemetry.emit(evt) {
+                            warn!(error = %e, "telemetry emit error for p2p.bid_win");
+                        }
+                        Some(peer)
+                    }
+                    RoutingDecision::ExecuteLocally => None,
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        if let Some(peer) = use_p2p {
+            // F7+F8: remote execution via TaskExecutionRpc.
+            if let Some(ref svc) = ctx.p2p_service {
+                let guard = svc.lock().await;
+                if let Some(ref transport) = guard.transport {
+                    let rpc = urace_p2p::task_execution_rpc::TaskExecutionRpc::new(Arc::clone(transport));
+                    let exec_start = std::time::Instant::now();
+                    match rpc
+                        .dispatch_to_peer(&peer, &task.task_id, &capability, &code, 0, 0, 30, "daemon")
+                        .await
+                    {
+                        Ok(remote_result) => {
+                            let duration_ms = exec_start.elapsed().as_millis() as f64;
+                            // G1: record with known bid_usd as actual cost — not pricing-table lookup.
+                            let rec = ctx.cost_ledger.record_p2p_borrow(
+                                &peer.peer_id, &task.task_id, "daemon",
+                                input_tokens, duration_ms, peer.bid_usd, direct_usd,
+                            );
+                            // G2: append SavingsStack with real P2P discount.
+                            {
+                                let p2p_pct = if direct_usd > 0.0 {
+                                    (direct_usd - peer.bid_usd).max(0.0) / direct_usd * 100.0
+                                } else { 0.0 };
+                                let savings = SavingsStack::full(false, 0.0, p2p_pct, 0.0);
+                                append_savings_record(ctx, &savings).await;
+                            }
+                            // F8: debit UCR for the borrow.
+                            if peer.bid_usd > 0.0 {
+                                let bid_ucr = (peer.bid_usd / urace_cost::UCR_TO_USD_DEFAULT
+                                    * urace_ledger::credit_ledger::UNIT as f64) as i64;
+                                if bid_ucr > 0 {
+                                    let _ = ctx.credit_ledger.debit(
+                                        "daemon", bid_ucr, "p2p_borrow",
+                                        Some(task.task_id.as_str()),
+                                    );
+                                }
+                            }
+                            // E2: negative savings alert.
+                            if let Some(actual) = rec.cost_usd {
+                                if actual > direct_usd && direct_usd > 0.0 {
+                                    error!(task_id = %task.task_id, actual_usd = actual, direct_usd, "SAVINGS_NEGATIVE: P2P cost exceeds direct-call baseline");
+                                }
+                            }
+                            // F3: advance goal if task_id is goal-prefixed.
+                            if remote_result.success {
+                                advance_goal_from_task(ctx, &task.task_id).await;
+                            }
+                            debug!(task_id = %task.task_id, duration_ms, "task executed remotely via P2P");
+                        }
+                        Err(e) => {
+                            warn!(error = %e, task_id = %task.task_id, "P2P dispatch failed; falling through to local");
+                        }
+                    }
+                }
+            }
+            ctx.work_market.complete_job();
+            continue;
+        }
+
+        // Local execution path (self-bid).
+        let bid = WorkBid {
+            bid_id: uuid::Uuid::new_v4().to_string(),
+            executor_peer_id: "daemon".into(),
+            task_id: task.task_id.clone(),
+            bid_price_ucr: 0,
+            capabilities: task.required_capabilities.clone(),
+            submitted_at: utc_now(),
+        };
+        if ctx.work_market.submit_bid(bid).is_err() {
+            continue;
+        }
+        let winner = match ctx.work_market.select_winner(&task.task_id) {
+            Ok(w) => w,
+            Err(_) => continue,
+        };
+
+        let request = ExecutionRequest {
+            executor_id: winner.bid_id.clone(),
+            scope: capability.clone(),
+            code: code.clone(),
+            resource_limits: ResourceLimits::default(),
+            context_source: None,
+        };
+
+        // G2: record local execution attempt in savings history (before submit — routing is local).
+        {
+            let savings = SavingsStack::local_only(0.0, 0.0);
+            append_savings_record(ctx, &savings).await;
+        }
+        // F1+F2: record cost with real token counts and direct baseline.
+        ctx.cost_ledger.record_call_with_baseline(
+            "local", "claude-sonnet-4-6", &task.task_id, "daemon",
+            input_tokens, 0, 0, 0, 0.0, direct_usd,
+        );
+
+        let exec_start = std::time::Instant::now();
+        let exec_result = {
+            match ctx.executor_pool.lock() {
+                Ok(pool) => pool.submit(request),
+                Err(_) => { ctx.work_market.complete_job(); continue; }
+            }
+        };
+        let duration_ms = exec_start.elapsed().as_millis() as f64;
+
+        ctx.work_market.complete_job();
+        match exec_result {
+            Ok(ref result) => {
+                // E2: alert when execution cost exceeds the direct-call baseline.
+                if let Some(actual) = ctx.cost_ledger.records().last().and_then(|r| r.cost_usd) {
+                    if actual > direct_usd && direct_usd > 0.0 {
+                        let evt = AuditEvent::new(
+                            AuditKind::WorkBid,
+                            "daemon",
+                            serde_json::json!({
+                                "event": "SAVINGS_NEGATIVE",
+                                "task_id": task.task_id,
+                                "actual_usd": actual,
+                                "direct_usd": direct_usd,
+                                "reason": "execution cost exceeds baseline",
+                            }),
+                        );
+                        if let Err(e) = ctx.audit.record(evt) {
+                            warn!(error = %e, "audit record error for negative savings");
+                        }
+                        error!(
+                            task_id = %task.task_id,
+                            actual_usd = actual,
+                            direct_usd,
+                            "SAVINGS_NEGATIVE: execution cost exceeds direct-call baseline"
+                        );
+                    }
+                }
+                // F3: advance goal if task_id is goal-prefixed.
+                if result.success {
+                    advance_goal_from_task(ctx, &task.task_id).await;
+                }
+                debug!(task_id = %task.task_id, duration_ms, "task executed locally");
+            }
+            Err(e) => warn!(error = %e, task_id = %task.task_id, "task execution error"),
+        }
+    }
+
     Ok(())
 }
 
@@ -741,6 +1039,70 @@ async fn emit_telemetry(ctx: &Arc<LoopContext>, outcome: &str) {
     };
     if let Err(e) = ctx.telemetry.emit(event) {
         warn!(error = %e, "telemetry emit error");
+    }
+}
+
+// ── Mint signal helpers ───────────────────────────────────────────────────────
+
+/// F3: if `task_id` has a `"goal-"` prefix, complete the matching goal and handle any mint.
+async fn advance_goal_from_task(ctx: &Arc<LoopContext>, task_id: &str) {
+    if let Some(goal_id) = task_id.strip_prefix("goal-") {
+        match ctx.goal_store.complete_with_executor(goal_id, 1, "daemon") {
+            Ok(signal) => handle_mint_signal(ctx, signal, goal_id).await,
+            Err(e) => debug!(error = %e, goal_id = %goal_id, "goal completion skipped"),
+        }
+    }
+}
+
+/// F4+F5: credit UCR for a mint signal and trigger auto-settlement when the cumulative
+/// balance crosses the threshold.
+async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSignal, goal_id: &str) {
+    if !signal.should_mint {
+        return;
+    }
+    let evt = AuditEvent::new(
+        AuditKind::MintTriggered,
+        "daemon",
+        serde_json::json!({
+            "goal_id": goal_id,
+            "amount": signal.amount,
+        }),
+    );
+    if let Err(e) = ctx.audit.record(evt) {
+        warn!(error = %e, "audit record error for mint");
+    }
+
+    if signal.amount > 0 {
+        match ctx.credit_ledger.credit(
+            "daemon",
+            signal.amount,
+            "goal_improvement_mint",
+            Some(goal_id),
+        ) {
+            Ok(_) => {
+                info!(goal_id = %goal_id, amount_ucr = signal.amount, "UCR credited after improvement mint");
+                // F5: use cumulative balance, not per-mint amount, for settlement threshold.
+                let balance_ucr = ctx.credit_ledger.balance("daemon").unwrap_or(0).max(0) as u64;
+                let work_ref = format!("goal-{}", goal_id);
+                match ctx.settlement_manager.maybe_auto_settle(
+                    balance_ucr,
+                    &ctx.settlement_config,
+                    "daemon",
+                    &work_ref,
+                ) {
+                    Ok(Some(receipt)) => info!(
+                        goal_id = %goal_id,
+                        balance_ucr,
+                        rail = ?receipt.rail,
+                        fee_ucr = receipt.fee_ucr,
+                        "auto-settlement triggered after mint"
+                    ),
+                    Ok(None) => {}
+                    Err(e) => warn!(error = %e, goal_id = %goal_id, "auto-settlement error after mint"),
+                }
+            }
+            Err(e) => warn!(error = %e, goal_id = %goal_id, "credit ledger error after mint"),
+        }
     }
 }
 
@@ -771,22 +1133,8 @@ async fn run_improvement_step(ctx: &Arc<LoopContext>) {
             if let Some(delta) = goal_score_delta(&goal.scope, &goal.title, prev, &current) {
                 match ctx.goal_store.complete(&goal.goal_id, delta) {
                     Ok(signal) => {
+                        // Auto-tune: record improvement signal for the planning model.
                         if signal.should_mint {
-                            let evt = AuditEvent::new(
-                                AuditKind::MintTriggered,
-                                "daemon",
-                                serde_json::json!({
-                                    "goal_id": goal.goal_id,
-                                    "score_delta": delta,
-                                    "amount": signal.amount,
-                                }),
-                            );
-                            if let Err(e) = ctx.audit.record(evt) {
-                                warn!(error = %e, "audit record error for mint");
-                            }
-
-                            // Auto-tune: record the real outcome for the planning model.
-                            // score_delta > 0 confirmed improvement — this is a success signal.
                             let normalised = (delta.abs() as f64 / 10.0_f64).min(1.0);
                             let active = ctx.planner.active_planners();
                             let model = if active.iter().any(|p| matches!(p, PlannerKind::Codex))
@@ -797,37 +1145,9 @@ async fn run_improvement_step(ctx: &Arc<LoopContext>) {
                                 "claude-sonnet-4-6"
                             };
                             ctx.auto_tuner.record(model, "planning", normalised, 0.0, 0);
-
-                            // Auto-settle when minted balance crosses the threshold.
-                            let balance_ucr = signal.amount as u64;
-                            let work_ref = format!("goal-{}", goal.goal_id);
-                            match ctx.settlement_manager.maybe_auto_settle(
-                                balance_ucr,
-                                &ctx.settlement_config,
-                                "daemon",
-                                &work_ref,
-                            ) {
-                                Ok(Some(receipt)) => {
-                                    info!(
-                                        goal_id = %goal.goal_id,
-                                        balance_ucr,
-                                        rail = ?receipt.rail,
-                                        fee_ucr = receipt.fee_ucr,
-                                        "auto-settlement triggered after mint"
-                                    );
-                                }
-                                Ok(None) => {
-                                    // balance below threshold — no-op
-                                }
-                                Err(e) => {
-                                    warn!(
-                                        error = %e,
-                                        goal_id = %goal.goal_id,
-                                        "auto-settlement error after mint"
-                                    );
-                                }
-                            }
                         }
+                        // F4+F5: shared helper handles audit, credit, and cumulative-balance settlement.
+                        handle_mint_signal(ctx, signal, &goal.goal_id).await;
                         debug!(goal_id = %goal.goal_id, delta, "goal completed by improvement step");
                     }
                     Err(e) => warn!(error = %e, goal_id = %goal.goal_id, "goal completion error"),
@@ -863,13 +1183,39 @@ async fn run_improvement_step(ctx: &Arc<LoopContext>) {
         let resolution = resolve_with_config(
             &obj,
             &ctx.authority_config,
-            None,
+            Some(&ctx.self_evolution_policy),
             &[],
             &ctx.budget_window,
         );
         if !matches!(resolution.outcome, AuthorityOutcome::AutonomouslyAuthorized) {
             debug!("auto-goal creation not authorized: {:?}", resolution.outcome);
             return;
+        }
+    }
+
+    // Two-phase upgrade: when "runtime" or "rebootstrap" goals are authorized,
+    // validate the current binary via the Launcher before accepting the upgrade.
+    // This is the §62z-gated self-evolution path (NECESSARY_ONLY policy).
+    {
+        let runtime_goal = suggestions.iter().any(|g| {
+            matches!(g.scope.as_str(), "runtime" | "rebootstrap")
+        });
+        if runtime_goal {
+            let candidate = std::env::current_exe()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_else(|_| "urace".to_owned());
+            let mut launcher = Launcher::with_default_validator();
+            let result = launcher.launch(candidate.as_str());
+            info!(
+                candidate = %candidate,
+                exit_code = result.exit_code,
+                validated = result.validated,
+                "launcher validation for runtime goal: {}",
+                result.message,
+            );
+            if result.exit_code == EXIT_ONE_RETRY {
+                warn!("launcher validation failed — runtime goal will be retried next cycle");
+            }
         }
     }
 
@@ -1155,5 +1501,38 @@ mod tests {
         // Whether it was persisted depends on authority policy (default config allows it).
         // Just verify the cycle completes without panic.
         assert!(ctx.prev_metrics.lock().await.is_some());
+    }
+
+    #[tokio::test]
+    async fn savings_history_written_after_cycle_with_source() {
+        let dir = TempDir::new().unwrap();
+        let ctx = make_ctx(dir.path());
+        {
+            let mut state = ctx.state.lock().await;
+            state.set_source("s1", serde_json::json!({"kind": "directory"}));
+        }
+        // Two cycles: dispatch_work runs in an async task; second cycle also runs dispatch.
+        run_one_cycle(&ctx).await.unwrap();
+        run_one_cycle(&ctx).await.unwrap();
+        // Give the spawned dispatch_work tasks a moment to complete.
+        tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+
+        let savings_path = dir.path().join("state").join("savings_history.jsonl");
+        assert!(
+            savings_path.exists(),
+            "savings_history.jsonl should exist after cycles with a source"
+        );
+    }
+
+    #[tokio::test]
+    async fn with_p2p_ctx_runs_one_cycle() {
+        let dir = TempDir::new().unwrap();
+        // Port 0 — OS assigns a free port; no bootstrap peers so it stays local.
+        let cfg = RuntimeConfig::default().with_p2p(0, vec![]);
+        let state = RuntimeState::default();
+        let ctx = Arc::new(LoopContext::new(cfg, dir.path().to_path_buf(), state));
+        // Should not panic even with P2P enabled (no bootstrap peers → local-only).
+        let outcome = run_one_cycle(&ctx).await.unwrap();
+        assert_eq!(outcome, "dormant");
     }
 }

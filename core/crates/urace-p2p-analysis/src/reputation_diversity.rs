@@ -3,7 +3,7 @@
 //! Reputation sourced entirely from one /24 subnet is discounted by 50%.
 //! Uses the same `subnet24_from_endpoint` helper as the Kademlia module.
 
-use urace_p2p::kademlia::subnet24_from_endpoint;
+use urace_p2p::net_utils::subnet24_from_endpoint;
 
 /// If more than this fraction of endorsers come from a single /24 subnet,
 /// apply the discount.

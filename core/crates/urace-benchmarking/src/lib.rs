@@ -10,6 +10,7 @@ pub mod benchmark_qualification;
 pub mod benchmark_regression;
 pub mod benchmark_reports;
 pub mod benchmark_runner;
+pub mod cost_savings;
 pub mod p2p_cost_qualification;
 pub mod p2p_pair_protocol;
 pub mod p2p_study_plan;

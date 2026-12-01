@@ -13,7 +13,9 @@ use crate::cost_adapter::{CostAdapter, DefaultCostAdapter};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
+use urace_ledger::journal::{Journal, JournalEventKind};
 
 /// Uniform cost record across all executor types.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -44,9 +46,14 @@ impl CostRecord {
 /// In-process ledger for accumulating `CostRecord`s within a session.
 ///
 /// Thread-safe via `Mutex`. All mutations go through `record_call`.
+/// When a `journal` is configured via `with_journal()`, each `record_call`
+/// also appends a `JournalEventKind::CostComparison` entry for durability
+/// across process restarts.
 pub struct CostLedger {
     records: Mutex<Vec<CostRecord>>,
     adapter: Arc<dyn CostAdapter>,
+    /// Optional persistent journal for `CostComparison` events (E1).
+    journal: Mutex<Option<Journal>>,
 }
 
 impl CostLedger {
@@ -55,6 +62,7 @@ impl CostLedger {
         CostLedger {
             records: Mutex::new(Vec::new()),
             adapter: Arc::new(DefaultCostAdapter::new()),
+            journal: Mutex::new(None),
         }
     }
 
@@ -63,6 +71,24 @@ impl CostLedger {
         CostLedger {
             records: Mutex::new(Vec::new()),
             adapter,
+            journal: Mutex::new(None),
+        }
+    }
+
+    /// Open a journal at `path` for persistent `CostComparison` events (E1).
+    ///
+    /// Returns the ledger with journal attached; errors are logged and the
+    /// ledger continues in-memory-only mode.
+    pub fn with_journal(self, path: impl AsRef<Path>, hmac_key: [u8; 32]) -> Self {
+        match Journal::open(path, hmac_key) {
+            Ok(j) => {
+                *self.journal.lock() = Some(j);
+                self
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "CostLedger: failed to open cost journal; in-memory only");
+                self
+            }
         }
     }
 
@@ -79,6 +105,38 @@ impl CostLedger {
         cache_read_tokens: u64,
         cache_write_tokens: u64,
         latency_ms: f64,
+    ) -> CostRecord {
+        self.record_call_with_baseline(
+            provider,
+            model,
+            operation_id,
+            session_id,
+            input_tokens,
+            output_tokens,
+            cache_read_tokens,
+            cache_write_tokens,
+            latency_ms,
+            0.0,
+        )
+    }
+
+    /// Record a single LLM call with a known direct-call baseline for net savings computation.
+    ///
+    /// `direct_usd` is the cost of calling the model directly without P2P routing.
+    /// When non-zero, the journal event records the real net savings percentage.
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_call_with_baseline(
+        &self,
+        provider: impl Into<String>,
+        model: impl Into<String>,
+        operation_id: impl Into<String>,
+        session_id: impl Into<String>,
+        input_tokens: u64,
+        output_tokens: u64,
+        cache_read_tokens: u64,
+        cache_write_tokens: u64,
+        latency_ms: f64,
+        direct_usd: f64,
     ) -> CostRecord {
         let model = model.into();
         let cost_usd = self.adapter.cost_for_usage(
@@ -102,6 +160,77 @@ impl CostLedger {
             at: now_iso(),
         };
         self.records.lock().push(rec.clone());
+
+        // E1: persist to journal for durability across restarts.
+        if let Some(ref mut j) = *self.journal.lock() {
+            let net_savings_pct = match rec.cost_usd {
+                Some(c) if direct_usd > 0.0 => (direct_usd - c) / direct_usd * 100.0,
+                _ => 0.0,
+            };
+            let event = JournalEventKind::CostComparison {
+                operation_id: rec.operation_id.clone(),
+                session_id: rec.session_id.clone(),
+                provider: rec.provider.clone(),
+                model: rec.model.clone(),
+                actual_usd: rec.cost_usd.unwrap_or(0.0),
+                direct_usd,
+                net_savings_pct,
+            };
+            if let Err(e) = j.append_typed(event) {
+                tracing::warn!(error = %e, "CostLedger: failed to append cost journal entry");
+            }
+        }
+
+        rec
+    }
+
+    /// Record a P2P borrow where the actual cost is known from the peer's winning bid.
+    ///
+    /// Unlike `record_call_with_baseline`, this does not look up the pricing table —
+    /// `bid_usd` IS the actual cost and is stored directly in `cost_usd`.
+    pub fn record_p2p_borrow(
+        &self,
+        peer_id: impl Into<String>,
+        task_id: impl Into<String>,
+        session_id: impl Into<String>,
+        input_tokens: u64,
+        duration_ms: f64,
+        bid_usd: f64,
+        direct_usd: f64,
+    ) -> CostRecord {
+        let net_savings_pct = if direct_usd > 0.0 {
+            (direct_usd - bid_usd).max(0.0) / direct_usd * 100.0
+        } else {
+            0.0
+        };
+        let rec = CostRecord {
+            provider: peer_id.into(),
+            model: "p2p_borrow".into(),
+            operation_id: task_id.into(),
+            session_id: session_id.into(),
+            input_tokens,
+            output_tokens: 0,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0,
+            cost_usd: Some(bid_usd),
+            latency_ms: duration_ms,
+            at: now_iso(),
+        };
+        self.records.lock().push(rec.clone());
+        if let Some(ref mut j) = *self.journal.lock() {
+            let event = JournalEventKind::CostComparison {
+                operation_id: rec.operation_id.clone(),
+                session_id: rec.session_id.clone(),
+                provider: rec.provider.clone(),
+                model: rec.model.clone(),
+                actual_usd: bid_usd,
+                direct_usd,
+                net_savings_pct,
+            };
+            if let Err(e) = j.append_typed(event) {
+                tracing::warn!(error = %e, "CostLedger: failed to append P2P borrow journal entry");
+            }
+        }
         rec
     }
 

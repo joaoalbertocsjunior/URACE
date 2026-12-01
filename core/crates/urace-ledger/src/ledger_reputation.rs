@@ -96,6 +96,33 @@ impl ReputationStore {
         Ok(ReputationEntry { peer_id, delta, reason, at, key_id })
     }
 
+    /// Apply a collateral-weighted reputation delta for `peer_id`.
+    ///
+    /// The effective delta is scaled by the endorser's collateral as a fraction
+    /// of `reference_collateral_ucr`. This prevents Sybil peers with zero
+    /// collateral from multiplying endorsements at full weight.
+    ///
+    /// `weight = clamp(endorser_collateral_ucr / reference_collateral_ucr, 0, 1)`
+    ///
+    /// When `reference_collateral_ucr == 0`, the full delta is applied
+    /// (no collateral requirement active).
+    pub fn update_weighted(
+        &self,
+        peer_id: impl Into<String>,
+        raw_delta: f64,
+        reason: impl Into<String>,
+        endorser_collateral_ucr: u128,
+        reference_collateral_ucr: u128,
+    ) -> Result<ReputationEntry, ReputationError> {
+        let weight = if reference_collateral_ucr == 0 {
+            1.0
+        } else {
+            (endorser_collateral_ucr as f64 / reference_collateral_ucr as f64).clamp(0.0, 1.0)
+        };
+        let effective_delta = raw_delta * weight;
+        self.update(peer_id, effective_delta, reason)
+    }
+
     /// Compute the current reputation score for `peer_id` as the sum of all deltas.
     pub fn score(&self, peer_id: &str) -> Result<f64, ReputationError> {
         let entries = self.journal.verify_integrity()?;
@@ -691,6 +718,36 @@ mod tests {
     fn usage_reputation_delta_partial_score() {
         let delta = usage_reputation_delta(5, 0.8);
         assert!((delta - 0.4).abs() < 1e-9, "5 tasks @ 0.8 = 0.4, got {delta}");
+    }
+
+    #[test]
+    fn weighted_update_scales_by_collateral() {
+        let dir = tempdir().unwrap();
+        let store = open(&dir);
+        // Endorser has 500 collateral, reference is 1000 → weight = 0.5
+        store.update_weighted("peer-w", 10.0, "endorsement", 500, 1_000).unwrap();
+        let score = store.score("peer-w").unwrap();
+        // 10.0 * 0.5 = 5.0
+        assert!((score - 5.0).abs() < 1e-9, "expected 5.0, got {score}");
+    }
+
+    #[test]
+    fn weighted_update_zero_reference_applies_full_delta() {
+        let dir = tempdir().unwrap();
+        let store = open(&dir);
+        store.update_weighted("peer-z", 7.0, "endorsement", 0, 0).unwrap();
+        let score = store.score("peer-z").unwrap();
+        assert!((score - 7.0).abs() < 1e-9, "expected 7.0, got {score}");
+    }
+
+    #[test]
+    fn weighted_update_zero_collateral_endorser_gives_zero_delta() {
+        let dir = tempdir().unwrap();
+        let store = open(&dir);
+        // Sybil peer with 0 collateral, reference 1000 → weight = 0.0
+        store.update_weighted("peer-sybil-target", 100.0, "sybil_endorsement", 0, 1_000).unwrap();
+        let score = store.score("peer-sybil-target").unwrap();
+        assert!((score - 0.0).abs() < 1e-9, "sybil endorsement must have zero effect, got {score}");
     }
 
     #[test]

@@ -4,13 +4,21 @@
 //! admission gate, and peer state. No business logic lives here — this is a
 //! seam, not an implementation, exactly mirroring the Python module.
 
-use crate::kademlia::{KademliaTable, NodeInfo};
+use crate::kademlia::{peer_id_to_node_id, KademliaTable, NodeInfo};
+use crate::net_rate_limit::{NetRateLimiter, NetRateResult};
 use crate::peer_discovery::AdmissionGate;
+use crate::peer_task_router::PeerTaskRouter;
+use crate::transport::{InboundMessage, KademliaMessage, NodeContact, UdpTransport};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
+use urace_authority::{AuthorityConfig, BudgetWindow, Objective};
+use urace_authority::resolve_with_config;
+use urace_executor::{ExecutionRequest, ExecutorPool, ResourceLimits};
+use urace_types::AuthorityOutcome;
 
 // ── Errors ────────────────────────────────────────────────────────────────────
 
@@ -78,8 +86,9 @@ type PeerMap = Arc<RwLock<HashMap<String, String>>>;
 /// High-level P2P daemon coordinator.
 ///
 /// Owns the Kademlia routing table, the admission gate, and the live peer map.
-/// Methods are synchronous stubs; real network I/O would be spawned on a tokio
-/// runtime in a production build.
+/// `start()` populates the routing table synchronously (for tests and CLI use).
+/// `start_async()` additionally binds real UDP, spawns the inbound receive loop,
+/// sends bootstrap pings, and wires up `PeerTaskRouter`.
 pub struct P2PService {
     config: P2PServiceConfig,
     running: Arc<AtomicBool>,
@@ -88,6 +97,18 @@ pub struct P2PService {
     peers: PeerMap,
     /// True when at least one bootstrap peer is reachable.
     bootstrap_connected: Arc<AtomicBool>,
+    /// Live UDP transport — `Some` after `start_async()`.
+    pub transport: Option<Arc<UdpTransport>>,
+    /// P2P task router — `Some` after `start_async()`.
+    pub task_router: Option<Arc<PeerTaskRouter>>,
+    /// Tokio-RwLock routing table used by async paths (PeerTaskRouter, handle_inbound).
+    /// Populated from the same bootstrap peers as `routing_table` during `start_async()`.
+    pub async_routing_table: Option<Arc<tokio::sync::RwLock<KademliaTable>>>,
+    /// Background receive-loop handle — kept alive for the service lifetime.
+    _recv_handle: Option<tokio::task::JoinHandle<()>>,
+    /// Sandboxed executor pool — used to run inbound task-exec requests from P2P peers.
+    /// When `None`, the stub echo path is used for graceful degradation.
+    pub executor_pool: Option<Arc<std::sync::Mutex<ExecutorPool>>>,
 }
 
 impl P2PService {
@@ -101,7 +122,18 @@ impl P2PService {
             admission: Arc::new(AdmissionGate::new()),
             peers: Arc::new(RwLock::new(HashMap::new())),
             bootstrap_connected: Arc::new(AtomicBool::new(false)),
+            transport: None,
+            task_router: None,
+            async_routing_table: None,
+            _recv_handle: None,
+            executor_pool: None,
         }
+    }
+
+    /// Attach a sandboxed `ExecutorPool` for real inbound task execution.
+    pub fn with_executor(mut self, pool: Arc<std::sync::Mutex<ExecutorPool>>) -> Self {
+        self.executor_pool = Some(pool);
+        self
     }
 
     /// Start the service: initialise routing table, attempt bootstrap peer connection.
@@ -123,6 +155,96 @@ impl P2PService {
             }
         }
 
+        self.running.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    /// Start the service with real UDP network I/O.
+    ///
+    /// Unlike `start()`, this method:
+    /// 1. Binds a `UdpTransport` on the configured port.
+    /// 2. Sends bootstrap pings to all configured bootstrap peers.
+    /// 3. Spawns an inbound receive loop that handles Kademlia messages.
+    /// 4. Instantiates `PeerTaskRouter` wired to the live transport.
+    ///
+    /// Callers must run inside a tokio runtime. For synchronous tests use `start()`.
+    pub async fn start_async(&mut self) -> Result<(), P2PError> {
+        if self.running.load(Ordering::SeqCst) {
+            return Err(P2PError::AlreadyRunning);
+        }
+
+        // B1: bind UDP transport
+        let transport = Arc::new(
+            UdpTransport::bind(&format!("0.0.0.0:{}", self.config.port))
+                .await
+                .map_err(|e| P2PError::BootstrapFailed(e.to_string()))?,
+        );
+        tracing::info!(addr = %format!("0.0.0.0:{}", self.config.port), "P2P listening on UDP");
+
+        // B4: send bootstrap pings
+        let bootstrap_addrs: Vec<String> = self
+            .config
+            .bootstrap_peers
+            .iter()
+            .filter_map(|s| s.split_once('@').map(|(_, addr)| addr.to_string()))
+            .collect();
+        transport
+            .bootstrap_ping(&self.config.peer_id, &bootstrap_addrs)
+            .await;
+        tracing::info!(peers = bootstrap_addrs.len(), "P2P bootstrapping complete");
+
+        // Populate routing table from bootstrap peer list (mirrors sync start())
+        for peer_addr in &self.config.bootstrap_peers.clone() {
+            if let Some((peer_id, addr)) = parse_peer_addr(peer_addr) {
+                let node = NodeInfo::new(&peer_id, &addr);
+                if let Ok(mut table) = self.routing_table.write() {
+                    table.add(node);
+                }
+                self.bootstrap_connected.store(true, Ordering::SeqCst);
+            }
+        }
+
+        // Create a tokio-RwLock routing table for async paths (PeerTaskRouter + inbound handler).
+        // Bootstrap peers are pre-populated so the router has initial candidates.
+        let async_table = {
+            let mut t = KademliaTable::new(&self.config.peer_id);
+            for peer_addr in &self.config.bootstrap_peers {
+                if let Some((peer_id, addr)) = parse_peer_addr(peer_addr) {
+                    t.add(NodeInfo::new(&peer_id, &addr));
+                }
+            }
+            Arc::new(tokio::sync::RwLock::new(t))
+        };
+
+        // B2: spawn inbound receive loop
+        let (mut rx, recv_handle) = transport.spawn_receive_loop();
+        let table2 = Arc::clone(&async_table);
+        let transport2 = Arc::clone(&transport);
+        let local_id = self.config.peer_id.clone();
+        let executor_pool2 = self.executor_pool.clone();
+        let rate_limiter = Arc::new(std::sync::Mutex::new(
+            NetRateLimiter::default_limiter()
+        ));
+        let authority_config = Arc::new(AuthorityConfig::default());
+        let rate_limiter2 = Arc::clone(&rate_limiter);
+        let authority_config2 = Arc::clone(&authority_config);
+        tokio::spawn(async move {
+            while let Some(msg) = rx.recv().await {
+                handle_inbound(msg, &table2, &transport2, &local_id, executor_pool2.clone(), Arc::clone(&rate_limiter2), Arc::clone(&authority_config2)).await;
+            }
+        });
+
+        // B5: instantiate PeerTaskRouter with live transport
+        let router = Arc::new(PeerTaskRouter::new(
+            Arc::clone(&transport),
+            Arc::clone(&async_table),
+            &self.config.peer_id,
+        ));
+
+        self.transport = Some(transport);
+        self.task_router = Some(router);
+        self.async_routing_table = Some(async_table);
+        self._recv_handle = Some(recv_handle);
         self.running.store(true, Ordering::SeqCst);
         Ok(())
     }
@@ -215,6 +337,148 @@ fn parse_peer_addr(s: &str) -> Option<(String, String)> {
     Some((peer_id.to_string(), addr.to_string()))
 }
 
+// B3: inbound message dispatch
+async fn handle_inbound(
+    msg: InboundMessage,
+    table: &Arc<tokio::sync::RwLock<KademliaTable>>,
+    transport: &Arc<UdpTransport>,
+    local_id: &str,
+    executor_pool: Option<Arc<std::sync::Mutex<ExecutorPool>>>,
+    rate_limiter: Arc<std::sync::Mutex<NetRateLimiter>>,
+    authority_config: Arc<AuthorityConfig>,
+) {
+    let from_addr = msg.from.to_string();
+    // Rate-limit check: drop messages that exceed per-peer budget.
+    {
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let result = rate_limiter.lock().unwrap().check_and_record(&from_addr, now_ms);
+        if !matches!(result, NetRateResult::Allowed) {
+            tracing::debug!(peer=%from_addr, "inbound message rate-limited; dropping");
+            return;
+        }
+    }
+    match msg.message {
+        KademliaMessage::Ping { node_id, transaction_id } => {
+            table.write().await.add(NodeInfo::new(&node_id, &from_addr));
+            let _ = transport
+                .send(
+                    &from_addr,
+                    &KademliaMessage::Pong {
+                        node_id: local_id.to_owned(),
+                        transaction_id,
+                    },
+                )
+                .await;
+        }
+        KademliaMessage::Pong { node_id, .. } => {
+            table.write().await.add(NodeInfo::new(&node_id, &from_addr));
+        }
+        KademliaMessage::FindNode { node_id, target_id, transaction_id } => {
+            table.write().await.add(NodeInfo::new(&node_id, &from_addr));
+            let target_bytes = peer_id_to_node_id(&target_id);
+            let nodes = table
+                .read()
+                .await
+                .closest(&target_bytes, 20)
+                .into_iter()
+                .map(|n| NodeContact {
+                    node_id: n.peer_id.clone(),
+                    addr: n.endpoint.clone(),
+                })
+                .collect::<Vec<_>>();
+            let _ = transport
+                .send(
+                    &from_addr,
+                    &KademliaMessage::FindNodeResponse {
+                        node_id: local_id.to_owned(),
+                        transaction_id,
+                        nodes,
+                    },
+                )
+                .await;
+        }
+        KademliaMessage::FindNodeResponse { node_id, nodes, .. } => {
+            let mut t = table.write().await;
+            t.add(NodeInfo::new(&node_id, &from_addr));
+            for contact in nodes {
+                t.add(NodeInfo::new(&contact.node_id, &contact.addr));
+            }
+        }
+        // Phase C: inbound task-execution request from a remote requester.
+        KademliaMessage::StoreValue { node_id, key, value, transaction_id }
+            if key.starts_with(crate::task_execution_rpc::TASK_EXEC_KEY_PREFIX) =>
+        {
+            if let Some(req) =
+                crate::task_execution_rpc::parse_task_exec_message(&key, &value)
+            {
+                // §62z: reject tasks whose scope contains reserved phrases.
+                {
+                    let bw = BudgetWindow::unlimited();
+                    let obj = Objective {
+                        id: Some(req.task_id.clone()),
+                        scope: req.scope.clone(),
+                        title: req.scope.clone(),
+                        reason: None,
+                        necessity_evidence: None,
+                        lower_impact_route_sufficient: None,
+                        subset_ref: None,
+                    };
+                    let resolution = resolve_with_config(&obj, &authority_config, None, &[], &bw);
+                    if resolution.outcome == AuthorityOutcome::Denied {
+                        tracing::warn!(
+                            task_id = %req.task_id,
+                            scope = %req.scope,
+                            gate = %resolution.gate,
+                            "P2P task rejected by §62z authority gate"
+                        );
+                        return;
+                    }
+                }
+                // F9: execute via real ExecutorPool when available; fall back to echo stub.
+                let (success, output, error) = if let Some(ref pool) = executor_pool {
+                    let exec_req = ExecutionRequest {
+                        executor_id: req.task_id.clone(),
+                        scope: req.scope.clone(),
+                        code: req.code.clone(),
+                        resource_limits: ResourceLimits::default(),
+                        context_source: None,
+                    };
+                    match pool.lock().map(|p| p.submit(exec_req)) {
+                        Ok(Ok(r)) => (r.success, r.output, r.error),
+                        Ok(Err(e)) => (false, None, Some(e.to_string())),
+                        Err(_) => (false, None, Some("executor pool poisoned".into())),
+                    }
+                } else {
+                    // Graceful degradation: echo stub (credential-safe, no real execution).
+                    let preview: String = req.code.chars().take(200).collect();
+                    (true, Some(format!("stub: {}", preview)), None)
+                };
+
+                let remote_result = crate::task_execution_rpc::RemoteExecutionResult {
+                    task_id: req.task_id,
+                    success,
+                    output,
+                    error,
+                    duration_ms: 0,
+                    sandbox_hash: Some(if executor_pool.is_some() { "real".into() } else { "stub".into() }),
+                    transaction_id: req.transaction_id,
+                };
+                let reply = crate::task_execution_rpc::build_task_result_response(
+                    local_id,
+                    &remote_result,
+                );
+                let _ = transport.send(&from_addr, &reply).await;
+                table.write().await.add(NodeInfo::new(&node_id, &from_addr));
+            }
+        }
+        // TaskBidRequest / TaskBidResponse handled by PeerTaskRouter directly.
+        _ => {}
+    }
+}
+
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -282,5 +546,52 @@ mod tests {
         assert_eq!(cfg.port, 9000);
         assert!(cfg.relay_only);
         assert_eq!(cfg.peer_id, "mynode");
+    }
+
+    /// Two peers start_async on loopback, exchange a Ping, and each populates
+    /// the other in its routing table.
+    #[tokio::test]
+    async fn two_peers_discover_via_udp() {
+        // Peer A starts on a random port, peer B bootstraps pointing at A.
+        let cfg_a = P2PServiceConfig {
+            port: 0,  // OS-assigned
+            bootstrap_peers: vec![],
+            peer_id: "aaaa".to_string(),
+            ..Default::default()
+        };
+        let mut svc_a = P2PService::new(cfg_a);
+        svc_a.start_async().await.unwrap();
+        let port_a = svc_a.transport.as_ref().unwrap().local_addr().port();
+
+        let cfg_b = P2PServiceConfig {
+            port: 0,
+            bootstrap_peers: vec![format!("aaaa@127.0.0.1:{port_a}")],
+            peer_id: "bbbb".to_string(),
+            ..Default::default()
+        };
+        let mut svc_b = P2PService::new(cfg_b);
+        svc_b.start_async().await.unwrap();
+
+        // Give A's receive loop a moment to process B's bootstrap ping.
+        tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
+
+        // B's async routing table must contain A (pre-populated from bootstrap_peers).
+        // A's async routing table should contain B (populated from the inbound Ping).
+        let target_a = peer_id_to_node_id("aaaa");
+        let target_b = peer_id_to_node_id("bbbb");
+
+        let b_knows_a = if let Some(t) = svc_b.async_routing_table.as_ref() {
+            t.read().await.closest(&target_a, 5).iter().any(|n| n.peer_id == "aaaa")
+        } else {
+            false
+        };
+        let a_knows_b = if let Some(t) = svc_a.async_routing_table.as_ref() {
+            t.read().await.closest(&target_b, 5).iter().any(|n| n.peer_id == "bbbb")
+        } else {
+            false
+        };
+
+        assert!(b_knows_a, "B should know A from start_async bootstrap population");
+        assert!(a_knows_b, "A should know B after receiving B's Ping");
     }
 }

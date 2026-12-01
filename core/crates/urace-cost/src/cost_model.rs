@@ -10,6 +10,50 @@
 use std::collections::HashMap;
 use thiserror::Error;
 
+/// Date of the compiled-in pricing snapshot (YYYY-MM format).
+/// Used by `warn_if_pricing_stale()` to alert operators when the table is >90 days old.
+pub const PRICE_SNAPSHOT_DATE: &str = "2025-11";
+
+/// Warn via `tracing::warn!` if the pricing snapshot is older than `max_age_days`.
+///
+/// Parses `PRICE_SNAPSHOT_DATE` as "YYYY-MM", assumes day 1 of that month,
+/// and computes the age in days from `SystemTime::now()`. Returns `true` if stale.
+///
+/// Call once at startup from `LoopContext::new()`.
+pub fn warn_if_pricing_stale(max_age_days: u64) -> bool {
+    let snap = PRICE_SNAPSHOT_DATE;
+    let parts: Vec<&str> = snap.split('-').collect();
+    if parts.len() != 2 {
+        return false;
+    }
+    let year: i64 = parts[0].parse().unwrap_or(2025);
+    let month: i64 = parts[1].parse().unwrap_or(11);
+    // Approximate: days from 1970-01-01 to snapshot month start.
+    // Julian Day Number for YYYY-MM-01:
+    let a = (14 - month) / 12;
+    let y = year + 4800 - a;
+    let m_val = month + 12 * a - 3;
+    let jdn = 1 + (153 * m_val + 2) / 5 + 365 * y + y / 4 - y / 100 + y / 400 - 32045;
+    // JDN for 1970-01-01 = 2440588
+    let snap_days_since_epoch = jdn - 2440588;
+    let now_days = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() / 86400)
+        .unwrap_or(0) as i64;
+    let age_days = now_days - snap_days_since_epoch;
+    if age_days > max_age_days as i64 {
+        tracing::warn!(
+            snapshot = PRICE_SNAPSHOT_DATE,
+            age_days,
+            max_age_days,
+            "pricing table is stale — update PRICE_SNAPSHOT_DATE and model rates in cost_model.rs"
+        );
+        true
+    } else {
+        false
+    }
+}
+
 /// Per-model pricing entry (USD per 1 million tokens).
 #[derive(Debug, Clone)]
 pub struct ModelRates {

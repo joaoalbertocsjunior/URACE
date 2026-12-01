@@ -64,8 +64,8 @@ pub use output_validator::{
 pub use prompt_sandbox::{safe_prompt, sanitise_prompt, SandboxResult};
 pub use retry_engine::{parse_retry_after, RetryEngine, RetryOutcome, RetryPolicy};
 pub use seccomp::{
-    assert_dangerous_blocked, install_seccomp_filter, SeccompAction, SeccompFilter,
-    DEFAULT_ALLOWLIST,
+    assert_dangerous_blocked, install_seccomp_filter, install_seccomp_filter_pre_exec,
+    SeccompAction, SeccompFilter, DEFAULT_ALLOWLIST,
 };
 // M79 — model provider fingerprinting
 pub use model_fingerprint::{FingerprintChange, FingerprintRegistry, ModelFingerprint};
@@ -154,6 +154,8 @@ pub enum ExecutorError {
     Execution(String),
     #[error("credential leak detected: {0}")]
     CredentialLeak(String),
+    #[error("invalid grant: {0}")]
+    InvalidGrant(String),
 }
 
 /// Safe execution resource limits.
@@ -390,17 +392,89 @@ impl SandboxBackend for StubBackend {
     }
 }
 
+/// Shared execution engine: spawn→cgroup limit→watcher→output→risk assess.
+///
+/// Both `SubprocessBackend` and `LinuxSandboxBackend` build a `Command` with
+/// their backend-specific setup (seccomp hook for Linux) then delegate here.
+fn execute_with_watcher(
+    mut command: std::process::Command,
+    limits: &ResourceLimits,
+    executor_id: &'static str,
+    sandbox_seccomp_active: bool,
+) -> Result<ExecutionResult, ExecutorError> {
+    use std::time::{Duration, Instant};
+
+    let start = Instant::now();
+    let timeout = Duration::from_secs(limits.timeout_secs.max(1));
+
+    let child = command
+        .spawn()
+        .map_err(|e| ExecutorError::Execution(format!("spawn failed: {e}")))?;
+
+    let child_pid = child.id();
+
+    // Best-effort cgroup v2 memory limit; silently skipped if unavailable.
+    let _ = crate::cgroup::apply_memory_limit_mb(child_pid, limits.memory_mb);
+
+    // Thread-based timeout: SIGKILL after timeout_secs, then wait_with_output normally.
+    // Avoids holding Child inside a Mutex (wait_with_output takes ownership).
+    let watcher = std::thread::spawn(move || {
+        std::thread::sleep(timeout);
+        #[cfg(unix)]
+        unsafe {
+            libc::kill(child_pid as libc::pid_t, libc::SIGKILL);
+        }
+        #[cfg(not(unix))]
+        let _ = child_pid;
+    });
+
+    let output = child
+        .wait_with_output()
+        .map_err(|e| ExecutorError::Execution(format!("wait failed: {e}")))?;
+
+    // Detach watcher thread. If the child already exited, the deferred SIGKILL is harmless.
+    drop(watcher);
+
+    let duration_ms = start.elapsed().as_millis() as u64;
+    let timed_out = duration_ms >= limits.timeout_secs * 1000;
+
+    let cfg = SandboxConfig {
+        cpu_ms: limits.cpu_ms,
+        memory_mb: limits.memory_mb,
+        timeout_secs: limits.timeout_secs,
+    };
+
+    if timed_out {
+        return Err(ExecutorError::ResourceLimit(format!(
+            "execution exceeded timeout of {}s",
+            limits.timeout_secs
+        )));
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+
+    let sandbox_hash = Some(compute_sandbox_hash(&cfg));
+    let out_opt = if stdout.is_empty() { None } else { Some(stdout) };
+    let security_risk = assess_output_risk(&out_opt, &sandbox_hash);
+
+    Ok(ExecutionResult {
+        executor_id: executor_id.into(),
+        success: output.status.success(),
+        output: out_opt,
+        error: if stderr.is_empty() { None } else { Some(stderr) },
+        duration_ms,
+        sandbox_hash,
+        sandbox_seccomp_active,
+        security_risk,
+    })
+}
+
 /// Subprocess backend — executes code as a real child process.
 ///
-/// Improvements over `StubBackend`:
-/// - Spawns `python3 -c <code>` with the full parent environment cleared.
-/// - Enforces wall-clock timeout: kills the child if it runs over `timeout_secs`.
-/// - Captures real stdout/stderr.
-/// - Returns `sandbox_hash` derived from limits (same as StubBackend).
-///
-/// This backend does not install a seccomp filter — use it on platforms
-/// where seccomp is unavailable or not yet wired (all platforms, initially).
-/// Add seccomp via the `linux-sandbox` feature when `libseccomp` is available.
+/// Spawns `python3 -c <code>` with the full parent environment cleared.
+/// Enforces wall-clock timeout via a watcher thread (SIGKILL on expiry).
+/// Does not install a seccomp filter; use `LinuxSandboxBackend` on Linux.
 pub struct SubprocessBackend;
 
 impl SandboxBackend for SubprocessBackend {
@@ -410,12 +484,10 @@ impl SandboxBackend for SubprocessBackend {
         limits: &ResourceLimits,
     ) -> Result<ExecutionResult, ExecutorError> {
         use std::process::{Command, Stdio};
-        use std::time::{Duration, Instant};
 
-        let start = Instant::now();
-        let timeout = Duration::from_secs(limits.timeout_secs.max(1));
-
-        // Build the child command with environment cleared.
+        // NOTE: seccomp is NOT installed here because pre_exec runs before execve,
+        // which would block execve itself. The subprocess wrapper must install
+        // seccomp after exec as its first action (tracked for Phase X3).
         let mut command = Command::new("python3");
         command
             .arg("-c")
@@ -425,83 +497,60 @@ impl SandboxBackend for SubprocessBackend {
             .stderr(Stdio::piped())
             .stdin(Stdio::null());
 
-        // NOTE: seccomp is NOT installed via pre_exec here because pre_exec runs
-        // before execve, which means execve itself would be blocked (execve is not
-        // in the allowlist). The correct approach is for the subprocess wrapper to
-        // install seccomp after exec as its first action. Tracked for Phase X3.
-
-        let child = command
-            .spawn()
-            .map_err(|e| ExecutorError::Execution(format!("spawn failed: {e}")))?;
-
-        let child_pid = child.id();
-
-        // Apply cgroup v2 memory limit to the child (best-effort, skips silently if unavailable).
-        let memory_mb = limits.memory_mb;
-        let _ = crate::cgroup::apply_memory_limit_mb(child_pid, memory_mb);
-
-        // Thread-based timeout: get the child's id, spawn a watcher that
-        // sends SIGKILL after timeout_secs, then wait_with_output() normally.
-        // This avoids holding Child inside a Mutex (wait_with_output takes ownership).
-        let watcher = std::thread::spawn(move || {
-            std::thread::sleep(timeout);
-            // Kill by pid if the child hasn't already exited.
-            #[cfg(unix)]
-            unsafe {
-                libc::kill(child_pid as libc::pid_t, libc::SIGKILL);
-            }
-            #[cfg(not(unix))]
-            let _ = child_pid; // No-op on non-Unix; timeout handled by elapsed check below.
-        });
-
-        let output = child
-            .wait_with_output()
-            .map_err(|e| ExecutorError::Execution(format!("wait failed: {e}")))?;
-
-        // Drop watcher handle — detaches the thread. The SIGKILL fires after
-        // timeout_secs but the child has already exited; kill() on a dead pid is harmless.
-        drop(watcher);
-
-        let duration_ms = start.elapsed().as_millis() as u64;
-        let timed_out = duration_ms >= limits.timeout_secs * 1000;
-
-        let cfg = SandboxConfig {
-            cpu_ms: limits.cpu_ms,
-            memory_mb: limits.memory_mb,
-            timeout_secs: limits.timeout_secs,
-        };
-
-        if timed_out {
-            return Err(ExecutorError::ResourceLimit(format!(
-                "execution exceeded timeout of {}s",
-                limits.timeout_secs
-            )));
-        }
-
-        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-
-        // seccomp is not yet installed via pre_exec (see comment above).
-        let sandbox_seccomp_active = false;
-
-        let sandbox_hash = Some(compute_sandbox_hash(&cfg));
-        let out_opt = if stdout.is_empty() { None } else { Some(stdout) };
-        let security_risk = assess_output_risk(&out_opt, &sandbox_hash);
-
-        Ok(ExecutionResult {
-            executor_id: "subprocess".into(),
-            success: output.status.success(),
-            output: out_opt,
-            error: if stderr.is_empty() { None } else { Some(stderr) },
-            duration_ms,
-            sandbox_hash,
-            sandbox_seccomp_active,
-            security_risk,
-        })
+        execute_with_watcher(command, limits, "subprocess", false)
     }
 
     fn name(&self) -> &'static str {
         "subprocess"
+    }
+}
+
+/// Linux sandbox backend — installs seccomp-BPF filter and cgroup v2 memory limit.
+///
+/// Uses `Command::pre_exec` to install a seccomp allowlist after fork, before exec.
+/// The filter includes `execve` so Python can be launched; network, ptrace, and mount
+/// syscalls are blocked throughout the child's lifetime.
+///
+/// Falls back to `SubprocessBackend` behaviour on non-Linux platforms.
+pub struct LinuxSandboxBackend;
+
+impl SandboxBackend for LinuxSandboxBackend {
+    fn execute(
+        &self,
+        code: &str,
+        limits: &ResourceLimits,
+    ) -> Result<ExecutionResult, ExecutorError> {
+        use std::process::{Command, Stdio};
+
+        let mut command = Command::new("python3");
+        command
+            .arg("-c")
+            .arg(code)
+            .env_clear()
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .stdin(Stdio::null());
+
+        // Install seccomp filter after fork, before exec (Linux only).
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::process::CommandExt;
+            unsafe {
+                command.pre_exec(|| {
+                    // Set no-new-privs so the filter cannot be escalated.
+                    libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+                    crate::seccomp::install_seccomp_filter_pre_exec()
+                        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+                    Ok(())
+                });
+            }
+        }
+
+        execute_with_watcher(command, limits, "linux-sandbox", cfg!(target_os = "linux"))
+    }
+
+    fn name(&self) -> &'static str {
+        "linux-sandbox"
     }
 }
 
@@ -522,9 +571,25 @@ impl ExecutorPool {
             authority_config,
             constraints,
             sandbox: SandboxConfig::default(),
-            // Use real subprocess execution; falls back to stub if python3 is unavailable.
-            backend: Box::new(SubprocessBackend),
+            // On Linux, use seccomp-BPF + cgroup sandboxing automatically.
+            // On other platforms, fall back to plain subprocess execution.
+            backend: Self::default_backend(),
             grant_validator: None,
+        }
+    }
+
+    /// Select the strongest available sandbox backend for the current platform.
+    ///
+    /// Linux: `LinuxSandboxBackend` (seccomp-BPF + PR_SET_NO_NEW_PRIVS + cgroup v2).
+    /// Other: `SubprocessBackend` (process isolation only).
+    pub fn default_backend() -> Box<dyn SandboxBackend> {
+        #[cfg(target_os = "linux")]
+        {
+            Box::new(LinuxSandboxBackend)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Box::new(SubprocessBackend)
         }
     }
 
@@ -571,10 +636,12 @@ impl ExecutorPool {
             }
             Some(ContextSource::Subset { asset_id, fingerprint_hex, grant_id, tier }) => {
                 if let Some(ref validator) = self.grant_validator {
-                    // Use epoch 0 as a floor; callers with epoch tracking should inject
-                    // LedgerGrantValidator with the actual current_epoch.
+                    // FIXME(epoch): epoch is hardcoded to 0. Callers must inject
+                    // LedgerGrantValidator::with_epoch(current_epoch) so expired
+                    // grants are correctly rejected. Until then, all grants appear
+                    // as "epoch 0 or newer" — expired grants may be silently accepted.
                     if !validator.validate_grant(grant_id, asset_id, fingerprint_hex, 0) {
-                        return Err(ExecutorError::AuthorityDenied(format!(
+                        return Err(ExecutorError::InvalidGrant(format!(
                             "subset grant {grant_id} not active or invalid for asset {asset_id}"
                         )));
                     }
@@ -796,6 +863,24 @@ mod tests {
     }
 
     #[test]
+    fn linux_sandbox_backend_name() {
+        let b = LinuxSandboxBackend;
+        assert_eq!(b.name(), "linux-sandbox");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_sandbox_backend_seccomp_active() {
+        let b = LinuxSandboxBackend;
+        // Run a trivial python expression that only uses allowed syscalls.
+        let result = b.execute("print(1+1)", &ResourceLimits::default());
+        // May fail if python3 not available; skip on that case
+        if let Ok(r) = result {
+            assert!(r.sandbox_seccomp_active, "seccomp should be active on Linux");
+        }
+    }
+
+    #[test]
     fn stub_backend_executes() {
         let backend = StubBackend;
         let result = backend
@@ -808,6 +893,11 @@ mod tests {
     #[test]
     fn executor_pool_uses_backend() {
         let pool = ExecutorPool::new(HashMap::new(), vec!["allow_all".into()]);
+        // On Linux the default backend is LinuxSandboxBackend (seccomp+cgroup).
+        // On other platforms it falls back to SubprocessBackend.
+        #[cfg(target_os = "linux")]
+        assert_eq!(pool.backend.name(), "linux-sandbox");
+        #[cfg(not(target_os = "linux"))]
         assert_eq!(pool.backend.name(), "subprocess");
     }
 

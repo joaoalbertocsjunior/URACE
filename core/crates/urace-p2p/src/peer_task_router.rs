@@ -40,6 +40,10 @@ pub struct TaskBid {
     /// "subprocess" or "cloud-llm"
     pub capability_attestation: String,
     pub transaction_id: String,
+    /// UDP endpoint of the bidding peer (e.g. "127.0.0.1:7302").
+    /// Populated from InboundMessage.from on the router side — never serialised.
+    #[serde(skip)]
+    pub peer_addr: String,
 }
 
 // ── Routing decision ─────────────────────────────────────────────────────────
@@ -170,7 +174,7 @@ impl PeerTaskRouter {
         }
 
         // Open receive loop and collect TaskBidResponse messages within timeout.
-        let (mut rx, _handle) = self.transport.spawn_receive_loop();
+        let (mut rx, recv_handle) = self.transport.spawn_receive_loop();
         let deadline = Duration::from_secs(RPC_TIMEOUT_SECS);
         let mut bids: Vec<TaskBid> = Vec::new();
         let expected_responses = candidates.len();
@@ -179,6 +183,7 @@ impl PeerTaskRouter {
             while bids.len() < expected_responses {
                 match rx.recv().await {
                     Some(inbound) => {
+                        let sender_addr = inbound.from.to_string();
                         if let KademliaMessage::TaskBidResponse {
                             transaction_id,
                             value: Some(bid_value),
@@ -187,7 +192,10 @@ impl PeerTaskRouter {
                         {
                             if transaction_id == txid {
                                 match serde_json::from_value::<TaskBid>(bid_value) {
-                                    Ok(bid) if bid.task_id == task_id => bids.push(bid),
+                                    Ok(mut bid) if bid.task_id == task_id => {
+                                        bid.peer_addr = sender_addr;
+                                        bids.push(bid);
+                                    }
                                     Ok(_) => {}
                                     Err(e) => tracing::debug!("route_task: bad bid payload: {e}"),
                                 }
@@ -200,6 +208,7 @@ impl PeerTaskRouter {
         };
 
         let _ = tokio::time::timeout(deadline, collect).await;
+        recv_handle.abort();
 
         // Pick the cheapest bid; fall back to self if none arrived.
         bids.into_iter()
@@ -256,6 +265,7 @@ impl PeerTaskRouter {
     fn self_bid(&self, task_id: &str, cost_usd: f64, txid: &str) -> TaskBid {
         TaskBid {
             peer_id: self.local_peer_id.clone(),
+            peer_addr: String::new(), // self-bids are never dispatched via transport
             task_id: task_id.to_owned(),
             bid_usd: cost_usd,
             capability_attestation: "subprocess".to_owned(),
@@ -290,6 +300,7 @@ mod tests {
     async fn bid_serialization_roundtrip() {
         let bid = TaskBid {
             peer_id: "peer-x".into(),
+            peer_addr: "127.0.0.1:9000".into(),
             task_id: "task-42".into(),
             bid_usd: 0.123,
             capability_attestation: "cloud-llm".into(),
@@ -299,6 +310,8 @@ mod tests {
         let deserialized: TaskBid = serde_json::from_value(serialized).unwrap();
         assert_eq!(deserialized.peer_id, bid.peer_id);
         assert!((deserialized.bid_usd - bid.bid_usd).abs() < 1e-15);
+        // peer_addr is #[serde(skip)] — not in wire format, default after deserialise
+        assert_eq!(deserialized.peer_addr, "");
     }
 
     #[tokio::test]

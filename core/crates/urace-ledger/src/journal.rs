@@ -18,6 +18,29 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 use urace_types::LedgerEntry;
 
+/// Configuration for epoch anchor checkpointing.
+///
+/// After every `EpochAnchorEvent`, the anchor hash and epoch are written to
+/// `local_path` as a single-line JSON file. If `http_url` is set, the same
+/// data is POST-ed to the URL (best-effort, non-blocking, errors are logged).
+#[derive(Debug, Clone)]
+pub struct CheckpointConfig {
+    /// Local filesystem path to write the checkpoint JSON.
+    pub local_path: PathBuf,
+    /// Optional HTTP URL to POST checkpoint data to.
+    pub http_url: Option<String>,
+}
+
+impl CheckpointConfig {
+    pub fn local(path: impl Into<PathBuf>) -> Self {
+        CheckpointConfig { local_path: path.into(), http_url: None }
+    }
+
+    pub fn with_http(path: impl Into<PathBuf>, url: impl Into<String>) -> Self {
+        CheckpointConfig { local_path: path.into(), http_url: Some(url.into()) }
+    }
+}
+
 /// Number of journal entries between automatic epoch anchors.
 /// An anchor commits the cumulative HMAC chain hash to the journal so any fork
 /// (two nodes with diverging histories) becomes detectable by comparing anchors.
@@ -69,6 +92,17 @@ pub enum JournalEventKind {
         asset_id: String,
         fingerprint_hex: String,
     },
+    /// A cost-comparison record: actual execution cost vs. direct-call baseline.
+    /// Persisted after every executor call so savings history survives restarts.
+    CostComparison {
+        operation_id: String,
+        session_id: String,
+        provider: String,
+        model: String,
+        actual_usd: f64,
+        direct_usd: f64,
+        net_savings_pct: f64,
+    },
     Raw { kind: String, payload: serde_json::Value },
 }
 
@@ -101,6 +135,9 @@ pub struct Journal {
     hmac_accumulator: Mutex<Vec<u8>>,
     /// How many entries between automatic epoch anchors. Default: `EPOCH_ANCHOR_INTERVAL`.
     anchor_interval: u64,
+    /// Optional checkpoint configuration. When set, every `EpochAnchorEvent`
+    /// writes the anchor hash + epoch to a local file (and optionally POSTs to HTTP).
+    checkpoint: Option<CheckpointConfig>,
 }
 
 impl Journal {
@@ -130,12 +167,97 @@ impl Journal {
             seen_seqs: Mutex::new(HashSet::new()),
             hmac_accumulator: Mutex::new(Vec::new()),
             anchor_interval: anchor_interval.max(1),
+            checkpoint: None,
         })
     }
 
     /// Returns true if `seq` has been written in this session (in-memory dedup).
     pub fn has_seen_seq(&self, seq: u64) -> bool {
         self.seen_seqs.lock().contains(&seq)
+    }
+
+    /// Attach a checkpoint configuration to this journal.
+    /// Call this after `open()` to enable epoch anchor checkpointing.
+    pub fn with_checkpoint(mut self, config: CheckpointConfig) -> Self {
+        self.checkpoint = Some(config);
+        self
+    }
+
+    fn write_checkpoint(&self, epoch: u64, chain_hash: &str) {
+        let Some(ref cfg) = self.checkpoint else { return };
+
+        let now_secs = {
+            use std::time::{SystemTime, UNIX_EPOCH};
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0)
+        };
+
+        let mut checkpoint_json = serde_json::json!({
+            "epoch": epoch,
+            "chain_hash": chain_hash,
+            "written_at": now_secs,
+            "http_published": false,
+            "http_error": serde_json::Value::Null,
+        });
+
+        // Write to local file (overwrite — checkpoint is always the latest anchor).
+        if let Ok(json_str) = serde_json::to_string(&checkpoint_json) {
+            if let Err(e) = std::fs::write(&cfg.local_path, json_str.as_bytes()) {
+                eprintln!(
+                    "[urace-ledger] checkpoint write failed epoch={epoch} path={} err={e}",
+                    cfg.local_path.display()
+                );
+            }
+        }
+
+        // HTTP POST: attempt synchronously with curl, capture exit status,
+        // then update the local checkpoint file with the http_published receipt.
+        if let Some(ref url) = cfg.http_url {
+            let body = serde_json::to_string(&checkpoint_json).unwrap_or_default();
+            let result = std::process::Command::new("curl")
+                .args([
+                    "-s", "-X", "POST",
+                    "-H", "Content-Type: application/json",
+                    "-d", &body,
+                    "--max-time", "5",
+                    "-w", "%{http_code}",
+                    "-o", "/dev/null",
+                    url,
+                ])
+                .output();
+
+            match result {
+                Ok(out) if out.status.success() => {
+                    let code_str = String::from_utf8_lossy(&out.stdout);
+                    let http_code: u16 = code_str.trim().parse().unwrap_or(0);
+                    if (200..300).contains(&http_code) {
+                        checkpoint_json["http_published"] = serde_json::json!(true);
+                        checkpoint_json["http_status_code"] = serde_json::json!(http_code);
+                    } else {
+                        let msg = format!("HTTP {http_code}");
+                        eprintln!("[urace-ledger] checkpoint HTTP non-2xx epoch={epoch} url={url} status={http_code}");
+                        checkpoint_json["http_error"] = serde_json::json!(msg);
+                    }
+                }
+                Ok(out) => {
+                    let msg = format!("curl exited {}", out.status);
+                    eprintln!("[urace-ledger] checkpoint HTTP failed epoch={epoch} url={url} err={msg}");
+                    checkpoint_json["http_error"] = serde_json::json!(msg);
+                }
+                Err(e) => {
+                    // curl not available — log and record in checkpoint, but do not panic.
+                    eprintln!("[urace-ledger] checkpoint HTTP skipped (curl unavailable) epoch={epoch} err={e}");
+                    checkpoint_json["http_error"] = serde_json::json!(e.to_string());
+                }
+            }
+
+            // Re-write local file with the updated http_published receipt.
+            if let Ok(json_str) = serde_json::to_string(&checkpoint_json) {
+                let _ = std::fs::write(&cfg.local_path, json_str.as_bytes());
+            }
+        }
     }
 
     fn canonical_bytes(seq: u64, kind: &str, payload: &Value) -> Vec<u8> {
@@ -245,6 +367,7 @@ impl Journal {
         let row = serde_json::to_value(&entry)?;
         atomic_append_jsonl(&self.path, &row)?;
         self.seen_seqs.lock().insert(seq);
+        self.write_checkpoint(epoch, chain_hash);
         Ok(())
     }
 
@@ -551,5 +674,38 @@ mod tests {
         assert_eq!(anchors.len(), 2, "two anchor events expected for 6 entries at interval=3");
         assert_eq!(anchors[0].payload["epoch"], 1);
         assert_eq!(anchors[1].payload["epoch"], 2);
+    }
+
+    // ── Checkpoint tests ───────────────────────────────────────────────────────
+
+    #[test]
+    fn checkpoint_written_on_anchor() {
+        let dir = tempdir().unwrap();
+        let journal_path = dir.path().join("j.jsonl");
+        let checkpoint_path = dir.path().join("checkpoint.json");
+        let j = Journal::open_with_anchor_interval(&journal_path, KEY, 3)
+            .unwrap()
+            .with_checkpoint(CheckpointConfig::local(&checkpoint_path));
+        for i in 0..3u32 {
+            j.append("EVT", json!({"i": i})).unwrap();
+        }
+        // After 3 entries an anchor fires, checkpoint should exist.
+        assert!(checkpoint_path.exists(), "checkpoint file must be written after anchor");
+        let content = std::fs::read_to_string(&checkpoint_path).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&content).unwrap();
+        assert_eq!(v["epoch"], 1, "checkpoint epoch must match anchor epoch");
+        assert!(v["chain_hash"].as_str().unwrap().len() == 64);
+    }
+
+    #[test]
+    fn no_checkpoint_without_config() {
+        let dir = tempdir().unwrap();
+        let journal_path = dir.path().join("j_no_cp.jsonl");
+        let j = Journal::open_with_anchor_interval(&journal_path, KEY, 3).unwrap();
+        for i in 0..3u32 {
+            j.append("EVT", json!({"i": i})).unwrap();
+        }
+        // No checkpoint config → no file created
+        assert!(!dir.path().join("checkpoint.json").exists());
     }
 }

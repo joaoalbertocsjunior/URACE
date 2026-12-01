@@ -272,6 +272,9 @@ pub struct KademliaTable {
     /// Minimum collateral required to join this routing table.
     /// 0 = no enforcement (default, maintains backward compatibility).
     min_collateral_ucr: u128,
+    /// Endpoint → peer_id claim map. Rejects attempts by a different peer_id
+    /// to register at an already-known endpoint (endpoint spoofing prevention).
+    endpoint_to_peer: HashMap<String, String>,
 }
 
 impl KademliaTable {
@@ -285,7 +288,7 @@ impl KademliaTable {
         let buckets = (0..NODE_ID_BITS)
             .map(|_| KBucket::new(K_BUCKET_SIZE))
             .collect();
-        KademliaTable { own_id, buckets, min_collateral_ucr }
+        KademliaTable { own_id, buckets, min_collateral_ucr, endpoint_to_peer: HashMap::new() }
     }
 
     pub fn add(&mut self, node: NodeInfo) {
@@ -300,6 +303,19 @@ impl KademliaTable {
         if node.peer_id.is_empty() || node.peer_id.len() > 128 || !is_valid_endpoint(&node.endpoint) {
             return;
         }
+        // Endpoint claim check: reject if a different peer_id already owns this endpoint.
+        if let Some(existing) = self.endpoint_to_peer.get(&node.endpoint) {
+            if *existing != node.peer_id {
+                tracing::debug!(
+                    endpoint = %node.endpoint,
+                    claimed_by = %existing,
+                    new_peer = %node.peer_id,
+                    "endpoint claim conflict — peer_id mismatch; rejected"
+                );
+                return;
+            }
+        }
+        self.endpoint_to_peer.insert(node.endpoint.clone(), node.peer_id.clone());
         let idx = bucket_index(&self.own_id, &node.node_id);
         self.buckets[idx].add(node);
     }
@@ -307,7 +323,14 @@ impl KademliaTable {
     pub fn remove(&mut self, peer_id: &str) {
         let node_id = peer_id_to_node_id(peer_id);
         let idx = bucket_index(&self.own_id, &node_id);
+        // Find endpoint before removal for cleanup.
+        let endpoint = self.buckets[idx].nodes().iter()
+            .find(|n| n.peer_id == peer_id)
+            .map(|n| n.endpoint.clone());
         self.buckets[idx].remove(peer_id);
+        if let Some(ep) = endpoint {
+            self.endpoint_to_peer.remove(&ep);
+        }
     }
 
     /// Find the `k` closest nodes to `target_id` by XOR distance.
@@ -751,6 +774,20 @@ mod tests {
         let mut table = KademliaTable::new("self");
         table.add(NodeInfo::new("peer-bad", "1.2.3.4"));
         assert_eq!(table.total_nodes(), 0, "endpoint without port must be rejected");
+    }
+
+    #[test]
+    fn endpoint_claim_conflict_rejected() {
+        let mut table = KademliaTable::new("owner");
+        // First peer claims endpoint.
+        table.add(NodeInfo::new("peer-a", "1.2.3.4:9000"));
+        // Second peer tries to claim same endpoint — rejected.
+        table.add(NodeInfo::new("peer-b", "1.2.3.4:9000"));
+        // Only peer-a should be in the table.
+        assert_eq!(table.total_nodes(), 1);
+        let nodes: Vec<_> = table.closest(&peer_id_to_node_id("peer-a"), 10).into_iter().collect();
+        assert!(nodes.iter().any(|n| n.peer_id == "peer-a"));
+        assert!(!nodes.iter().any(|n| n.peer_id == "peer-b"));
     }
 
     #[test]

@@ -83,6 +83,7 @@ mod tests {
             signer_peer_id: "peer-test".into(),
             signature_hex: hex::encode(sig),
             signed_at_secs: now,
+            nonce_hex: None,
         }
     }
 
@@ -94,6 +95,7 @@ mod tests {
             signer_peer_id: "p".into(),
             signature_hex: "ab".repeat(64),
             signed_at_secs: 1_000_000,
+            nonce_hex: None,
         };
         assert!(validate_envelope_structural(&env, 1_000_100).is_ok());
     }
@@ -106,6 +108,7 @@ mod tests {
             signer_peer_id: "p".into(),
             signature_hex: "cd".repeat(64),
             signed_at_secs: 1_000_000,
+            nonce_hex: None,
         };
         assert!(matches!(
             validate_envelope_structural(&env, 1_000_400),
@@ -121,6 +124,7 @@ mod tests {
             signer_peer_id: "p".into(),
             signature_hex: "ef".repeat(64),
             signed_at_secs: 1_000_000,
+            nonce_hex: None,
         };
         assert!(matches!(
             validate_envelope_structural(&env, 1_000_100),

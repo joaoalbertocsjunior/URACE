@@ -88,41 +88,56 @@ pub fn check_chunk_concentration(
         };
     }
 
-    // Find the largest cluster of peers that share any overlapping chunks.
-    // Simple greedy: sort by chunk-set size, group peers sharing ≥1 chunk.
-    let peers: Vec<String> = peer_chunks.keys().cloned().collect();
-
-    let mut best_cluster: Vec<String> = vec![];
-    let mut best_overlap_count = 0usize;
-
-    // For each pair combination, build overlap graph — O(N²) acceptable for small N.
-    for i in 0..peers.len() {
-        let mut cluster = vec![peers[i].clone()];
-        let chunks_i = &peer_chunks[&peers[i]];
-        let mut shared_chunks: HashSet<usize> = chunks_i.clone();
-
-        for j in 0..peers.len() {
-            if i == j {
-                continue;
-            }
-            let chunks_j = &peer_chunks[&peers[j]];
-            let overlap: HashSet<usize> = chunks_i.intersection(chunks_j).cloned().collect();
-            if !overlap.is_empty() {
-                cluster.push(peers[j].clone());
-                shared_chunks = shared_chunks.intersection(chunks_j).cloned().collect();
-            }
+    // Union-Find with iterative path compression (halving).
+    // This correctly detects transitive clusters: A↔B, B↔C → {A,B,C} as one cluster.
+    fn uf_find(parent: &mut Vec<usize>, mut x: usize) -> usize {
+        while parent[x] != x {
+            parent[x] = parent[parent[x]]; // path halving
+            x = parent[x];
         }
+        x
+    }
 
-        // Deduplicate cluster peers.
-        cluster.sort();
-        cluster.dedup();
+    let peers: Vec<String> = peer_chunks.keys().cloned().collect();
+    let n = peers.len();
 
-        let overlap_count = cluster.len();
-        if overlap_count > best_overlap_count {
-            best_overlap_count = overlap_count;
-            best_cluster = cluster;
+    let mut parent: Vec<usize> = (0..n).collect();
+    let mut rank: Vec<usize> = vec![0; n];
+
+    // Union any pair that shares ≥1 chunk (builds transitive clusters).
+    for i in 0..n {
+        for j in (i + 1)..n {
+            let chunks_i = &peer_chunks[&peers[i]];
+            let chunks_j = &peer_chunks[&peers[j]];
+            if chunks_i.intersection(chunks_j).next().is_some() {
+                let ri = uf_find(&mut parent, i);
+                let rj = uf_find(&mut parent, j);
+                if ri != rj {
+                    if rank[ri] < rank[rj] {
+                        parent[ri] = rj;
+                    } else if rank[ri] > rank[rj] {
+                        parent[rj] = ri;
+                    } else {
+                        parent[rj] = ri;
+                        rank[ri] += 1;
+                    }
+                }
+            }
         }
     }
+
+    // Group peers by root; largest component = most suspicious cluster.
+    let mut components: HashMap<usize, Vec<String>> = HashMap::new();
+    for i in 0..n {
+        let root = uf_find(&mut parent, i);
+        components.entry(root).or_default().push(peers[i].clone());
+    }
+
+    let mut best_cluster: Vec<String> = components
+        .into_values()
+        .max_by_key(|c| c.len())
+        .unwrap_or_default();
+    best_cluster.sort();
 
     let slot_count = best_cluster.len();
     let n_total_safe = if n_total == 0 { N_TOTAL } else { n_total };
@@ -352,6 +367,187 @@ pub fn check_subset_coordination(
     }
 }
 
+// ── Integrated CartelGuard ────────────────────────────────────────────────────
+
+/// Combined cartel detection + slashing guard.
+///
+/// `CartelGuard` is the single integration point for callers. Construct once
+/// per service instance, then call `check_and_slash()` whenever replica rows
+/// arrive. This ensures slashing fires automatically on every confirmed cartel
+/// detection without requiring callers to manage the two-step pattern.
+pub struct CartelGuard {
+    n_total: usize,
+    threshold: f64,
+    collateral_registry: std::sync::Arc<std::sync::Mutex<HashMap<String, u128>>>,
+}
+
+impl CartelGuard {
+    pub fn new() -> Self {
+        CartelGuard {
+            n_total: N_TOTAL,
+            threshold: DEFAULT_THRESHOLD,
+            collateral_registry: std::sync::Arc::new(std::sync::Mutex::new(HashMap::new())),
+        }
+    }
+
+    pub fn with_threshold(mut self, threshold: f64) -> Self {
+        self.threshold = threshold;
+        self
+    }
+
+    /// Update the collateral balance for a peer.
+    pub fn set_collateral(&self, peer_id: &str, ucr: u128) {
+        self.collateral_registry
+            .lock()
+            .unwrap()
+            .insert(peer_id.to_owned(), ucr);
+    }
+
+    /// Detect cartel concentration for `feature_id` and, if flagged, immediately
+    /// slash all cluster members via `sink`.
+    ///
+    /// Returns the check result and any slash events.  When no cartel is detected,
+    /// the slash events vec is empty.
+    pub fn check_and_slash(
+        &self,
+        feature_id: &str,
+        replica_rows: &[HashMap<String, Value>],
+        sink: &dyn SlashSink,
+        now_unix: u64,
+    ) -> (CartelCheckResult, Vec<SlashEvent>) {
+        let result =
+            check_chunk_concentration(feature_id, replica_rows, self.n_total, self.threshold);
+        let registry = self.collateral_registry.lock().unwrap();
+        let events = slash_cartel_cluster(&result, &*registry, sink, now_unix);
+        (result, events)
+    }
+}
+
+impl Default for CartelGuard {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// A no-op `SlashSink` for use when no ledger is wired.
+///
+/// Records the slash amount in-memory only — suitable for testing and
+/// for deployments that use an external slashing mechanism.
+pub struct NoOpSlashSink {
+    pub events: std::sync::Mutex<Vec<(String, u128, String, u64)>>,
+}
+
+impl NoOpSlashSink {
+    pub fn new() -> Self {
+        NoOpSlashSink {
+            events: std::sync::Mutex::new(vec![]),
+        }
+    }
+
+    pub fn total_slashed(&self) -> u128 {
+        self.events
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, amt, _, _)| *amt)
+            .sum()
+    }
+}
+
+impl Default for NoOpSlashSink {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SlashSink for NoOpSlashSink {
+    fn record_slash(&self, peer_id: &str, amount_ucr: u128, reason: &str, at_unix: u64) -> u128 {
+        self.events
+            .lock()
+            .unwrap()
+            .push((peer_id.to_owned(), amount_ucr, reason.to_owned(), at_unix));
+        amount_ucr
+    }
+}
+
+// ── Cartel slashing ───────────────────────────────────────────────────────────
+
+/// Cartel slash rate: 25% of collateral per confirmed cartel member.
+pub const CARTEL_SLASH_RATE: f64 = 0.25;
+
+/// A cartel slashing event.
+#[derive(Debug, Clone)]
+pub struct SlashEvent {
+    pub peer_id: String,
+    /// Amount slashed in UCR base units.
+    pub amount_slashed_ucr: u128,
+    /// Collateral before slashing.
+    pub collateral_before_ucr: u128,
+    pub feature_id: String,
+    pub reason: String,
+    pub at_unix: u64,
+}
+
+/// Sink for recording slash events (e.g. to a ledger journal).
+///
+/// Implementors write the slash to their own storage and return the
+/// amount actually slashed.
+pub trait SlashSink: Send + Sync {
+    /// Record a slash of `amount_ucr` from `peer_id`'s collateral.
+    ///
+    /// Returns the actual amount slashed (implementors may cap it at the
+    /// available collateral balance).
+    fn record_slash(
+        &self,
+        peer_id: &str,
+        amount_ucr: u128,
+        reason: &str,
+        at_unix: u64,
+    ) -> u128;
+}
+
+/// Apply cartel slashing to all members of a flagged cartel cluster.
+///
+/// # Arguments
+/// - `result`: A `CartelCheckResult` with `flagged == true`.
+/// - `collateral_registry`: Maps peer_id → collateral_locked_ucr.
+/// - `sink`: Slash sink that persists the slashing events.
+/// - `now_unix`: Current UNIX timestamp for the slash records.
+///
+/// Returns a `Vec<SlashEvent>` for each peer that was slashed.
+/// Peers with zero collateral produce a zero-amount event (recorded but harmless).
+pub fn slash_cartel_cluster(
+    result: &CartelCheckResult,
+    collateral_registry: &HashMap<String, u128>,
+    sink: &dyn SlashSink,
+    now_unix: u64,
+) -> Vec<SlashEvent> {
+    if !result.flagged {
+        return vec![];
+    }
+    result
+        .cluster
+        .iter()
+        .map(|peer_id| {
+            let collateral = *collateral_registry.get(peer_id).unwrap_or(&0);
+            let slash_amount = ((collateral as f64) * CARTEL_SLASH_RATE).floor() as u128;
+            let reason = format!(
+                "cartel cluster confirmed for feature {}: {}",
+                result.feature_id, result.flag_reason
+            );
+            let actually_slashed = sink.record_slash(peer_id, slash_amount, &reason, now_unix);
+            SlashEvent {
+                peer_id: peer_id.clone(),
+                amount_slashed_ucr: actually_slashed,
+                collateral_before_ucr: collateral,
+                feature_id: result.feature_id.clone(),
+                reason: reason.clone(),
+                at_unix: now_unix,
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -483,5 +679,86 @@ mod tests {
     fn coordination_empty_grants_safe() {
         let result = check_subset_coordination(&[], 2);
         assert!(!result.flagged);
+    }
+
+    // ── Cartel slashing tests ─────────────────────────────────────────────────
+
+    struct TestSlashSink(std::sync::Mutex<Vec<(String, u128)>>);
+
+    impl TestSlashSink {
+        fn new() -> Self { TestSlashSink(std::sync::Mutex::new(vec![])) }
+        fn events(&self) -> Vec<(String, u128)> { self.0.lock().unwrap().clone() }
+    }
+
+    impl SlashSink for TestSlashSink {
+        fn record_slash(&self, peer_id: &str, amount_ucr: u128, _reason: &str, _at_unix: u64) -> u128 {
+            self.0.lock().unwrap().push((peer_id.to_owned(), amount_ucr));
+            amount_ucr
+        }
+    }
+
+    #[test]
+    fn slash_cartel_cluster_records_events() {
+        let rows = vec![
+            make_row("peer-a", 0, "feat-slash"),
+            make_row("peer-b", 0, "feat-slash"),
+            make_row("peer-c", 0, "feat-slash"),
+        ];
+        let result = check_chunk_concentration("feat-slash", &rows, N_TOTAL, DEFAULT_THRESHOLD);
+        assert!(result.flagged, "should be flagged");
+
+        let mut registry = HashMap::new();
+        registry.insert("peer-a".to_owned(), 10_000u128);
+        registry.insert("peer-b".to_owned(), 8_000u128);
+        registry.insert("peer-c".to_owned(), 0u128);
+
+        let sink = TestSlashSink::new();
+        let events = slash_cartel_cluster(&result, &registry, &sink, 99_000);
+
+        assert_eq!(events.len(), 3);
+        let recorded = sink.events();
+        // peer-a: 25% of 10000 = 2500
+        let a = recorded.iter().find(|(p, _)| p == "peer-a").unwrap();
+        assert_eq!(a.1, 2_500);
+        // peer-b: 25% of 8000 = 2000
+        let b = recorded.iter().find(|(p, _)| p == "peer-b").unwrap();
+        assert_eq!(b.1, 2_000);
+        // peer-c: 0 collateral → 0 slashed
+        let c = recorded.iter().find(|(p, _)| p == "peer-c").unwrap();
+        assert_eq!(c.1, 0);
+    }
+
+    #[test]
+    fn transitive_cartel_cluster_detected() {
+        // A shares chunk 0 with B; B shares chunk 1 with C; A never touches chunk 1.
+        // Greedy pairwise misses this. Union-Find correctly unions A, B, C.
+        let rows = vec![
+            make_row("peer-a", 0, "feat-trans"),
+            make_row("peer-b", 0, "feat-trans"),
+            make_row("peer-b", 1, "feat-trans"),
+            make_row("peer-c", 1, "feat-trans"),
+        ];
+        let result = check_chunk_concentration("feat-trans", &rows, N_TOTAL, DEFAULT_THRESHOLD);
+        // The cluster {a, b, c} has 3 members → slot_count=3 >= DEFAULT_MAX_CLUSTER_SLOTS=3 → flagged
+        assert!(result.flagged, "transitive cartel should be flagged: {:?}", result.flag_reason);
+        let mut cluster = result.cluster.clone();
+        cluster.sort();
+        assert_eq!(cluster, vec!["peer-a", "peer-b", "peer-c"]);
+    }
+
+    #[test]
+    fn slash_cartel_cluster_no_op_on_unflagged() {
+        let result = CartelCheckResult {
+            flagged: false,
+            cluster: vec!["peer-x".to_owned()],
+            concentration: 0.1,
+            slot_count: 1,
+            flag_reason: String::new(),
+            feature_id: "feat-noop".to_owned(),
+        };
+        let registry = HashMap::new();
+        let sink = TestSlashSink::new();
+        let events = slash_cartel_cluster(&result, &registry, &sink, 1_000);
+        assert!(events.is_empty(), "unflagged result must produce no slashing");
     }
 }

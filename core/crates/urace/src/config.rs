@@ -121,6 +121,15 @@ impl RuntimeConfig {
     ///   the improvement loop runs without human input; §62z limits autonomy only
     ///   for HighValue (5-min timelock) and Critical (governance) operations.
     pub fn optimized() -> Self {
+        // Load bootstrap peers from env if set (comma-separated "peer_id@host:port").
+        // When present, P2P is enabled automatically without any config file edits.
+        let bootstrap_peers: Vec<String> = std::env::var("URACE_BOOTSTRAP_PEERS")
+            .unwrap_or_default()
+            .split(',')
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .collect();
+
         RuntimeConfig {
             config_version: 1,
             capability_flags: CapabilityFlags {
@@ -139,7 +148,7 @@ impl RuntimeConfig {
                 enabled: true,
                 mode: "internet".to_string(),
                 port: 7301,
-                bootstrap_peers: vec![],
+                bootstrap_peers,
                 advertise: true,
                 relay_only: false,
                 admission_quarantine_enabled: true,
@@ -192,6 +201,18 @@ impl RuntimeConfig {
             },
             goal_templates: vec![],
         }
+    }
+
+    /// Enable P2P networking on `port` with the given `bootstrap_peers`.
+    ///
+    /// Bootstrap peers use the format `"peer_id@host:port"`.
+    /// This is a one-call opt-in that makes P2P routing testable without touching
+    /// the full `NetworkConfig` struct.
+    pub fn with_p2p(mut self, port: u16, bootstrap_peers: Vec<String>) -> Self {
+        self.network.enabled = true;
+        self.network.port = port;
+        self.network.bootstrap_peers = bootstrap_peers;
+        self
     }
 }
 
@@ -728,5 +749,23 @@ mod tests {
         save(&cfg, &path).unwrap();
         let loaded = load(&path).unwrap();
         assert_eq!(loaded.network.port, 7320);
+    }
+
+    #[test]
+    fn with_p2p_enables_network_and_wires_peers() {
+        let cfg = RuntimeConfig::default()
+            .with_p2p(7401, vec!["peer@127.0.0.1:7402".into()]);
+        assert!(cfg.network.enabled, "network should be enabled after with_p2p");
+        assert_eq!(cfg.network.port, 7401);
+        assert_eq!(cfg.network.bootstrap_peers, vec!["peer@127.0.0.1:7402"]);
+    }
+
+    #[test]
+    fn with_p2p_preserves_other_config_fields() {
+        let base = RuntimeConfig::default();
+        let cfg = base.with_p2p(7401, vec![]);
+        // Non-network fields should be unchanged from default.
+        assert_eq!(cfg.sources.auto_sync_interval_s, RuntimeConfig::default().sources.auto_sync_interval_s);
+        assert_eq!(cfg.logging.level, RuntimeConfig::default().logging.level);
     }
 }

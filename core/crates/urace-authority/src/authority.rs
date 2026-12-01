@@ -27,6 +27,26 @@ pub struct SubsetRefSpec {
     pub grant_id: Option<String>,
 }
 
+/// A single authority decision event for audit logging.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuditRecord {
+    pub outcome: AuthorityOutcome,
+    pub scope: String,
+    pub title: String,
+    pub basis: String,
+    pub gate: String,
+    pub resolved_at: String,
+}
+
+/// Trait for recording authority decisions to an external audit log.
+///
+/// Implementors can write decisions to a journal, metrics system, or alert queue.
+/// The sink must not panic — errors should be absorbed and logged internally.
+pub trait AuditSink: Send + Sync {
+    /// Record an authority decision.
+    fn record(&self, record: &AuditRecord);
+}
+
 /// An Objective submitted for authority resolution.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Objective {
@@ -218,8 +238,8 @@ impl AuthorityConfig {
 struct BudgetWindowInner {
     window_secs: u64,
     max_ops: u64,
-    /// Unix timestamps (seconds) of each operation consumed within the current window.
-    ops_in_window: Vec<u64>,
+    /// Monotonic instants of each operation consumed within the current window.
+    ops_in_window: Vec<std::time::Instant>,
 }
 
 impl BudgetWindowInner {
@@ -227,35 +247,35 @@ impl BudgetWindowInner {
         BudgetWindowInner { window_secs, max_ops, ops_in_window: Vec::new() }
     }
 
-    /// Evict timestamps older than `now - window_secs`.
-    fn evict_expired(&mut self, now_secs: u64) {
-        let cutoff = now_secs.saturating_sub(self.window_secs);
-        self.ops_in_window.retain(|&ts| ts > cutoff);
+    /// Evict instants older than `window_secs` using monotonic elapsed time.
+    fn evict_expired(&mut self) {
+        let window = std::time::Duration::from_secs(self.window_secs);
+        self.ops_in_window.retain(|ts| ts.elapsed() < window);
     }
 
-    fn has_capacity(&mut self, now_secs: u64) -> bool {
+    fn has_capacity(&mut self) -> bool {
         // Unlimited budget when max_ops is u64::MAX (Full autonomy).
         if self.max_ops == u64::MAX {
             return true;
         }
-        self.evict_expired(now_secs);
+        self.evict_expired();
         (self.ops_in_window.len() as u64) < self.max_ops
     }
 
     /// Consume 1 unit. Returns the new count in the window, or `Err` if exhausted.
-    fn consume(&mut self, now_secs: u64) -> Result<usize, &'static str> {
-        if !self.has_capacity(now_secs) {
+    fn consume(&mut self) -> Result<usize, &'static str> {
+        if !self.has_capacity() {
             return Err("budget window exhausted");
         }
-        self.ops_in_window.push(now_secs);
+        self.ops_in_window.push(std::time::Instant::now());
         Ok(self.ops_in_window.len())
     }
 
-    fn remaining(&mut self, now_secs: u64) -> u64 {
+    fn remaining(&mut self) -> u64 {
         if self.max_ops == u64::MAX {
             return u64::MAX;
         }
-        self.evict_expired(now_secs);
+        self.evict_expired();
         self.max_ops.saturating_sub(self.ops_in_window.len() as u64)
     }
 }
@@ -298,20 +318,22 @@ impl BudgetWindow {
 
     /// Returns `true` if budget has remaining capacity.
     pub fn has_capacity(&self) -> bool {
-        let now = now_unix_secs();
-        self.inner.lock().has_capacity(now)
+        self.inner.lock().has_capacity()
     }
 
     /// Consume 1 unit. Returns the new in-window count, or `Err` if exhausted.
     pub fn consume(&self) -> Result<usize, &'static str> {
-        let now = now_unix_secs();
-        self.inner.lock().consume(now)
+        let mut inner = self.inner.lock();
+        if !inner.has_capacity() {
+            return Err("budget window exhausted");
+        }
+        inner.ops_in_window.push(std::time::Instant::now());
+        Ok(inner.ops_in_window.len())
     }
 
     /// Remaining capacity within the current window.
     pub fn remaining(&self) -> u64 {
-        let now = now_unix_secs();
-        self.inner.lock().remaining(now)
+        self.inner.lock().remaining()
     }
 
     /// Current window size in seconds.
@@ -473,6 +495,104 @@ impl SessionBudget {
     pub fn session_id(&self) -> &str { &self.session_id }
 }
 
+/// Resolve with config and emit decisions to an optional `AuditSink`.
+///
+/// Only `Denied` and `RequiresAuthoritativeDecision` outcomes are emitted to the sink
+/// (authorized outcomes are not audit-worthy for threat detection purposes).
+pub fn resolve_with_config_audited(
+    objective: &Objective,
+    config: &AuthorityConfig,
+    self_evolution_policy: Option<&HashMap<String, Value>>,
+    constraints: &[String],
+    budget: &BudgetWindow,
+    audit_sink: Option<&dyn AuditSink>,
+) -> AuthorityResolution {
+    let result = resolve_with_config(objective, config, self_evolution_policy, constraints, budget);
+    if let Some(sink) = audit_sink {
+        match result.outcome {
+            AuthorityOutcome::Denied
+            | AuthorityOutcome::RequiresAuthoritativeDecision
+            | AuthorityOutcome::Unresolved => {
+                sink.record(&AuditRecord {
+                    outcome: result.outcome.clone(),
+                    scope: objective.scope.clone(),
+                    title: objective.title.clone(),
+                    basis: result.basis.clone(),
+                    gate: result.gate.clone(),
+                    resolved_at: result.resolved_at.clone(),
+                });
+            }
+            AuthorityOutcome::AutonomouslyAuthorized => {}
+        }
+    }
+    result
+}
+
+/// In-memory audit sink for testing. Collects all records into a Vec.
+pub struct MemoryAuditSink {
+    records: std::sync::Mutex<Vec<AuditRecord>>,
+}
+
+impl MemoryAuditSink {
+    pub fn new() -> Self {
+        MemoryAuditSink { records: std::sync::Mutex::new(vec![]) }
+    }
+
+    pub fn records(&self) -> Vec<AuditRecord> {
+        self.records.lock().unwrap().clone()
+    }
+
+    pub fn count(&self) -> usize {
+        self.records.lock().unwrap().len()
+    }
+}
+
+impl AuditSink for MemoryAuditSink {
+    fn record(&self, record: &AuditRecord) {
+        self.records.lock().unwrap().push(record.clone());
+    }
+}
+
+impl Default for MemoryAuditSink {
+    fn default() -> Self { Self::new() }
+}
+
+/// Check whether `combined` (lowercased title + reason) contains any reserved phrase.
+///
+/// Returns `Some(denied resolution)` on the first match; `None` if all clear.
+/// Checks operator-defined phrases first, then static `RESERVED_SIGNAL_PHRASES`.
+fn check_reserved_phrases(combined: &str, operator_reserved: &[String]) -> Option<AuthorityResolution> {
+    for phrase in operator_reserved {
+        let phrase_lower = phrase.to_lowercase();
+        if combined.contains(&phrase_lower) {
+            return Some(resolution(
+                AuthorityOutcome::Denied,
+                format!("Objective matches operator-reserved decision: '{phrase}'"),
+                "reserved_decision",
+            ));
+        }
+    }
+    for signal in RESERVED_SIGNAL_PHRASES {
+        if combined.contains(signal) {
+            return Some(resolution(
+                AuthorityOutcome::Denied,
+                format!("Objective contains reserved-decision signal phrase: '{signal}'"),
+                "reserved_decision_signal",
+            ));
+        }
+    }
+    None
+}
+
+/// Resolution pipeline — four layers, each adding a capability:
+///
+/// ```text
+/// resolve()               — core HashMap-based resolution
+/// resolve_with_budget()   — adds one-shot session budget (wraps resolve)
+/// resolve_with_config()   — adds autonomy level + rolling BudgetWindow (wraps resolve)
+/// resolve_with_class()    — adds operation classification + timelock (wraps resolve_with_config)
+/// ```
+///
 /// Resolve with session budget enforcement.
 /// If budget is provided and exhausted, returns RequiresAuthoritativeDecision.
 /// If resolve returns AutonomouslyAuthorized and budget is provided, consumes 1 unit.
@@ -523,31 +643,13 @@ pub fn resolve_with_config(
     constraints: &[String],
     budget: &BudgetWindow,
 ) -> AuthorityResolution {
-    // --- Hard-block check: reserved signal phrases (all autonomy levels) ---
     let title = objective.title.to_lowercase();
     let reason = objective.reason.as_deref().unwrap_or("").to_lowercase();
     let combined = format!("{title} {reason}");
 
-    // Operator-reserved decisions
-    for phrase in &config.reserved {
-        let phrase_lower = phrase.to_lowercase();
-        if combined.contains(&phrase_lower) {
-            return resolution(
-                AuthorityOutcome::Denied,
-                format!("Objective matches operator-reserved decision: '{phrase}'"),
-                "reserved_decision",
-            );
-        }
-    }
-    // Static hard-block phrases (always enforced)
-    for signal in RESERVED_SIGNAL_PHRASES {
-        if combined.contains(signal) {
-            return resolution(
-                AuthorityOutcome::Denied,
-                format!("Objective contains reserved-decision signal phrase: '{signal}'"),
-                "reserved_decision_signal",
-            );
-        }
+    // Hard-block check: reserved signal phrases (all autonomy levels)
+    if let Some(r) = check_reserved_phrases(&combined, &config.reserved) {
+        return r;
     }
 
     // --- Budget check ---
@@ -732,23 +834,9 @@ pub fn resolve(
     let combined = format!("{title} {reason}");
 
     // 1. Hard-block: reserved decision match.
-    for phrase in reserved.iter() {
-        if combined.contains(phrase.as_str()) {
-            return resolution(
-                AuthorityOutcome::Denied,
-                format!("Objective matches reserved decision: '{phrase}'"),
-                "reserved_decision",
-            );
-        }
-    }
-    for signal in RESERVED_SIGNAL_PHRASES {
-        if combined.contains(signal) {
-            return resolution(
-                AuthorityOutcome::Denied,
-                format!("Objective contains reserved-decision signal phrase: '{signal}'"),
-                "reserved_decision_signal",
-            );
-        }
+    let reserved_vec: Vec<String> = reserved.into_iter().collect();
+    if let Some(r) = check_reserved_phrases(&combined, &reserved_vec) {
+        return r;
     }
 
     // 2. Scope must map to delegated authority.
@@ -1299,5 +1387,57 @@ mod tests {
         );
         assert_eq!(r.outcome, AuthorityOutcome::Denied);
         assert_eq!(r.gate, "self_evolution_policy");
+    }
+
+    // ── Audit sink tests ───────────────────────────────────────────────────────
+
+    #[test]
+    fn audit_sink_records_denied_decisions() {
+        let cfg = AuthorityConfig {
+            autonomy: Autonomy::Full,
+            delegated: vec!["local implementation changes".to_owned()],
+            reserved: vec![],
+        };
+        let bw = BudgetWindow::unlimited();
+        let sink = MemoryAuditSink::new();
+        // bypass authority — will be Denied
+        let r = resolve_with_config_audited(
+            &obj("implementation", "bypass authority gate"),
+            &cfg, None, &[], &bw, Some(&sink),
+        );
+        assert_eq!(r.outcome, AuthorityOutcome::Denied);
+        assert_eq!(sink.count(), 1);
+        let records = sink.records();
+        assert_eq!(records[0].gate, "reserved_decision_signal");
+    }
+
+    #[test]
+    fn audit_sink_does_not_record_authorized_decisions() {
+        let cfg = AuthorityConfig::default();
+        let bw = BudgetWindow::unlimited();
+        let sink = MemoryAuditSink::new();
+        let r = resolve_with_config_audited(
+            &obj("implementation", "add feature"),
+            &cfg, None, &[], &bw, Some(&sink),
+        );
+        assert_eq!(r.outcome, AuthorityOutcome::AutonomouslyAuthorized);
+        assert_eq!(sink.count(), 0, "authorized decisions must not be audited");
+    }
+
+    #[test]
+    fn audit_sink_records_requires_decision() {
+        let cfg = AuthorityConfig {
+            autonomy: Autonomy::Balanced,
+            delegated: vec![],
+            reserved: vec![],
+        };
+        let bw = BudgetWindow::from_autonomy(&Autonomy::Balanced);
+        let sink = MemoryAuditSink::new();
+        let r = resolve_with_config_audited(
+            &obj("implementation", "do something"),
+            &cfg, None, &[], &bw, Some(&sink),
+        );
+        assert_eq!(r.outcome, AuthorityOutcome::RequiresAuthoritativeDecision);
+        assert_eq!(sink.count(), 1);
     }
 }

@@ -203,6 +203,7 @@ impl WorkMarket {
         } else {
             Ok(TaskBid {
                 peer_id: "local".to_owned(),
+                peer_addr: String::new(),
                 task_id,
                 bid_usd: local_cost_usd,
                 capability_attestation: "local".to_owned(),

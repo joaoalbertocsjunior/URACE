@@ -16,8 +16,12 @@
 //! M16 — Gossip integrity
 //! M71 — Gossip flood throttle (in peer_exchange)
 
+pub mod net_utils;
+pub mod p2p_service;
+pub mod task_execution_rpc;
 pub mod borrow_ledger;
 pub mod cartel_guard;
+pub mod inbound_monitor;
 pub mod rate_limiter;
 pub mod service_registry;
 pub mod domain_concentration;
@@ -43,7 +47,8 @@ pub mod pattern_registry;
 
 pub use cartel_guard::{
     check_chunk_concentration, check_subset_coordination, detect_subset_overreach,
-    CartelCheckResult, IpBucketGuard, SubsetCoordinationResult, SubsetOverreachResult,
+    slash_cartel_cluster, CartelCheckResult, CartelGuard, IpBucketGuard, NoOpSlashSink,
+    SlashEvent, SlashSink, SubsetCoordinationResult, SubsetOverreachResult, CARTEL_SLASH_RATE,
     SUBSET_OVERREACH_MIN_GRANTS, SUBSET_OVERREACH_THRESHOLD,
 };
 pub use domain_concentration::{
@@ -62,7 +67,12 @@ pub use consensus::{
     VoteCollector,
 };
 pub use federation::{validate_authority_proof, FederationError, FederationStore, NetworkAnnounce};
-pub use kademlia::{KBucket, KademliaTable, NodeInfo, PeerCollateral, MIN_COLLATERAL_UCR};
+pub use kademlia::{BucketRefreshScheduler, KBucket, KademliaTable, NodeInfo, PeerCollateral, MIN_COLLATERAL_UCR};
+pub use net_utils::{subnet24_from_endpoint, subnet_prefix_str, Subnet24};
+pub use inbound_monitor::{
+    ConnectionDirection, InboundAdmissionResult, InboundMonitor,
+    MAX_INBOUND_SUBNET_FRACTION, MIN_CONNECTIONS_FOR_ENFORCEMENT,
+};
 pub use transport::{
     new_txid, InboundMessage, KademliaMessage, NodeContact, TransportError, UdpTransport,
     MAX_UDP_PAYLOAD, RPC_TIMEOUT_SECS,
@@ -81,11 +91,13 @@ pub use federation::{build_signed_proof, validate_signed_authority_proof};
 
 // M25 — Sybil admission gate
 pub use sybil_gate::{
-    SybilAdmissionResult, SybilGate, MAX_NEW_PEERS_PER_SUBNET_PER_HOUR, SYBIL_WINDOW_SECS,
+    check_collateral_admission, CollateralAdmissionResult, SybilAdmissionResult, SybilGate,
+    MAX_NEW_PEERS_PER_SUBNET_PER_HOUR, MIN_ADMISSION_COLLATERAL_UCR, SYBIL_WINDOW_SECS,
 };
 
 // M26 — Message replay guard
 pub use replay_guard::{ReplayGuard, ReplayResult, REPLAY_WINDOW_SECS};
+
 
 // M27 — State root verification
 pub use state_root::{
@@ -97,7 +109,8 @@ pub use traffic_isolation::{ConnectionFingerprint, FingerprintStore};
 
 // M67 — Network-level rate limiting
 pub use net_rate_limit::{
-    MessageClass, NetRateLimiter, NetRateResult, NET_RATE_MESSAGES_PER_SEC, NET_RATE_WINDOW_SECS,
+    MessageClass, NetRateLimiter, NetRateResult, NET_RATE_BYTES_PER_SEC,
+    NET_RATE_MESSAGES_PER_SEC, NET_RATE_WINDOW_SECS,
 };
 
 // Phase 3-C — Per-peer task rate limiter

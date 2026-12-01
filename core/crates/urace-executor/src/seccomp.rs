@@ -253,6 +253,87 @@ pub fn assert_dangerous_blocked(filter: &SeccompFilter) -> Result<(), Vec<String
     }
 }
 
+// ── Pre-exec seccomp filter (includes execve/execveat) ───────────────────────
+
+/// Install seccomp for use in pre_exec (BEFORE execve).
+///
+/// Uses an **allow-by-default, deny-dangerous** model (the same approach used
+/// by Docker's default seccomp profile). The default action is `Allow`; a
+/// curated deny-list of truly dangerous syscalls is set to `KillProcess`.
+///
+/// This model is correct for sandboxing interpreted runtimes (Python, Node,
+/// Ruby) which need hundreds of syscalls that an allowlist can never enumerate
+/// completely. We focus our enforcement on the calls that enable privilege
+/// escalation, container escape, and kernel exploitation.
+///
+/// Dangerous syscalls blocked:
+///   - `ptrace`           — debugger attach / memory snooping
+///   - `kexec_load`       — replace running kernel
+///   - `create_module` / `delete_module` / `init_module` / `finit_module`
+///                        — loadable kernel modules
+///   - `mount` / `umount2`/ `pivot_root` — filesystem manipulation
+///   - `reboot`           — system restart
+///   - `unshare`          — namespace escape (combined with user namespace)
+///   - `setns`            — join arbitrary namespaces
+///
+/// Note: `execve`/`execveat` are allowed so the child can exec Python.
+/// `PR_SET_NO_NEW_PRIVS` (set separately) prevents privilege escalation.
+#[cfg(target_os = "linux")]
+pub fn install_seccomp_filter_pre_exec() -> Result<(), String> {
+    use seccompiler::{
+        BpfProgram, SeccompAction, SeccompFilter as BpfFilter, SeccompRule, TargetArch,
+    };
+    use std::collections::BTreeMap;
+    use std::convert::TryInto;
+
+    // Syscalls that must never be allowed in sandboxed executor children.
+    // All other syscalls are permitted (default: Allow).
+    // Note: SYS_create_module was removed in Linux 2.6 and is not in libc.
+    let blocked: &[(i64, &str)] = &[
+        (libc::SYS_ptrace,          "ptrace"),
+        (libc::SYS_kexec_load,      "kexec_load"),
+        (libc::SYS_delete_module,   "delete_module"),
+        (libc::SYS_init_module,     "init_module"),
+        (libc::SYS_finit_module,    "finit_module"),
+        (libc::SYS_mount,           "mount"),
+        (libc::SYS_umount2,         "umount2"),
+        (libc::SYS_pivot_root,      "pivot_root"),
+        (libc::SYS_reboot,          "reboot"),
+        (libc::SYS_unshare,         "unshare"),
+        (libc::SYS_setns,           "setns"),
+    ];
+
+    let mut rules: BTreeMap<i64, Vec<SeccompRule>> = BTreeMap::new();
+    for (nr, _name) in blocked {
+        rules.insert(*nr, vec![]);
+    }
+
+    let arch: TargetArch = std::env::consts::ARCH
+        .try_into()
+        .map_err(|e| format!("unsupported architecture for seccomp: {:?}", e))?;
+
+    // Default action = Allow; listed syscalls = KillProcess.
+    let filter = BpfFilter::new(
+        rules,
+        SeccompAction::Allow,   // default: allow everything not listed
+        SeccompAction::KillProcess, // listed dangerous syscalls: kill immediately
+        arch,
+    )
+    .map_err(|e| format!("seccomp filter build failed: {e}"))?;
+
+    let bpf_prog: BpfProgram = filter
+        .try_into()
+        .map_err(|e| format!("seccomp BPF compile failed: {e}"))?;
+
+    seccompiler::apply_filter(&bpf_prog)
+        .map_err(|e| format!("seccomp apply_filter failed: {e}"))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn install_seccomp_filter_pre_exec() -> Result<(), String> {
+    Ok(())
+}
+
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]

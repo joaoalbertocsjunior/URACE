@@ -106,6 +106,11 @@ pub struct GossipEnvelope {
     pub signature_hex: String,
     /// Unix timestamp (seconds) at which the message was signed.
     pub signed_at_secs: u64,
+    /// Optional cryptographic nonce for replay protection.
+    /// 32 random bytes encoded as lowercase hex (64 chars).
+    /// When present, the replay guard validates this nonce is unique in its window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nonce_hex: Option<String>,
 }
 
 // ── errors ────────────────────────────────────────────────────────────────────
@@ -180,6 +185,7 @@ mod tests {
             signer_peer_id: "peer-1".into(),
             signature_hex: "ab".repeat(64),
             signed_at_secs: 1_000_000,
+            nonce_hex: None,
         };
         let json = serde_json::to_string(&env).unwrap();
         let back: GossipEnvelope = serde_json::from_str(&json).unwrap();
