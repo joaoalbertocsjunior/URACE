@@ -274,8 +274,8 @@ All tools and libraries referenced in this plan were audited against Apache-2.0 
 | AGNTCY (SHADI, SLIM, Observe) | Apache-2.0 | Clear | — |
 | Agentic Resource Registry / Observal | Apache-2.0 | Clear | — |
 | `globset` | MIT / Apache-2.0 | Clear | — |
-| **Olas (Autonolas)** | **LGPL-3.0** | **Caution** | Compatible with Apache-2.0 only when integrated via adapter boundary — never statically embedded. The Tier 3 adapter pattern already enforces this; do not change the integration model. |
-| **OpenBao** | **MPL-2.0** | **Caution** | File-level copyleft: binary integration with Apache-2.0 is permitted, but any modifications to OpenBao source files must be released under MPL-2.0. Treat as read-only integration; never fork or patch OpenBao within this repository. |
+| **Olas (Autonolas)** | **LGPL-3.0** | **Caution — not hard to replace** | Compatible with Apache-2.0 only when integrated via adapter boundary — never statically embedded. The Tier 3 adapter pattern already enforces this; do not change the integration model. If the license becomes a constraint, the settlement adapter can point to any other on-chain bridge or be dropped without touching the kernel. |
+| **OpenBao** | **MPL-2.0** | **Caution — not hard to replace** | File-level copyleft: binary integration with Apache-2.0 is permitted, but any modifications to OpenBao source files must be released under MPL-2.0. Treat as read-only integration; never fork or patch OpenBao within this repository. Not load-bearing: `urace-crypto` handles key lifecycle natively; OpenBao is a convenience upgrade warranted only at enterprise scale and can be dropped without structural impact. |
 
 ---
 
