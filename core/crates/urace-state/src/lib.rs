@@ -2,8 +2,9 @@
 //!
 //! Covers: scope priority queues, asset registry, reputation categories,
 //! resource usage tracking, workflow state machines, decision records,
-//! bounded inbox, and node self-metrics.
+//! bounded inbox, node self-metrics, and accepted product state.
 
+pub mod accepted_state;
 pub mod asset_registry;
 pub mod decision_record;
 pub mod inbox;
@@ -23,3 +24,9 @@ pub use resource_usage::{ResourceUsage, UsageTracker};
 pub use scope_priority::{PriorityQueue, ScopeScore};
 pub use self_metrics::{MetricEntry, MetricsCollector, NodeMetrics};
 pub use workflow_state::{WorkflowError, WorkflowState, WorkflowTransition};
+
+// Step 3 (Phase 2) — accepted product state resolver
+pub use accepted_state::{
+    AcceptedContribution, AcceptedProductState, AcceptedStateError, AcceptedStateResolver,
+    PendingCandidate,
+};

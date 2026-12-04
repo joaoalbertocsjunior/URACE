@@ -70,5 +70,11 @@ pub use outcome_signal::{
 
 pub use distributed_evaluator::{DistributedEvaluator, EvaluationVerdict};
 
+// Step 2 (Phase 2) — evidence admissibility pipeline
+pub mod evidence_admissibility;
+pub use evidence_admissibility::{
+    EvidenceAdmissibilityError, EvidenceAdmissibilityPipeline, EvidenceRecord, SourceType,
+};
+
 /// 1 UCR = 100_000_000 base units (10^8, satoshi-style).
 pub const UNIT: u64 = 100_000_000;

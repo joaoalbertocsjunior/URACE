@@ -8,10 +8,14 @@ authors.workspace    = true
 repository.workspace = true
 
 [dependencies]
-serde.workspace      = true
-serde_json.workspace = true
-thiserror.workspace  = true
-urace-economics      = { path = "../urace-economics" }
+serde.workspace          = true
+serde_json.workspace     = true
+thiserror.workspace      = true
+parking_lot.workspace    = true
+rust_decimal.workspace   = true
+urace-economics          = { path = "../urace-economics" }
+urace-qualification      = { path = "../urace-qualification" }
+urace-state              = { path = "../urace-state" }
 
 [dev-dependencies]
 tempfile = "3"

@@ -42,6 +42,7 @@ NOT a coding agent, LLM framework, workflow engine, IAM system, or sandbox.
 | Settlement | `urace-settlement` | `settlement_manager.rs` `config_guard.rs` |
 | Work market | `urace-work` | `work_market.rs` |
 | Runtime loop | `urace` | `runtime_loop.rs` `config.rs` |
+| MCP server | `urace-mcp` | `server.rs` `tools.rs` — gated by `mcp` Cargo feature (default on); `is_qualifying_mcp_tool()` / `authority_scope_for_tool()` are the §62z tool surface classifiers |
 
 ---
 
@@ -100,3 +101,4 @@ URACE achieves up to ~50% cost savings under P2P cache-optimal conditions (60–
 | Fake savings baseline | `cost_tracker.rs` | `record_call_with_baseline` computes `direct_usd` from pricing table; caller hint only used for unknown models |
 | Non-Linux sandbox silent skip | `lib.rs` | `assert_sandbox_active(result, require_seccomp)` added; use `require_seccomp: cfg!(target_os = "linux")` at ledger admission |
 | Journal integrity unverified at read | `state_reader.rs` | `seq_monotonic` field on `CostTotals`/`CreditTotals`; gap in seq numbers signals tampering |
+| G-11: MCP tools without per-tool §62z scope | `urace-mcp/src/server.rs` | `authority_scope_for_tool()` in `tools.rs` maps each mutating tool to its correct scope (`financial`, `runtime`, `implementation`, `documentation`); `server.rs` uses it instead of a hardcoded `"implementation"` fallback |

@@ -803,6 +803,7 @@ pub fn evaluate_auto_sell_position(
 // Timestamp helper
 // ---------------------------------------------------------------------------
 
+#[cfg(feature = "p2p_marketplace")]
 fn now_iso() -> String {
     OffsetDateTime::now_utc()
         .format(&time::format_description::well_known::Rfc3339)
@@ -838,6 +839,11 @@ pub fn build_listing_row(lst: &EquityListing) -> serde_json::Value {
 }
 
 /// Build an EQUITY_LISTING_FILLED audit row value.
+///
+/// Gated: only available when `p2p_marketplace` feature is enabled.
+/// This row records a UCR transfer from buyer to seller and is part of the
+/// live spend execution path.
+#[cfg(feature = "p2p_marketplace")]
 pub fn build_fill_row(listing: &EquityListing, buyer_id: &str, at_unix: i64) -> serde_json::Value {
     serde_json::json!({
         "kind": "EQUITY_LISTING_FILLED",
@@ -853,6 +859,11 @@ pub fn build_fill_row(listing: &EquityListing, buyer_id: &str, at_unix: i64) -> 
 }
 
 /// Build an EQUITY_LISTING_CANCELLED audit row value.
+///
+/// Gated: only available when `p2p_marketplace` feature is enabled.
+/// Cancellation revokes an active listing and is part of the live spend
+/// execution path (undoing a pending UCR-transfer commitment).
+#[cfg(feature = "p2p_marketplace")]
 pub fn build_cancel_row(listing_id: &str, seller_id: &str, at_unix: i64) -> serde_json::Value {
     serde_json::json!({
         "kind": "EQUITY_LISTING_CANCELLED",
@@ -999,5 +1010,53 @@ mod tests {
         ];
         let result = check_wash_trading(&rows, "alice", "f3", 1_000_200);
         assert!(result.is_err());
+    }
+
+    // This test runs only when p2p_marketplace is OFF (the default).
+    // It verifies that pure computation helpers compile and work correctly
+    // without the feature gate, and that build_fill_row / build_cancel_row
+    // are not reachable in this configuration (they won't link — the compiler
+    // enforces this; attempting to call them here would be a compile error).
+    #[cfg(not(feature = "p2p_marketplace"))]
+    #[test]
+    fn pure_helpers_available_without_p2p_marketplace_feature() {
+        // supply_pressure is unconditionally compiled.
+        let p = supply_pressure(0, 50);
+        assert!((p - 1.0).abs() < 1e-9);
+
+        // feature_depletion_status is unconditionally compiled.
+        let dep = feature_depletion_status(
+            "feat-gate-check",
+            &DepletionInput {
+                adopter_peer_ids: &["x".to_owned()],
+                total_feature_spend_units: 0,
+                estimated_network_size: 100,
+            },
+        );
+        assert!(dep.listable);
+
+        // evaluate_auto_buy_listing is unconditionally compiled (pure gate).
+        let listing = EquityListing {
+            listing_id: "l-gate".to_owned(),
+            feature_id: "f-gate".to_owned(),
+            seller_id: "seller".to_owned(),
+            basis_points: 500,
+            ask_price_units: 50,
+            expires_at_unix: i64::MAX,
+            at_unix: 0,
+            at: "2026-01-01T00:00:00Z".to_owned(),
+        };
+        let ctx = AutoBuyContext {
+            listing: &listing,
+            quality_wilson: 0.9,
+            adoption_count: 10,
+            depletion: &dep,
+            lucrativity_score: 0.5,
+            buyer_current_bp: 0,
+            base_borrow_units: 100,
+        };
+        let cfg = AutoBuyConfig { enabled: true, ..Default::default() };
+        // buyer_id differs from seller_id — should pass all gates.
+        assert!(evaluate_auto_buy_listing(&cfg, "buyer", &ctx, 0).is_ok());
     }
 }

@@ -28,7 +28,7 @@ use crate::{
         GetSettlementStatusResponse, GetWorkQueueResponse, HealthResponse, JsonRpcError,
         JsonRpcRequest, JsonRpcResponse, ListSourcesResponse, SyncSourceResponse, ToolCallParams,
     },
-    tools::ToolRegistry,
+    tools::{authority_scope_for_tool, ToolRegistry},
 };
 
 // ── Server configuration ──────────────────────────────────────────────────────
@@ -334,9 +334,10 @@ async fn tools_call_handler(
 
     // §62z authority gate — required for all mutating tools.
     if !state.registry.is_read_only(&params.name) {
+        let scope = authority_scope_for_tool(&params.name).unwrap_or("implementation");
         let objective = Objective {
             id: None,
-            scope: "implementation".into(),
+            scope: scope.into(),
             title: format!("mcp tool call: {}", params.name),
             reason: Some(format!("MCP client invoked tool '{}'", params.name)),
             necessity_evidence: None,

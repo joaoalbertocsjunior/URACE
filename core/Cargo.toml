@@ -86,7 +86,11 @@ mainline       = "2"
 tracing        = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 time           = { version = "0.3", features = ["serde", "formatting"] }
-uuid           = { version = "1", features = ["v4"] }
+uuid           = { version = "1", features = ["v4", "v7"] }
+rust_decimal   = { version = "1", features = ["serde"] }
+secrecy        = { version = "0.8", features = ["serde"] }
+subtle         = "2"
+globset        = "0.4"
 parking_lot    = "0.12"
 dashmap        = "5"
 regex-lite        = "0.1"

@@ -11,6 +11,8 @@ repository.workspace = true
 tempfile = "3"
 
 [dependencies]
+rust_decimal.workspace = true
+rust_decimal_macros  = { version = "1" }
 serde.workspace      = true
 serde_json.workspace = true
 thiserror.workspace  = true

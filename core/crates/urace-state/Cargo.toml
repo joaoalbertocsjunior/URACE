@@ -19,6 +19,9 @@ time.workspace        = true
 urace-ledger          = { path = "../urace-ledger" }
 urace-authority       = { path = "../urace-authority" }
 urace-types           = { path = "../urace-types" }
+urace-qualification   = { path = "../urace-qualification" }
 
 [dev-dependencies]
 tempfile = "3"
+sha2.workspace = true
+hex.workspace  = true

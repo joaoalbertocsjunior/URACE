@@ -7,6 +7,10 @@ license.workspace    = true
 authors.workspace    = true
 repository.workspace = true
 
+[features]
+default = ["mcp"]   # on by default for backward compat; can be disabled in minimal builds
+mcp = []
+
 [dependencies]
 serde.workspace      = true
 serde_json.workspace = true

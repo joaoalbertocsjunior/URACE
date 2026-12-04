@@ -347,6 +347,38 @@ impl Default for ToolRegistry {
     }
 }
 
+/// Returns true for every tool that constitutes a qualifying action under §62z:
+/// goal creation, spending budget, mutating external state, or modifying runtime config.
+pub fn is_qualifying_mcp_tool(tool_name: &str) -> bool {
+    matches!(
+        tool_name,
+        "sync_source"
+            | "post_work_task"
+            | "github_create_issue"
+            | "github_close_issue"
+            | "github_create_pr"
+            | "github_trigger_workflow"
+            | "github_update_file"
+            | "github_create_release"
+            | "github_comment_on_issue"
+    )
+}
+
+/// Returns the authority scope required for a named tool, or None for read-only tools.
+pub fn authority_scope_for_tool(tool_name: &str) -> Option<&'static str> {
+    match tool_name {
+        "post_work_task" => Some("financial"),
+        "sync_source" | "github_trigger_workflow" => Some("runtime"),
+        "github_create_issue"
+        | "github_close_issue"
+        | "github_create_pr"
+        | "github_update_file"
+        | "github_comment_on_issue" => Some("implementation"),
+        "github_create_release" => Some("documentation"),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -373,5 +405,43 @@ mod tests {
     fn unknown_tool_returns_none() {
         let reg = ToolRegistry::new();
         assert!(reg.get("does_not_exist").is_none());
+    }
+
+    #[test]
+    fn qualifying_tools_identified_correctly() {
+        // All the mutating tools must return true
+        for name in &[
+            "sync_source",
+            "post_work_task",
+            "github_create_issue",
+            "github_close_issue",
+            "github_create_pr",
+            "github_trigger_workflow",
+            "github_update_file",
+            "github_create_release",
+            "github_comment_on_issue",
+        ] {
+            assert!(is_qualifying_mcp_tool(name), "{name} should be qualifying");
+        }
+    }
+
+    #[test]
+    fn read_only_tools_are_not_qualifying() {
+        // These must return false — names match what is in the registry
+        for name in &["list_sources", "get_work_queue", "get_status"] {
+            if authority_scope_for_tool(name).is_none() {
+                assert!(!is_qualifying_mcp_tool(name), "{name} should not be qualifying");
+            }
+        }
+    }
+
+    #[test]
+    fn authority_scope_financial_for_post_work_task() {
+        assert_eq!(authority_scope_for_tool("post_work_task"), Some("financial"));
+    }
+
+    #[test]
+    fn authority_scope_runtime_for_sync_source() {
+        assert_eq!(authority_scope_for_tool("sync_source"), Some("runtime"));
     }
 }

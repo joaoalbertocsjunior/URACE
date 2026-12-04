@@ -1,4 +1,5 @@
 //! `urace-exchange` — P2P feature market: catalog, equity, matching, policy, and runtime registry.
+// p2p_marketplace feature is OFF by default — do not add to workspace [features] default.
 
 pub mod equity_auto_trade;
 pub mod feature_catalog;
@@ -9,6 +10,7 @@ pub mod local_feature_sources;
 pub mod runtime_features;
 pub mod semantic_dedup;
 
+// Pure computation helpers and types: unconditionally re-exported.
 pub use equity_auto_trade::{
     evaluate_auto_buy_listing, evaluate_auto_sell_position, feature_depletion_status,
     listing_state, open_listings, supply_pressure, AutoBuyConfig, AutoBuyContext, AutoBuyFill,
@@ -16,6 +18,10 @@ pub use equity_auto_trade::{
     AutoSkip, AutoTradeConfig, AutoTradeError, AutoTradePreset, DepletionState, DepletionStatus,
     EquityListing, ListingState,
 };
+
+// Live spend-path row builders: only available when p2p_marketplace is explicitly enabled.
+#[cfg(feature = "p2p_marketplace")]
+pub use equity_auto_trade::{build_cancel_row, build_fill_row};
 pub use feature_catalog::{AtomDescriptor, CatalogError, FeatureAtom, FeatureCatalog, Lifecycle};
 pub use semantic_dedup::{
     MetaLogicEvidence, SemanticBackend, SemanticDedup, SemanticDupError, SemanticFingerprinter,

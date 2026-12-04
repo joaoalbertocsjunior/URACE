@@ -2,6 +2,7 @@ pub mod authority;
 pub mod cognitive_resume;
 pub mod destination;
 pub mod fleet_policy;
+pub mod governance_guard;
 pub mod intent_trace;
 pub mod policy_store;
 
@@ -13,6 +14,7 @@ pub use authority::{
 };
 pub use destination::{anchor_from_config, drift_score, DriftOutcome, DRIFT_BLOCK, DRIFT_FLAG};
 pub use fleet_policy::{FleetPolicy, FleetPolicyError, PolicyRule, PolicyStore};
+pub use governance_guard::{GovernanceGuard, GovernanceGuardError, HumanOverrideToken};
 pub use policy_store::{
     ExchangePolicy, ExchangePolicyStore, PolicyStoreError, PROTOCOL_VERSION, SCHEMA,
 };

@@ -13,8 +13,14 @@
 //! - Unlocking returns exactly `locked_ucr` base units to the holder.
 
 pub mod voting_escrow;
+// Step 4 (Phase 2) — reconciliation engine
+pub mod reconciliation;
 
 pub use voting_escrow::{
     CheckpointRecord, EscrowError, EscrowRegistry, VotingEscrow, CHECKPOINT_INTERVAL_EPOCHS,
     MAX_LOCK_EPOCHS, MIN_LOCK_EPOCHS,
+};
+pub use reconciliation::{
+    ReconciliationEngine, ReconciliationError, ReconciliationInput, ReconciliationStage,
+    ReconciliationVerdict,
 };
