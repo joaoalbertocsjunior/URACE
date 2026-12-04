@@ -590,7 +590,7 @@ impl LoopContext {
 
 /// Derive a deterministic HMAC key from the runtime root path.
 /// In production this will be superseded by identity-based key material.
-fn derive_journal_key(root: &Path) -> [u8; 32] {
+pub(crate) fn derive_journal_key(root: &Path) -> [u8; 32] {
     let mut h = Sha256::new();
     h.update(b"urace-journal-hmac-v1\x00");
     h.update(root.to_string_lossy().as_bytes());
@@ -711,6 +711,8 @@ async fn run_one_cycle(ctx: &Arc<LoopContext>) -> Result<String> {
 
     let outcome = poll_sources(ctx).await;
 
+    // GC: remove tasks that have exceeded the configured age before planning.
+    expire_stale_tasks(ctx).await;
     // Auto-plan: convert active goals → tasks; post ready tasks to work market.
     run_auto_plan(ctx).await;
     // Fallback: if auto_goals is enabled and the queue is still empty after planning,
@@ -956,6 +958,36 @@ async fn run_auto_plan(ctx: &Arc<LoopContext>) {
             // Ignore duplicate-post errors (task may already be queued).
             let _ = ctx.work_market.post_task(task, true);
         }
+    }
+}
+
+/// Remove work items whose `posted_at` timestamp is older than
+/// `max_task_age_cycles * interval_seconds` seconds. No-op when `max_task_age_cycles == 0`.
+async fn expire_stale_tasks(ctx: &Arc<LoopContext>) {
+    let max_age = ctx.config.auto_goals.max_task_age_cycles;
+    if max_age == 0 {
+        return;
+    }
+    let interval = ctx.config.runtime_workflow.interval_seconds as u64;
+    let cutoff_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+        .saturating_sub(max_age.saturating_mul(interval));
+
+    let stale: Vec<String> = ctx.work_market
+        .list_active()
+        .into_iter()
+        .filter(|t| t.posted_at.parse::<u64>().map(|ts| ts < cutoff_secs).unwrap_or(false))
+        .map(|t| t.task_id.clone())
+        .collect();
+
+    for task_id in &stale {
+        ctx.work_market.expire_task(task_id);
+        debug!(task_id = %task_id, "stale task expired by GC");
+    }
+    if !stale.is_empty() {
+        debug!(count = stale.len(), "stale task GC pass complete");
     }
 }
 
@@ -2480,6 +2512,27 @@ mod tests {
         // Goal may now be completed from the first call; second call should be a no-op error.
         advance_goal_from_task(&ctx, "goal-retire-me", false).await;
         // No panic — both prefix forms are handled.
+    }
+
+    #[tokio::test]
+    async fn stale_tasks_are_expired() {
+        let dir = TempDir::new().unwrap();
+        let mut cfg = RuntimeConfig::default();
+        cfg.auto_goals.max_task_age_cycles = 1;
+        cfg.runtime_workflow.interval_seconds = 60;
+        let ctx = Arc::new(make_ctx_with_config(dir.path(), cfg));
+        // Post a task with a posted_at at unix epoch — always stale.
+        let old_task = WorkTask {
+            task_id: "stale-task-1".into(),
+            required_capabilities: vec!["planning".into()],
+            budget_ucr: 0,
+            posted_at: "1".into(),
+            poster_peer_id: "daemon".into(),
+        };
+        ctx.work_market.post_task(old_task, true).unwrap();
+        assert_eq!(ctx.work_market.pending_task_count(), 1);
+        run_one_cycle(&ctx).await.unwrap();
+        assert_eq!(ctx.work_market.pending_task_count(), 0, "stale task must be expired");
     }
 
     #[tokio::test]

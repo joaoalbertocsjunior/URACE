@@ -172,6 +172,7 @@ impl RuntimeConfig {
             auto_goals: AutoGoalsConfig {
                 enabled: true,
                 replenish_backlog: true,
+                max_task_age_cycles: 0,
             },
             resources: ResourcesConfig {
                 effort: "medium".to_string(),
@@ -337,6 +338,10 @@ impl Default for SourcesConfig {
 pub struct AutoGoalsConfig {
     pub enabled: bool,
     pub replenish_backlog: bool,
+    /// Cycles before a pending work item is considered stale and removed.
+    /// 0 = never expire (default — backwards compatible).
+    #[serde(default)]
+    pub max_task_age_cycles: u64,
 }
 
 impl Default for AutoGoalsConfig {
@@ -344,6 +349,7 @@ impl Default for AutoGoalsConfig {
         AutoGoalsConfig {
             enabled: false,
             replenish_backlog: true,
+            max_task_age_cycles: 0,
         }
     }
 }

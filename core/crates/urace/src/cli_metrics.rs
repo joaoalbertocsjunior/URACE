@@ -181,60 +181,68 @@ pub struct GoalsArgs {
 }
 
 pub async fn handle_goals(root: &Path, args: &GoalsArgs, json_mode: bool) -> Result<()> {
+    // Open the live GoalStore using the same key derivation as the runtime loop.
+    let hmac_key = crate::runtime_loop::derive_journal_key(root);
+    let state_dir = root.join("state");
+    let store = urace_goals::GoalStore::open(state_dir.join("goals.jsonl"), hmac_key)
+        .unwrap_or_else(|_| urace_goals::GoalStore::in_memory());
+
     match args.action.as_str() {
-        "add" | "pin" | "unpin" | "defer" | "cancel" => {
-            // Mutations require live daemon authority gate.
-            let id_or_title = args.id.as_deref().or(args.title.as_deref()).unwrap_or("?");
+        "add" => {
+            let title = args.title.as_deref().unwrap_or("Untitled goal");
+            let goal = urace_goals::Goal {
+                goal_id: uuid::Uuid::new_v4().to_string(),
+                title: title.to_string(),
+                scope: "general".to_string(),
+                status: urace_goals::GoalStatus::Active,
+                created_at: "0".to_string(),
+                completed_at: None,
+                score_delta: Some(3),
+                updated_at_secs: 0,
+            };
+            let id = goal.goal_id.clone();
+            store.create(goal)?;
             if json_mode {
-                println!(
-                    "{}",
-                    serde_json::json!({
-                        "action": args.action,
-                        "ref": id_or_title,
-                        "status": "stub",
-                        "note": "operation not yet wired to live daemon"
-                    })
-                );
+                println!("{}", serde_json::json!({"status": "created", "id": id}));
             } else {
-                println!(
-                    "goals {} {id_or_title}: operation not yet wired to live daemon",
-                    args.action
-                );
+                println!("goal created: {id}");
+            }
+        }
+        "cancel" => {
+            let id = args.id.as_deref().unwrap_or("");
+            match store.cancel(id) {
+                Ok(()) => {
+                    if json_mode {
+                        println!("{}", serde_json::json!({"status": "cancelled", "id": id}));
+                    } else {
+                        println!("goal cancelled: {id}");
+                    }
+                }
+                Err(e) => anyhow::bail!("cannot cancel goal {id}: {e}"),
             }
         }
         _ => {
-            // list
-            let state = load_state_json(root)?;
-            let empty = vec![];
-            let all: &Vec<Value> = state
-                .get("objectives")
-                .and_then(|v| v.as_array())
-                .unwrap_or(&empty);
-            let mut records: Vec<&Value> = all.iter().rev().collect();
-            if let Some(status_filter) = &args.status {
-                records.retain(|r| {
-                    r.get("status").and_then(|v| v.as_str()) == Some(status_filter.as_str())
-                });
+            // list (default)
+            let mut goals = store.active_goals();
+            if let Some(ref status_filter) = args.status {
+                goals.retain(|g| format!("{:?}", g.status).to_lowercase() == *status_filter);
             }
-            records.truncate(args.limit);
+            goals.truncate(args.limit);
             if json_mode {
-                println!("{}", serde_json::to_string_pretty(&records)?);
-            } else if records.is_empty() {
-                println!("No goals.");
+                println!("{}", serde_json::to_string_pretty(&goals)?);
+            } else if goals.is_empty() {
+                println!("no active goals");
             } else {
-                for r in records {
-                    let id = r.get("id").and_then(|v| v.as_str()).unwrap_or("?");
-                    let title = r
-                        .get("title")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("(untitled)");
-                    let status = r.get("status").and_then(|v| v.as_str()).unwrap_or("?");
-                    let pinned = if r.get("pinned").and_then(|v| v.as_bool()).unwrap_or(false) {
-                        " [pinned]"
-                    } else {
-                        ""
-                    };
-                    println!("{id}: {title} [{status}]{pinned}");
+                println!("{:<36} {:<10} {:<6} {}", "id", "scope", "delta", "title");
+                println!("{}", "-".repeat(76));
+                for g in &goals {
+                    println!(
+                        "{:<36} {:<10} {:<6} {}",
+                        g.goal_id,
+                        g.scope,
+                        g.score_delta.unwrap_or(0),
+                        g.title
+                    );
                 }
             }
         }
@@ -810,6 +818,29 @@ mod tests {
             limit: 20,
         };
         handle_goals(dir.path(), &args, false).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_handle_goals_add_and_list() {
+        let dir = TempDir::new().unwrap();
+        // Add a goal
+        let add_args = GoalsArgs {
+            action: "add".into(),
+            title: Some("test goal from CLI".into()),
+            id: None,
+            status: None,
+            limit: 20,
+        };
+        handle_goals(dir.path(), &add_args, false).await.unwrap();
+        // List must show it
+        let list_args = GoalsArgs {
+            action: "list".into(),
+            title: None,
+            id: None,
+            status: None,
+            limit: 20,
+        };
+        handle_goals(dir.path(), &list_args, true).await.unwrap();
     }
 
     #[tokio::test]

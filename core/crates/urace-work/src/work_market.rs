@@ -374,6 +374,13 @@ impl WorkMarket {
     pub fn active_bid_count(&self, task_id: &str) -> usize {
         self.active_bids.get(task_id).map(|b| b.len()).unwrap_or(0)
     }
+
+    /// Remove a stale task by ID without going through the bid/select path.
+    /// Used by the GC cycle to drop tasks that were never claimed.
+    pub fn expire_task(&self, task_id: &str) {
+        self.pending_tasks.remove(task_id);
+        self.active_bids.remove(task_id);
+    }
 }
 
 #[cfg(test)]
