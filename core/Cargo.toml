@@ -85,6 +85,10 @@ mainline       = "2"
 # Utilities
 tracing        = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+opentelemetry            = { version = "0.27", features = ["trace"] }
+opentelemetry_sdk        = { version = "0.27", features = ["trace", "rt-tokio"] }
+opentelemetry-otlp       = { version = "0.27", features = ["trace", "grpc-tonic"] }
+tracing-opentelemetry    = "0.28"
 time           = { version = "0.3", features = ["serde", "formatting"] }
 uuid           = { version = "1", features = ["v4", "v7"] }
 rust_decimal   = { version = "1", features = ["serde"] }

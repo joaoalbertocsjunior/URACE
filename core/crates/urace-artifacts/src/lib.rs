@@ -5,6 +5,7 @@ pub mod content_store;
 pub mod derived_artifacts;
 pub mod mime;
 pub mod provenance;
+pub mod provenance_tier;
 pub mod remote_assets;
 
 pub use artifact_store::{ArtifactError, ArtifactMeta, ArtifactStore};
@@ -26,4 +27,7 @@ pub use subset::{
 pub use provenance::{
     ProvenanceCompositionRow, ProvenanceEdge, ProvenanceError, ProvenanceGraph, ProvenanceNode,
     ProvenanceStake, StakeStore,
+};
+pub use provenance_tier::{
+    ArtifactAdmissibilityError, ArtifactAdmissibilityGate, ProvenanceTier, TieredArtifact,
 };

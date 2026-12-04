@@ -1,0 +1,525 @@
+//! OpenHands executor adapter — delegates software-engineering tasks to an
+//! OpenHands Agent Server via its `/api/conversations` REST interface.
+//!
+//! Gated by the `openhands` Cargo feature. When the feature is disabled, only
+//! a zero-cost stub is compiled so the crate still links in minimal builds.
+
+// ── Feature-enabled implementation ───────────────────────────────────────────
+
+#[cfg(feature = "openhands")]
+use {
+    parking_lot::Mutex,
+    rust_decimal::Decimal,
+    std::collections::HashMap,
+    std::time::{Instant, SystemTime, UNIX_EPOCH},
+    urace_types::{
+        BoundedWorkRequest, CancellationReceipt, Capability, ExecutionHandle, ExecutionResult,
+        ExecutionStatus, ExecutorAdapter, ExecutorAdapterError, RequestId,
+    },
+};
+
+/// Configuration for the OpenHands adapter.
+#[cfg(feature = "openhands")]
+#[derive(Debug, Clone)]
+pub struct OpenHandsConfig {
+    /// Base URL of the OpenHands server, e.g. "http://localhost:3000"
+    pub base_url: String,
+    /// Optional API key for hosted instances.
+    pub api_key: Option<String>,
+    /// Polling interval in milliseconds when waiting for completion.
+    pub poll_interval_ms: u64,
+    /// Maximum polls before declaring timeout (~5 minutes at 2 s intervals).
+    pub max_polls: u32,
+}
+
+#[cfg(feature = "openhands")]
+impl Default for OpenHandsConfig {
+    fn default() -> Self {
+        Self {
+            base_url: "http://localhost:3000".into(),
+            api_key: None,
+            poll_interval_ms: 2000,
+            max_polls: 150,
+        }
+    }
+}
+
+// ── Internal result type ──────────────────────────────────────────────────────
+
+#[cfg(feature = "openhands")]
+#[derive(Debug)]
+struct OpenHandsResult {
+    output: String,
+    tokens_used: u64,
+    actual_cost_usd: Decimal,
+    wall_seconds: u64,
+}
+
+// ── Per-handle tracking ───────────────────────────────────────────────────────
+
+#[cfg(feature = "openhands")]
+struct OpenHandsHandle {
+    request_id: RequestId,
+    conversation_id: String,
+    #[allow(dead_code)]
+    baseline_state_id: String,
+    status: ExecutionStatus,
+    result: Option<OpenHandsResult>,
+}
+
+// ── Adapter ───────────────────────────────────────────────────────────────────
+
+/// Executor adapter that delegates work to a running OpenHands Agent Server.
+///
+/// Phase 4 note: `submit()` runs synchronously (blocking until OpenHands
+/// completes). Async polling is a Phase 5+ enhancement.
+#[cfg(feature = "openhands")]
+pub struct OpenHandsAdapter {
+    config: OpenHandsConfig,
+    client: reqwest::blocking::Client,
+    handles: Mutex<HashMap<String, OpenHandsHandle>>,
+}
+
+#[cfg(feature = "openhands")]
+impl OpenHandsAdapter {
+    /// Create an adapter with the given config.
+    pub fn new(config: OpenHandsConfig) -> Self {
+        let mut builder = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(60));
+
+        if let Some(ref key) = config.api_key {
+            let mut headers = reqwest::header::HeaderMap::new();
+            let mut auth_value =
+                reqwest::header::HeaderValue::from_str(&format!("Bearer {key}"))
+                    .expect("API key contains invalid header characters");
+            auth_value.set_sensitive(true);
+            headers.insert(reqwest::header::AUTHORIZATION, auth_value);
+            builder = builder.default_headers(headers);
+        }
+
+        Self {
+            config,
+            client: builder.build().expect("failed to build reqwest client"),
+            handles: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Create an adapter with default configuration (localhost:3000, no API key).
+    pub fn with_default_config() -> Self {
+        Self::new(OpenHandsConfig::default())
+    }
+
+    // ── HTTP helpers ──────────────────────────────────────────────────────────
+
+    /// POST /api/conversations — returns the new conversation ID.
+    fn start_conversation(
+        &self,
+        baseline_state_id: &str,
+        work_payload: &str,
+    ) -> Result<String, ExecutorAdapterError> {
+        let url = format!("{}/api/conversations", self.config.base_url);
+        let body = serde_json::json!({
+            "initial_message": work_payload,
+            "repository": baseline_state_id,
+        });
+
+        let resp = self
+            .client
+            .post(&url)
+            .json(&body)
+            .send()
+            .map_err(|e| {
+                if e.is_connect() {
+                    ExecutorAdapterError::Unavailable(format!("OpenHands server unreachable: {e}"))
+                } else {
+                    ExecutorAdapterError::Internal(e.to_string())
+                }
+            })?;
+
+        self.check_status(&resp)?;
+
+        let json: serde_json::Value = resp
+            .json()
+            .map_err(|e| ExecutorAdapterError::Internal(format!("parse error: {e}")))?;
+
+        json.get("conversation_id")
+            .or_else(|| json.get("id"))
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_owned())
+            .ok_or_else(|| {
+                ExecutorAdapterError::Internal(
+                    "OpenHands response missing conversation_id".into(),
+                )
+            })
+    }
+
+    /// POST /api/conversations/{id}/events — send the task as a MessageAction.
+    fn send_task(
+        &self,
+        conversation_id: &str,
+        task: &str,
+    ) -> Result<(), ExecutorAdapterError> {
+        let url = format!(
+            "{}/api/conversations/{}/events",
+            self.config.base_url, conversation_id
+        );
+        let body = serde_json::json!({
+            "action": "message",
+            "args": {
+                "content": task,
+                "wait_for_response": false,
+            },
+        });
+
+        let resp = self
+            .client
+            .post(&url)
+            .json(&body)
+            .send()
+            .map_err(|e| {
+                if e.is_connect() {
+                    ExecutorAdapterError::Unavailable(format!("OpenHands server unreachable: {e}"))
+                } else {
+                    ExecutorAdapterError::Internal(e.to_string())
+                }
+            })?;
+
+        self.check_status(&resp)?;
+        Ok(())
+    }
+
+    /// GET /api/conversations/{id} until state is "stopped"/"finished" or timeout.
+    ///
+    /// Returns (output, tokens_used, actual_cost_usd, wall_seconds).
+    fn poll_until_done(
+        &self,
+        conversation_id: &str,
+        timeout_seconds: u64,
+    ) -> Result<OpenHandsResult, ExecutorAdapterError> {
+        let url = format!(
+            "{}/api/conversations/{}",
+            self.config.base_url, conversation_id
+        );
+        let start = Instant::now();
+        let interval =
+            std::time::Duration::from_millis(self.config.poll_interval_ms);
+        let max_polls = self.config.max_polls;
+
+        for poll in 0..max_polls {
+            // Respect the per-request timeout_seconds ceiling too.
+            if start.elapsed().as_secs() >= timeout_seconds {
+                return Err(ExecutorAdapterError::Internal(
+                    "OpenHands timeout".into(),
+                ));
+            }
+
+            let resp = self
+                .client
+                .get(&url)
+                .send()
+                .map_err(|e| {
+                    if e.is_connect() {
+                        ExecutorAdapterError::Unavailable(format!(
+                            "OpenHands server unreachable: {e}"
+                        ))
+                    } else {
+                        ExecutorAdapterError::Internal(e.to_string())
+                    }
+                })?;
+
+            self.check_status(&resp)?;
+
+            let json: serde_json::Value = resp
+                .json()
+                .map_err(|e| {
+                    ExecutorAdapterError::Internal(format!("parse error: {e}"))
+                })?;
+
+            let state = json
+                .get("state")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_lowercase();
+
+            if state == "stopped" || state == "finished" || state == "error" {
+                let tokens_used = json
+                    .pointer("/metrics/model_stats/total_tokens")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0);
+
+                let actual_cost_usd: Decimal = json
+                    .pointer("/metrics/model_stats/total_cost")
+                    .and_then(|v| v.as_f64())
+                    .and_then(|f| Decimal::try_from(f).ok())
+                    .unwrap_or(Decimal::ZERO);
+
+                // Collect last assistant message as output.
+                let output = json
+                    .get("last_message")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_owned();
+
+                return Ok(OpenHandsResult {
+                    output,
+                    tokens_used,
+                    actual_cost_usd,
+                    wall_seconds: start.elapsed().as_secs(),
+                });
+            }
+
+            // Not done yet — sleep and retry (unless last poll).
+            if poll + 1 < max_polls {
+                std::thread::sleep(interval);
+            }
+        }
+
+        Err(ExecutorAdapterError::Internal("OpenHands timeout".into()))
+    }
+
+    /// Map HTTP status codes to `ExecutorAdapterError` variants.
+    fn check_status(
+        &self,
+        resp: &reqwest::blocking::Response,
+    ) -> Result<(), ExecutorAdapterError> {
+        match resp.status() {
+            s if s.is_success() => Ok(()),
+            reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN => {
+                Err(ExecutorAdapterError::AuthorityTokenInvalid)
+            }
+            s if s.is_server_error() => {
+                Err(ExecutorAdapterError::Unavailable(format!(
+                    "OpenHands server error: {s}"
+                )))
+            }
+            s => Err(ExecutorAdapterError::Internal(format!(
+                "unexpected HTTP status: {s}"
+            ))),
+        }
+    }
+}
+
+// ── ExecutorAdapter impl ──────────────────────────────────────────────────────
+
+#[cfg(feature = "openhands")]
+impl ExecutorAdapter for OpenHandsAdapter {
+    fn capabilities(&self) -> Vec<Capability> {
+        vec![
+            Capability::CodeEditing,
+            Capability::ShellExecution,
+            Capability::FileSystem,
+            Capability::WebBrowsing,
+        ]
+    }
+
+    /// Submit a work request synchronously (Phase 4 — blocking).
+    ///
+    /// Calls `poll_until_done` inline; async polling is Phase 5+.
+    fn submit(
+        &self,
+        request: BoundedWorkRequest,
+    ) -> Result<ExecutionHandle, ExecutorAdapterError> {
+        let handle = ExecutionHandle::new(request.request_id.clone());
+        let handle_id = handle.handle_id.clone();
+
+        // 1. Create the conversation.
+        let conversation_id = self.start_conversation(
+            &request.baseline_state_id,
+            &request.work_payload,
+        )?;
+
+        // 2. Send the task.
+        self.send_task(&conversation_id, &request.work_payload)?;
+
+        // 3. Poll synchronously until done.
+        let oh_result =
+            self.poll_until_done(&conversation_id, request.timeout_seconds);
+
+        // 4. Store outcome in the handle map.
+        {
+            let mut map = self.handles.lock();
+            match oh_result {
+                Ok(r) => {
+                    map.insert(
+                        handle_id.clone(),
+                        OpenHandsHandle {
+                            request_id: request.request_id,
+                            conversation_id,
+                            baseline_state_id: request.baseline_state_id,
+                            status: ExecutionStatus::Completed,
+                            result: Some(r),
+                        },
+                    );
+                }
+                Err(e) => {
+                    let reason = e.to_string();
+                    map.insert(
+                        handle_id.clone(),
+                        OpenHandsHandle {
+                            request_id: request.request_id,
+                            conversation_id,
+                            baseline_state_id: request.baseline_state_id,
+                            status: ExecutionStatus::Failed { reason },
+                            result: None,
+                        },
+                    );
+                    return Err(e);
+                }
+            }
+        }
+
+        Ok(handle)
+    }
+
+    fn status(
+        &self,
+        handle: &ExecutionHandle,
+    ) -> Result<ExecutionStatus, ExecutorAdapterError> {
+        let map = self.handles.lock();
+        map.get(&handle.handle_id)
+            .map(|h| h.status.clone())
+            .ok_or_else(|| {
+                ExecutorAdapterError::HandleNotFound(handle.handle_id.clone())
+            })
+    }
+
+    fn collect(
+        &self,
+        handle: &ExecutionHandle,
+    ) -> Result<ExecutionResult, ExecutorAdapterError> {
+        let map = self.handles.lock();
+        let entry = map.get(&handle.handle_id).ok_or_else(|| {
+            ExecutorAdapterError::HandleNotFound(handle.handle_id.clone())
+        })?;
+
+        // collect() is only valid on terminal handles.
+        match &entry.status {
+            ExecutionStatus::Completed | ExecutionStatus::Failed { .. } | ExecutionStatus::TimedOut => {}
+            _ => {
+                return Err(ExecutorAdapterError::NotTerminal(
+                    handle.handle_id.clone(),
+                ))
+            }
+        }
+
+        let r = entry.result.as_ref();
+        Ok(ExecutionResult {
+            handle_id: handle.handle_id.clone(),
+            request_id: entry.request_id.clone(),
+            status: entry.status.clone(),
+            output: r.map(|r| r.output.clone()),
+            artifact_hashes: Vec::new(),
+            raw_logs: Vec::new(),
+            tokens_used: r.map(|r| r.tokens_used).unwrap_or(0),
+            actual_cost_usd: r
+                .map(|r| r.actual_cost_usd)
+                .unwrap_or(Decimal::ZERO),
+            wall_seconds: r.map(|r| r.wall_seconds).unwrap_or(0),
+            provenance_metadata: serde_json::json!({
+                "adapter": "openhands",
+                "conversation_id": entry.conversation_id,
+            }),
+        })
+    }
+
+    fn cancel(
+        &self,
+        handle: &ExecutionHandle,
+    ) -> Result<CancellationReceipt, ExecutorAdapterError> {
+        let mut map = self.handles.lock();
+        let entry = map.get_mut(&handle.handle_id).ok_or_else(|| {
+            ExecutorAdapterError::HandleNotFound(handle.handle_id.clone())
+        })?;
+
+        // Idempotent: already terminal handles just get a receipt.
+        entry.status = ExecutionStatus::Cancelled;
+
+        let now_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+
+        Ok(CancellationReceipt {
+            handle_id: handle.handle_id.clone(),
+            request_id: entry.request_id.clone(),
+            cancelled_at_secs: now_secs,
+        })
+    }
+}
+
+// ── No-op stub (feature disabled) ────────────────────────────────────────────
+
+/// Minimal config stub — only `base_url` is preserved when `openhands` is off.
+#[cfg(not(feature = "openhands"))]
+#[derive(Debug, Clone)]
+pub struct OpenHandsConfig {
+    pub base_url: String,
+}
+
+#[cfg(not(feature = "openhands"))]
+impl Default for OpenHandsConfig {
+    fn default() -> Self {
+        Self {
+            base_url: String::new(),
+        }
+    }
+}
+
+/// Zero-cost stub — compiles when the `openhands` feature is disabled.
+#[cfg(not(feature = "openhands"))]
+pub struct OpenHandsAdapter;
+
+#[cfg(not(feature = "openhands"))]
+impl OpenHandsAdapter {
+    pub fn new(_config: OpenHandsConfig) -> Self {
+        Self
+    }
+
+    pub fn with_default_config() -> Self {
+        Self
+    }
+}
+
+// ── Tests ─────────────────────────────────────────────────────────────────────
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Stub-only tests — always compiled.
+    #[cfg(not(feature = "openhands"))]
+    #[test]
+    fn stub_adapter_constructs() {
+        let _adapter = OpenHandsAdapter::with_default_config();
+    }
+
+    #[cfg(not(feature = "openhands"))]
+    #[test]
+    fn stub_config_has_empty_base_url() {
+        let config = OpenHandsConfig::default();
+        assert!(config.base_url.is_empty());
+    }
+
+    // Compile-time tests for the full feature path.
+    #[cfg(feature = "openhands")]
+    #[test]
+    fn full_config_default_values() {
+        let cfg = OpenHandsConfig::default();
+        assert_eq!(cfg.base_url, "http://localhost:3000");
+        assert!(cfg.api_key.is_none());
+        assert_eq!(cfg.poll_interval_ms, 2000);
+        assert_eq!(cfg.max_polls, 150);
+    }
+
+    #[cfg(feature = "openhands")]
+    #[test]
+    fn adapter_constructs_with_default_config() {
+        let adapter = OpenHandsAdapter::with_default_config();
+        // Verifies construction succeeds; capabilities are correct.
+        let caps = adapter.capabilities();
+        assert!(caps.contains(&urace_types::Capability::CodeEditing));
+        assert!(caps.contains(&urace_types::Capability::ShellExecution));
+        assert!(caps.contains(&urace_types::Capability::FileSystem));
+        assert!(caps.contains(&urace_types::Capability::WebBrowsing));
+    }
+}

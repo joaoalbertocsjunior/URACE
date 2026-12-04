@@ -22,7 +22,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Mutex;
 use tokio::time::interval;
-use tracing::{debug, error, info, warn};
+use tracing::{debug, error, info, warn, Instrument as _};
 use urace_audit::{AuditEvent, AuditKind, AuditLedger};
 use urace_authority::{AuthorityConfig, BudgetWindow};
 use urace_authority::authority::{Objective, resolve_with_config};
@@ -526,7 +526,15 @@ pub async fn run_loop(
         tokio::select! {
             _ = tick.tick() => {
                 drop(event_rx); // release lock before cycle
-                match run_one_cycle(&ctx).await {
+                let run_span = tracing::info_span!(
+                    "urace.lifecycle.run",
+                    "urace.lifecycle_id" = tracing::field::Empty,
+                    "urace.intent_id"    = tracing::field::Empty,
+                    "urace.operation_id" = tracing::field::Empty,
+                    "urace.executor_id"  = tracing::field::Empty,
+                    "urace.state_id"     = tracing::field::Empty,
+                );
+                match run_one_cycle(&ctx).instrument(run_span).await {
                     Ok(outcome) => {
                         debug!(outcome = %outcome, "cycle complete");
                     }
@@ -540,7 +548,15 @@ pub async fn run_loop(
                 match event {
                     Some(LoopEvent::TriggerCycle) => {
                         debug!("LoopEvent::TriggerCycle received — running immediate cycle");
-                        match run_one_cycle(&ctx).await {
+                        let run_span = tracing::info_span!(
+                            "urace.lifecycle.run",
+                            "urace.lifecycle_id" = tracing::field::Empty,
+                            "urace.intent_id"    = tracing::field::Empty,
+                            "urace.operation_id" = tracing::field::Empty,
+                            "urace.executor_id"  = tracing::field::Empty,
+                            "urace.state_id"     = tracing::field::Empty,
+                        );
+                        match run_one_cycle(&ctx).instrument(run_span).await {
                             Ok(outcome) => debug!(outcome = %outcome, "triggered cycle complete"),
                             Err(e) => error!(error = %e, "triggered cycle error"),
                         }
@@ -584,11 +600,19 @@ async fn run_one_cycle(ctx: &Arc<LoopContext>) -> Result<String> {
 
     // Dispatch work in a separate task (non-blocking invariant)
     let ctx_clone = Arc::clone(ctx);
+    let dispatch_span = tracing::info_span!(
+        "urace.lifecycle.dispatch",
+        "urace.lifecycle_id" = tracing::field::Empty,
+        "urace.intent_id"    = tracing::field::Empty,
+        "urace.operation_id" = tracing::field::Empty,
+        "urace.executor_id"  = tracing::field::Empty,
+        "urace.state_id"     = tracing::field::Empty,
+    );
     tokio::spawn(async move {
         if let Err(e) = dispatch_work(&ctx_clone).await {
             warn!(error = %e, "work dispatch error");
         }
-    });
+    }.instrument(dispatch_span));
 
     // Improvement step: evaluate metric deltas, close improved goals, suggest new ones.
     run_improvement_step(ctx).await;
@@ -1024,7 +1048,17 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                             // F3: advance goal if task_id is goal-prefixed.
                             // P2P execution is always real (a live remote peer handled the task).
                             if remote_result.success {
-                                advance_goal_from_task(ctx, &task.task_id, true).await;
+                                let collect_span = tracing::info_span!(
+                                    "urace.lifecycle.collect",
+                                    "urace.lifecycle_id" = tracing::field::Empty,
+                                    "urace.intent_id"    = tracing::field::Empty,
+                                    "urace.operation_id" = tracing::field::Empty,
+                                    "urace.executor_id"  = tracing::field::Empty,
+                                    "urace.state_id"     = tracing::field::Empty,
+                                );
+                                advance_goal_from_task(ctx, &task.task_id, true)
+                                    .instrument(collect_span)
+                                    .await;
                             }
                             debug!(task_id = %task.task_id, duration_ms, "task executed remotely via P2P");
                         }
@@ -1116,7 +1150,17 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                 // executions do not qualify (fake-work mint gate — Phase 1.1).
                 if result.success {
                     let real_work = ctx.planner_kind != "stub";
-                    advance_goal_from_task(ctx, &task.task_id, real_work).await;
+                    let collect_span = tracing::info_span!(
+                        "urace.lifecycle.collect",
+                        "urace.lifecycle_id" = tracing::field::Empty,
+                        "urace.intent_id"    = tracing::field::Empty,
+                        "urace.operation_id" = tracing::field::Empty,
+                        "urace.executor_id"  = tracing::field::Empty,
+                        "urace.state_id"     = tracing::field::Empty,
+                    );
+                    advance_goal_from_task(ctx, &task.task_id, real_work)
+                        .instrument(collect_span)
+                        .await;
                 }
                 debug!(task_id = %task.task_id, duration_ms, "task executed locally");
             }

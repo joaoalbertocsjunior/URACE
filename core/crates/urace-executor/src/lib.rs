@@ -10,6 +10,8 @@
 
 pub mod capabilities;
 pub mod codex_executor;
+pub mod native_bootstrap;
+pub mod openhands_adapter;
 pub mod pool_adapter;
 pub mod lifecycle_failure;
 pub mod model_selector;
@@ -76,6 +78,8 @@ pub use lifecycle_failure::{
     PauseReason,
 };
 pub use pool_adapter::ExecutorPoolAdapter;
+pub use native_bootstrap::NativeBootstrapExecutor;
+pub use openhands_adapter::{OpenHandsAdapter, OpenHandsConfig};
 
 // Re-export executor contract types from urace-types — single source of truth.
 // `ExecutionResult` is aliased to avoid shadowing the local sandbox result type.
