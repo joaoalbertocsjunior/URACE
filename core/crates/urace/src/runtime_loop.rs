@@ -1023,7 +1023,14 @@ async fn derive_work_from_goals(ctx: &Arc<LoopContext>) {
         return;
     }
     goals.sort_by_key(|g| std::cmp::Reverse(g.score_delta.unwrap_or(0)));
-    for goal in &goals {
+    let cap = ctx.config.auto_goals.max_concurrent_tasks as usize;
+    // Count only derive-originated tasks (auto-goal- prefix) against the cap so
+    // tasks posted by run_auto_plan (goal- prefix) don't consume derive budget.
+    let already_derived: usize = goals.iter()
+        .filter(|g| ctx.work_market.has_pending_task(&format!("auto-goal-{}", g.goal_id)))
+        .count();
+    let budget = cap.saturating_sub(already_derived);
+    for goal in goals.iter().take(budget) {
         let task_id = format!("auto-goal-{}", goal.goal_id);
         // Idempotency guard: skip if a task is already pending for this goal.
         if ctx.work_market.has_pending_task(&task_id) {
@@ -2801,5 +2808,83 @@ mod tests {
             stub_goal.unwrap().status, urace_goals::GoalStatus::Completed,
             "stub cycle must not advance stub-g to Completed"
         );
+    }
+
+    #[test]
+    fn stuck_goal_timeout_default_is_300() {
+        let cfg = RuntimeConfig::default();
+        assert_eq!(cfg.auto_goals.stuck_goal_timeout_secs, 300,
+            "stuck_goal_timeout_secs default must be 300, not 0");
+    }
+
+    #[test]
+    fn max_concurrent_tasks_default_is_8() {
+        let cfg = RuntimeConfig::default();
+        assert_eq!(cfg.auto_goals.max_concurrent_tasks, 8,
+            "max_concurrent_tasks default must be 8");
+    }
+
+    #[tokio::test]
+    async fn max_concurrent_tasks_caps_fan_out() {
+        let dir = TempDir::new().unwrap();
+        let mut cfg = RuntimeConfig::default();
+        cfg.auto_goals.enabled = true;
+        cfg.auto_goals.max_concurrent_tasks = 3;
+        cfg.auto_goals.stuck_goal_timeout_secs = 0;
+        let ctx = Arc::new(make_ctx_with_config(dir.path(), cfg));
+
+        for i in 0..6u32 {
+            ctx.goal_store.create(urace_goals::Goal {
+                goal_id: format!("cap-g-{}", i),
+                title: format!("cap goal {}", i),
+                scope: "testing".into(),
+                status: urace_goals::GoalStatus::Pending,
+                created_at: "0".into(),
+                completed_at: None,
+                score_delta: None,
+                updated_at_secs: 0,
+            }).unwrap();
+        }
+
+        run_one_cycle(&ctx).await.unwrap();
+
+        let cap_tasks: usize = (0..6u32)
+            .filter(|i| ctx.work_market.has_pending_task(&format!("auto-goal-cap-g-{}", i)))
+            .count();
+        assert!(cap_tasks <= 3,
+            "derive_work_from_goals must respect max_concurrent_tasks=3, got {} tasks", cap_tasks);
+    }
+
+    #[tokio::test]
+    async fn max_concurrent_tasks_cap_respected_across_goals() {
+        // With cap=2 and 5 Pending goals, derive must post at most 2 auto-goal- tasks.
+        let dir = TempDir::new().unwrap();
+        let mut cfg = RuntimeConfig::default();
+        cfg.auto_goals.enabled = true;
+        cfg.auto_goals.max_concurrent_tasks = 2;
+        cfg.auto_goals.stuck_goal_timeout_secs = 0;
+        let ctx = Arc::new(make_ctx_with_config(dir.path(), cfg));
+
+        for i in 0..5u32 {
+            ctx.goal_store.create(urace_goals::Goal {
+                goal_id: format!("caplim-g-{}", i),
+                title: format!("caplim goal {}", i),
+                scope: "testing".into(),
+                status: urace_goals::GoalStatus::Pending,
+                created_at: "0".into(),
+                completed_at: None,
+                score_delta: None,
+                updated_at_secs: 0,
+            }).unwrap();
+        }
+
+        run_one_cycle(&ctx).await.unwrap();
+
+        // Count derive-originated tasks only (auto-goal- prefix).
+        let derive_task_count: usize = (0..5u32)
+            .filter(|i| ctx.work_market.has_pending_task(&format!("auto-goal-caplim-g-{}", i)))
+            .count();
+        assert!(derive_task_count <= 2,
+            "derive must post at most cap=2 tasks, got {}", derive_task_count);
     }
 }

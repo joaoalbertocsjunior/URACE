@@ -173,7 +173,8 @@ impl RuntimeConfig {
                 enabled: true,
                 replenish_backlog: true,
                 max_task_age_cycles: 0,
-                stuck_goal_timeout_secs: 0,
+                stuck_goal_timeout_secs: default_stuck_goal_timeout_secs(),
+                max_concurrent_tasks: default_max_concurrent_tasks(),
             },
             resources: ResourcesConfig {
                 effort: "medium".to_string(),
@@ -344,10 +345,18 @@ pub struct AutoGoalsConfig {
     #[serde(default)]
     pub max_task_age_cycles: u64,
     /// Seconds an Active goal may remain without progress before being reset to Pending.
-    /// 0 = disabled (default — backwards compatible).
-    #[serde(default)]
+    /// Default 300 (5 minutes) — prevents goals stalling forever when stub planner
+    /// or execution failure leaves a goal Active indefinitely.
+    #[serde(default = "default_stuck_goal_timeout_secs")]
     pub stuck_goal_timeout_secs: u64,
+    /// Maximum tasks `derive_work_from_goals()` may post per cycle.
+    /// Prevents unbounded fan-out when the Pending backlog is large.
+    #[serde(default = "default_max_concurrent_tasks")]
+    pub max_concurrent_tasks: u64,
 }
+
+fn default_stuck_goal_timeout_secs() -> u64 { 300 }
+fn default_max_concurrent_tasks() -> u64 { 8 }
 
 impl Default for AutoGoalsConfig {
     fn default() -> Self {
@@ -355,7 +364,8 @@ impl Default for AutoGoalsConfig {
             enabled: false,
             replenish_backlog: true,
             max_task_age_cycles: 0,
-            stuck_goal_timeout_secs: 0,
+            stuck_goal_timeout_secs: default_stuck_goal_timeout_secs(),
+            max_concurrent_tasks: default_max_concurrent_tasks(),
         }
     }
 }
