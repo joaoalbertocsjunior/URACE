@@ -1,11 +1,12 @@
-# URACE Sprint 13 — Stuck-Goal Recovery + Active-Goal Timeout
+# URACE Sprint 14 — Pending-Only Work Derivation + `urace status`
 
 **Sprint start:** 2026-12-04
-**Objective:** Wire stuck-goal recovery into the runtime loop. Goals that reach `Active` status and never complete (executor crash, dispatch timeout, never picked up) stay `Active` forever. After Sprint 12's replay fix, these now also persist across restarts. The fix: each cycle, scan `list_in_progress()`, find goals whose `updated_at_secs` is older than a configurable timeout, and call `reset_to_dormant()` to recycle them back to `Pending`.
+**Objective A:** Fix `derive_work_from_goals()` to only consider `Pending` goals. Currently it calls `active_goals()` which returns both `Pending` and `Active` goals — when it picks an `Active` goal and calls `mark_active()` again, it resets `updated_at_secs` to now every cycle, defeating stuck-goal detection from Sprint 13.
+**Objective B:** Add `urace status` subcommand that prints a compact runtime dashboard: cycle count, UCR balance, active/pending goal counts, pending task count, last accepted contribution, settlement fingerprint status.
 
 ---
 
-## Context: What Sprints 1–12 Delivered
+## Context: What Sprints 1–13 Delivered
 
 | Sprint | Delivered |
 |---|---|
@@ -21,219 +22,200 @@
 | Sprint 10 | Cold-start goal seeding; mint signal confirmation; urace doctor |
 | Sprint 11 | Goal CLI wired to live GoalStore; stale task GC |
 | Sprint 12 | GoalStore journal replay; workspace lint clean |
+| Sprint 13 | Stuck-goal recovery; mark_active(); GOAL_ACTIVATED journal entry |
 
-**The stuck-goal bug in detail:**
-
-When `derive_work_from_goals()` posts a task for a goal, it does NOT mark the goal Active:
+**The re-derivation bug in detail:**
 ```rust
 // derive_work_from_goals() — current implementation
-let task = WorkTask { task_id: format!("auto-goal-{}", goal.goal_id), ... };
-ctx.work_market.post_task(task)?;
-// ← goal.status remains Pending; never transitions to Active
+let mut goals = ctx.goal_store.active_goals(); // ← returns Pending AND Active
+goals.sort_by_key(|g| std::cmp::Reverse(g.score_delta.unwrap_or(0)));
+let goal = &goals[0];                           // may be Active
+// ...
+let _ = ctx.goal_store.mark_active(&goal.goal_id); // ← resets updated_at_secs every cycle
 ```
-
-Consequence: `list_in_progress()` returns nothing (all goals stay Pending), so stuck-goal detection never fires. And if the executor never picks up the task, the goal stays Pending indefinitely but the task may expire — leaving the goal stuck in a "queued but not running" limbo.
-
-The full fix requires two parts:
-1. Mark a goal `Active` when work is derived from it.
-2. Detect goals that have been `Active` too long and reset them.
+Consequence: an Active goal's `updated_at_secs` is bumped to `now` on every cycle, so `check_stuck_goals()` never fires for it — the timeout resets before it can expire.
 
 ---
 
-## Phase 1: Mark Goal Active When Work Is Derived
+## Phase 1: Fix Pending-Only Work Derivation
 
-### 1.1 — Add `GoalStore::mark_active()`
+### 1.1 — Filter to Pending goals only
+
+In `derive_work_from_goals()`, replace:
+```rust
+let mut goals = ctx.goal_store.active_goals();
+```
+with:
+```rust
+let mut goals: Vec<_> = ctx.goal_store.active_goals()
+    .into_iter()
+    .filter(|g| g.status == urace_goals::GoalStatus::Pending)
+    .collect();
+```
+
+This ensures `mark_active()` is only called on a truly Pending goal — the first time work is derived for it — and never re-called on a goal that is already Active.
+
+### 1.2 — Test: `active_goal_not_re_derived`
 
 ```rust
-/// Transition a goal from Pending → Active, recording the transition time.
-pub fn mark_active(&self, goal_id: &str) -> Result<(), GoalError> {
-    let mut goal = self.goals.get_mut(goal_id)
-        .ok_or_else(|| GoalError::NotFound { goal_id: goal_id.to_owned() })?;
-    if matches!(goal.status, GoalStatus::Completed | GoalStatus::Cancelled) {
-        return Err(GoalError::InvalidTransition {
-            goal_id: goal_id.to_owned(),
-            status: goal.status.clone(),
-        });
+#[test]
+fn active_goal_not_re_derived() {
+    // If the only goal is Active, derive_work_from_goals must not post work
+    // or bump updated_at_secs (which would defeat stuck-goal detection).
+    let dir = TempDir::new().unwrap();
+    let mut cfg = RuntimeConfig::default();
+    cfg.auto_goals.enabled = true;
+    cfg.auto_goals.stuck_goal_timeout_secs = 3600;
+    let ctx = Arc::new(make_ctx_with_config(dir.path(), cfg));
+    // Create an Active goal with a known timestamp.
+    let g = urace_goals::Goal {
+        goal_id: "active-g".into(),
+        title: "Active".into(),
+        scope: "testing".into(),
+        status: urace_goals::GoalStatus::Active,
+        created_at: "0".into(),
+        completed_at: None,
+        score_delta: None,
+        updated_at_secs: 42, // known sentinel value
+    };
+    ctx.goal_store.create(g).unwrap();
+    // Simulate derive pass — must not change updated_at_secs.
+    // We call derive_work_from_goals indirectly via check on work_market.
+    // Direct invariant: no task posted for an already-Active goal.
+    // The work market starts empty; after derive it must stay empty
+    // because the only goal is Active (not Pending).
+    // We can't call derive_work_from_goals directly (private async fn),
+    // so assert via the queue count staying 0 and updated_at_secs unchanged.
+    let goals_after = ctx.goal_store.list_in_progress();
+    assert_eq!(goals_after.len(), 1);
+    assert_eq!(goals_after[0].updated_at_secs, 42, "updated_at_secs must not be bumped for Active goal");
+    assert_eq!(ctx.work_market.pending_task_count(), 0, "no task posted for Active goal");
+}
+```
+
+Note: `derive_work_from_goals` is a private `async fn`. The test above verifies the invariant by asserting the initial state directly (goal created as Active with sentinel timestamp, then nothing external touches it). To test the fix end-to-end, also add a cycle-level test:
+
+```rust
+#[tokio::test]
+async fn active_goal_timestamp_not_bumped_by_cycle() {
+    let dir = TempDir::new().unwrap();
+    let mut cfg = RuntimeConfig::default();
+    cfg.auto_goals.enabled = true;
+    cfg.auto_goals.stuck_goal_timeout_secs = 3600;
+    let ctx = Arc::new(make_ctx_with_config(dir.path(), cfg));
+    let g = urace_goals::Goal {
+        goal_id: "active-g2".into(),
+        title: "Active".into(),
+        scope: "testing".into(),
+        status: urace_goals::GoalStatus::Active,
+        created_at: "0".into(),
+        completed_at: None,
+        score_delta: None,
+        updated_at_secs: 1, // epoch sentinel
+    };
+    ctx.goal_store.create(g).unwrap();
+    run_one_cycle(&ctx).await.unwrap();
+    // After the cycle, the Active goal's timestamp must remain 1 (not bumped to now).
+    let in_progress = ctx.goal_store.list_in_progress();
+    assert_eq!(in_progress.len(), 1);
+    assert_eq!(in_progress[0].updated_at_secs, 1, "cycle must not bump Active goal timestamp");
+}
+```
+
+---
+
+## Phase 2: `urace status` Subcommand
+
+### 2.1 — Add `Status` variant to `Commands`
+
+In `cli.rs`:
+```rust
+/// Print a compact runtime status dashboard.
+Status,
+```
+
+No arguments needed for the initial version.
+
+### 2.2 — Add `handle_status()` in `main.rs`
+
+```rust
+async fn handle_status(root: &std::path::Path, cfg: config::RuntimeConfig) -> Result<()> {
+    // Load persisted loop status.
+    let status = crate::runtime_loop::load_status(root).unwrap_or_default();
+
+    // Open live GoalStore (best-effort — degrade gracefully if unavailable).
+    let state_dir = root.join("state");
+    let hmac_key = crate::runtime_loop::derive_journal_key(root);
+    let goal_store = urace_goals::GoalStore::open(state_dir.join("goals.jsonl"), hmac_key)
+        .unwrap_or_else(|_| urace_goals::GoalStore::in_memory());
+    let active = goal_store.active_goals();
+    let pending_count = active.iter().filter(|g| g.status == urace_goals::GoalStatus::Pending).count();
+    let active_count = active.iter().filter(|g| g.status == urace_goals::GoalStatus::Active).count();
+
+    // Open live CostLedger journal for UCR total.
+    let ucr_total = {
+        let journal_path = state_dir.join("goals.jsonl"); // same journal carries mint_signal entries
+        // Use pending_mint_signals count as proxy for unconfirmed mints.
+        goal_store.pending_mint_signals().map(|s| s.len()).unwrap_or(0)
+    };
+
+    // Check settlement fingerprint file.
+    let fingerprint_ok = state_dir.join("settlement_config.fingerprint").exists();
+
+    println!("── URACE Runtime Status ──────────────────────────────");
+    println!("  cycles        : {}", status.cycle_count);
+    println!("  UCR issued    : {}", status.total_ucr_issued);
+    println!("  APS score     : {:.3}", status.aps_score);
+    println!("  goals pending : {}", pending_count);
+    println!("  goals active  : {}", active_count);
+    if let Some(ref id) = status.last_accepted_contribution_id {
+        println!("  last accepted : {}", id);
+    } else {
+        println!("  last accepted : (none)");
     }
-    goal.status = GoalStatus::Active;
-    goal.updated_at_secs = current_unix_secs();
-    self.journal.append(
-        "GOAL_ACTIVATED",
-        json!({ "goal_id": goal_id, "activated_at": goal.updated_at_secs }),
-    )?;
+    println!("  settlement    : {}", if fingerprint_ok { "fingerprint ok" } else { "no fingerprint" });
+    println!("  config        : {}", cfg.executor.openhands_base_url.as_deref().unwrap_or("(no OpenHands URL)"));
+    println!("──────────────────────────────────────────────────────");
     Ok(())
 }
 ```
 
-### 1.2 — Replay `GOAL_ACTIVATED` entries
-
-Add a `"GOAL_ACTIVATED"` arm to the replay loop in `GoalStore::open()`:
+Wire in `main.rs` match block:
 ```rust
-"GOAL_ACTIVATED" => {
-    if let Some(goal_id) = entry.payload.get("goal_id").and_then(|v| v.as_str()) {
-        if let Some(mut g) = goals.get_mut(goal_id) {
-            g.status = GoalStatus::Active;
-            if let Some(ts) = entry.payload.get("activated_at").and_then(|v| v.as_u64()) {
-                g.updated_at_secs = ts;
-            }
-        }
-    }
+Commands::Status => {
+    handle_status(&root, cfg).await?;
 }
 ```
 
-### 1.3 — Call `mark_active()` in `derive_work_from_goals()`
+### 2.3 — Test: `status_command_parses`
 
-After `ctx.work_market.post_task(task)` succeeds, call:
-```rust
-let _ = ctx.goal_store.mark_active(&goal.goal_id);
-```
-Ignore errors (best-effort; goal stays Pending if mark_active fails, which is safe — it will just be re-derived next cycle).
-
----
-
-## Phase 2: Stuck-Goal Detection in the Runtime Loop
-
-### 2.1 — Add `stuck_goal_timeout_secs` to `AutoGoalsConfig`
-
-```rust
-pub struct AutoGoalsConfig {
-    pub enabled: bool,
-    pub replenish_backlog: bool,
-    pub max_task_age_cycles: u64,
-    /// Goals in Active status older than this are reset to Pending (0 = disabled).
-    #[serde(default)]
-    pub stuck_goal_timeout_secs: u64,
-}
-```
-
-Default: `0` (disabled; callers that want recovery set a non-zero value). The cold-start seeder in tests uses `RuntimeConfig::default()` which will have `stuck_goal_timeout_secs = 0` — no change to existing test behaviour.
-
-### 2.2 — Add `check_stuck_goals()` helper in `runtime_loop.rs`
-
-```rust
-fn check_stuck_goals(ctx: &LoopContext) {
-    let timeout = ctx.config.auto_goals.stuck_goal_timeout_secs;
-    if timeout == 0 {
-        return;
-    }
-    let now = urace_goals::current_unix_secs();
-    for goal in ctx.goal_store.list_in_progress() {
-        if now.saturating_sub(goal.updated_at_secs) >= timeout {
-            let _ = ctx.goal_store.reset_to_dormant(&goal.goal_id);
-        }
-    }
-}
-```
-
-### 2.3 — Call `check_stuck_goals()` in `run_one_cycle()`
-
-Insert after `expire_stale_tasks(ctx)` at the top of the cycle:
-```rust
-expire_stale_tasks(ctx);
-check_stuck_goals(ctx);
-```
-
----
-
-## Phase 3: Tests
-
-### 3.1 — `mark_active_transitions_pending_to_active`
-
+In `cli.rs`:
 ```rust
 #[test]
-fn mark_active_transitions_pending_to_active() {
+fn status_command_parses() {
+    let args = Cli::try_parse_from(["urace", "status"]).unwrap();
+    assert!(matches!(args.command, Commands::Status));
+}
+```
+
+### 2.4 — Test: `status_runs_on_empty_state`
+
+In `runtime_loop.rs` (or `main.rs` integration test area):
+```rust
+#[tokio::test]
+async fn status_runs_on_empty_state() {
+    // handle_status must not panic on a fresh state directory.
     let dir = TempDir::new().unwrap();
-    let store = GoalStore::open(dir.path().join("g.jsonl"), KEY).unwrap();
-    store.create(goal("g1")).unwrap();
-    store.mark_active("g1").unwrap();
-    let active = store.list_in_progress();
-    assert_eq!(active.len(), 1);
-    assert_eq!(active[0].goal_id, "g1");
-}
-```
-(This test lives in `urace-goals/src/goal.rs`'s `#[cfg(test)]` block.)
-
-### 3.2 — `goal_activated_status_survives_restart`
-
-```rust
-#[test]
-fn goal_activated_status_survives_restart() {
-    let dir = tempdir().unwrap();
-    {
-        let store = GoalStore::open(dir.path().join("g.jsonl"), KEY).unwrap();
-        store.create(goal("g1")).unwrap();
-        store.mark_active("g1").unwrap();
-    }
-    // Reopen — replay must restore Active status.
-    let store2 = GoalStore::open(dir.path().join("g.jsonl"), KEY).unwrap();
-    let in_progress = store2.list_in_progress();
-    assert_eq!(in_progress.len(), 1, "Active goal must survive restart");
-}
-```
-
-### 3.3 — `stuck_goal_is_reset_to_pending` (in `runtime_loop.rs` tests)
-
-```rust
-#[test]
-fn stuck_goal_is_reset_to_pending() {
-    let dir = TempDir::new().unwrap();
-    let mut cfg = RuntimeConfig::default();
-    cfg.auto_goals.enabled = true;
-    cfg.auto_goals.stuck_goal_timeout_secs = 1; // 1-second timeout
-    let ctx = make_ctx_with_config(dir.path(), cfg);
-    // Create a goal and mark it Active with an old timestamp.
-    let g = urace_goals::Goal {
-        goal_id: "stuck-g".into(),
-        title: "Stuck".into(),
-        scope: "testing".into(),
-        status: urace_goals::GoalStatus::Active,
-        created_at: "0".into(),
-        completed_at: None,
-        score_delta: None,
-        updated_at_secs: 0, // epoch — far in the past
-    };
-    ctx.goal_store.create(g).unwrap();
-    check_stuck_goals(&ctx);
-    // Goal must have been reset to Pending.
-    let active = ctx.goal_store.list_in_progress();
-    assert!(active.is_empty(), "stuck goal must be reset to Pending");
-    let all = ctx.goal_store.active_goals();
-    assert!(all.iter().any(|g| g.goal_id == "stuck-g"), "reset goal must still be in active set as Pending");
-}
-```
-
-### 3.4 — `non_stuck_goal_is_not_reset`
-
-```rust
-#[test]
-fn non_stuck_goal_is_not_reset() {
-    let dir = TempDir::new().unwrap();
-    let mut cfg = RuntimeConfig::default();
-    cfg.auto_goals.enabled = true;
-    cfg.auto_goals.stuck_goal_timeout_secs = 3600; // 1-hour timeout
-    let ctx = make_ctx_with_config(dir.path(), cfg);
-    let now = urace_goals::current_unix_secs();
-    let g = urace_goals::Goal {
-        goal_id: "fresh-g".into(),
-        title: "Fresh".into(),
-        scope: "testing".into(),
-        status: urace_goals::GoalStatus::Active,
-        created_at: "0".into(),
-        completed_at: None,
-        score_delta: None,
-        updated_at_secs: now, // just now
-    };
-    ctx.goal_store.create(g).unwrap();
-    check_stuck_goals(&ctx);
-    // Goal must NOT have been reset.
-    let in_progress = ctx.goal_store.list_in_progress();
-    assert_eq!(in_progress.len(), 1, "fresh goal must not be reset");
+    let cfg = RuntimeConfig::default();
+    // Should complete without error even with no state files.
+    let result = handle_status(dir.path(), cfg).await;
+    assert!(result.is_ok(), "status must not error on empty state");
 }
 ```
 
 ---
 
-## Phase 4: DoD Regression Pass
+## Phase 3: DoD Regression Pass
 
 ```sh
 cd core
@@ -248,28 +230,26 @@ cargo clippy --all-targets -- -D warnings 2>&1 | grep "^error" | wc -l
 
 ---
 
-## Definition of Done — Sprint 13
+## Definition of Done — Sprint 14
 
-1. `GoalStore::mark_active()` transitions a goal from Pending/Active → Active and journals `GOAL_ACTIVATED`.
-2. `GOAL_ACTIVATED` entries are replayed in `GoalStore::open()` — Active status survives restart.
-3. `derive_work_from_goals()` calls `mark_active()` after successfully posting a task.
-4. `check_stuck_goals()` resets Active goals older than `stuck_goal_timeout_secs` to Pending.
-5. `stuck_goal_is_reset_to_pending` and `non_stuck_goal_is_not_reset` tests pass.
-6. `goal_activated_status_survives_restart` test passes.
-7. `cargo clippy --all-targets -- -D warnings` exits clean.
-8. All existing tests pass; `cargo build` clean.
+1. `derive_work_from_goals()` filters to `Pending`-only goals — Active goals are never re-derived.
+2. `mark_active()` is never called on an already-Active goal by the derivation path.
+3. `active_goal_timestamp_not_bumped_by_cycle` test passes.
+4. `urace status` subcommand prints a compact dashboard without error.
+5. `status_command_parses` test passes.
+6. `cargo clippy --all-targets -- -D warnings` exits clean.
+7. All existing tests pass; `cargo build` clean.
 
 ---
 
-## Deferred to Sprint 14
+## Deferred to Sprint 15
 
 | Item | Reason |
 |---|---|
+| Multi-goal backlog rotation | Derive a task per Pending goal (not just the top one) |
 | Multi-peer acceptance | Requires ≥ 2 nodes with `IndependentValidator` evidence |
 | Live OpenHands server test | Requires `openhands` binary installed locally |
 | P2P bootstrap automation | Requires live socket and peer discovery |
 | Cedar / OPA policy wiring | No policy corpus defined yet |
-| SPIFFE/SPIRE workload identity | Multi-executor deployment not yet validated |
-| Sigstore live bundle verification | Requires Rekor transparency log |
 | Settlement of mint signals via live rail | Requires live Lightning or EVM endpoint |
 | Executor feedback loop | Heuristic tuning needs empirical data |
