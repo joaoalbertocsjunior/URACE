@@ -245,6 +245,12 @@ async fn handle_status(root: &std::path::Path, args: StatusArgs, json_mode: bool
     );
     println!("  cycle_count:   {}", status.cycle_count);
 
+    println!("  total_ucr_issued: {}", status.total_ucr_issued);
+    println!("  aps_score:        {}", status.aps_score);
+    if let Some(ref id) = status.last_accepted_contribution_id {
+        println!("  last_accepted:    {id}");
+    }
+
     if args.verbose && !status.circuit_breakers.is_empty() {
         println!("  circuit_breakers:");
         for (id, state) in &status.circuit_breakers {
