@@ -1,267 +1,265 @@
-# URACE Sprint 5 — Runtime Loop Integration
+# URACE Sprint 6 — Live OpenHands Integration
 
 **Sprint start:** 2026-12-04
-**Primary objective:** Wire every Sprint 1–4 component (`AcceptedStateStore`, `AcceptanceRewardEngine`, `HeuristicQualityScorer`, `PeerReconciliationGateway`) into `LoopContext` so the runtime loop is an end-to-end validated pipeline, not a collection of independently-tested components.
-**Deferred (A):** Live OpenHands integration — still pre-planned for Sprint 6; requires a fully-wired loop first.
+**Primary objective:** Wire `OpenHandsAdapter` into the runtime loop so that when `config.executor.openhands_base_url` is set, work tasks are dispatched via `BoundedWorkRequest` → `OpenHandsAdapter` → `EvidenceRecord` → `AcceptedStateStore::accept_candidate()`. Fully hermetic via the existing mock server — no live OpenHands required.
+**Deferred:** External-service infrastructure (Temporal, Cedar/OPA, SPIFFE/SPIRE, Sigstore).
 
 ---
 
-## Context: What Sprints 1–4 Delivered
+## Context: What Sprints 1–5 Delivered
 
 | Sprint | Delivered |
 |---|---|
-| Sprint 1 | G-01→G-11 closed; 9 DoD criteria; Tier 2/3 adapter scaffolding |
-| Sprint 2 | Hermetic execution loop; G-10 anti-collusion; GovernanceGuard Ed25519 |
-| Sprint 3 | AcceptedStateStore (disk persistence); HeuristicQualityScorer; PeerReconciliationGateway |
-| Sprint 4 | AcceptanceRewardEngine; end-to-end UCR mint tests; DoD §7.7 integration |
+| Sprint 1 | G-01→G-11 governance kernel; 9 DoD criteria |
+| Sprint 2 | Hermetic execution loop; MockOpenHandsServer; e2e_execution_loop tests |
+| Sprint 3 | AcceptedStateStore; HeuristicQualityScorer; PeerReconciliationGateway |
+| Sprint 4 | AcceptanceRewardEngine; UCR mint end-to-end |
+| Sprint 5 | All 4 components wired into LoopContext |
 
-**What is still missing before the loop is real:**
-1. `LoopContext` has no `accepted_state` field — `AcceptedStateStore` is never touched during a live cycle.
-2. `LoopContext` has no `quality_scorer` field — execution results are never quality-scored in the loop.
-3. `LoopContext` has no `reconciliation_gateway` field — P2P results skip the reconciliation path.
-4. No test drives `LoopContext` with all four components composed and verifies they talk to each other.
+**What is still missing:**
+1. `RuntimeConfig.executor` has no `openhands_base_url` field — there is no way to point the loop at a real OpenHands server.
+2. `dispatch_work()` always routes through `ExecutorPool` (sandbox backend) — `OpenHandsAdapter` is never called from the loop.
+3. No loop-level test drives a full `BoundedWorkRequest` → `OpenHandsAdapter` → evidence → acceptance cycle.
 
----
-
-## Architectural note: where `AcceptedStateStore` fits
-
-`AcceptedStateStore::accept_candidate()` requires `EvidenceRecord` from a peer — by design, self-certification is forbidden (DoD 3). Therefore:
-
-- **Local execution path** — quality score is computed and logged; no acceptance occurs (no peer evidence). UCR continues to flow through the existing `handle_mint_signal()` / `GoalStore` path.
-- **P2P execution path** — when a remote peer returns a result, build `EvidenceRecord` from the remote result hash + peer signature; call `accepted_state.accept_candidate()` → `AcceptanceRewardEngine` fires → UCR credited.
-
-This keeps the invariant intact while making `AcceptedStateStore` live on the only path where it is semantically correct.
+**Existing assets to reuse (do NOT reimplement):**
+- `urace_executor::OpenHandsAdapter` + `OpenHandsConfig` — full HTTP client, Sprint 2.
+- `urace_executor::mock_openhands_server::{MockOpenHandsServer, MockScenario}` — in-process axum server, Sprint 2.
+- `urace_types::{BoundedWorkRequest, BoundedWorkRequestBuilder, ExecutorAdapter}` — the trait and request type.
+- `core/crates/urace/tests/e2e_execution_loop.rs` — 4 existing tests proving the adapter works; read them for patterns before writing new tests.
 
 ---
 
-## Phase 1: Wire `AcceptedStateStore` + `AcceptanceRewardEngine` into `LoopContext`
+## Phase 1: Extend `RuntimeConfig` with `openhands_base_url`
 
 ### 1.1 — Read first
 
-Before writing:
-- `core/crates/urace/src/runtime_loop.rs` — full `LoopContext` struct and `LoopContext::new()`
-- `core/crates/urace-state/src/accepted_state_store.rs` — `AcceptedStateStore::with_reward_engine()`, `accept_candidate()` signature
-- `core/crates/urace-ledger/src/acceptance_reward.rs` — `AcceptanceRewardEngine::new()` signature
-- `core/crates/urace/Cargo.toml` — which crates are already deps (not dev-deps)
+- `crates/urace/src/config.rs` — `ExecutorConfig` struct (line ~284); `RuntimeConfig` struct
+- `crates/urace-executor/src/openhands_adapter.rs` — `OpenHandsConfig` fields (`base_url`, `api_key_env_var`, `poll_interval_ms`, `max_polls`)
 
-### 1.2 — Add `accepted_state` field to `LoopContext`
+### 1.2 — Add field to `ExecutorConfig`
 
-In `runtime_loop.rs`:
-
-1. Add field: `pub accepted_state: Arc<AcceptedStateStore>`
-2. In `LoopContext::new()`, after `credit_ledger` is built, construct:
-   ```rust
-   let reward_engine = Arc::new(AcceptanceRewardEngine::new(
-       Arc::clone(&credit_ledger),
-       1_000_000_000_u128,  // max_supply_ucr
-       10_000_u128,         // epoch_target_ucr
-   ));
-   let accepted_state = Arc::new(
-       AcceptedStateStore::with_reward_engine(
-           state_dir.join("accepted_state.json"),
-           reward_engine,
-       ).unwrap_or_else(|e| {
-           tracing::warn!(error = %e, "accepted_state failed to open; using no-reward fallback");
-           AcceptedStateStore::open(state_dir.join("accepted_state.json"))
-               .expect("accepted_state fallback must open")
-       })
-   );
-   ```
-3. Add `accepted_state` to the returned `LoopContext { ... }` block.
-4. Add `use urace_state::accepted_state_store::AcceptedStateStore;` and `use urace_ledger::AcceptanceRewardEngine;` to the imports.
-
-Check `core/crates/urace/Cargo.toml`:
-- `urace-state` must be a **main dep** (not dev-dep) — it was moved in Sprint 3; verify.
-- `urace-ledger` is already a main dep; verify `AcceptanceRewardEngine` is re-exported from `urace_ledger`.
-
-### 1.3 — P2P path: call `accept_candidate()` on remote success
-
-In `dispatch_work()`, in the `Ok(remote_result)` branch after `advance_goal_from_task()`:
+In `crates/urace/src/config.rs`, add to `ExecutorConfig`:
 
 ```rust
-if remote_result.success {
-    let work_id = task.task_id.clone();
-    let peer_id_str = peer.peer_id.clone();
-    // Build a minimal EvidenceRecord from the remote result hash.
-    // Peer-signed evidence: use the remote result's output hash as the evidence payload.
-    let output_bytes = remote_result.output.as_bytes();
-    // evidence_id = sha2 hex of output
-    let ev_id = {
-        use sha2::{Digest, Sha256};
-        let hash = Sha256::digest(output_bytes);
-        format!("{:x}", hash)
+/// Base URL for a live OpenHands server (e.g. "http://localhost:3000").
+/// When `None`, the sandbox ExecutorPool handles all work locally.
+/// When `Some(url)`, tasks are dispatched via OpenHandsAdapter instead.
+#[serde(default)]
+pub openhands_base_url: Option<String>,
+```
+
+`Default::default()` → `None` (no change to existing behavior).
+
+No other changes to `config.rs` needed.
+
+---
+
+## Phase 2: Wire `OpenHandsAdapter` into `LoopContext`
+
+### 2.1 — Read first
+
+- `crates/urace/src/runtime_loop.rs` — `LoopContext` struct, `LoopContext::new()`, `dispatch_work()`
+- `crates/urace-executor/src/openhands_adapter.rs` — `OpenHandsAdapter::new(config: OpenHandsConfig)`, `fn execute(request: BoundedWorkRequest) -> Result<ExecutionResult, ExecutorAdapterError>`
+- `crates/urace-types/src/lib.rs` — `ExecutorAdapter` trait, `BoundedWorkRequest`, `BoundedWorkRequestBuilder`
+- `crates/urace/tests/e2e_execution_loop.rs` — how `BoundedWorkRequest` is built from a work task
+
+### 2.2 — Add optional field to `LoopContext`
+
+Add to `LoopContext` struct:
+
+```rust
+/// OpenHands executor adapter — `Some` when `config.executor.openhands_base_url` is set.
+pub openhands_adapter: Option<Arc<OpenHandsAdapter>>,
+```
+
+In `LoopContext::new()`, after `executor_pool` is built, add:
+
+```rust
+let openhands_adapter = ctx_config.executor.openhands_base_url.as_deref().map(|url| {
+    let oh_cfg = OpenHandsConfig {
+        base_url: url.to_string(),
+        ..OpenHandsConfig::default()
     };
-    // Build EvidenceRecord — use the helper from urace_qualification
-    // Only register if we have enough data for a valid submission.
-    if let Ok(cid) = ctx.accepted_state.register_candidate(
-        work_id.clone(),
-        vec![ev_id.clone()],
-    ) {
-        // quality_score = tokens_used as a rough proxy (capped at 1.0)
-        let quality_score = (1.0 - (remote_result.tokens_used as f64 / 100_000.0)).max(0.0).min(1.0);
-        // Build a minimal EvidenceRecord — no crypto signing for the stub path.
-        // Real peer evidence arrives via PeerReconciliationGateway (Phase 3).
-        // For now, skip accept_candidate — we have no peer-signed evidence.
-        // Log the registration for observability; acceptance requires Phase 3.
-        debug!(
-            work_id = %work_id,
-            peer_id = %peer_id_str,
-            cid = %cid,
-            quality_score,
-            "P2P candidate registered; acceptance deferred to reconciliation path"
-        );
-        let _ = (cid, quality_score); // suppress unused warnings until Phase 3
+    info!(url, "OpenHandsAdapter wired");
+    Arc::new(OpenHandsAdapter::new(oh_cfg))
+});
+```
+
+Where `ctx_config` is the `config` parameter. Adapt variable names to match the actual `LoopContext::new()` signature — the config is the first param and is moved into `LoopContext::config`. Read the code to see how `config` is referenced before the return.
+
+Add `openhands_adapter` to the `Ok(LoopContext { ... })` return block.
+
+Add imports:
+```rust
+use urace_executor::{OpenHandsAdapter, OpenHandsConfig};
+```
+
+### 2.3 — Route through `OpenHandsAdapter` in `dispatch_work()`
+
+In `dispatch_work()`, in the **local execution path** (the path that currently calls `executor_pool.submit(request)`), add an early-return branch:
+
+If `ctx.openhands_adapter` is `Some(adapter)`:
+
+```rust
+if let Some(ref adapter) = ctx.openhands_adapter {
+    // Build a BoundedWorkRequest from the work task.
+    use urace_types::BoundedWorkRequestBuilder;
+    use secrecy::SecretString;
+    use rust_decimal::Decimal;
+
+    let req = BoundedWorkRequestBuilder::new(
+        &task.task_id,
+        SecretString::new("".to_string().into()),  // no auth token in daemon context
+        Decimal::new(100, 0),                      // $100 budget ceiling
+        120,                                       // 120 s timeout
+        "",                                        // baseline_commit_hash — empty for now
+        &code,
+    ).build();
+
+    let exec_start = std::time::Instant::now();
+    match adapter.execute(req).await {
+        Ok(result) => {
+            let duration_ms = exec_start.elapsed().as_millis() as f64;
+            // Score the result quality.
+            let quality_input = QualityScoringInput {
+                work_id: task.task_id.clone(),
+                diff: result.diff.clone().unwrap_or_default(),
+                test_output: result.output.clone().unwrap_or_default(),
+                tokens_used: result.tokens_used,
+                wall_seconds: (duration_ms / 1000.0) as u64,
+                baseline_score: 0.0,
+            };
+            let quality_score = ctx.quality_scorer.score(&quality_input).unwrap_or(0.0);
+
+            // Attempt acceptance when quality gate passes.
+            if result.success && quality_score >= 0.5 {
+                if let Ok(cid) = ctx.accepted_state.register_candidate(
+                    task.task_id.clone(),
+                    vec![format!("openhands-{}", task.task_id)],
+                ) {
+                    debug!(cid = %cid, quality_score, "OpenHands candidate registered; acceptance requires peer evidence");
+                }
+            }
+
+            // Cost accounting.
+            ctx.cost_ledger.record_call_with_baseline(
+                "openhands", "claude-sonnet-4-6", &task.task_id, "daemon",
+                result.tokens_used, 0, 0, 0, 0.0, direct_usd,
+            );
+
+            // Advance goal if applicable.
+            if result.success {
+                let collect_span = tracing::info_span!("urace.lifecycle.collect",
+                    "urace.lifecycle_id" = tracing::field::Empty,
+                    "urace.intent_id"    = tracing::field::Empty,
+                    "urace.operation_id" = tracing::field::Empty,
+                    "urace.executor_id"  = tracing::field::Empty,
+                    "urace.state_id"     = tracing::field::Empty,
+                );
+                advance_goal_from_task(ctx, &task.task_id, true)
+                    .instrument(collect_span)
+                    .await;
+            }
+            debug!(task_id = %task.task_id, duration_ms, quality_score, "task executed via OpenHands");
+        }
+        Err(e) => {
+            warn!(error = %e, task_id = %task.task_id, "OpenHands execution failed; not falling back to local");
+        }
     }
+    ctx.work_market.complete_job();
+    continue;
 }
 ```
 
-**Note**: Full `accept_candidate()` with real `EvidenceRecord` is wired in Phase 3 when `PeerReconciliationGateway` is live. Phase 1 just ensures `accepted_state` is in `LoopContext` and reachable from `dispatch_work`.
+**IMPORTANT before writing**: Read the actual `ExecutionResult` struct fields returned by `OpenHandsAdapter::execute()` — specifically whether it has `diff`, `tokens_used`, `output`, `success`. Use grep:
+```sh
+grep -n "pub struct ExecutionResult\|pub diff\|pub tokens_used\|pub output\|pub success" crates/urace-executor/src/lib.rs crates/urace-types/src/lib.rs
+```
+Adapt field names accordingly. If `diff` doesn't exist, skip it. If `tokens_used` doesn't exist on `ExecutionResult`, use `0u64`.
+
+Also check whether `OpenHandsAdapter::execute()` is `async` or sync. If async, the `await` is correct. If sync, remove it.
 
 ---
 
-## Phase 2: Wire `HeuristicQualityScorer` into `LoopContext`
+## Phase 3: Loop integration tests with MockOpenHandsServer
 
-### 2.1 — Add `quality_scorer` field to `LoopContext`
+New file: `crates/urace/tests/openhands_loop.rs`
 
-1. Add field: `pub quality_scorer: Arc<dyn urace_qualification::QualityScorer>`
-2. In `LoopContext::new()`, construct:
-   ```rust
-   let quality_scorer: Arc<dyn urace_qualification::QualityScorer> =
-       Arc::new(urace_qualification::HeuristicQualityScorer);
-   ```
-3. Add `quality_scorer` to the returned struct.
-4. Verify `urace-qualification` is a main dep (not dev-dep only) in `core/crates/urace/Cargo.toml`. Add if missing.
-
-### 2.2 — Score executions in `dispatch_work()`
-
-In the local execution path, after `let exec_result = ...` and the `Ok(ref result)` branch, before `advance_goal_from_task()`:
-
+**Setup pattern** (read `e2e_execution_loop.rs` for exact server startup — reuse that exact pattern):
 ```rust
-// Score the execution quality for telemetry; does not gate local UCR (no peer evidence).
-let quality_input = urace_qualification::QualityScoringInput {
-    work_id: task.task_id.clone(),
-    diff: String::new(),            // no diff available in local path
-    test_output: result.output.clone().unwrap_or_default(),
-    tokens_used: result.tokens_used,
-    wall_seconds: duration_ms / 1000.0,
-    baseline_score: 0.0,
-};
-let quality_score = ctx.quality_scorer.score(&quality_input)
-    .unwrap_or(0.0);
-debug!(task_id = %task.task_id, quality_score, "local execution quality scored");
+let server = MockOpenHandsServer::start(MockScenario {
+    tokens_used: 50_000,
+    never_finish: false,
+}).await;
+let url = server.base_url();
 ```
 
-Do the same in the P2P `Ok(remote_result)` branch, using `remote_result.tokens_used` and `remote_result.output`.
+Write 4 tests:
 
-**Check actual field names** — read `ExecutionResult` struct and `RemoteExecutionResult` struct (or whatever the P2P RPC returns) before writing. Use `grep -rn "pub struct.*Result" core/crates/urace-executor/src/ core/crates/urace-p2p/src/` to find them.
+1. `openhands_loop_happy_path`
+   - Create `RuntimeConfig` with `executor.openhands_base_url = Some(mock_url)`.
+   - Create `LoopContext` — verify `ctx.openhands_adapter.is_some()`.
+   - Add a goal-linked task to the work market.
+   - Run `run_one_cycle()`.
+   - Assert cycle completes without panic; `ctx.cost_ledger.records()` is non-empty.
 
-### 2.3 — Export check
+2. `openhands_loop_no_url_uses_local_pool`
+   - Create `RuntimeConfig` with default (no `openhands_base_url`).
+   - Create `LoopContext` — verify `ctx.openhands_adapter.is_none()`.
+   - Run `run_one_cycle()` with a source — assert `outcome == "sources_polled"`.
 
-Verify `urace_qualification::QualityScoringInput`, `urace_qualification::QualityScorer`, and `urace_qualification::HeuristicQualityScorer` are all re-exported from `crates/urace-qualification/src/lib.rs`. Add any missing re-exports there (do not change the scorer implementation).
+3. `openhands_loop_candidate_registered_on_success`
+   - Create `LoopContext` with mock URL.
+   - Post a work task directly to `ctx.work_market`.
+   - Run `run_one_cycle()`.
+   - `ctx.accepted_state.snapshot().pending_candidates` may be non-empty (candidate registered) — assert no panic, state accessible.
 
----
+4. `openhands_loop_governance_still_blocked`
+   - Create `LoopContext` with mock URL.
+   - Run 3 cycles.
+   - Assert `GovernanceGuard::check_path("intent", None, now, None).is_err()` — OpenHands execution does not grant authority.
 
-## Phase 3: Wire `PeerReconciliationGateway` into `LoopContext`
+**Important**: `MockOpenHandsServer` is gated by `cfg(any(test, feature = "test-utils"))` and `openhands` feature on `urace-executor`. Verify `urace/Cargo.toml` dev-deps has `urace-executor = { path = "../urace-executor", features = ["openhands", "test-utils"] }` (it should — Sprint 2 added this). Also add `urace-authority` to dev-deps if `GovernanceGuard` is not reachable.
 
-### 3.1 — Add `reconciliation_gateway` field to `LoopContext`
-
-Read first:
-- `core/crates/urace-governance/src/peer_reconciliation.rs` — `PeerReconciliationGateway::new()` signature, `evaluate()` signature
-- `core/crates/urace-governance/src/reconciliation.rs` — `ReconciliationEngine::new()`, `with_scorer()`
-- `core/crates/urace-governance/src/lib.rs` — what is re-exported
-- `core/crates/urace-governance/Cargo.toml`
-
-1. Add field: `pub reconciliation_gateway: Arc<PeerReconciliationGateway>`
-2. In `LoopContext::new()`, construct:
-   ```rust
-   let reconciliation_engine = urace_governance::ReconciliationEngine::new()
-       .with_scorer(Arc::clone(&quality_scorer));
-   let no_op_admission = Arc::new(urace_governance::NoOpAdmissionAdapter);
-   let reconciliation_gateway = Arc::new(
-       urace_governance::PeerReconciliationGateway::new(reconciliation_engine, no_op_admission)
-   );
-   ```
-   Adapt to actual constructor signatures — read them before writing.
-3. Add `reconciliation_gateway` to returned struct.
-4. Add `urace-governance = { path = "../urace-governance" }` to `[dependencies]` in `core/crates/urace/Cargo.toml` if not already present.
-
-### 3.2 — Call `reconciliation_gateway.evaluate()` on P2P result
-
-In `dispatch_work()` P2P path, after `advance_goal_from_task()` and the Phase 1 candidate registration:
-
-```rust
-// Reconcile the remote result through the gateway.
-let peer_submission = urace_governance::PeerResultSubmission {
-    work_id: task.task_id.clone(),
-    peer_id: peer.peer_id.clone(),
-    result_hash: ev_id.clone(),
-    quality_score, // from Phase 2 scorer
-    tokens_used: remote_result.tokens_used,
-    wall_seconds: duration_ms / 1000.0,
-};
-match ctx.reconciliation_gateway.evaluate(peer_submission) {
-    Ok(verdict) => debug!(task_id = %task.task_id, ?verdict, "peer result reconciled"),
-    Err(e) => debug!(error = %e, task_id = %task.task_id, "peer reconciliation skipped"),
-}
-```
-
-Adapt field names and types to match actual `PeerResultSubmission` struct — read it before writing.
+Add `run_one_cycle` to the public API if needed — check whether it's `pub async fn` or `pub(crate) async fn` in `runtime_loop.rs`. It was called from existing loop tests via `super::*`, so it should be accessible within the crate. For integration tests, it may need to be `pub` — check and patch if needed.
 
 ---
 
-## Phase 4: End-to-end loop integration test
-
-New file: `core/crates/urace/tests/loop_integration.rs`
-
-4 tests (all hermetic — no network, `network.enabled = false`):
-
-1. `loop_context_wires_all_components` — `LoopContext::new()` succeeds; verify the new fields compile and are accessible: `ctx.accepted_state`, `ctx.quality_scorer`, `ctx.reconciliation_gateway`.
-
-2. `three_cycles_no_regression` — create `LoopContext`, add one source, run `run_one_cycle()` 3 times, assert `ctx.status.lock().cycle_count == 3` and no panic.
-
-3. `quality_scorer_scores_execution` — call `ctx.quality_scorer.score(&QualityScoringInput { work_id: "t1".into(), diff: "".into(), test_output: "ok".into(), tokens_used: 50_000, wall_seconds: 1.0, baseline_score: 0.0 })` → result is `Ok(score)` with `0.0 <= score <= 1.0`.
-
-4. `accepted_state_snapshot_accessible` — call `ctx.accepted_state.snapshot()` → `Ok(state)` without panic; `state.accepted_contributions.is_empty()` on a fresh context.
-
-Add dev-dep `tokio` with `full` features if needed (already in Cargo.toml). Ensure `urace-governance` is in dev-deps or main deps of `urace/Cargo.toml`.
-
----
-
-## Phase 5: DoD regression pass
-
-After all phases pass compilation:
+## Phase 4: DoD regression pass
 
 ```sh
 cd core
-cargo test --test dod 2>&1 | tail -15        # all 10 tests still pass
-cargo test --test ucr_economy 2>&1 | tail -8  # 4 tests still pass
-cargo test -p urace-ledger 2>&1 | tail -5     # still green
-cargo test --test loop_integration 2>&1       # 4 new tests pass
-cargo build 2>&1 | tail -3                    # clean build
+cargo test -p urace 2>&1 | grep -E "^running|^test result|FAILED"
+cargo test --test dod 2>&1 | tail -15
+cargo test --test ucr_economy 2>&1 | tail -8
+cargo test --test e2e_execution_loop 2>&1 | tail -8
+cargo test -p urace-benchmarking 2>&1 | grep "^test result"
+cargo build 2>&1 | tail -3
 ```
 
-Fix any regression before committing. Do not add `#[ignore]` to any test.
+All must pass. Fix any regression. Do not add `#[ignore]`.
 
 ---
 
-## Definition of Done — Sprint 5
+## Definition of Done — Sprint 6
 
-Sprint 5 is complete when **all** of the following pass:
+Sprint 6 is complete when **all** of the following pass:
 
-1. `cargo build` — zero errors; `LoopContext` has `accepted_state`, `quality_scorer`, `reconciliation_gateway` fields.
-2. `cargo test --test loop_integration` — 4 new tests pass.
-3. `cargo test --test dod` — all 10 DoD tests still pass (no regression).
-4. `cargo test --test ucr_economy` — 4 UCR economy tests still pass.
-5. `cargo test -p urace-ledger` — all pass.
-6. `cargo test -p urace-benchmarking` — 67 tests pass, floor holds.
+1. `RuntimeConfig.executor.openhands_base_url: Option<String>` exists and deserializes from YAML config.
+2. `LoopContext.openhands_adapter: Option<Arc<OpenHandsAdapter>>` is `Some` when URL is configured, `None` otherwise.
+3. `dispatch_work()` routes through `OpenHandsAdapter` when adapter is `Some`, scores result via `quality_scorer`, registers candidate in `accepted_state`.
+4. `cargo test --test openhands_loop` — 4 tests pass.
+5. `cargo test --test dod` — all 10 DoD tests still pass.
+6. `cargo test --test e2e_execution_loop` — all 4 Sprint 2 tests still pass (no regression).
+7. `cargo build` — zero errors.
 
 ---
 
-## Deferred to Sprint 6
+## Deferred to Sprint 7
 
 | Item | Reason |
 |---|---|
-| Live OpenHands integration | Loop must be fully wired before live executor is meaningful |
+| Live OpenHands server test | Requires `openhands` binary installed locally |
 | Temporal lifecycle durability | No live Temporal server |
 | Cedar / OPA policy wiring | No policy corpus defined yet |
 | SPIFFE/SPIRE workload identity | Multi-executor deployment not yet validated |
