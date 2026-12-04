@@ -1,175 +1,226 @@
-# URACE Sprint 2 — Execution Loop Closure & Hardening
+# URACE Sprint 3 — Persistent State, Quality Scoring & Multi-Peer Foundation
 
 **Sprint start:** 2026-12-04
-**Primary objective:** Close the end-to-end execution loop using a hermetic mock OpenHands server, so a real `BoundedWorkRequest` traverses the full governance pipeline and lands in `AcceptedProductState` — no live external service required.
-**Secondary objectives:** Complete the two deferred Sprint 1 items (G-10 anti-collusion graph rule, `GovernanceGuard` signature verification) and synchronise all documentation with the implemented architecture.
+**Primary objective (A):** Make the governance kernel persistently deployable — wire `AcceptedStateResolver` to disk and build a real quality delta calculator so the acceptance gate is backed by actual measurement, not caller-supplied floats.
+**Secondary objective (C):** Scaffold the two-node reconciliation path so multi-peer work can be validated in Sprint 4 without requiring live peers now.
+**Documented / deferred (B):** Live OpenHands integration — blocked on A landing first; activate in Sprint 4.
 
 ---
 
-## Context: What Sprint 1 Delivered
+## Context: What Sprints 1–2 Delivered
 
-Sprint 1 (archived at `docs/sprints/2026-12-04-sprint-1-governance-kernel-hardening.md`) closed all eleven G-01 through G-11 implementation gaps, scaffolded Tier 2/3 adapter interfaces, and verified all nine §7 Definition of Done criteria. Every governance kernel component now exists and has unit tests.
-
-**What is still missing:** No live execution cycle has ever run. The OpenHands adapter speaks HTTP but was never pointed at a real (or mock) server. The kernel's closed loop — submit work → collect result → admit evidence → reconcile → accept state — has been verified component-by-component but never end-to-end.
-
----
-
-## Sprint 2 Work Order
-
-Execute phases in order. Phase 1 is the primary deliverable. Phases 2–3 are parallel to Phase 1 steps that do not share files.
-
----
-
-### Phase 1: Hermetic Execution Loop (Primary)
-
-**Goal:** A single integration test proves that URACE can govern a complete improvement cycle from BoundedWorkRequest dispatch to AcceptedProductState advance, using a mock OpenHands server that runs in-process.
-
-#### 1.1 — Mock OpenHands HTTP server (new: `urace-executor/src/mock_openhands_server.rs`)
-
-Build a minimal `axum`-based HTTP server that implements the subset of the OpenHands Agent Server API surface used by `OpenHandsAdapter`:
-
-| Endpoint | Behaviour |
+| Sprint | Delivered |
 |---|---|
-| `POST /api/conversations` | Returns a fixed `conversation_id` |
-| `GET /api/conversations/{id}` | Returns `status: stopped` after one poll |
-| `GET /api/conversations/{id}/events` | Returns one `AgentStateChanged(FINISHED)` event and one `Observation` event carrying a canned file patch and test output |
+| Sprint 1 | G-01→G-11 closed; all 9 DoD criteria verified; Tier 2/3 adapter interfaces scaffolded |
+| Sprint 2 | Hermetic execution loop (mock OpenHands); G-10 anti-collusion; GovernanceGuard Ed25519; README + 4 spec files |
 
-The server must:
-- Bind to a random OS-assigned port (`TcpListener::bind("127.0.0.1:0")`).
-- Run in a background `tokio` task; shut down when the test drops its handle.
-- Be gated behind `#[cfg(test)]` — never compiled into release builds.
+**What is still missing before production deployment:**
+1. `AcceptedProductState` is never written to disk — a restart loses all accepted state.
+2. `ReconciliationEngine` stage 7 accepts a `quality_score` float that is always caller-supplied with no computation; there is no real quality delta calculator.
+3. The two-node reconciliation path (peer submits work, kernel reconciles against local accepted state) has no integration test.
 
-No external OpenHands binary required.
+---
 
-#### 1.2 — Wire `OpenHandsAdapter` to accept a configurable base URL
+## Phase 1: Persistent Accepted State (Primary — no external services)
 
-`OpenHandsAdapter` currently hardcodes `executor_endpoint`. Change it to accept `base_url: String` in its constructor so tests can inject the mock server's address. Keep the production path unchanged (reads from operator config).
+### 1.1 — `AcceptedStateStore` (new: `urace-state/src/accepted_state_store.rs`)
 
-#### 1.3 — End-to-end integration test (new: `core/crates/urace/tests/e2e_execution_loop.rs`)
+Wrap `AcceptedStateResolver` with a file-backed persistence layer:
 
-The test must exercise the full path in one test binary, no external processes:
-
-```
-MockOpenHandsServer::start()
-  → BoundedWorkRequestBuilder::new(…).build()
-  → OpenHandsAdapter::submit(req)
-  → OpenHandsAdapter::collect(handle)        // polls mock until FINISHED
-  → EvidenceAdmissibilityPipeline::assess()  // artifact hash from collect result
-  → ReconciliationEngine::reconcile()        // 7-stage check
-  → AcceptedStateResolver::accept_candidate()
-  → assert snap.seq == 1
-  → assert snap.accepted_contributions[0].work_id == expected
+```rust
+pub struct AcceptedStateStore {
+    resolver: AcceptedStateResolver,
+    path: PathBuf,
+}
 ```
 
-Pass criteria:
-- `AcceptedProductState.seq` advances to 1.
-- One accepted contribution recorded.
-- Zero UCR minted for ExecutorClaim-only evidence (verify via negative test variant).
-- Budget overrun (mock returns `tokens_used` above cap) → `ReconciliationVerdict::Rejected { stage: Resource }`.
+Behaviour:
+- `AcceptedStateStore::open(path: &Path) -> Result<Self, StateStoreError>` — loads state from `path` if it exists; creates a fresh `AcceptedProductState` with `seq = 0` if absent. Verifies seq continuity on load — returns `Err(StateStoreError::TamperDetected { expected, got })` if gap detected.
+- `accept_candidate(…)` — delegates to `AcceptedStateResolver::accept_candidate()`; on `Ok`, atomically writes the new state to `path` via a write-to-temp-then-rename pattern (never corrupts the file on crash mid-write).
+- `register_candidate(…)` — delegates; writes pending state immediately (pending candidates must survive restarts too).
+- `snapshot()` — delegates.
+- State file format: pretty-printed JSON (same schema as `AcceptedProductState`; already `serde` derived).
+- The file path is `state/accepted_state.json` relative to the data directory. It is **gitignored** (already covered by `state/state.json` rule in `.gitignore` — verify).
 
-#### 1.4 — `OpenHandsAdapter` collect loop hardening
+Error type `StateStoreError`:
+```
+IoError(std::io::Error)
+SerdeError(serde_json::Error)
+TamperDetected { expected_seq: u64, got_seq: u64 }
+```
 
-The existing stub polls once. Harden it to:
-- Poll with configurable `poll_interval_ms` (default 2000 ms, test override 10 ms).
-- Respect `BoundedWorkRequest.timeout_seconds` — return `LifecycleFailureMode::Timeout` if the deadline is exceeded before `FINISHED`.
-- Parse `tokens_used` from the events response and populate `ExecutionResult.tokens_used` and `actual_cost_usd` (apply the workspace cost model from `urace-cost`).
+Write 6 tests:
+- `open_creates_fresh_state_when_absent`
+- `accept_persists_to_disk`
+- `reload_restores_exact_state` — write, drop, reopen, assert all fields equal
+- `tamper_detected_on_seq_gap` — write state with seq=5, attempt to load it into a store that last wrote seq=3 → `Err(TamperDetected)`
+- `atomic_write_does_not_corrupt` — simulate a mid-write crash by checking temp file is cleaned up
+- `register_candidate_persists`
 
----
+### 1.2 — Wire `AcceptedStateStore` into `runtime_loop.rs`
 
-### Phase 2: Deferred Sprint 1 Items (Parallel to Phase 1)
+Replace the in-memory `AcceptedStateResolver` construction in `runtime_loop.rs` with `AcceptedStateStore::open(&config.data_dir.join("accepted_state.json"))`. On `Err(TamperDetected)`, log the error and return `Err` from `LoopContext::new()` (same pattern as `SettlementConfigGuard` fingerprint mismatch).
 
-#### 2.1 — G-10: Reputation graph-edge anti-collusion rule
-
-**Location:** `urace-qualification/src/evidence_admissibility.rs`
-
-Add a new check to `EvidenceAdmissibilityPipeline::assess()` for `IndependentValidator` records:
-
-> If `submitter_peer_id` is `Some(s)` and `validator_peer_id` is `Some(v)` and `v != s` (self-validation is already caught), check whether `s` and `v` share a known reputation graph edge. If they do, return `Err(Collusion { submitter, validator })`.
-
-Implementation path:
-- Add `CollisionDetector` trait to `urace-p2p/src/peer_admission.rs` (single method: `shares_edge(a: &str, b: &str) -> bool`).
-- `EvidenceAdmissibilityPipeline::assess()` takes an `Option<&dyn CollisionDetector>` parameter (breaking change — update all call sites).
-- Default (no detector supplied) → no collusion check (backward-compatible for single-node mode).
-- Add `NoOpCollisionDetector` returning `false` always.
-- Add a test: two peers that share an edge → `Err(Collusion)`; two unrelated peers → `Ok(())`.
-
-Add `EvidenceAdmissibilityError::Collusion { submitter_peer_id, validator_peer_id }` variant.
-
-#### 2.2 — `GovernanceGuard` signature verification
-
-**Location:** `urace-authority/src/governance_guard.rs`
-
-The `// TODO: wire urace-crypto::verify_ed25519 — Phase 3` stub in `check_path()` must be replaced with a real Ed25519 signature check:
-
-- Import `urace-crypto` (add dep to `urace-authority/Cargo.toml`).
-- Call `urace_crypto::verify_ed25519(operator_pubkey, message_bytes, &token.signature_hex)` where `message_bytes = token_id || path || issued_at_secs || expires_at_secs` (pipe-delimited, UTF-8).
-- `GovernanceGuard::check_path()` gains an `operator_pubkey: &[u8]` parameter.
-- The existing stub tests become `#[ignore]` with a comment explaining they use a placeholder key; add a new test that generates a real Ed25519 keypair, signs a token, and verifies admission.
-- Keep the `HumanOverrideToken` struct unchanged (signature_hex field already carries the Ed25519 signature).
+Add `data_dir: PathBuf` to `LoopConfig` if not already present. Default: `PathBuf::from("state")`.
 
 ---
 
-### Phase 3: Documentation Sync (Parallel to Phases 1–2)
+## Phase 2: Real Quality Scoring (Primary — no external services)
 
-§6 of Sprint 1 mandated that implementation and documentation land together. This was deferred. Close it now.
+### 2.1 — `QualityScorer` trait (new: `urace-qualification/src/quality_scorer.rs`)
 
-#### 3.1 — `README.md` rewrite
+```rust
+pub trait QualityScorer: Send + Sync {
+    /// Score a candidate result against the accepted baseline.
+    /// Returns a value in [0.0, 1.0]; higher is better.
+    fn score(&self, input: &QualityScoringInput) -> Result<f64, QualityScorerError>;
+}
 
-The current README describes a pre-audit architecture. Replace it to accurately reflect:
-- The six native governance kernel components and their crate homes.
-- The §62z authority boundary (one paragraph, plain language).
-- Tier 1 / Tier 2 / Tier 3 stack classification.
-- Quickstart: `cargo build && cargo test` (all tests pass, no external services needed).
-- Architecture diagram (text-art from Sprint 1 §3.3, adapted).
-- Remove all claims about components that no longer exist in the described form.
+pub struct QualityScoringInput {
+    pub work_id: String,
+    /// Diff of changes produced by the executor (unified diff format).
+    pub diff: String,
+    /// Test output from the executor (stdout of `cargo test` or equivalent).
+    pub test_output: String,
+    /// Number of tokens consumed.
+    pub tokens_used: u64,
+    /// Wall time in seconds.
+    pub wall_seconds: u64,
+    /// The accepted baseline score for this work item (0.0 if first attempt).
+    pub baseline_score: f64,
+}
+```
 
-Do not add marketing language. Keep it factual and terse.
+Error type:
+```
+NotEnoughInformation
+ScoringFailed(String)
+```
 
-#### 3.2 — `docs/spec/` update
+### 2.2 — `HeuristicQualityScorer` (implements `QualityScorer`)
 
-The spec files in `docs/spec/` predate the governance kernel work. Update or create:
+A deterministic, dependency-free scorer that computes `quality_score` from observable signals:
 
-- `docs/spec/governance-kernel.md` — the six subsystems, their crate mappings, and the invariants they enforce. Cross-reference CLAUDE.md.
-- `docs/spec/executor-contract.md` — `ExecutorAdapter` trait, `BoundedWorkRequest` fields, `BoundedWorkRequestBuilder` usage, and what properties are enforced at the boundary.
-- `docs/spec/evidence-admissibility.md` — `SourceType` taxonomy, admissibility rules, `EvidenceAdmissibilityPipeline` behaviour, G-10 graph-edge rule.
-- `docs/spec/accepted-state.md` — `AcceptedStateResolver` invariants, seq monotonic tamper detection, the relationship between `git HEAD` and canonical accepted state.
+| Signal | Weight | Computation |
+|---|---|---|
+| Test pass rate | 0.50 | Parse `cargo test` output: `passed / (passed + failed)`; 0.0 if no tests found |
+| Diff coverage | 0.25 | `min(1.0, changed_lines / 10)` — rewards non-trivial changes; 0.0 for empty diff |
+| Efficiency | 0.15 | `max(0.0, 1.0 - tokens_used / 100_000)` — penalises excessive token use |
+| Regression guard | 0.10 | `1.0` if `score > baseline_score - 0.05`; `0.0` if regression exceeds 5% |
 
-Do not document features not yet implemented. Cross-link to the archived Sprint 1 plan for historical context.
+Final score: weighted sum of the four signals, clamped to `[0.0, 1.0]`.
+
+Parsing rules for test output:
+- Match `test result: ok. N passed; M failed` (standard `cargo test` format).
+- If no match found → `test_pass_rate = 0.5` (unknown, not penalised heavily).
+- Empty `test_output` string → `test_pass_rate = 0.5`.
+
+Write 7 tests covering: all-pass output, mixed pass/fail, empty diff, large diff, token efficiency boundary, regression guard trigger, and no test output.
+
+### 2.3 — Wire `QualityScorer` into `ReconciliationEngine`
+
+Add an optional `quality_scorer: Option<Arc<dyn QualityScorer>>` field to `ReconciliationEngine`. When present, stage 7 calls `scorer.score(&input)` to compute `quality_score` rather than using the caller-supplied float. When absent (default), behaviour is unchanged — caller-supplied float is used as before.
+
+Add `ReconciliationEngine::with_scorer(quality_floor: f64, scorer: Arc<dyn QualityScorer>) -> Self` constructor.
+
+This is backward-compatible: all existing tests continue to pass with the default constructor.
 
 ---
 
-## Deferred to Sprint 3 (do not begin)
+## Phase 3: Two-Node Reconciliation Scaffolding (Parallel to Phases 1–2)
 
-The following items are explicitly out of scope for Sprint 2. They are recorded here to prevent scope creep.
+**Goal:** Prove that a result submitted by a remote peer can be reconciled against the local kernel's `AcceptedProductState` without both nodes being live. No network required — use the existing `PeerAdmissionContract` and `ReconciliationEngine` with a simulated remote peer.
 
-| Item | Reason deferred |
-|---|---|
-| Live OpenHands endpoint integration | Requires a running OpenHands Agent Server; mock-first path proves the contract first |
-| Temporal lifecycle durability adapter | Requires a live Temporal server; no value until the execution loop is proven hermetically |
-| Cedar / OPA policy adapter wiring | Requires a policy definition corpus; cannot be meaningfully tested without it |
-| SPIFFE/SPIRE workload identity | Multi-executor deployment not yet validated; premature |
-| `immudb` / `OpenBao` integration | Tier 3; append-only ledger and `urace-crypto` key lifecycle are sufficient at this scale |
-| Multi-peer live network test | Requires at least two nodes; single-node hermetic loop is the prerequisite |
-| Sigstore bundle cryptographic verification | Requires network access to Sigstore transparency log or a local Rekor; structural verification (Phase 5) is sufficient for now |
-| `urace-net` STUN/NAT wiring to `TransportAdapter` | Blocked on multi-peer work above |
+### 3.1 — `PeerResultSubmission` type (new: `urace-types/src/peer_result.rs`)
+
+```rust
+pub struct PeerResultSubmission {
+    pub submitter_peer_id: String,
+    pub work_id: String,
+    pub baseline_commit_hash: String,
+    pub artifact_hash: String,
+    pub evidence_records: Vec<EvidenceRecord>,
+    pub claimed_intent_revision: String,
+    pub actual_cost_usd: Decimal,
+    pub quality_score: f64,
+    pub submitted_at_secs: u64,
+}
+```
+
+Re-export from `urace-types/src/lib.rs`.
+
+### 3.2 — `PeerReconciliationGateway` (new: `urace-governance/src/peer_reconciliation.rs`)
+
+Wraps `ReconciliationEngine` and `PeerAdmissionContract` to handle the two-node case:
+
+```rust
+pub struct PeerReconciliationGateway {
+    engine: ReconciliationEngine,
+    admission: Arc<dyn PeerAdmissionContract>,
+}
+```
+
+Single method:
+```rust
+pub fn evaluate(
+    &self,
+    submission: &PeerResultSubmission,
+    accepted_state: &AcceptedProductState,
+    now_secs: u64,
+) -> Result<ReconciliationVerdict, PeerReconciliationError>
+```
+
+Logic:
+1. Check peer admission: `self.admission.evaluate(&submission.submitter_peer_id, 0, 0, now_secs)` — if `AdmissionDecision::Denied`, return `Err(PeerNotAdmitted)`.
+2. Check quarantine: if peer is quarantined, return `Err(PeerQuarantined)`.
+3. Build `ReconciliationInput` from the submission fields.
+4. Delegate to `self.engine.reconcile(input, accepted_state, now_secs)`.
+
+Error type: `PeerNotAdmitted`, `PeerQuarantined`, `ReconciliationFailed(ReconciliationError)`.
+
+### 3.3 — Integration test (new: `core/crates/urace/tests/two_node_reconciliation.rs`)
+
+Write 4 tests:
+- `peer_submission_accepted` — admitted peer, valid baseline, admissible evidence → `Accepted`.
+- `quarantined_peer_rejected` — peer in quarantine → `Err(PeerQuarantined)` before reconciliation runs.
+- `unadmitted_peer_rejected` — peer fails sybil gate → `Err(PeerNotAdmitted)`.
+- `peer_stale_baseline_rejected` — admitted peer but stale `baseline_commit_hash` → `Rejected { stage: Baseline }`.
 
 ---
 
-## Definition of Done — Sprint 2
+## Phase B: Live OpenHands Integration (Deferred — activate Sprint 4)
 
-Sprint 2 is complete when **all** of the following pass in CI with no external services:
+Document here for planning continuity. Do not implement in Sprint 3.
 
-1. `cargo test --test e2e_execution_loop` — full governance loop via mock server; `seq == 1`; budget overrun rejected at stage Resource.
-2. `cargo test --test dod` — all 9 Sprint 1 DoD criteria still pass (no regression).
-3. `cargo test -p urace-qualification` — G-10 collusion variant: two edge-sharing peers → `Err(Collusion)`.
-4. `cargo test -p urace-authority` — real Ed25519 token accepted; forged signature rejected; expired token rejected.
-5. `cargo build` — full workspace, clean, zero errors.
-6. `docs/spec/` contains the four new spec files; `README.md` describes the implemented architecture.
+**Prerequisites before Sprint 4 can begin:**
+1. Sprint 3 Phase 1 must be merged — the kernel must write accepted state to disk before a live executor can be meaningfully run against it.
+2. An OpenHands Agent Server must be reachable at a known endpoint (local Docker or remote).
+3. `OpenHandsAdapter` reads `base_url` from `LoopConfig` (already supported since Sprint 2).
+
+**Sprint 4 Phase 1 scope (pre-planned):**
+- Wire `LoopConfig.openhands_base_url: Option<String>` — when `Some`, construct `OpenHandsAdapter`; when `None`, fall back to `NativeBootstrapExecutor`.
+- Run a real improvement cycle: a small well-defined task (e.g. "add a missing doc comment to one public function") submitted via `BoundedWorkRequest`, executed by OpenHands, result admitted through the full governance pipeline, state written to disk, kernel restarts and reads it back.
+- Pass criteria: state survives restart; quality scorer grades the diff; accepted contribution is recorded with the real artifact hash.
 
 ---
 
 ## Dependency Selection & License Notes
 
-No new external crates are required for Phases 1 or 2. Phase 1 uses `axum` (already a workspace dep via `urace-web`) for the mock server. Phase 2 uses `urace-crypto` (already in-workspace). No license evaluation needed.
+No new external crates required for any phase. All phases use in-workspace crates only:
+- Phase 1 uses `serde_json` (workspace), `std::fs`, `std::io` (stdlib).
+- Phase 2 uses `regex-lite` (already workspace dep) for test output parsing.
+- Phase 3 uses `urace-p2p`, `urace-governance`, `urace-types` (all in-workspace).
 
-If a future sprint introduces `tempfile` as a test-only dep outside `urace`, add it to `[dev-dependencies]` only — not `[workspace.dependencies]`.
+---
+
+## Definition of Done — Sprint 3
+
+Sprint 3 is complete when **all** of the following pass with no external services:
+
+1. `cargo test -p urace-state` — 6 new `AcceptedStateStore` tests pass including tamper detection and reload.
+2. `cargo test -p urace-qualification` — 7 new `HeuristicQualityScorer` tests pass.
+3. `cargo test --test two_node_reconciliation` — 4 new peer reconciliation tests pass.
+4. `cargo test --test dod` — all 9 Sprint 1 DoD criteria still pass (no regression).
+5. `cargo test --test e2e_execution_loop` — all 4 Sprint 2 e2e tests still pass (no regression).
+6. `cargo build` — full workspace, clean, zero errors.
+7. Restart simulation: a test writes `AcceptedProductState` to a temp file, drops the store, reopens it, and asserts the state is byte-for-byte equivalent to what was written.
