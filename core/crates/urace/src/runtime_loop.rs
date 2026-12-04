@@ -1019,7 +1019,10 @@ async fn derive_work_from_goals(ctx: &Arc<LoopContext>) {
     if ctx.work_market.pending_task_count() > 0 {
         return;
     }
-    let mut goals = ctx.goal_store.active_goals();
+    let mut goals: Vec<_> = ctx.goal_store.active_goals()
+        .into_iter()
+        .filter(|g| g.status == urace_goals::GoalStatus::Pending)
+        .collect();
     if goals.is_empty() {
         return;
     }
@@ -2648,6 +2651,36 @@ mod tests {
         // Fresh goal must NOT have been reset.
         let in_progress = ctx.goal_store.list_in_progress();
         assert_eq!(in_progress.len(), 1, "fresh goal must not be reset by stuck-goal detection");
+    }
+
+    #[tokio::test]
+    async fn active_goal_timestamp_not_bumped_by_cycle() {
+        let dir = TempDir::new().unwrap();
+        let mut cfg = RuntimeConfig::default();
+        cfg.auto_goals.enabled = true;
+        // Disable stuck-goal detection so only the Pending-only filter is tested.
+        cfg.auto_goals.stuck_goal_timeout_secs = 0;
+        let ctx = Arc::new(make_ctx_with_config(dir.path(), cfg));
+        // Create an Active goal with a known sentinel timestamp.
+        let now = urace_goals::current_unix_secs();
+        let g = urace_goals::Goal {
+            goal_id: "active-g2".into(),
+            title: "Active".into(),
+            scope: "testing".into(),
+            status: urace_goals::GoalStatus::Active,
+            created_at: "0".into(),
+            completed_at: None,
+            score_delta: None,
+            updated_at_secs: now,
+        };
+        ctx.goal_store.create(g).unwrap();
+        run_one_cycle(&ctx).await.unwrap();
+        // The cycle must NOT have bumped updated_at_secs (Pending-only filter skips Active goals).
+        let in_progress = ctx.goal_store.list_in_progress();
+        assert!(in_progress.iter().any(|g| g.goal_id == "active-g2"),
+            "Active goal must still be in list_in_progress after cycle");
+        let g2 = in_progress.iter().find(|g| g.goal_id == "active-g2").unwrap();
+        assert_eq!(g2.updated_at_secs, now, "cycle must not bump Active goal timestamp via derive_work_from_goals");
     }
 
     #[tokio::test]

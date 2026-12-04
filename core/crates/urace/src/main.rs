@@ -232,35 +232,56 @@ fn handle_version(json_mode: bool) {
 async fn handle_status(root: &std::path::Path, args: StatusArgs, json_mode: bool) {
     let status = runtime_loop::load_status(root).unwrap_or_default();
 
+    // Open live GoalStore to report goal counts.
+    let state_dir = root.join("state");
+    let hmac_key = runtime_loop::derive_journal_key(root);
+    let goal_store = urace_goals::GoalStore::open(state_dir.join("goals.jsonl"), hmac_key)
+        .unwrap_or_else(|_| urace_goals::GoalStore::in_memory());
+    let all_active = goal_store.active_goals();
+    let goals_pending = all_active.iter().filter(|g| g.status == urace_goals::GoalStatus::Pending).count();
+    let goals_active = all_active.iter().filter(|g| g.status == urace_goals::GoalStatus::Active).count();
+    let pending_mints = goal_store.pending_mint_signals().map(|s| s.len()).unwrap_or(0);
+    let fingerprint_ok = state_dir.join("settlement_config.fingerprint").exists();
+
     if json_mode {
-        println!("{}", serde_json::to_string_pretty(&status).unwrap());
+        let mut v = serde_json::to_value(&status).unwrap();
+        v["goals_pending"] = serde_json::json!(goals_pending);
+        v["goals_active"] = serde_json::json!(goals_active);
+        v["pending_mints"] = serde_json::json!(pending_mints);
+        println!("{}", serde_json::to_string_pretty(&v).unwrap());
         return;
     }
 
-    println!("urace runtime status");
-    println!("  running:       {}", status.running);
+    println!("── URACE Runtime Status ──────────────────────────────");
+    println!("  running       : {}", status.running);
+    println!("  cycles        : {}", status.cycle_count);
     println!(
-        "  last_cycle_at: {}",
+        "  last cycle    : {}",
         status.last_cycle_at.as_deref().unwrap_or("never")
     );
     println!(
-        "  last_outcome:  {}",
+        "  last outcome  : {}",
         status.last_cycle_outcome.as_deref().unwrap_or("n/a")
     );
-    println!("  cycle_count:   {}", status.cycle_count);
-
-    println!("  total_ucr_issued: {}", status.total_ucr_issued);
-    println!("  aps_score:        {}", status.aps_score);
+    println!("  UCR issued    : {}", status.total_ucr_issued);
+    println!("  APS score     : {:.3}", status.aps_score);
+    println!("  goals pending : {goals_pending}");
+    println!("  goals active  : {goals_active}");
+    println!("  pending mints : {pending_mints}");
     if let Some(ref id) = status.last_accepted_contribution_id {
-        println!("  last_accepted:    {id}");
+        println!("  last accepted : {id}");
+    } else {
+        println!("  last accepted : (none)");
     }
+    println!("  settlement    : {}", if fingerprint_ok { "fingerprint ok" } else { "no fingerprint" });
 
     if args.verbose && !status.circuit_breakers.is_empty() {
-        println!("  circuit_breakers:");
+        println!("  circuit breakers:");
         for (id, state) in &status.circuit_breakers {
             println!("    {id}: {state}");
         }
     }
+    println!("──────────────────────────────────────────────────────");
 }
 
 // ── run ───────────────────────────────────────────────────────────────────────
