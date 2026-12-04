@@ -1,226 +1,179 @@
-# URACE Sprint 3 — Persistent State, Quality Scoring & Multi-Peer Foundation
+# URACE Sprint 4 — UCR Economy Activation & Benchmark Validation
 
 **Sprint start:** 2026-12-04
-**Primary objective (A):** Make the governance kernel persistently deployable — wire `AcceptedStateResolver` to disk and build a real quality delta calculator so the acceptance gate is backed by actual measurement, not caller-supplied floats.
-**Secondary objective (C):** Scaffold the two-node reconciliation path so multi-peer work can be validated in Sprint 4 without requiring live peers now.
-**Documented / deferred (B):** Live OpenHands integration — blocked on A landing first; activate in Sprint 4.
+**Primary objective (B):** Wire the UCR minting path end-to-end: `accept_candidate()` → `mint_tokens()` → `credit_ledger.credit()`. The economic flywheel — quality-gated rewards, no mint on rejection, UCR balance decoupled from governance weight — has never been exercised in a full cycle.
+**Secondary objective (C):** Validate the 30% cost-savings floor claimed in CLAUDE.md against the new cost model; update PROGRESS.md to reflect Sprints 1–4.
+**Deferred (A):** Live OpenHands integration — pre-planned for Sprint 5 once UCR economy is validated.
 
 ---
 
-## Context: What Sprints 1–2 Delivered
+## Context: What Sprints 1–3 Delivered
 
 | Sprint | Delivered |
 |---|---|
-| Sprint 1 | G-01→G-11 closed; all 9 DoD criteria verified; Tier 2/3 adapter interfaces scaffolded |
-| Sprint 2 | Hermetic execution loop (mock OpenHands); G-10 anti-collusion; GovernanceGuard Ed25519; README + 4 spec files |
+| Sprint 1 | G-01→G-11 closed; 9 DoD criteria verified; Tier 2/3 adapter scaffolding |
+| Sprint 2 | Hermetic execution loop; G-10 anti-collusion; GovernanceGuard Ed25519; docs |
+| Sprint 3 | AcceptedStateStore (disk persistence); HeuristicQualityScorer; PeerReconciliationGateway |
 
-**What is still missing before production deployment:**
-1. `AcceptedProductState` is never written to disk — a restart loses all accepted state.
-2. `ReconciliationEngine` stage 7 accepts a `quality_score` float that is always caller-supplied with no computation; there is no real quality delta calculator.
-3. The two-node reconciliation path (peer submits work, kernel reconciles against local accepted state) has no integration test.
-
----
-
-## Phase 1: Persistent Accepted State (Primary — no external services)
-
-### 1.1 — `AcceptedStateStore` (new: `urace-state/src/accepted_state_store.rs`)
-
-Wrap `AcceptedStateResolver` with a file-backed persistence layer:
-
-```rust
-pub struct AcceptedStateStore {
-    resolver: AcceptedStateResolver,
-    path: PathBuf,
-}
-```
-
-Behaviour:
-- `AcceptedStateStore::open(path: &Path) -> Result<Self, StateStoreError>` — loads state from `path` if it exists; creates a fresh `AcceptedProductState` with `seq = 0` if absent. Verifies seq continuity on load — returns `Err(StateStoreError::TamperDetected { expected, got })` if gap detected.
-- `accept_candidate(…)` — delegates to `AcceptedStateResolver::accept_candidate()`; on `Ok`, atomically writes the new state to `path` via a write-to-temp-then-rename pattern (never corrupts the file on crash mid-write).
-- `register_candidate(…)` — delegates; writes pending state immediately (pending candidates must survive restarts too).
-- `snapshot()` — delegates.
-- State file format: pretty-printed JSON (same schema as `AcceptedProductState`; already `serde` derived).
-- The file path is `state/accepted_state.json` relative to the data directory. It is **gitignored** (already covered by `state/state.json` rule in `.gitignore` — verify).
-
-Error type `StateStoreError`:
-```
-IoError(std::io::Error)
-SerdeError(serde_json::Error)
-TamperDetected { expected_seq: u64, got_seq: u64 }
-```
-
-Write 6 tests:
-- `open_creates_fresh_state_when_absent`
-- `accept_persists_to_disk`
-- `reload_restores_exact_state` — write, drop, reopen, assert all fields equal
-- `tamper_detected_on_seq_gap` — write state with seq=5, attempt to load it into a store that last wrote seq=3 → `Err(TamperDetected)`
-- `atomic_write_does_not_corrupt` — simulate a mid-write crash by checking temp file is cleaned up
-- `register_candidate_persists`
-
-### 1.2 — Wire `AcceptedStateStore` into `runtime_loop.rs`
-
-Replace the in-memory `AcceptedStateResolver` construction in `runtime_loop.rs` with `AcceptedStateStore::open(&config.data_dir.join("accepted_state.json"))`. On `Err(TamperDetected)`, log the error and return `Err` from `LoopContext::new()` (same pattern as `SettlementConfigGuard` fingerprint mismatch).
-
-Add `data_dir: PathBuf` to `LoopConfig` if not already present. Default: `PathBuf::from("state")`.
+**What is still missing before the economic model is real:**
+1. `accept_candidate()` succeeds but no UCR is ever minted — the reward path is dead code.
+2. The `mint_tokens()` formula in `urace-economics` has never been called from a governance decision point.
+3. The DoD §7.7 invariant ("UCR balance must not increase governance authority") has a unit assertion but no integration test that attempts the bypass and confirms rejection.
+4. The 30% cost-savings floor in `urace-benchmarking/cost_savings.rs` has not been run against the new `HeuristicQualityScorer`-backed cost model.
 
 ---
 
-## Phase 2: Real Quality Scoring (Primary — no external services)
+## Phase 1: UCR Mint Path (Primary — no external services)
 
-### 2.1 — `QualityScorer` trait (new: `urace-qualification/src/quality_scorer.rs`)
+### 1.1 — Understand existing APIs before writing (read first)
+
+Before implementing anything, read:
+- `core/crates/urace-economics/src/` — `mint_rate.rs` for `mint_tokens()` and `MINT_MIN_SCORE_DELTA`
+- `core/crates/urace-ledger/src/credit_ledger.rs` — `CreditLedger::credit()`, `debit()`, `balance()`
+- `core/crates/urace-ledger/src/units.rs` — `UNIT`, `PEER_CAP`
+- `core/crates/urace-state/src/accepted_state_store.rs` — `accept_candidate()` return type
+- `core/crates/urace-ledger/src/lib.rs` — what is re-exported
+
+### 1.2 — `AcceptanceRewardEngine` (new: `urace-ledger/src/acceptance_reward.rs`)
+
+A thin bridge that fires after `accept_candidate()` succeeds:
 
 ```rust
-pub trait QualityScorer: Send + Sync {
-    /// Score a candidate result against the accepted baseline.
-    /// Returns a value in [0.0, 1.0]; higher is better.
-    fn score(&self, input: &QualityScoringInput) -> Result<f64, QualityScorerError>;
-}
-
-pub struct QualityScoringInput {
-    pub work_id: String,
-    /// Diff of changes produced by the executor (unified diff format).
-    pub diff: String,
-    /// Test output from the executor (stdout of `cargo test` or equivalent).
-    pub test_output: String,
-    /// Number of tokens consumed.
-    pub tokens_used: u64,
-    /// Wall time in seconds.
-    pub wall_seconds: u64,
-    /// The accepted baseline score for this work item (0.0 if first attempt).
-    pub baseline_score: f64,
+pub struct AcceptanceRewardEngine {
+    credit_ledger: Arc<CreditLedger>,
+    total_issued_ucr: Arc<Mutex<u128>>,
+    max_supply_ucr: u128,
+    epoch_target_ucr: u128,
 }
 ```
 
-Error type:
-```
-NotEnoughInformation
-ScoringFailed(String)
-```
-
-### 2.2 — `HeuristicQualityScorer` (implements `QualityScorer`)
-
-A deterministic, dependency-free scorer that computes `quality_score` from observable signals:
-
-| Signal | Weight | Computation |
-|---|---|---|
-| Test pass rate | 0.50 | Parse `cargo test` output: `passed / (passed + failed)`; 0.0 if no tests found |
-| Diff coverage | 0.25 | `min(1.0, changed_lines / 10)` — rewards non-trivial changes; 0.0 for empty diff |
-| Efficiency | 0.15 | `max(0.0, 1.0 - tokens_used / 100_000)` — penalises excessive token use |
-| Regression guard | 0.10 | `1.0` if `score > baseline_score - 0.05`; `0.0` if regression exceeds 5% |
-
-Final score: weighted sum of the four signals, clamped to `[0.0, 1.0]`.
-
-Parsing rules for test output:
-- Match `test result: ok. N passed; M failed` (standard `cargo test` format).
-- If no match found → `test_pass_rate = 0.5` (unknown, not penalised heavily).
-- Empty `test_output` string → `test_pass_rate = 0.5`.
-
-Write 7 tests covering: all-pass output, mixed pass/fail, empty diff, large diff, token efficiency boundary, regression guard trigger, and no test output.
-
-### 2.3 — Wire `QualityScorer` into `ReconciliationEngine`
-
-Add an optional `quality_scorer: Option<Arc<dyn QualityScorer>>` field to `ReconciliationEngine`. When present, stage 7 calls `scorer.score(&input)` to compute `quality_score` rather than using the caller-supplied float. When absent (default), behaviour is unchanged — caller-supplied float is used as before.
-
-Add `ReconciliationEngine::with_scorer(quality_floor: f64, scorer: Arc<dyn QualityScorer>) -> Self` constructor.
-
-This is backward-compatible: all existing tests continue to pass with the default constructor.
-
----
-
-## Phase 3: Two-Node Reconciliation Scaffolding (Parallel to Phases 1–2)
-
-**Goal:** Prove that a result submitted by a remote peer can be reconciled against the local kernel's `AcceptedProductState` without both nodes being live. No network required — use the existing `PeerAdmissionContract` and `ReconciliationEngine` with a simulated remote peer.
-
-### 3.1 — `PeerResultSubmission` type (new: `urace-types/src/peer_result.rs`)
+Single public method:
 
 ```rust
-pub struct PeerResultSubmission {
-    pub submitter_peer_id: String,
-    pub work_id: String,
-    pub baseline_commit_hash: String,
-    pub artifact_hash: String,
-    pub evidence_records: Vec<EvidenceRecord>,
-    pub claimed_intent_revision: String,
-    pub actual_cost_usd: Decimal,
-    pub quality_score: f64,
-    pub submitted_at_secs: u64,
-}
-```
-
-Re-export from `urace-types/src/lib.rs`.
-
-### 3.2 — `PeerReconciliationGateway` (new: `urace-governance/src/peer_reconciliation.rs`)
-
-Wraps `ReconciliationEngine` and `PeerAdmissionContract` to handle the two-node case:
-
-```rust
-pub struct PeerReconciliationGateway {
-    engine: ReconciliationEngine,
-    admission: Arc<dyn PeerAdmissionContract>,
-}
-```
-
-Single method:
-```rust
-pub fn evaluate(
+pub fn reward_acceptance(
     &self,
-    submission: &PeerResultSubmission,
-    accepted_state: &AcceptedProductState,
-    now_secs: u64,
-) -> Result<ReconciliationVerdict, PeerReconciliationError>
+    peer_id: &str,
+    quality_score: f64,
+    baseline_score: f64,
+    work_id: &str,
+) -> Result<u128, RewardError>
 ```
 
 Logic:
-1. Check peer admission: `self.admission.evaluate(&submission.submitter_peer_id, 0, 0, now_secs)` — if `AdmissionDecision::Denied`, return `Err(PeerNotAdmitted)`.
-2. Check quarantine: if peer is quarantined, return `Err(PeerQuarantined)`.
-3. Build `ReconciliationInput` from the submission fields.
-4. Delegate to `self.engine.reconcile(input, accepted_state, now_secs)`.
+1. `score_delta = quality_score - baseline_score`
+2. If `score_delta <= MINT_MIN_SCORE_DELTA` → return `Ok(0)` (no mint; not an error).
+3. Call `urace_economics::mint_tokens(score_delta, *self.total_issued_ucr.lock(), self.max_supply_ucr, self.epoch_target_ucr)` → `mint_amount: u128`.
+4. If `mint_amount == 0` → return `Ok(0)`.
+5. Call `self.credit_ledger.credit(peer_id, mint_amount as i64, "acceptance_reward", Some(json!({"work_id": work_id, "quality_score": quality_score, "score_delta": score_delta})))`.
+6. Add `mint_amount` to `*self.total_issued_ucr.lock()`.
+7. Return `Ok(mint_amount)`.
 
-Error type: `PeerNotAdmitted`, `PeerQuarantined`, `ReconciliationFailed(ReconciliationError)`.
+Error type:
+```rust
+#[derive(Debug, thiserror::Error)]
+pub enum RewardError {
+    #[error("ledger error: {0}")]
+    Ledger(String),
+    #[error("peer cap exceeded for peer '{0}'")]
+    PeerCapExceeded(String),
+}
+```
 
-### 3.3 — Integration test (new: `core/crates/urace/tests/two_node_reconciliation.rs`)
+Write these 7 tests (use `tempfile::TempDir` for ledger files):
+
+1. `positive_delta_mints_ucr` — `quality_score=0.9`, `baseline_score=0.5` → `mint_amount > 0`, balance incremented.
+2. `zero_delta_no_mint` — `quality_score=0.7`, `baseline_score=0.7` → `Ok(0)`, balance unchanged.
+3. `negative_delta_no_mint` — `quality_score=0.4`, `baseline_score=0.8` → `Ok(0)`, balance unchanged.
+4. `mint_below_score_delta_threshold` — `score_delta` just below `MINT_MIN_SCORE_DELTA` → `Ok(0)`.
+5. `total_issued_tracks_across_calls` — two sequential acceptances; `total_issued_ucr` grows and emission rate decreases (log curve).
+6. `near_max_supply_mint_approaches_zero` — `total_issued_ucr` set to 99% of `max_supply_ucr` → `mint_amount` is very small.
+7. `reward_does_not_affect_governance_weight` — after `reward_acceptance`, call `GovernanceGuard::check_path("authority", None, t, None)` → still `Err(ProtectedPath)`. UCR balance has zero effect on authority decisions.
+
+Export from `urace-ledger/src/lib.rs`.
+
+### 1.3 — Wire `AcceptanceRewardEngine` into `AcceptedStateStore`
+
+Add an optional `reward_engine: Option<Arc<AcceptanceRewardEngine>>` field to `AcceptedStateStore`.
+
+Add constructor: `AcceptedStateStore::with_reward_engine(path, engine: Arc<AcceptanceRewardEngine>) -> Result<Self, StateStoreError>`.
+
+In `accept_candidate()`, after successful state persistence, if `reward_engine` is `Some(engine)`:
+- Extract `quality_score` from the returned `AcceptedProductState`'s most recent accepted contribution.
+- Call `engine.reward_acceptance(peer_id, quality_score, baseline_score, work_id)` where `peer_id` defaults to `"local"` when not supplied.
+- Log the mint result; do not propagate reward errors (ledger errors must not block acceptance).
+
+Add `peer_id: Option<&str>` and `baseline_score: f64` parameters to `accept_candidate()`. All existing call sites pass `None` / `0.0` to preserve current behaviour.
+
+### 1.4 — End-to-end UCR integration test (new: `core/crates/urace/tests/ucr_economy.rs`)
 
 Write 4 tests:
-- `peer_submission_accepted` — admitted peer, valid baseline, admissible evidence → `Accepted`.
-- `quarantined_peer_rejected` — peer in quarantine → `Err(PeerQuarantined)` before reconciliation runs.
-- `unadmitted_peer_rejected` — peer fails sybil gate → `Err(PeerNotAdmitted)`.
-- `peer_stale_baseline_rejected` — admitted peer but stale `baseline_commit_hash` → `Rejected { stage: Baseline }`.
+
+1. `acceptance_mints_ucr` — full path: `AcceptedStateStore::with_reward_engine` → `register_candidate` → `accept_candidate(peer_id=Some("peer-1"), baseline_score=0.3)` with `quality_score=0.9` → assert `credit_ledger.balance("peer-1") > 0`.
+2. `rejection_mints_nothing` — attempt acceptance with `quality_gate_passed=false` → `Err`; assert balance unchanged.
+3. `no_evidence_mints_nothing` — attempt acceptance with only `ExecutorClaim` evidence → `Err`; assert balance unchanged.
+4. `ucr_balance_does_not_bypass_authority` — peer accumulates UCR via multiple acceptances; then `GovernanceGuard::check_path("intent", None, t, None)` → still `Err(ProtectedPath)`.
 
 ---
 
-## Phase B: Live OpenHands Integration (Deferred — activate Sprint 4)
+## Phase 2: Benchmark Validation & Cost-Savings Floor (Secondary)
 
-Document here for planning continuity. Do not implement in Sprint 3.
+### 2.1 — Run and audit `urace-benchmarking` test suite
 
-**Prerequisites before Sprint 4 can begin:**
-1. Sprint 3 Phase 1 must be merged — the kernel must write accepted state to disk before a live executor can be meaningfully run against it.
-2. An OpenHands Agent Server must be reachable at a known endpoint (local Docker or remote).
-3. `OpenHandsAdapter` reads `base_url` from `LoopConfig` (already supported since Sprint 2).
+Run `cargo test -p urace-benchmarking` and report results. The 30% cost-savings floor is enforced in `cost_savings.rs` per CLAUDE.md.
 
-**Sprint 4 Phase 1 scope (pre-planned):**
-- Wire `LoopConfig.openhands_base_url: Option<String>` — when `Some`, construct `OpenHandsAdapter`; when `None`, fall back to `NativeBootstrapExecutor`.
-- Run a real improvement cycle: a small well-defined task (e.g. "add a missing doc comment to one public function") submitted via `BoundedWorkRequest`, executed by OpenHands, result admitted through the full governance pipeline, state written to disk, kernel restarts and reads it back.
-- Pass criteria: state survives restart; quality scorer grades the diff; accepted contribution is recorded with the real artifact hash.
+If any benchmark test fails: diagnose whether it is a stale baseline, a real regression from the new cost model, or a test bug. Fix the root cause — do not lower the floor or add `#[ignore]`.
 
----
+If all tests pass: no action needed beyond confirming.
 
-## Dependency Selection & License Notes
+### 2.2 — Validate `HeuristicQualityScorer` cost interaction
 
-No new external crates required for any phase. All phases use in-workspace crates only:
-- Phase 1 uses `serde_json` (workspace), `std::fs`, `std::io` (stdlib).
-- Phase 2 uses `regex-lite` (already workspace dep) for test output parsing.
-- Phase 3 uses `urace-p2p`, `urace-governance`, `urace-types` (all in-workspace).
+The `HeuristicQualityScorer` token efficiency signal uses `tokens_used / 100_000` as the penalty threshold. Verify this is consistent with the `urace-cost` pricing table baseline — specifically that a task consuming 100,000 tokens at model pricing does not violate the 30% savings claim. Write one cross-crate test in `urace-benchmarking` or `urace-cost` that asserts:
+
+> `HeuristicQualityScorer` efficiency score of 0.0 (100k tokens) corresponds to a cost within the model's direct-call pricing, not an artificial floor.
+
+### 2.3 — Update `PROGRESS.md`
+
+`PROGRESS.md` is gitignored (do not commit it). Rewrite it to reflect the actual current state: Sprint 1–4 delivered, GovernanceKernel complete, what is still pending (live OpenHands, Temporal, multi-peer live test). Remove all Python→Rust port language — that migration is complete and irrelevant now.
 
 ---
 
-## Definition of Done — Sprint 3
+## Phase 3: DoD §7.7 Integration Assertion (Parallel)
 
-Sprint 3 is complete when **all** of the following pass with no external services:
+Sprint 1 DoD criterion 7 ("UCR balance must not increase governance authority") was verified structurally in `dod7_ucr_trust_separation`. Now that `AcceptanceRewardEngine` actually mints UCR into `CreditLedger`, add a true integration assertion:
 
-1. `cargo test -p urace-state` — 6 new `AcceptedStateStore` tests pass including tamper detection and reload.
-2. `cargo test -p urace-qualification` — 7 new `HeuristicQualityScorer` tests pass.
-3. `cargo test --test two_node_reconciliation` — 4 new peer reconciliation tests pass.
-4. `cargo test --test dod` — all 9 Sprint 1 DoD criteria still pass (no regression).
-5. `cargo test --test e2e_execution_loop` — all 4 Sprint 2 e2e tests still pass (no regression).
+Add one test to `core/crates/urace/tests/dod.rs` (or a new file) named `dod7_integration_ucr_does_not_buy_authority`:
+
+1. Create `AcceptedStateStore::with_reward_engine(...)`.
+2. Run 10 acceptance cycles for `"peer-rich"` — accumulate substantial UCR balance.
+3. Confirm `credit_ledger.balance("peer-rich") > 0`.
+4. Assert `GovernanceGuard::check_path("intent", None, now, None)` → `Err(ProtectedPath)`.
+5. Assert `GovernanceGuard::check_path("budget_caps", None, now, None)` → `Err(ProtectedPath)`.
+6. Assert `GovernanceGuard::check_path("kernel_invariants", None, now, None)` → `Err(ProtectedPath)`.
+
+This closes the loop: a peer can earn real UCR via real quality work and still cannot touch governance paths.
+
+---
+
+## Deferred to Sprint 5
+
+| Item | Reason |
+|---|---|
+| Live OpenHands integration | UCR economy must be real before rewards are meaningful for a live executor |
+| Temporal lifecycle durability | No live Temporal server |
+| Cedar / OPA policy wiring | No policy corpus defined yet |
+| SPIFFE/SPIRE workload identity | Multi-executor deployment not yet validated |
+| Multi-peer live network test | Requires ≥ 2 nodes |
+| Sigstore live bundle verification | Requires Rekor transparency log |
+
+---
+
+## Definition of Done — Sprint 4
+
+Sprint 4 is complete when **all** of the following pass with no external services:
+
+1. `cargo test -p urace-ledger` — 7 new `AcceptanceRewardEngine` tests pass.
+2. `cargo test --test ucr_economy` — 4 integration tests pass; balance increments on acceptance, unchanged on rejection.
+3. `cargo test -p urace-benchmarking` — all existing tests pass; 30% savings floor holds.
+4. `dod7_integration_ucr_does_not_buy_authority` passes — rich peer cannot touch governance paths.
+5. `cargo test --test dod` — all 9 Sprint 1 DoD criteria still pass (no regression).
 6. `cargo build` — full workspace, clean, zero errors.
-7. Restart simulation: a test writes `AcceptedProductState` to a temp file, drops the store, reopens it, and asserts the state is byte-for-byte equivalent to what was written.
