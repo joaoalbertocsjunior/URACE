@@ -28,6 +28,7 @@ use urace_audit::{AuditEvent, AuditKind, AuditLedger};
 use urace_authority::{AuthorityConfig, BudgetWindow};
 use urace_authority::authority::{Objective, resolve_with_config};
 use urace_authority::GovernanceGuard;
+use hex;
 use urace_upgrade::launcher::{Launcher, EXIT_REVALIDATE, EXIT_ONE_RETRY};
 use urace_goals::{AutoGoalEngine, GoalStore, MintSignal, TelemetryEmitter, TelemetryEvent};
 use urace_p2p::p2p_service::{P2PService, P2PServiceConfig};
@@ -194,6 +195,9 @@ pub struct LoopContext {
     pub failure_handler: LifecycleFailureHandler,
     /// Per-peer consecutive failure counter — feeds `ProviderNetworkOutage.attempt`; reset on success.
     pub p2p_failure_counts: Arc<Mutex<HashMap<String, u32>>>,
+    /// Operator Ed25519 public key for `HumanOverrideToken` signature verification.
+    /// `None` on new installs until `urace governance issue-token` generates `state/operator.key`.
+    pub operator_pubkey: Option<[u8; 32]>,
 }
 
 impl LoopContext {
@@ -204,6 +208,14 @@ impl LoopContext {
         }
 
         let hmac_key = derive_journal_key(&root);
+
+        let operator_pubkey: Option<[u8; 32]> = {
+            let key_path = state_dir.join("operator.key");
+            std::fs::read_to_string(&key_path).ok()
+                .and_then(|s| hex::decode(s.trim()).ok())
+                .and_then(|b| b.try_into().ok())
+                .map(|seed: [u8; 32]| urace_crypto::Keypair::from_seed(&seed).public_key_bytes())
+        };
 
         let work_market = Arc::new(WorkMarket::new(WorkPolicy {
             max_budget_ucr: 0,              // sync tasks carry no monetary budget
@@ -571,6 +583,7 @@ impl LoopContext {
             budget_store: Arc::new(BudgetReservationStore::new()),
             failure_handler: LifecycleFailureHandler::default(),
             p2p_failure_counts: Arc::new(Mutex::new(HashMap::new())),
+            operator_pubkey,
         })
     }
 }
@@ -1240,7 +1253,7 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
             &capability,
             governance_token.as_ref(),
             now_dispatch_secs,
-            None,
+            ctx.operator_pubkey.as_ref(),
         ) {
             warn!(task_id = %task.task_id, capability = %capability, error = %e,
                   "task targets protected governance path — skipping dispatch");
@@ -3117,6 +3130,33 @@ mod tests {
         // Success resets
         counts.remove(&peer_id);
         assert!(!counts.contains_key(&peer_id));
+    }
+
+    #[test]
+    fn governance_check_path_with_signed_token() {
+        use urace_authority::{GovernanceGuard, HumanOverrideToken};
+        use rand::SeedableRng;
+        let mut rng = rand::rngs::StdRng::seed_from_u64(1);
+        let kp = urace_crypto::Keypair::generate(&mut rng);
+        let pubkey = kp.public_key_bytes();
+        let now = 1000u64;
+        let token_id = "tok-1".to_string();
+        let path = "intent";
+        let issued = now;
+        let expires = now + 300;
+        let msg = format!("{}|{}|{}|{}", token_id, path, issued, expires);
+        let sig = kp.sign(msg.as_bytes());
+        let token = HumanOverrideToken {
+            token_id,
+            path: path.into(),
+            issued_at_secs: issued,
+            expires_at_secs: expires,
+            signature_hex: hex::encode(sig),
+        };
+        assert!(GovernanceGuard::check_path(path, Some(&token), now + 1, Some(&pubkey)).is_ok());
+        let mut rng2 = rand::rngs::StdRng::seed_from_u64(2);
+        let other_pubkey = urace_crypto::Keypair::generate(&mut rng2).public_key_bytes();
+        assert!(GovernanceGuard::check_path(path, Some(&token), now + 1, Some(&other_pubkey)).is_err());
     }
 
     #[test]

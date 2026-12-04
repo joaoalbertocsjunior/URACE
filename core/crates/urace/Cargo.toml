@@ -55,6 +55,8 @@ urace-state           = { path = "../urace-state" }
 urace-governance      = { path = "../urace-governance" }
 rust_decimal.workspace = true
 secrecy.workspace      = true
+rand                   = "0.8"
+hex.workspace          = true
 
 [dev-dependencies]
 tempfile          = "3"

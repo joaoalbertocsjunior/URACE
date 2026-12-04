@@ -9,6 +9,8 @@
 use anyhow::Result;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+#[allow(unused_imports)]
+use hex;
 
 // ── State loader helper ───────────────────────────────────────────────────────
 
@@ -771,6 +773,32 @@ pub async fn handle_inbox(root: &Path, args: &InboxArgs, json_mode: bool) -> Res
 
 // ── governance token ──────────────────────────────────────────────────────────
 
+/// Load the operator Ed25519 keypair from `<state_dir>/operator.key` (hex seed).
+/// Generates and persists a new keypair if the file does not exist.
+pub fn load_or_generate_operator_keypair(state_dir: &Path) -> Result<urace_crypto::Keypair> {
+    use rand::SeedableRng;
+    let key_path = state_dir.join("operator.key");
+    if key_path.exists() {
+        let hex = std::fs::read_to_string(&key_path)
+            .map_err(|e| anyhow::anyhow!("reading operator.key: {e}"))?;
+        let bytes = hex::decode(hex.trim())
+            .map_err(|e| anyhow::anyhow!("decoding operator.key hex: {e}"))?;
+        let seed: [u8; 32] = bytes.try_into()
+            .map_err(|_| anyhow::anyhow!("operator.key must be 32 bytes (64 hex chars)"))?;
+        Ok(urace_crypto::Keypair::from_seed(&seed))
+    } else {
+        std::fs::create_dir_all(state_dir)?;
+        let mut rng = rand::rngs::StdRng::from_entropy();
+        let kp = urace_crypto::Keypair::generate(&mut rng);
+        let seed = kp.to_seed();
+        let hex_seed = hex::encode(*seed);
+        let tmp = key_path.with_extension("key.tmp");
+        std::fs::write(&tmp, hex_seed.as_bytes())?;
+        std::fs::rename(&tmp, &key_path)?;
+        Ok(kp)
+    }
+}
+
 #[derive(Debug, clap::Args)]
 #[command(about = "Governance token and path management")]
 pub struct GovernanceArgs {
@@ -796,12 +824,18 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_secs();
+            let token_id = uuid::Uuid::now_v7().to_string();
+            let expires_at_secs = now_secs + args.ttl;
+            let state_dir = root.join("state");
+            let kp = load_or_generate_operator_keypair(&state_dir)?;
+            let msg = format!("{}|{}|{}|{}", token_id, path, now_secs, expires_at_secs);
+            let sig = kp.sign(msg.as_bytes());
             let token = urace_authority::HumanOverrideToken {
-                token_id: uuid::Uuid::now_v7().to_string(),
+                token_id,
                 path: path.to_string(),
                 issued_at_secs: now_secs,
-                expires_at_secs: now_secs + args.ttl,
-                signature_hex: String::new(),
+                expires_at_secs,
+                signature_hex: hex::encode(sig),
             };
             let token_path = root.join("state").join("governance_token.json");
             if let Some(parent) = token_path.parent() {
@@ -932,6 +966,40 @@ mod tests {
             note: None,
         };
         handle_blocker(dir.path(), &args, false).await.unwrap();
+    }
+
+    #[test]
+    fn operator_keypair_generates_and_reloads() {
+        let dir = TempDir::new().unwrap();
+        let state_dir = dir.path().join("state");
+        let kp1 = load_or_generate_operator_keypair(&state_dir).unwrap();
+        let kp2 = load_or_generate_operator_keypair(&state_dir).unwrap();
+        assert_eq!(kp1.public_key_bytes(), kp2.public_key_bytes(),
+            "reloaded keypair must match generated one");
+    }
+
+    #[tokio::test]
+    async fn issue_token_signature_verifies() {
+        let dir = TempDir::new().unwrap();
+        let args = GovernanceArgs {
+            action: "issue-token".into(),
+            path: Some("intent".into()),
+            ttl: 600,
+        };
+        handle_governance(dir.path(), &args, false).await.unwrap();
+        let raw = std::fs::read_to_string(
+            dir.path().join("state").join("governance_token.json")
+        ).unwrap();
+        let token: urace_authority::HumanOverrideToken = serde_json::from_str(&raw).unwrap();
+        let state_dir = dir.path().join("state");
+        let kp = load_or_generate_operator_keypair(&state_dir).unwrap();
+        let pubkey = kp.public_key_bytes();
+        let msg = format!("{}|{}|{}|{}", token.token_id, token.path,
+            token.issued_at_secs, token.expires_at_secs);
+        let sig_bytes = hex::decode(&token.signature_hex).unwrap();
+        let sig_arr: [u8; 64] = sig_bytes.try_into().unwrap();
+        urace_crypto::ed25519_verify(&pubkey, msg.as_bytes(), &sig_arr)
+            .expect("token signature must verify with operator pubkey");
     }
 
     #[tokio::test]

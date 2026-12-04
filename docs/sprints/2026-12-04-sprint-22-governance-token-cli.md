@@ -249,3 +249,11 @@ cargo build 2>&1 | tail -3
 | Ed25519 signing for `HumanOverrideToken` | Requires persistent operator keypair on disk — not yet established |
 | `IndependentValidator` attestation from second peer | Design not settled |
 | Cedar / OPA policy wiring | No policy corpus defined |
+
+---
+
+## Archive — Sprint 22 Completed
+
+**Completed:** 2026-12-04  **Commit:** 43e1aee
+
+All 6 DoD criteria met. `urace governance issue-token` writes a `HumanOverrideToken` to `state/governance_token.json`; `urace governance list-protected-paths` enumerates the blocked scopes; `dispatch_work()` loads the token file once per call and passes it to `check_path()`. Tokens are unsigned (signature verification bypassed) — resolved in Sprint 23. 165 tests pass.
