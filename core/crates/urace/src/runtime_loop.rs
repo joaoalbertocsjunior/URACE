@@ -35,7 +35,10 @@ use urace_cost::{AutoTuner, CostLedger, SavingsStack};
 use urace_executor::{ExecutionRequest, ExecutorPool, ExecutorPoolAdapter, ResourceLimits};
 use urace_executor::result_cache::ResultCache;
 use urace_ledger::credit_ledger::CreditLedger;
-use urace_ledger::{AttestationSet, GenesisAnchorGuard, mint_amount_with_attestation};
+use urace_qualification::{HeuristicQualityScorer, QualityScorer, QualityScoringInput};
+use urace_ledger::{AttestationSet, GenesisAnchorGuard, mint_amount_with_attestation, AcceptanceRewardEngine};
+use urace_state::accepted_state_store::AcceptedStateStore;
+use urace_p2p::{AdmissionDecision, PeerAdmissionContract, PeerAdmissionError, QuarantineToken};
 use urace_work::{
     implementation_sequence::{Task as PlanTask, TaskStatus},
     AnyPlanner, AutoPlanner, ClaudeAutoPlanner, PlannerKind, PlanningContext,
@@ -165,6 +168,12 @@ pub struct LoopContext {
     pub(crate) event_rx: tokio::sync::Mutex<tokio::sync::mpsc::Receiver<LoopEvent>>,
     /// P2P service — `Some` when `config.network.enabled = true`.
     pub p2p_service: Option<Arc<tokio::sync::Mutex<P2PService>>>,
+    /// Accepted product state store — wired with AcceptanceRewardEngine for UCR mint on P2P acceptance.
+    pub accepted_state: Arc<AcceptedStateStore>,
+    /// Quality scorer — evaluates execution results for the improvement loop.
+    pub quality_scorer: Arc<dyn QualityScorer>,
+    /// Peer reconciliation gateway — evaluates P2P task results for acceptance.
+    pub reconciliation_gateway: Arc<urace_governance::PeerReconciliationGateway>,
 }
 
 impl LoopContext {
@@ -423,6 +432,58 @@ impl LoopContext {
             }
         }
 
+        let reward_engine = Arc::new(AcceptanceRewardEngine::new(
+            Arc::clone(&credit_ledger),
+            1_000_000_000_u128,
+            10_000_u128,
+        ));
+        let accepted_state = Arc::new(
+            AcceptedStateStore::with_reward_engine(
+                state_dir.join("accepted_state.json"),
+                reward_engine,
+            )
+            .unwrap_or_else(|e| {
+                tracing::warn!(error = %e, "accepted_state failed to open; using no-reward fallback");
+                AcceptedStateStore::open(&state_dir.join("accepted_state.json"))
+                    .expect("accepted_state fallback must open")
+            }),
+        );
+
+        let quality_scorer: Arc<dyn QualityScorer> = Arc::new(HeuristicQualityScorer);
+
+        // Phase 3: build the peer reconciliation gateway with a no-op admission adapter.
+        // The no-op adapter admits all peers unconditionally; callers on a live network
+        // should swap in a SybilGateAdmissionAdapter or CartelGuardAdmissionAdapter.
+        let reconciliation_gateway = {
+            struct NoOpAdmissionAdapter;
+            impl PeerAdmissionContract for NoOpAdmissionAdapter {
+                fn evaluate(
+                    &self,
+                    _peer_id: &str,
+                    _peer_addr: &str,
+                    _collateral_ucr: u128,
+                    _now_unix: u64,
+                ) -> AdmissionDecision {
+                    AdmissionDecision::Admitted
+                }
+                fn quarantine(&self, peer_id: &str) -> QuarantineToken {
+                    QuarantineToken {
+                        token_id: "noop".into(),
+                        peer_id: peer_id.to_string(),
+                        issued_at_secs: 0,
+                    }
+                }
+                fn revoke(&self, _token: QuarantineToken) -> Result<(), PeerAdmissionError> {
+                    Ok(())
+                }
+            }
+            let recon_engine = urace_governance::ReconciliationEngine::new(0.75);
+            Arc::new(urace_governance::PeerReconciliationGateway::new(
+                recon_engine,
+                Arc::new(NoOpAdmissionAdapter),
+            ))
+        };
+
         // F6+F9: instantiate P2PService with real executor when network is enabled.
         let p2p_service = if config.network.enabled {
             let p2p_cfg = P2PServiceConfig {
@@ -468,6 +529,9 @@ impl LoopContext {
             event_tx,
             event_rx: tokio::sync::Mutex::new(event_rx),
             p2p_service,
+            accepted_state,
+            quality_scorer,
+            reconciliation_gateway,
         })
     }
 }
@@ -1060,6 +1124,42 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                                     .instrument(collect_span)
                                     .await;
                             }
+                            // Phase 3: reconcile the P2P result via the gateway.
+                            {
+                                use urace_governance::PeerResultSubmission;
+                                let now_secs = std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .unwrap_or_default()
+                                    .as_secs();
+                                let peer_submission = PeerResultSubmission {
+                                    submitter_peer_id: peer.peer_id.clone(),
+                                    work_id: task.task_id.clone(),
+                                    // Baseline and intent revision are drawn from accepted state snapshot.
+                                    baseline_commit_hash: ctx.accepted_state.snapshot().baseline_commit_hash.clone(),
+                                    artifact_hash: remote_result.output.clone().unwrap_or_default(),
+                                    evidence_records: vec![],
+                                    claimed_intent_revision: ctx.accepted_state.snapshot().active_intent_revision.clone(),
+                                    actual_cost_usd: rust_decimal::Decimal::try_from(peer.bid_usd).unwrap_or_default(),
+                                    quality_score: 0.8,
+                                    submitted_at_secs: now_secs,
+                                };
+                                let accepted_snapshot = ctx.accepted_state.snapshot();
+                                match ctx.reconciliation_gateway.evaluate(&peer_submission, &accepted_snapshot, now_secs) {
+                                    Ok(verdict) => debug!(task_id = %task.task_id, ?verdict, "peer result reconciled"),
+                                    Err(e) => debug!(error = %e, task_id = %task.task_id, "reconciliation skipped"),
+                                }
+                            }
+                            // Register P2P result as an accepted-state candidate.
+                            // accept_candidate() requires peer-signed EvidenceRecord (Phase 3).
+                            {
+                                let work_id = task.task_id.clone();
+                                if let Ok(cid) = ctx.accepted_state.register_candidate(
+                                    work_id.clone(),
+                                    vec![format!("p2p-{}", peer.peer_id)],
+                                ) {
+                                    debug!(work_id = %work_id, cid = %cid, peer_id = %peer.peer_id, "P2P candidate registered");
+                                }
+                            }
                             debug!(task_id = %task.task_id, duration_ms, "task executed remotely via P2P");
                         }
                         Err(e) => {
@@ -1144,6 +1244,19 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                             "SAVINGS_NEGATIVE: execution cost exceeds direct-call baseline"
                         );
                     }
+                }
+                // Score the execution result for the improvement loop.
+                {
+                    let quality_input = QualityScoringInput {
+                        work_id: task.task_id.clone(),
+                        diff: String::new(),
+                        test_output: result.output.clone().unwrap_or_default(),
+                        tokens_used: 0u64,
+                        wall_seconds: (duration_ms / 1000.0) as u64,
+                        baseline_score: 0.0,
+                    };
+                    let quality_score = ctx.quality_scorer.score(&quality_input).unwrap_or(0.0);
+                    debug!(task_id = %task.task_id, quality_score, "execution quality scored");
                 }
                 // F3: advance goal if task_id is goal-prefixed.
                 // Mint only when a real AI provider handled this task; stub planner
@@ -1918,5 +2031,60 @@ mod tests {
         // Should not panic even with P2P enabled (no bootstrap peers → local-only).
         let outcome = run_one_cycle(&ctx).await.unwrap();
         assert_eq!(outcome, "dormant");
+    }
+
+    // ── Sprint 5: loop integration — all wired components ────────────────────
+
+    #[test]
+    fn loop_context_wires_all_components() {
+        let dir = TempDir::new().unwrap();
+        let ctx = make_ctx(dir.path());
+        // All three Sprint 1–4 components must be reachable from LoopContext.
+        let _ = Arc::clone(&ctx.accepted_state);
+        let _ = Arc::clone(&ctx.quality_scorer);
+        let _ = Arc::clone(&ctx.reconciliation_gateway);
+    }
+
+    #[tokio::test]
+    async fn three_cycles_no_regression() {
+        let dir = TempDir::new().unwrap();
+        let ctx = make_ctx(dir.path());
+        {
+            let mut state = ctx.state.lock().await;
+            state.set_source("s1", serde_json::json!({"kind": "directory"}));
+        }
+        run_one_cycle(&ctx).await.unwrap();
+        run_one_cycle(&ctx).await.unwrap();
+        run_one_cycle(&ctx).await.unwrap();
+        let status = ctx.status.lock().await;
+        assert_eq!(status.cycle_count, 3);
+        assert!(status.last_cycle_at.is_some());
+    }
+
+    #[test]
+    fn quality_scorer_scores_execution() {
+        let dir = TempDir::new().unwrap();
+        let ctx = make_ctx(dir.path());
+        let input = urace_qualification::QualityScoringInput {
+            work_id: "test-task-1".into(),
+            diff: String::new(),
+            test_output: "all tests passed".into(),
+            tokens_used: 50_000,
+            wall_seconds: 1,
+            baseline_score: 0.0,
+        };
+        let score = ctx.quality_scorer.score(&input).unwrap();
+        assert!((0.0..=1.0).contains(&score), "quality score must be in [0,1], got {score}");
+    }
+
+    #[test]
+    fn accepted_state_snapshot_accessible() {
+        let dir = TempDir::new().unwrap();
+        let ctx = make_ctx(dir.path());
+        let snap = ctx.accepted_state.snapshot();
+        assert!(
+            snap.accepted_contributions.is_empty(),
+            "fresh LoopContext must have no accepted contributions"
+        );
     }
 }
