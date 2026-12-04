@@ -255,3 +255,11 @@ cargo build 2>&1 | tail -3
 | `IndependentValidator` attestation from second peer | Design not settled |
 | Keypair rotation / revocation CLI | Low priority until network is live |
 | Cedar / OPA policy wiring | No policy corpus defined |
+
+---
+
+## Archive — Sprint 23 Completed
+
+**Completed:** 2026-12-04  **Commit:** d8fdd8d
+
+All 6 DoD criteria met. `load_or_generate_operator_keypair` persists Ed25519 seed to `state/operator.key`; `issue-token` produces real signatures; `LoopContext.operator_pubkey` loaded at startup and passed to `check_path()` — forged tokens now rejected. 168 tests pass.

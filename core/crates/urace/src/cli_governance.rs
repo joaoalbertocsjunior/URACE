@@ -776,7 +776,6 @@ pub async fn handle_inbox(root: &Path, args: &InboxArgs, json_mode: bool) -> Res
 /// Load the operator Ed25519 keypair from `<state_dir>/operator.key` (hex seed).
 /// Generates and persists a new keypair if the file does not exist.
 pub fn load_or_generate_operator_keypair(state_dir: &Path) -> Result<urace_crypto::Keypair> {
-    use rand::SeedableRng;
     let key_path = state_dir.join("operator.key");
     if key_path.exists() {
         let hex = std::fs::read_to_string(&key_path)
@@ -788,7 +787,7 @@ pub fn load_or_generate_operator_keypair(state_dir: &Path) -> Result<urace_crypt
         Ok(urace_crypto::Keypair::from_seed(&seed))
     } else {
         std::fs::create_dir_all(state_dir)?;
-        let mut rng = rand::rngs::StdRng::from_entropy();
+        let mut rng = rand::thread_rng();
         let kp = urace_crypto::Keypair::generate(&mut rng);
         let seed = kp.to_seed();
         let hex_seed = hex::encode(*seed);
@@ -802,7 +801,7 @@ pub fn load_or_generate_operator_keypair(state_dir: &Path) -> Result<urace_crypt
 #[derive(Debug, clap::Args)]
 #[command(about = "Governance token and path management")]
 pub struct GovernanceArgs {
-    /// Sub-action: issue-token | list-protected-paths
+    /// Sub-action: issue-token | list-protected-paths | show-keypair | rotate-keypair
     #[arg(default_value = "list-protected-paths")]
     pub action: String,
 
@@ -850,6 +849,94 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
             } else {
                 println!("token issued: path={} expires_in={}s file={}",
                     path, args.ttl, token_path.display());
+            }
+        }
+        "show-keypair" => {
+            let state_dir = root.join("state");
+            let key_path = state_dir.join("operator.key");
+            if !key_path.exists() {
+                if json_mode {
+                    println!("{}", serde_json::json!({"status":"no_key","note":"run issue-token to generate"}));
+                } else {
+                    println!("No operator key found. Run `urace governance issue-token` to generate one.");
+                }
+                return Ok(());
+            }
+            let kp = load_or_generate_operator_keypair(&state_dir)?;
+            let pubkey_hex = hex::encode(kp.public_key_bytes());
+            let key_id = pubkey_hex[..16].to_string();
+            let age_secs = key_path.metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .map(|d| d.as_secs());
+            if json_mode {
+                println!("{}", serde_json::json!({
+                    "key_id": key_id,
+                    "public_key_hex": pubkey_hex,
+                    "age_secs": age_secs,
+                }));
+            } else {
+                let age_str = age_secs.map(|s| format!("{s}s")).unwrap_or_else(|| "unknown".into());
+                println!("key_id:  {key_id}");
+                println!("pubkey:  {pubkey_hex}");
+                println!("age:     {age_str}");
+            }
+        }
+        "rotate-keypair" => {
+            let state_dir = root.join("state");
+            let key_path = state_dir.join("operator.key");
+            if !key_path.exists() {
+                anyhow::bail!("no operator key to rotate — run `urace governance issue-token` first");
+            }
+            let old_kp = load_or_generate_operator_keypair(&state_dir)?;
+            let old_pubkey_hex = hex::encode(old_kp.public_key_bytes());
+            let old_key_id = old_pubkey_hex[..16].to_string();
+
+            let mut rng = rand::thread_rng();
+            let new_kp = urace_crypto::Keypair::generate(&mut rng);
+            let new_pubkey_hex = hex::encode(new_kp.public_key_bytes());
+            let new_key_id = new_pubkey_hex[..16].to_string();
+
+            let now_secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+
+            let claim = urace_identity::build_migration_claim(
+                &old_kp, &old_key_id, &new_key_id, now_secs,
+            );
+            // Self-check before committing — abort on any signing anomaly.
+            urace_identity::verify_migration(&claim)
+                .map_err(|e| anyhow::anyhow!("migration claim self-check failed: {e}"))?;
+
+            let new_seed = new_kp.to_seed();
+            let new_hex = hex::encode(*new_seed);
+            let tmp = key_path.with_extension("key.tmp");
+            std::fs::write(&tmp, new_hex.as_bytes())?;
+            std::fs::rename(&tmp, &key_path)?;
+
+            let migration_log = state_dir.join("operator_migration.jsonl");
+            let line = serde_json::to_string(&claim)? + "\n";
+            {
+                use std::io::Write as IoWrite;
+                std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&migration_log)?
+                    .write_all(line.as_bytes())?;
+            }
+
+            if json_mode {
+                println!("{}", serde_json::json!({
+                    "old_key_id": old_key_id,
+                    "new_key_id": new_key_id,
+                    "migration_log": migration_log.display().to_string(),
+                }));
+            } else {
+                println!("rotated: {old_key_id} → {new_key_id}");
+                println!("claim appended to {}", migration_log.display());
+                println!("restart daemon to pick up new key");
             }
         }
         _ => {
@@ -966,6 +1053,64 @@ mod tests {
             note: None,
         };
         handle_blocker(dir.path(), &args, false).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn rotate_keypair_produces_valid_migration_claim() {
+        let dir = TempDir::new().unwrap();
+        handle_governance(dir.path(), &GovernanceArgs {
+            action: "issue-token".into(),
+            path: Some("intent".into()),
+            ttl: 300,
+        }, false).await.unwrap();
+        let old_pub = load_or_generate_operator_keypair(&dir.path().join("state"))
+            .unwrap().public_key_bytes();
+        handle_governance(dir.path(), &GovernanceArgs {
+            action: "rotate-keypair".into(),
+            path: None,
+            ttl: 300,
+        }, false).await.unwrap();
+        let new_pub = load_or_generate_operator_keypair(&dir.path().join("state"))
+            .unwrap().public_key_bytes();
+        assert_ne!(old_pub, new_pub, "new key must differ from old");
+        let log_path = dir.path().join("state").join("operator_migration.jsonl");
+        assert!(log_path.exists());
+        let line = std::fs::read_to_string(&log_path).unwrap();
+        let claim: urace_identity::MigrationClaim =
+            serde_json::from_str(line.trim()).unwrap();
+        urace_identity::verify_migration(&claim).expect("migration claim must verify");
+    }
+
+    #[tokio::test]
+    async fn show_keypair_prints_pubkey() {
+        let dir = TempDir::new().unwrap();
+        handle_governance(dir.path(), &GovernanceArgs {
+            action: "issue-token".into(),
+            path: Some("intent".into()),
+            ttl: 300,
+        }, false).await.unwrap();
+        handle_governance(dir.path(), &GovernanceArgs {
+            action: "show-keypair".into(),
+            path: None,
+            ttl: 300,
+        }, true).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn rotate_keypair_appends_to_existing_log() {
+        let dir = TempDir::new().unwrap();
+        handle_governance(dir.path(), &GovernanceArgs {
+            action: "issue-token".into(), path: Some("intent".into()), ttl: 300,
+        }, false).await.unwrap();
+        for _ in 0..2 {
+            handle_governance(dir.path(), &GovernanceArgs {
+                action: "rotate-keypair".into(), path: None, ttl: 300,
+            }, false).await.unwrap();
+        }
+        let log = std::fs::read_to_string(
+            dir.path().join("state").join("operator_migration.jsonl")
+        ).unwrap();
+        assert_eq!(log.lines().count(), 2, "two rotations must produce two log entries");
     }
 
     #[test]
