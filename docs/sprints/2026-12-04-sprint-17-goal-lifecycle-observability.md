@@ -264,3 +264,12 @@ cargo clippy --all-targets -- -D warnings 2>&1 | grep "^error" | wc -l
 | P2P bootstrap automation | Requires live socket and peer discovery |
 | Cedar / OPA policy wiring | No policy corpus defined yet |
 | Settlement of mint signals via live rail | Requires live Lightning or EVM endpoint |
+
+
+---
+
+## Archive — Sprint 17 Completed
+
+**Completed:** 2026-12-04  **Commit:** c280430
+
+All 8 DoD criteria met. `urace goals list` shows `status` and `age` columns; JSON mode includes `age_secs`; `max_task_age_cycles` default is 100. 152 tests pass.
