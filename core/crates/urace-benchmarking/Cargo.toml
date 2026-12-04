@@ -19,3 +19,4 @@ urace-qualification  = { path = "../urace-qualification" }
 
 [dev-dependencies]
 tempfile = "3"
+urace-cost = { path = "../urace-cost" }

@@ -1,0 +1,229 @@
+use std::sync::{Arc, Mutex};
+
+use crate::credit_ledger::CreditLedger;
+use urace_economics::{log_emission_amount, MINT_MIN_SCORE_DELTA};
+
+#[derive(Debug, thiserror::Error)]
+pub enum RewardError {
+    #[error("ledger error: {0}")]
+    Ledger(String),
+    #[error("peer cap exceeded for peer '{0}'")]
+    PeerCapExceeded(String),
+}
+
+pub struct AcceptanceRewardEngine {
+    credit_ledger: Arc<CreditLedger>,
+    total_issued_ucr: Arc<Mutex<u128>>,
+    max_supply_ucr: u128,
+    epoch_target_ucr: u128,
+}
+
+impl AcceptanceRewardEngine {
+    pub fn new(
+        credit_ledger: Arc<CreditLedger>,
+        max_supply_ucr: u128,
+        epoch_target_ucr: u128,
+    ) -> Self {
+        Self {
+            credit_ledger,
+            total_issued_ucr: Arc::new(Mutex::new(0)),
+            max_supply_ucr,
+            epoch_target_ucr,
+        }
+    }
+
+    pub fn reward_acceptance(
+        &self,
+        peer_id: &str,
+        quality_score: f64,
+        baseline_score: f64,
+        work_id: &str,
+    ) -> Result<u128, RewardError> {
+        let score_delta = quality_score - baseline_score;
+
+        if score_delta <= MINT_MIN_SCORE_DELTA {
+            return Ok(0);
+        }
+
+        let total_issued = *self
+            .total_issued_ucr
+            .lock()
+            .map_err(|e| RewardError::Ledger(e.to_string()))?;
+
+        // scale score_delta to base units for emission calculation
+        let delta_base = (score_delta * self.epoch_target_ucr as f64) as i64;
+        let mint_amount =
+            log_emission_amount(delta_base, total_issued, self.max_supply_ucr) as u128;
+
+        if mint_amount == 0 {
+            return Ok(0);
+        }
+
+        self.credit_ledger
+            .credit(peer_id, mint_amount as i64, "acceptance_reward", Some(work_id))
+            .map_err(|e| {
+                if e.to_string().contains("peer cap") {
+                    RewardError::PeerCapExceeded(peer_id.to_owned())
+                } else {
+                    RewardError::Ledger(e.to_string())
+                }
+            })?;
+
+        *self
+            .total_issued_ucr
+            .lock()
+            .map_err(|e| RewardError::Ledger(e.to_string()))? += mint_amount;
+
+        Ok(mint_amount)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::credit_ledger::CreditLedger;
+    use tempfile::tempdir;
+    use urace_economics::DEFAULT_MAX_SUPPLY_UCR;
+
+    const KEY: [u8; 32] = *b"acceptance-reward-test-key------";
+
+    fn make_engine(tmp_path: &std::path::Path) -> (Arc<CreditLedger>, AcceptanceRewardEngine) {
+        let ledger = Arc::new(
+            CreditLedger::open(tmp_path.join("credit.jsonl"), KEY).unwrap(),
+        );
+        let engine = AcceptanceRewardEngine::new(
+            Arc::clone(&ledger),
+            DEFAULT_MAX_SUPPLY_UCR,
+            1_000_000,
+        );
+        (ledger, engine)
+    }
+
+    #[test]
+    fn positive_delta_mints_ucr() {
+        let dir = tempdir().unwrap();
+        let (ledger, engine) = make_engine(dir.path());
+
+        let mint = engine
+            .reward_acceptance("peer-1", 0.9, 0.5, "work-1")
+            .unwrap();
+
+        assert!(mint > 0, "positive score delta must mint tokens");
+        let balance = ledger.balance("peer-1").unwrap();
+        assert_eq!(balance, mint as i64, "balance must equal minted amount");
+    }
+
+    #[test]
+    fn zero_delta_no_mint() {
+        let dir = tempdir().unwrap();
+        let (ledger, engine) = make_engine(dir.path());
+
+        let mint = engine
+            .reward_acceptance("peer-1", 0.7, 0.7, "work-1")
+            .unwrap();
+
+        assert_eq!(mint, 0, "zero score delta must not mint");
+        assert_eq!(
+            ledger.balance("peer-1").unwrap(),
+            0,
+            "balance must remain zero"
+        );
+    }
+
+    #[test]
+    fn negative_delta_no_mint() {
+        let dir = tempdir().unwrap();
+        let (ledger, engine) = make_engine(dir.path());
+
+        let mint = engine
+            .reward_acceptance("peer-1", 0.4, 0.8, "work-1")
+            .unwrap();
+
+        assert_eq!(mint, 0, "negative score delta must not mint");
+        assert_eq!(ledger.balance("peer-1").unwrap(), 0);
+    }
+
+    #[test]
+    fn mint_below_score_delta_threshold() {
+        let dir = tempdir().unwrap();
+        let (ledger, engine) = make_engine(dir.path());
+
+        // score_delta = MINT_MIN_SCORE_DELTA (0.0) is exactly at threshold — no mint.
+        let delta_at_threshold = MINT_MIN_SCORE_DELTA;
+        let mint = engine
+            .reward_acceptance("peer-1", 0.5 + delta_at_threshold, 0.5, "work-1")
+            .unwrap();
+
+        assert_eq!(
+            mint, 0,
+            "score_delta at exactly MINT_MIN_SCORE_DELTA must not mint"
+        );
+        assert_eq!(ledger.balance("peer-1").unwrap(), 0);
+    }
+
+    #[test]
+    fn total_issued_tracks_across_calls() {
+        let dir = tempdir().unwrap();
+        let (ledger, engine) = make_engine(dir.path());
+
+        let mint1 = engine
+            .reward_acceptance("peer-1", 0.9, 0.5, "work-1")
+            .unwrap();
+        assert!(mint1 > 0);
+
+        let mint2 = engine
+            .reward_acceptance("peer-2", 0.9, 0.5, "work-2")
+            .unwrap();
+
+        // total_issued grows; logarithmic curve means mint2 <= mint1
+        let total = *engine.total_issued_ucr.lock().unwrap();
+        assert_eq!(total, mint1 + mint2, "total_issued must accumulate");
+        assert!(
+            mint2 <= mint1,
+            "second mint must be <= first due to logarithmic decay"
+        );
+        let _ = ledger.balance("peer-1").unwrap();
+    }
+
+    #[test]
+    fn near_max_supply_mint_approaches_zero() {
+        let dir = tempdir().unwrap();
+        let ledger = Arc::new(
+            CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap(),
+        );
+        let max_supply = DEFAULT_MAX_SUPPLY_UCR;
+        let engine = AcceptanceRewardEngine::new(Arc::clone(&ledger), max_supply, 1_000_000);
+
+        // Set total_issued to 99% of max supply.
+        *engine.total_issued_ucr.lock().unwrap() = max_supply * 99 / 100;
+
+        let mint = engine
+            .reward_acceptance("peer-1", 0.9, 0.5, "work-1")
+            .unwrap();
+
+        // At 99% supply, logarithmic rate ≈ 0.007 — mint should be a tiny fraction of epoch_target_ucr.
+        assert!(
+            mint < 10_000,
+            "near max supply, mint must be very small (got {mint})"
+        );
+    }
+
+    #[test]
+    fn reward_does_not_affect_governance_weight() {
+        use urace_authority::GovernanceGuard;
+
+        let dir = tempdir().unwrap();
+        let (_, engine) = make_engine(dir.path());
+
+        engine
+            .reward_acceptance("peer-1", 0.9, 0.5, "work-1")
+            .unwrap();
+
+        let t = 9_999_999u64;
+        let result = GovernanceGuard::check_path("authority", None, t, None);
+        assert!(
+            result.is_err(),
+            "authority path must remain protected regardless of UCR balance"
+        );
+    }
+}

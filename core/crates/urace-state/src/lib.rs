@@ -5,6 +5,7 @@
 //! bounded inbox, node self-metrics, and accepted product state.
 
 pub mod accepted_state;
+pub mod accepted_state_store;
 pub mod asset_registry;
 pub mod decision_record;
 pub mod inbox;
@@ -30,3 +31,4 @@ pub use accepted_state::{
     AcceptedContribution, AcceptedProductState, AcceptedStateError, AcceptedStateResolver,
     PendingCandidate,
 };
+pub use accepted_state_store::{AcceptedStateStore, StateStoreError};

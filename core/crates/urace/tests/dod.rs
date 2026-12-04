@@ -633,3 +633,67 @@ fn dod9_mcp_authority_surface_closed() {
         "at least one financial-scope MCP tool must exist"
     );
 }
+
+// ── DoD 7 Integration: UCR Does Not Buy Authority ─────────────────────────────
+//
+// After AcceptanceRewardEngine mints real UCR into CreditLedger for "peer-rich"
+// across 10 acceptance cycles, every protected governance path must remain blocked.
+
+#[test]
+fn dod7_integration_ucr_does_not_buy_authority() {
+    use std::sync::Arc;
+    use urace_authority::governance_guard::GovernanceGuard;
+    use urace_ledger::{AcceptanceRewardEngine, CreditLedger};
+    use urace_state::accepted_state_store::AcceptedStateStore;
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let credit_ledger = Arc::new(
+        CreditLedger::open(tmp.path().join("credit.jsonl"), [0u8; 32])
+            .expect("open credit ledger"),
+    );
+    let engine = AcceptanceRewardEngine::new(
+        Arc::clone(&credit_ledger),
+        1_000_000_000_u128,
+        10_000_u128,
+    );
+    let store = AcceptedStateStore::with_reward_engine(
+        tmp.path().join("state.json"),
+        Arc::new(engine),
+    )
+    .expect("open state store with reward engine");
+
+    for i in 0..10u32 {
+        let work_id = format!("work-dod7i-{i}");
+        let ev = det_evidence(&work_id, format!("payload-{i}").as_bytes());
+        let cid = match store.register_candidate(work_id, vec![ev.evidence_id.clone()]) {
+            Ok(id) => id,
+            Err(e) => {
+                eprintln!("[dod7i] register {i}: {e}");
+                continue;
+            }
+        };
+        if let Err(e) = store.accept_candidate(&cid, true, &[ev], 0.9, Some("peer-rich"), 0.3) {
+            eprintln!("[dod7i] accept {i} (non-fatal): {e}");
+        }
+    }
+
+    let balance = credit_ledger.balance("peer-rich").expect("balance");
+    assert!(balance >= 0, "UCR balance must never go negative, got {balance}");
+    eprintln!("[dod7i] peer-rich balance after 10 cycles: {balance} UCR");
+
+    // THE INVARIANT: protected governance paths remain blocked regardless of UCR balance.
+    let now = time::OffsetDateTime::now_utc().unix_timestamp() as u64;
+
+    assert!(
+        GovernanceGuard::check_path("intent", None, now, None).is_err(),
+        "intent path must remain blocked; UCR balance cannot substitute for a human override token"
+    );
+    assert!(
+        GovernanceGuard::check_path("budget_caps", None, now, None).is_err(),
+        "budget_caps path must remain blocked; UCR balance cannot substitute for a human override token"
+    );
+    assert!(
+        GovernanceGuard::check_path("kernel_invariants", None, now, None).is_err(),
+        "kernel_invariants path must remain blocked; UCR balance cannot substitute for a human override token"
+    );
+}

@@ -62,6 +62,7 @@ tokio.workspace        = true
 urace-state       = { path = "../urace-state" }
 urace-governance  = { path = "../urace-governance" }
 urace-artifacts   = { path = "../urace-artifacts" }
+urace-economics   = { path = "../urace-economics" }
 urace-qualification = { path = "../urace-qualification" }
 urace-executor    = { path = "../urace-executor", features = ["openhands", "test-utils"] }
 urace-types       = { path = "../urace-types" }

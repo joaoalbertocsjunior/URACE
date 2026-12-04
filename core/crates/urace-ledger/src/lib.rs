@@ -1,3 +1,4 @@
+pub mod acceptance_reward;
 pub mod atomic_write;
 pub mod genesis_anchor;
 pub mod subset_grant;
@@ -82,3 +83,4 @@ pub use wash_trade::{
 };
 pub use genesis_anchor::{GenesisAnchorGuard, GenesisChanged};
 pub use subset_grant::{GrantDhtBackend, SubsetGrant, SubsetGrantError, SubsetGrantLedger};
+pub use acceptance_reward::{AcceptanceRewardEngine, RewardError};

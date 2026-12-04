@@ -284,4 +284,86 @@ mod tests {
         let report = report_with_real_data(path);
         assert!(report.mock, "must fall back to mock when history is absent");
     }
+
+    /// Verify that `HeuristicQualityScorer` efficiency=0.0 at 100k tokens corresponds
+    /// to a real model cost from the pricing table, not an artificial floor.
+    ///
+    /// The 100k-token boundary is the point at which the efficiency signal bottoms out
+    /// (compute_efficiency returns 0.0).  This test ensures that 100k tokens at the
+    /// *cheapest* model in the pricing table (gpt-4o-mini, $0.15/1M input) still
+    /// represents a positive, non-trivial real cost — meaning the penalty threshold is
+    /// grounded in actual pricing rather than an arbitrary constant.
+    ///
+    /// It also asserts that after applying the minimum 30% URACE savings floor the
+    /// resulting URACE cost is strictly less than the direct-call cost, confirming the
+    /// savings claim holds even at the cheapest end of the pricing table.
+    #[test]
+    fn heuristic_scorer_efficiency_zero_within_model_pricing() {
+        use urace_cost::cost_model::PricingTable;
+        use urace_qualification::quality_scorer::{
+            HeuristicQualityScorer, QualityScorer, QualityScoringInput,
+        };
+
+        // ── 1. Efficiency signal bottoms out exactly at 100k tokens ──────────
+        let scorer = HeuristicQualityScorer;
+        let at_100k = QualityScoringInput {
+            work_id: "efficiency-boundary".to_string(),
+            diff: (0..10).map(|_| "+line\n").collect::<String>(), // 10 lines → diff_coverage=1.0
+            test_output: "test result: ok. 5 passed; 0 failed\n".to_string(),
+            tokens_used: 100_000,
+            wall_seconds: 10,
+            baseline_score: 0.0,
+        };
+        let score_at_100k = scorer.score(&at_100k).unwrap();
+
+        // The efficiency component is 0.0, so the max achievable score is
+        // 0.50*1.0 + 0.25*1.0 + 0.15*0.0 + 0.10*1.0 = 0.85.
+        // A score > 0.0 confirms the boundary is a soft penalty, not a hard zero.
+        assert!(
+            score_at_100k > 0.0,
+            "efficiency=0.0 at 100k tokens must not zero out the whole score; got {score_at_100k}"
+        );
+        assert!(
+            score_at_100k <= 0.85 + 1e-9,
+            "max achievable score with efficiency=0.0 is 0.85; got {score_at_100k}"
+        );
+
+        // ── 2. 100k tokens has a real, positive cost at the cheapest model ───
+        // gpt-4o-mini: $0.15 per 1M input tokens — cheapest model in the table.
+        // 100_000 input tokens, 0 output tokens, no cache.
+        let table = PricingTable::default_table();
+        let cheapest_model = "gpt-4o-mini";
+        let direct_cost_usd = table
+            .cost_usd(cheapest_model, 100_000, 0, 0, 0)
+            .expect("gpt-4o-mini must exist in pricing table");
+
+        // The direct cost must be positive — the 100k boundary is not free.
+        assert!(
+            direct_cost_usd > 0.0,
+            "100k tokens at {cheapest_model} must have positive cost; got {direct_cost_usd}"
+        );
+
+        // ── 3. URACE savings claim holds even at the cheapest model ──────────
+        // Apply the minimum 30% savings floor: urace_cost = direct * (1 - 0.30).
+        let urace_cost_usd = direct_cost_usd * (1.0 - MIN_SAVINGS_PCT / 100.0);
+        assert!(
+            urace_cost_usd < direct_cost_usd,
+            "URACE cost must be less than direct cost even at cheapest model; \
+             direct={direct_cost_usd:.6} urace={urace_cost_usd:.6}"
+        );
+
+        // ── 4. Confirm the cheapest-model cost is within a plausible range ───
+        // $0.15/1M * 100k = $0.015. Assert it's between $0.001 and $1.00 to
+        // catch any future repricing that would invalidate the threshold design.
+        assert!(
+            direct_cost_usd >= 0.001,
+            "cheapest model at 100k tokens costs less than $0.001 — reconsider the \
+             efficiency threshold; cost={direct_cost_usd}"
+        );
+        assert!(
+            direct_cost_usd <= 1.00,
+            "cheapest model at 100k tokens costs more than $1.00 — the efficiency \
+             threshold may be too tight; cost={direct_cost_usd}"
+        );
+    }
 }

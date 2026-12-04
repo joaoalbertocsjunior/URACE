@@ -4,7 +4,9 @@
 //! when seq is advanced but accepted_contributions were wiped.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use urace_ledger::acceptance_reward::AcceptanceRewardEngine;
 use urace_qualification::evidence_admissibility::EvidenceRecord;
 
 use crate::accepted_state::{
@@ -30,6 +32,7 @@ pub enum StateStoreError {
 pub struct AcceptedStateStore {
     resolver: AcceptedStateResolver,
     path: PathBuf,
+    reward_engine: Option<Arc<AcceptanceRewardEngine>>,
 }
 
 impl std::fmt::Debug for AcceptedStateStore {
@@ -77,12 +80,23 @@ impl AcceptedStateStore {
         let store = Self {
             resolver,
             path: path.to_path_buf(),
+            reward_engine: None,
         };
 
         if needs_persist {
             store.persist()?;
         }
 
+        Ok(store)
+    }
+
+    /// Open or create the state store with a reward engine attached.
+    pub fn with_reward_engine(
+        path: impl AsRef<Path>,
+        engine: Arc<AcceptanceRewardEngine>,
+    ) -> Result<Self, StateStoreError> {
+        let mut store = Self::open(path.as_ref())?;
+        store.reward_engine = Some(engine);
         Ok(store)
     }
 
@@ -104,11 +118,26 @@ impl AcceptedStateStore {
         quality_gate_passed: bool,
         evidence_records: &[EvidenceRecord],
         quality_score: f64,
+        peer_id: Option<&str>,
+        baseline_score: f64,
     ) -> Result<AcceptedProductState, AcceptedStateError> {
         let new_state = self
             .resolver
             .accept_candidate(candidate_id, quality_gate_passed, evidence_records, quality_score)?;
         self.persist().map_err(|e| AcceptedStateError::Io(e.to_string()))?;
+
+        if let Some(engine) = &self.reward_engine {
+            let pid = peer_id.unwrap_or("local");
+            let work_id = new_state
+                .accepted_contributions
+                .last()
+                .map(|c| c.work_id.as_str())
+                .unwrap_or(candidate_id);
+            if let Err(e) = engine.reward_acceptance(pid, quality_score, baseline_score, work_id) {
+                tracing::warn!(peer_id = pid, work_id, error = %e, "acceptance reward failed — continuing");
+            }
+        }
+
         Ok(new_state)
     }
 
@@ -171,7 +200,7 @@ mod tests {
             .expect("register");
         let evidence = vec![make_deterministic_test_evidence("work-1")];
         let snap = store
-            .accept_candidate(&cid, true, &evidence, 0.9)
+            .accept_candidate(&cid, true, &evidence, 0.9, None, 0.0)
             .expect("accept");
 
         assert_eq!(snap.seq, 1, "seq must be 1 after accept");
@@ -195,7 +224,7 @@ mod tests {
                 .expect("register");
             let evidence = vec![make_deterministic_test_evidence("work-reload")];
             store
-                .accept_candidate(&cid, true, &evidence, 0.88)
+                .accept_candidate(&cid, true, &evidence, 0.88, None, 0.0)
                 .expect("accept");
             store.snapshot().product_state_id
         };
