@@ -20,12 +20,13 @@ hex.workspace         = true
 tokio.workspace       = true
 mainline.workspace    = true
 ed25519-dalek.workspace = true
+secrecy.workspace     = true
+rust_decimal.workspace = true
 urace-crypto          = { path = "../urace-crypto" }
 urace-net-types       = { path = "../urace-net-types" }
 urace-types           = { path = "../urace-types" }
 urace-authority       = { path = "../urace-authority" }
 urace-cost            = { path = "../urace-cost" }
-urace-executor        = { path = "../urace-executor" }
 
 [dev-dependencies]
 rand.workspace     = true

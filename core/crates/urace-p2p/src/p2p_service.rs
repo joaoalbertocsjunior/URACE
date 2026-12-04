@@ -18,8 +18,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 use urace_authority::{AuthorityConfig, BudgetWindow, Objective};
 use urace_authority::resolve_with_config;
-use urace_executor::{ExecutionRequest, ExecutorPool, ResourceLimits};
-use urace_types::AuthorityOutcome;
+use urace_types::{AuthorityOutcome, BoundedWorkRequestBuilder, ExecutorAdapter};
+use secrecy::SecretString;
 
 // ── Errors ────────────────────────────────────────────────────────────────────
 
@@ -107,9 +107,9 @@ pub struct P2PService {
     pub async_routing_table: Option<Arc<tokio::sync::RwLock<KademliaTable>>>,
     /// Background receive-loop handle — kept alive for the service lifetime.
     _recv_handle: Option<tokio::task::JoinHandle<()>>,
-    /// Sandboxed executor pool — used to run inbound task-exec requests from P2P peers.
+    /// Executor adapter — used to run inbound task-exec requests from P2P peers.
     /// When `None`, the stub echo path is used for graceful degradation.
-    pub executor_pool: Option<Arc<std::sync::Mutex<ExecutorPool>>>,
+    pub executor: Option<Arc<dyn ExecutorAdapter>>,
     /// Per-peer network rate limiter — shared with the inbound message handler.
     /// Enforces message-count and bandwidth limits on all inbound P2P traffic.
     pub rate_limiter: Arc<std::sync::Mutex<NetRateLimiter>>,
@@ -134,7 +134,7 @@ impl P2PService {
             task_router: None,
             async_routing_table: None,
             _recv_handle: None,
-            executor_pool: None,
+            executor: None,
             rate_limiter: Arc::new(std::sync::Mutex::new(
                 NetRateLimiter::new(NET_RATE_MESSAGES_PER_SEC),
             )),
@@ -144,9 +144,9 @@ impl P2PService {
         }
     }
 
-    /// Attach a sandboxed `ExecutorPool` for real inbound task execution.
-    pub fn with_executor(mut self, pool: Arc<std::sync::Mutex<ExecutorPool>>) -> Self {
-        self.executor_pool = Some(pool);
+    /// Attach an `ExecutorAdapter` for real inbound task execution.
+    pub fn with_executor(mut self, adapter: Arc<dyn ExecutorAdapter>) -> Self {
+        self.executor = Some(adapter);
         self
     }
 
@@ -238,14 +238,14 @@ impl P2PService {
         let table2 = Arc::clone(&async_table);
         let transport2 = Arc::clone(&transport);
         let local_id = self.config.peer_id.clone();
-        let executor_pool2 = self.executor_pool.clone();
+        let executor2 = self.executor.clone();
         let rate_limiter = Arc::clone(&self.rate_limiter);
         let authority_config = Arc::new(AuthorityConfig::default());
         let rate_limiter2 = Arc::clone(&rate_limiter);
         let authority_config2 = Arc::clone(&authority_config);
         tokio::spawn(async move {
             while let Some(msg) = rx.recv().await {
-                handle_inbound(msg, &table2, &transport2, &local_id, executor_pool2.clone(), Arc::clone(&rate_limiter2), Arc::clone(&authority_config2)).await;
+                handle_inbound(msg, &table2, &transport2, &local_id, executor2.clone(), Arc::clone(&rate_limiter2), Arc::clone(&authority_config2)).await;
             }
         });
 
@@ -490,7 +490,7 @@ async fn handle_inbound(
     table: &Arc<tokio::sync::RwLock<KademliaTable>>,
     transport: &Arc<UdpTransport>,
     local_id: &str,
-    executor_pool: Option<Arc<std::sync::Mutex<ExecutorPool>>>,
+    executor: Option<Arc<dyn ExecutorAdapter>>,
     rate_limiter: Arc<std::sync::Mutex<NetRateLimiter>>,
     authority_config: Arc<AuthorityConfig>,
 ) {
@@ -584,19 +584,30 @@ async fn handle_inbound(
                         return;
                     }
                 }
-                // F9: execute via real ExecutorPool when available; fall back to echo stub.
-                let (success, output, error) = if let Some(ref pool) = executor_pool {
-                    let exec_req = ExecutionRequest {
-                        executor_id: req.task_id.clone(),
-                        scope: req.scope.clone(),
-                        code: req.code.clone(),
-                        resource_limits: ResourceLimits::default(),
-                        context_source: None,
-                    };
-                    match pool.lock().map(|p| p.submit(exec_req)) {
-                        Ok(Ok(r)) => (r.success, r.output, r.error),
-                        Ok(Err(e)) => (false, None, Some(e.to_string())),
-                        Err(_) => (false, None, Some("executor pool poisoned".into())),
+                // F9: execute via ExecutorAdapter when available; fall back to echo stub.
+                let (success, output, error) = if let Some(ref adapter) = executor {
+                    // TODO: wire full authority token from the P2P authority pipeline.
+                    let bwr = BoundedWorkRequestBuilder::new(
+                        "p2p_local_execution",
+                        SecretString::new("internal".to_string().into()),
+                        rust_decimal::Decimal::new(1, 0),
+                        30,
+                        req.task_id.clone(),
+                        req.code.clone(),
+                    )
+                    .build();
+                    match bwr {
+                        Ok(bwr) => match adapter.submit(bwr) {
+                            Ok(handle) => match adapter.collect(&handle) {
+                                Ok(result) => {
+                                    let ok = matches!(result.status, urace_types::ExecutionStatus::Completed);
+                                    (ok, result.output, None)
+                                }
+                                Err(e) => (false, None, Some(e.to_string())),
+                            },
+                            Err(e) => (false, None, Some(e.to_string())),
+                        },
+                        Err(e) => (false, None, Some(e.to_string())),
                     }
                 } else {
                     // Graceful degradation: echo stub (credential-safe, no real execution).
@@ -610,7 +621,7 @@ async fn handle_inbound(
                     output,
                     error,
                     duration_ms: 0,
-                    sandbox_hash: Some(if executor_pool.is_some() { "real".into() } else { "stub".into() }),
+                    sandbox_hash: Some(if executor.is_some() { "real".into() } else { "stub".into() }),
                     transaction_id: req.transaction_id,
                 };
                 let reply = crate::task_execution_rpc::build_task_result_response(

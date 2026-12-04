@@ -18,3 +18,7 @@ urace-crypto         = { path = "../urace-crypto" }
 stop-words.workspace = true
 whatlang.workspace   = true
 tracing.workspace    = true
+secrecy.workspace    = true
+subtle.workspace     = true
+globset.workspace    = true
+rust_decimal.workspace = true

@@ -10,6 +10,8 @@
 
 pub mod capabilities;
 pub mod codex_executor;
+pub mod pool_adapter;
+pub mod lifecycle_failure;
 pub mod model_selector;
 pub mod prompt_cache;
 pub mod result_cache;
@@ -69,6 +71,19 @@ pub use seccomp::{
 };
 // M79 — model provider fingerprinting
 pub use model_fingerprint::{FingerprintChange, FingerprintRegistry, ModelFingerprint};
+pub use lifecycle_failure::{
+    LifecycleFailureAction, LifecycleFailureError, LifecycleFailureHandler, LifecycleFailureMode,
+    PauseReason,
+};
+pub use pool_adapter::ExecutorPoolAdapter;
+
+// Re-export executor contract types from urace-types — single source of truth.
+// `ExecutionResult` is aliased to avoid shadowing the local sandbox result type.
+pub use urace_types::{
+    authority_tokens_equal, BoundedWorkRequest, BoundedWorkRequestBuilder, CancellationReceipt,
+    Capability, ExecutionHandle, ExecutionStatus, ExecutorAdapter, ExecutorAdapterError, RequestId,
+};
+pub use urace_types::ExecutionResult as ContractExecutionResult;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

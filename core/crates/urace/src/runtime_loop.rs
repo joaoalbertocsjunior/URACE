@@ -32,7 +32,7 @@ use urace_p2p::p2p_service::{P2PService, P2PServiceConfig};
 use urace_settlement::settlement_manager::{SettlementConfig, SettlementManager};
 use urace_settlement::{ConfigChanged, SettlementConfigGuard, SettlementRail};
 use urace_cost::{AutoTuner, CostLedger, SavingsStack};
-use urace_executor::{ExecutionRequest, ExecutorPool, ResourceLimits};
+use urace_executor::{ExecutionRequest, ExecutorPool, ExecutorPoolAdapter, ResourceLimits};
 use urace_executor::result_cache::ResultCache;
 use urace_ledger::credit_ledger::CreditLedger;
 use urace_ledger::{AttestationSet, GenesisAnchorGuard, mint_amount_with_attestation};
@@ -432,7 +432,9 @@ impl LoopContext {
                 peer_id: derive_peer_id(&root),
                 max_peers: 50,
             };
-            let svc = P2PService::new(p2p_cfg).with_executor(Arc::clone(&executor_pool));
+            let adapter: Arc<dyn urace_executor::ExecutorAdapter> =
+                Arc::new(ExecutorPoolAdapter::new(Arc::clone(&executor_pool)));
+            let svc = P2PService::new(p2p_cfg).with_executor(adapter);
             Some(Arc::new(tokio::sync::Mutex::new(svc)))
         } else {
             None
