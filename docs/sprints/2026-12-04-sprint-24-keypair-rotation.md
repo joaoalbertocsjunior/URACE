@@ -249,3 +249,11 @@ cargo build 2>&1 | tail -3
 | `IndependentValidator` attestation from second peer | Design not settled |
 | Cold-reset path (`urace governance reset-keypair`) | Out of scope — delete `state/operator.key` manually |
 | Cedar / OPA policy wiring | No policy corpus defined |
+
+---
+
+## Archive — Sprint 24 Completed
+
+**Completed:** 2026-12-04  **Commit:** e768f8c
+
+All 4 DoD criteria met. `rotate-keypair` generates a fresh Ed25519 keypair, self-checks the `MigrationClaim` via `verify_migration`, atomically replaces `state/operator.key`, and appends the signed claim to `state/operator_migration.jsonl`. `show-keypair` prints key ID, full pubkey hex, and file mtime age. 171 tests pass.
