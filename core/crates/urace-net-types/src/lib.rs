@@ -17,8 +17,10 @@
 //! - Application payload semantics → respective application crates
 
 pub mod gossip;
+pub mod transport_adapter;
 
 pub use gossip::{
     GossipEnvelope, GossipMessageKind, GossipRegistryError, GOSSIP_MAX_AGE_SECS,
     MAX_GOSSIP_PAYLOAD_BYTES,
 };
+pub use transport_adapter::{NetError, RawBytes, TransportAdapter, TransportHandle};

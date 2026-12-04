@@ -17,6 +17,7 @@
 //! M71 — Gossip flood throttle (in peer_exchange)
 
 pub mod net_utils;
+pub mod peer_admission;
 pub mod p2p_service;
 pub mod sybil_registry;
 pub mod task_execution_rpc;
@@ -45,6 +46,9 @@ pub mod peer_exchange;
 pub mod peer_selection;
 pub mod peer_task_router;
 pub mod pattern_registry;
+pub mod transport_adapter_impl;
+
+pub use transport_adapter_impl::UdpTransportAdapter;
 
 pub use cartel_guard::{
     check_chunk_concentration, check_subset_coordination, detect_subset_overreach,
@@ -125,4 +129,10 @@ pub use rate_limiter::{
 // Phase 4 — Autonolas ServiceRegistry adaptation
 pub use service_registry::{
     ServiceEntry, ServiceRegistry, ServiceState, SERVICE_MIN_KARMA_FOR_ACTIVE,
+};
+
+// G-07 — PeerAdmissionContract: typed transport↔trust boundary (Phase 5)
+pub use peer_admission::{
+    AdmissionDecision, CartelGuardAdmissionAdapter, PeerAdmissionContract, PeerAdmissionError,
+    QuarantineToken, SybilGateAdmissionAdapter,
 };

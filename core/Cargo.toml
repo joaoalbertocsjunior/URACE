@@ -34,6 +34,7 @@ members = [
     "crates/urace-web",
     "crates/urace-exchange",
     "crates/urace-governance",
+    "crates/urace-adapters",
 ]
 
 [workspace.package]

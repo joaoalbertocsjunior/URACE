@@ -43,6 +43,7 @@ NOT a coding agent, LLM framework, workflow engine, IAM system, or sandbox.
 | Work market | `urace-work` | `work_market.rs` |
 | Runtime loop | `urace` | `runtime_loop.rs` `config.rs` |
 | MCP server | `urace-mcp` | `server.rs` `tools.rs` — gated by `mcp` Cargo feature (default on); `is_qualifying_mcp_tool()` / `authority_scope_for_tool()` are the §62z tool surface classifiers |
+| Adapter interfaces | `urace-adapters` | `temporal.rs` `policy.rs` `provenance.rs` `p2p_transport.rs` `settlement.rs` `inference.rs` — Tier 2/3 optional adapters, all off by default (`default = []`) |
 
 ---
 

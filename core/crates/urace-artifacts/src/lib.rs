@@ -29,5 +29,6 @@ pub use provenance::{
     ProvenanceStake, StakeStore,
 };
 pub use provenance_tier::{
-    ArtifactAdmissibilityError, ArtifactAdmissibilityGate, ProvenanceTier, TieredArtifact,
+    ArtifactAdmissibilityError, ArtifactAdmissibilityGate, InTotoStructuralVerifier,
+    InTotoVerificationError, InTotoVerificationResult, ProvenanceTier, TieredArtifact,
 };

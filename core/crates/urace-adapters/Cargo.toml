@@ -1,0 +1,26 @@
+[package]
+name        = "urace-adapters"
+description = "Optional Tier 2 & Tier 3 adapter interfaces and no-op stubs"
+version.workspace    = true
+edition.workspace    = true
+license.workspace    = true
+authors.workspace    = true
+repository.workspace = true
+
+[features]
+default    = []           # all adapters off by default
+temporal   = []           # Tier 2: lifecycle durability
+cedar      = []           # Tier 2: Cedar policy PDP
+opa        = []           # Tier 2: OPA policy PDP
+sigstore   = []           # Tier 2: Sigstore artifact verification
+libp2p     = []           # Tier 3: P2P transport/discovery
+olas       = []           # Tier 3: on-chain settlement (LGPL-3.0 — adapter boundary only)
+langgraph  = []           # Tier 3: sub-workflow graphs
+mesh_llm   = []           # Tier 3: distributed inference
+
+[dependencies]
+serde.workspace      = true
+serde_json.workspace = true
+thiserror.workspace  = true
+tracing.workspace    = true
+rust_decimal.workspace = true

@@ -123,6 +123,122 @@ impl ArtifactAdmissibilityGate {
     }
 }
 
+/// Result of structural in-toto attestation verification.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum InTotoVerificationResult {
+    /// Attestation passed all structural checks.
+    Valid { predicate_type: String },
+    /// Attestation is structurally invalid.
+    Invalid { reason: String },
+    /// Full cryptographic verification deferred — only structural checks run in Phase 5.
+    StructuralOnly { predicate_type: String },
+}
+
+#[derive(Debug, Error)]
+pub enum InTotoVerificationError {
+    #[error("attestation_ref is empty")]
+    EmptyRef,
+    #[error("attestation_ref is not valid JSON: {0}")]
+    InvalidJson(String),
+    #[error("missing required field '{0}' in attestation")]
+    MissingField(String),
+    #[error("unsupported predicateType: {0}")]
+    UnsupportedPredicateType(String),
+}
+
+/// Verifies in-toto / SLSA attestation blobs structurally.
+///
+/// Supported predicateTypes:
+/// - "https://slsa.dev/provenance/v0.2"
+/// - "https://slsa.dev/provenance/v1"
+/// - "https://in-toto.io/Statement/v0.1"
+///
+/// Required top-level fields: `_type`, `subject`, `predicateType`, `predicate`
+/// Required in `subject[0]`: `name`, `digest`
+///
+/// Full cryptographic verification (signature checking against a key set) is
+/// Phase 5+ and requires a live verifier binary or WASM module.
+pub struct InTotoStructuralVerifier;
+
+const SUPPORTED_PREDICATE_TYPES: &[&str] = &[
+    "https://slsa.dev/provenance/v0.2",
+    "https://slsa.dev/provenance/v1",
+    "https://in-toto.io/Statement/v0.1",
+];
+
+impl InTotoStructuralVerifier {
+    /// Parse `attestation_ref` as JSON and check required fields.
+    ///
+    /// Returns:
+    /// - Ok(StructuralOnly { predicate_type }) when all structural checks pass
+    /// - Err when the attestation is malformed or unsupported
+    pub fn verify(attestation_ref: &str) -> Result<InTotoVerificationResult, InTotoVerificationError> {
+        if attestation_ref.is_empty() {
+            return Err(InTotoVerificationError::EmptyRef);
+        }
+
+        let v: serde_json::Value = serde_json::from_str(attestation_ref)
+            .map_err(|e| InTotoVerificationError::InvalidJson(e.to_string()))?;
+
+        // Check required top-level fields
+        for field in &["_type", "subject", "predicateType", "predicate"] {
+            if v.get(field).is_none() {
+                return Err(InTotoVerificationError::MissingField(field.to_string()));
+            }
+        }
+
+        let predicate_type = v["predicateType"]
+            .as_str()
+            .ok_or_else(|| InTotoVerificationError::MissingField("predicateType".into()))?
+            .to_string();
+
+        if !SUPPORTED_PREDICATE_TYPES.contains(&predicate_type.as_str()) {
+            return Err(InTotoVerificationError::UnsupportedPredicateType(predicate_type));
+        }
+
+        // Check subject[0] has name and digest
+        if let Some(subjects) = v["subject"].as_array() {
+            if let Some(first) = subjects.first() {
+                if first.get("name").is_none() {
+                    return Err(InTotoVerificationError::MissingField("subject[0].name".into()));
+                }
+                if first.get("digest").is_none() {
+                    return Err(InTotoVerificationError::MissingField("subject[0].digest".into()));
+                }
+            } else {
+                return Err(InTotoVerificationError::MissingField("subject[0]".into()));
+            }
+        } else {
+            return Err(InTotoVerificationError::MissingField("subject".into()));
+        }
+
+        Ok(InTotoVerificationResult::StructuralOnly { predicate_type })
+    }
+}
+
+impl ArtifactAdmissibilityGate {
+    /// Like assess(), but also runs InTotoStructuralVerifier for CryptographicAttestation
+    /// artifacts and returns the verification result alongside admissibility.
+    ///
+    /// Returns (admissibility_result, Option<verification_result>).
+    pub fn assess_with_verification(
+        artifact: &TieredArtifact,
+    ) -> (Result<(), ArtifactAdmissibilityError>, Option<InTotoVerificationResult>) {
+        let admissibility = Self::assess(artifact);
+        let verification = match artifact.tier {
+            ProvenanceTier::CryptographicAttestation => {
+                let ref_ = artifact.attestation_ref.as_deref().unwrap_or("");
+                Some(match InTotoStructuralVerifier::verify(ref_) {
+                    Ok(r) => r,
+                    Err(e) => InTotoVerificationResult::Invalid { reason: e.to_string() },
+                })
+            }
+            _ => None,
+        };
+        (admissibility, verification)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,5 +338,112 @@ mod tests {
         assert!(ProvenanceTier::LocalUnsigned < ProvenanceTier::ExecutorSigned);
         assert!(ProvenanceTier::ExecutorSigned < ProvenanceTier::PeerAttested);
         assert!(ProvenanceTier::PeerAttested < ProvenanceTier::CryptographicAttestation);
+    }
+
+    const VALID_SLSA_V02: &str = r#"{
+        "_type": "https://in-toto.io/Statement/v0.1",
+        "subject": [{"name": "artifact.tar.gz", "digest": {"sha256": "abc123"}}],
+        "predicateType": "https://slsa.dev/provenance/v0.2",
+        "predicate": {"builder": {"id": "https://github.com/actions/runner"}}
+    }"#;
+
+    #[test]
+    fn intoto_verify_valid_slsa_v02_attestation() {
+        let result = InTotoStructuralVerifier::verify(VALID_SLSA_V02);
+        assert!(
+            matches!(result, Ok(InTotoVerificationResult::StructuralOnly { ref predicate_type })
+                if predicate_type == "https://slsa.dev/provenance/v0.2"),
+            "expected StructuralOnly with slsa v0.2 predicate type, got: {:?}",
+            result
+        );
+    }
+
+    #[test]
+    fn intoto_verify_empty_ref_fails() {
+        let result = InTotoStructuralVerifier::verify("");
+        assert!(matches!(result, Err(InTotoVerificationError::EmptyRef)));
+    }
+
+    #[test]
+    fn intoto_verify_invalid_json_fails() {
+        let result = InTotoStructuralVerifier::verify("not json at all");
+        assert!(matches!(result, Err(InTotoVerificationError::InvalidJson(_))));
+    }
+
+    #[test]
+    fn intoto_verify_missing_predicate_type_fails() {
+        let json = r#"{
+            "_type": "https://in-toto.io/Statement/v0.1",
+            "subject": [{"name": "artifact.tar.gz", "digest": {"sha256": "abc123"}}],
+            "predicate": {}
+        }"#;
+        let result = InTotoStructuralVerifier::verify(json);
+        assert!(
+            matches!(result, Err(InTotoVerificationError::MissingField(ref f)) if f == "predicateType"),
+            "expected MissingField(predicateType), got: {:?}",
+            result
+        );
+    }
+
+    #[test]
+    fn intoto_verify_missing_subject_fails() {
+        let json = r#"{
+            "_type": "https://in-toto.io/Statement/v0.1",
+            "predicateType": "https://slsa.dev/provenance/v0.2",
+            "predicate": {}
+        }"#;
+        let result = InTotoStructuralVerifier::verify(json);
+        assert!(
+            matches!(result, Err(InTotoVerificationError::MissingField(ref f)) if f == "subject"),
+            "expected MissingField(subject), got: {:?}",
+            result
+        );
+    }
+
+    #[test]
+    fn intoto_verify_unsupported_predicate_type_fails() {
+        let json = r#"{
+            "_type": "https://in-toto.io/Statement/v0.1",
+            "subject": [{"name": "artifact.tar.gz", "digest": {"sha256": "abc123"}}],
+            "predicateType": "https://example.com/unknown/v99",
+            "predicate": {}
+        }"#;
+        let result = InTotoStructuralVerifier::verify(json);
+        assert!(
+            matches!(result, Err(InTotoVerificationError::UnsupportedPredicateType(ref pt))
+                if pt == "https://example.com/unknown/v99"),
+            "expected UnsupportedPredicateType, got: {:?}",
+            result
+        );
+    }
+
+    #[test]
+    fn assess_with_verification_returns_verification_for_crypto_attestation() {
+        let artifact = make_artifact(
+            ProvenanceTier::CryptographicAttestation,
+            None,
+            Some(VALID_SLSA_V02),
+        );
+        let (admissibility, verification) =
+            ArtifactAdmissibilityGate::assess_with_verification(&artifact);
+        assert!(admissibility.is_ok());
+        assert!(
+            matches!(
+                verification,
+                Some(InTotoVerificationResult::StructuralOnly { ref predicate_type })
+                    if predicate_type == "https://slsa.dev/provenance/v0.2"
+            ),
+            "expected Some(StructuralOnly), got: {:?}",
+            verification
+        );
+    }
+
+    #[test]
+    fn assess_with_verification_returns_none_for_non_crypto_tier() {
+        let artifact = make_artifact(ProvenanceTier::ExecutorSigned, None, None);
+        let (admissibility, verification) =
+            ArtifactAdmissibilityGate::assess_with_verification(&artifact);
+        assert!(admissibility.is_ok());
+        assert!(verification.is_none());
     }
 }

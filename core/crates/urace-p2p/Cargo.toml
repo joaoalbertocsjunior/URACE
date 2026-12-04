@@ -26,6 +26,7 @@ urace-crypto          = { path = "../urace-crypto" }
 urace-net-types       = { path = "../urace-net-types" }
 urace-types           = { path = "../urace-types" }
 urace-authority       = { path = "../urace-authority" }
+uuid.workspace        = true
 urace-cost            = { path = "../urace-cost" }
 
 [dev-dependencies]
