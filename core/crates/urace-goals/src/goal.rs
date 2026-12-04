@@ -295,6 +295,19 @@ impl GoalStore {
         Ok(signals)
     }
 
+    /// Mark the mint signal for `goal_id` as settlement-confirmed.
+    ///
+    /// Appends a `"mint_settlement_confirmed"` entry to the journal.
+    /// `pending_mint_signals()` excludes confirmed goal IDs, so this prevents
+    /// unconfirmed signals from accumulating unboundedly in the journal.
+    pub fn confirm_settlement(&self, goal_id: &str) -> Result<(), GoalError> {
+        self.journal.append(
+            "mint_settlement_confirmed",
+            json!({ "goal_id": goal_id }),
+        )?;
+        Ok(())
+    }
+
     /// Cancel a goal.
     pub fn cancel(&self, goal_id: &str) -> Result<(), GoalError> {
         let mut goal = self

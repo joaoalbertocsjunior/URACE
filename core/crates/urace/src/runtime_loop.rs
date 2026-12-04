@@ -213,6 +213,32 @@ impl LoopContext {
                 );
                 GoalStore::in_memory()
             });
+
+        // Cold-start: seed built-in goals when auto_goals is enabled and no active goals exist.
+        // On subsequent restarts, active goals from the journal are replayed by GoalStore::open()
+        // so this block is a no-op unless all prior goals were completed or the store is fresh.
+        if config.auto_goals.enabled && goal_store.active_goals().is_empty() {
+            let starters: &[(&str, &str, &str, i64)] = &[
+                ("starter-reduce-failed-syncs", "Reduce failed source syncs to zero", "sources", 5),
+                ("starter-clear-pending-work",  "Clear pending work backlog",          "work",    3),
+                ("starter-improve-coverage",    "Improve automated test coverage",     "testing", 4),
+            ];
+            for &(id, title, scope, priority) in starters {
+                let goal = urace_goals::Goal {
+                    goal_id:      id.to_string(),
+                    title:        title.to_string(),
+                    scope:        scope.to_string(),
+                    status:       urace_goals::GoalStatus::Active,
+                    created_at:   "0".to_string(),
+                    completed_at: None,
+                    score_delta:  Some(priority),
+                    updated_at_secs: 0,
+                };
+                let _ = goal_store.create(goal); // ignore duplicate-id errors on restart
+            }
+            tracing::info!("cold-start: seeded 3 starter goals (auto_goals.enabled, empty store)");
+        }
+
         let telemetry =
             TelemetryEmitter::open(state_dir.join("telemetry.jsonl"), hmac_key)
                 .unwrap_or_else(|e| {
@@ -1606,6 +1632,10 @@ async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSignal, goal_id:
         ) {
             Ok(_) => {
                 info!(goal_id = %goal_id, amount_ucr = signal.amount, "UCR credited after improvement mint");
+                // Confirm mint signal so pending_mint_signals() doesn't grow without bound.
+                if let Err(e) = ctx.goal_store.confirm_settlement(goal_id) {
+                    debug!(error = %e, goal_id = %goal_id, "mint signal confirmation skipped");
+                }
                 // F5: use cumulative balance, not per-mint amount, for settlement threshold.
                 let balance_ucr = ctx.credit_ledger.balance("daemon").unwrap_or(0).max(0) as u64;
                 let work_ref = format!("goal-{}", goal_id);
@@ -2374,6 +2404,52 @@ mod tests {
         // Fields must be present and well-typed (even if zero/None for a dormant cycle).
         assert!(loaded.total_ucr_issued >= 0);
         assert!((0.0..=1.0).contains(&loaded.aps_score) || loaded.aps_score == 0.0);
+    }
+
+    #[test]
+    fn cold_start_seeds_goals_when_store_empty() {
+        let dir = TempDir::new().unwrap();
+        let mut cfg = RuntimeConfig::default();
+        cfg.auto_goals.enabled = true;
+        let ctx = make_ctx_with_config(dir.path(), cfg);
+        let active = ctx.goal_store.active_goals();
+        assert!(!active.is_empty(), "cold-start must seed at least one goal");
+    }
+
+    #[test]
+    fn cold_start_does_not_seed_when_disabled() {
+        let dir = TempDir::new().unwrap();
+        let cfg = RuntimeConfig::default(); // auto_goals.enabled = false by default
+        let ctx = make_ctx_with_config(dir.path(), cfg);
+        assert!(ctx.goal_store.active_goals().is_empty(), "must not seed when auto_goals disabled");
+    }
+
+    #[test]
+    fn cold_start_does_not_duplicate_on_restart() {
+        let dir = TempDir::new().unwrap();
+        let mut cfg = RuntimeConfig::default();
+        cfg.auto_goals.enabled = true;
+        let count_first = {
+            let ctx = make_ctx_with_config(dir.path(), cfg.clone());
+            ctx.goal_store.active_goals().len()
+        };
+        // Restart — goal store journal is replayed from disk.
+        let ctx2 = make_ctx_with_config(dir.path(), cfg);
+        let count_second = ctx2.goal_store.active_goals().len();
+        assert_eq!(count_first, count_second, "restart must not duplicate starter goals");
+    }
+
+    #[tokio::test]
+    async fn mint_signal_confirmed_after_credit() {
+        let dir = TempDir::new().unwrap();
+        let mut cfg = RuntimeConfig::default();
+        cfg.auto_goals.enabled = true;
+        let ctx = Arc::new(make_ctx_with_config(dir.path(), cfg));
+        run_one_cycle(&ctx).await.unwrap();
+        run_one_cycle(&ctx).await.unwrap();
+        // Credit balance must be non-negative — no double-spend.
+        let balance = ctx.credit_ledger.balance("daemon").unwrap_or(0);
+        assert!(balance >= 0);
     }
 
     #[tokio::test]

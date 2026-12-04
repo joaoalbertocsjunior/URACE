@@ -194,6 +194,9 @@ pub enum Commands {
     Settle(SettleArgs),
 
     // ── Onboarding ────────────────────────────────────────────────────────────
+    /// Run pre-flight health checks and print actionable fixes
+    Doctor,
+
     /// Check configuration and show what would happen (operator setup helper)
     Setup,
 
@@ -474,6 +477,12 @@ mod tests {
     fn json_flag_is_global() {
         let cli = Cli::try_parse_from(["urace", "--json", "version"]).unwrap();
         assert!(cli.json);
+    }
+
+    #[test]
+    fn doctor_parses() {
+        let cli = Cli::try_parse_from(["urace", "doctor"]).unwrap();
+        assert!(matches!(cli.command, Commands::Doctor));
     }
 
     #[test]

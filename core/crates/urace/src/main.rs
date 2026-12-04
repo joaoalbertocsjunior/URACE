@@ -187,6 +187,10 @@ async fn main() -> Result<()> {
             handle_settle(&root, args, boot.config, cli.json).await?;
         }
 
+        Commands::Doctor => {
+            handle_doctor(&root, config_path.as_deref(), &boot.config).await?;
+        }
+
         Commands::Setup => {
             handle_setup(&root, boot.config).await?;
         }
@@ -878,6 +882,91 @@ async fn handle_setup(
     println!("    sources.auto_sync:         {}s", cfg.sources.auto_sync_interval_s);
     println!("    goal_templates:            {} defined", cfg.goal_templates.len());
 
+    Ok(())
+}
+
+// ── doctor ────────────────────────────────────────────────────────────────────
+
+async fn handle_doctor(
+    root: &std::path::Path,
+    config_path: Option<&std::path::Path>,
+    cfg: &config::RuntimeConfig,
+) -> Result<()> {
+    let mut issues = 0usize;
+
+    // 1. Config file
+    let resolved = config_path
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(config::default_config_path);
+    if !resolved.exists() {
+        println!("  [!!] config not found at {} — run: urace init", resolved.display());
+        issues += 1;
+    } else {
+        println!("  [ok] config: {}", resolved.display());
+    }
+
+    // 2. auto_goals
+    if !cfg.auto_goals.enabled {
+        println!("  [!!] auto_goals.enabled = false — daemon will be dormant on first run");
+        println!("       fix: urace config set auto_goals.enabled true");
+        issues += 1;
+    } else {
+        println!("  [ok] auto_goals.enabled = true");
+    }
+
+    // 3. AI providers
+    let has_claude = std::env::var("ANTHROPIC_API_KEY").map(|k| !k.trim().is_empty()).unwrap_or(false);
+    let has_openai = std::env::var("OPENAI_API_KEY").map(|k| !k.trim().is_empty()).unwrap_or(false);
+    if !has_claude && !has_openai {
+        println!("  [!!] no AI provider key set — planning will use stub mode (no LLM calls)");
+        println!("       fix: export ANTHROPIC_API_KEY=... or export OPENAI_API_KEY=...");
+        issues += 1;
+    } else {
+        let label = match (has_claude, has_openai) {
+            (true, true)  => "Claude + Codex",
+            (true, false) => "Claude",
+            _             => "Codex",
+        };
+        println!("  [ok] AI provider: {label}");
+    }
+
+    // 4. OpenHands (optional)
+    if let Some(ref url) = cfg.executor.openhands_base_url {
+        println!("  [ok] openhands_base_url: {url}");
+    } else {
+        println!("  [--] OpenHands not configured (optional) — use --openhands-url to enable");
+    }
+
+    // 5. Settlement fingerprint vs. state.json
+    let state_dir = root.join("state");
+    let fingerprint = state_dir.join("settlement_config.fingerprint");
+    let state_json = root.join("state.json");
+    if fingerprint.exists() && !state_json.exists() {
+        println!("  [!!] settlement fingerprint exists but state.json is missing — partial state");
+        println!("       fix: delete {} to reset", fingerprint.display());
+        issues += 1;
+    }
+
+    // 6. Goals
+    let goals_jsonl = state_dir.join("goals.jsonl");
+    if !goals_jsonl.exists() {
+        if cfg.auto_goals.enabled {
+            println!("  [ok] no goals yet — starter goals will be seeded on first run");
+        } else {
+            println!("  [!!] no goals and auto_goals is disabled — daemon will be permanently dormant");
+            issues += 1;
+        }
+    } else {
+        println!("  [ok] goals.jsonl exists");
+    }
+
+    // Summary
+    println!();
+    if issues == 0 {
+        println!("  [ok] ready to run: urace run");
+    } else {
+        println!("  [!!] {issues} issue(s) found — fix above before running");
+    }
     Ok(())
 }
 
