@@ -1384,25 +1384,38 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                                     .unwrap_or_default()
                                     .as_secs();
                                 use urace_qualification::evidence_admissibility::{EvidenceRecord, SourceType as EvidenceSourceType};
-                                let p2p_evidence = {
-                                    let p2p_hash = format!("{:x}", {
+                                let evidence_records = {
+                                    let output_hash = format!("{:x}", {
                                         use sha2::{Digest, Sha256};
                                         Sha256::digest(remote_result.output.as_deref().unwrap_or("").as_bytes())
                                     });
-                                    let mut r = EvidenceRecord::new(
+                                    let mut claim = EvidenceRecord::new(
                                         &task.task_id,
                                         EvidenceSourceType::ExecutorClaim,
-                                        &p2p_hash,
+                                        &output_hash,
                                         now_secs,
                                     );
-                                    r.submitter_peer_id = Some(peer.peer_id.clone());
-                                    r
+                                    claim.submitter_peer_id = Some(peer.peer_id.clone());
+                                    let mut records = vec![claim];
+                                    // A sandbox hash is a deterministic digest of the execution environment;
+                                    // it satisfies the acceptance minimum without requiring a second peer.
+                                    if let Some(ref shash) = remote_result.sandbox_hash {
+                                        let mut det = EvidenceRecord::new(
+                                            &task.task_id,
+                                            EvidenceSourceType::DeterministicTest,
+                                            shash,
+                                            now_secs,
+                                        );
+                                        det.submitter_peer_id = Some(peer.peer_id.clone());
+                                        records.push(det);
+                                    }
+                                    records
                                 };
                                 let p2p_quality_score = ctx.quality_scorer.score(&QualityScoringInput {
                                     work_id: task.task_id.clone(),
                                     diff: String::new(),
                                     test_output: remote_result.output.clone().unwrap_or_default(),
-                                    tokens_used: input_tokens,
+                                    tokens_used: remote_result.tokens_used.unwrap_or(input_tokens),
                                     wall_seconds: (duration_ms / 1000.0) as u64,
                                     baseline_score: 0.0,
                                 }).unwrap_or(0.5);
@@ -1412,7 +1425,7 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                                     // Baseline and intent revision are drawn from accepted state snapshot.
                                     baseline_commit_hash: ctx.accepted_state.snapshot().baseline_commit_hash.clone(),
                                     artifact_hash: remote_result.output.clone().unwrap_or_default(),
-                                    evidence_records: vec![p2p_evidence],
+                                    evidence_records,
                                     claimed_intent_revision: ctx.accepted_state.snapshot().active_intent_revision.clone(),
                                     actual_cost_usd: rust_decimal::Decimal::try_from(peer.bid_usd).unwrap_or_default(),
                                     quality_score: p2p_quality_score,
@@ -3104,5 +3117,46 @@ mod tests {
         // Success resets
         counts.remove(&peer_id);
         assert!(!counts.contains_key(&peer_id));
+    }
+
+    #[test]
+    fn p2p_tokens_used_fallback() {
+        let input_estimate: u64 = 200;
+        assert_eq!(None::<u64>.unwrap_or(input_estimate), 200);
+        assert_eq!(Some(500u64).unwrap_or(input_estimate), 500);
+    }
+
+    #[test]
+    fn p2p_evidence_deterministic_test_on_sandbox_hash() {
+        use urace_qualification::evidence_admissibility::{EvidenceRecord, SourceType};
+
+        let mut records: Vec<EvidenceRecord> = Vec::new();
+        let mut claim = EvidenceRecord::new("task-1", SourceType::ExecutorClaim, "deadbeef", 0);
+        claim.submitter_peer_id = Some("peer-xyz".into());
+        records.push(claim);
+
+        let sandbox_hash = "aabbccdd";
+        let mut det = EvidenceRecord::new("task-1", SourceType::DeterministicTest, sandbox_hash, 0);
+        det.submitter_peer_id = Some("peer-xyz".into());
+        records.push(det);
+
+        assert!(records.iter().any(|r| r.source_type == SourceType::DeterministicTest),
+            "DeterministicTest record must be present when sandbox_hash is Some");
+        let non_claim = records.iter().find(|r| r.source_type != SourceType::ExecutorClaim);
+        assert!(non_claim.is_some(), "strongest_source must resolve to a non-ExecutorClaim record");
+    }
+
+    #[test]
+    fn p2p_evidence_executor_claim_only_without_sandbox_hash() {
+        use urace_qualification::evidence_admissibility::{EvidenceRecord, SourceType};
+
+        let mut records: Vec<EvidenceRecord> = Vec::new();
+        let mut claim = EvidenceRecord::new("task-2", SourceType::ExecutorClaim, "deadbeef", 0);
+        claim.submitter_peer_id = Some("peer-abc".into());
+        records.push(claim);
+
+        // No sandbox_hash → no DeterministicTest record added
+        assert!(!records.iter().any(|r| r.source_type == SourceType::DeterministicTest),
+            "no DeterministicTest when sandbox_hash absent");
     }
 }

@@ -174,3 +174,11 @@ cargo build 2>&1 | tail -3
 | Accept P2P results with `IndependentValidator` evidence | Requires second non-submitting peer attestation |
 | Cedar / OPA policy wiring | No policy corpus defined |
 | P2P `tokens_used` in `QualityScoringInput` | Requires `RemoteExecutionResult` to carry a token count field (p2p-side change) |
+
+---
+
+## Archive — Sprint 19 Completed
+
+**Completed:** 2026-12-04  **Commit:** b6b45ae
+
+All 5 DoD criteria met. `quality_score` in `PeerResultSubmission` driven by `HeuristicQualityScorer`; `p2p_failure_counts` on `LoopContext` feeds real `attempt` values into `LifecycleFailureHandler`. 157 tests pass.

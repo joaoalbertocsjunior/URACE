@@ -623,6 +623,7 @@ async fn handle_inbound(
                     duration_ms: 0,
                     sandbox_hash: Some(if executor.is_some() { "real".into() } else { "stub".into() }),
                     transaction_id: req.transaction_id,
+                    tokens_used: None,
                 };
                 let reply = crate::task_execution_rpc::build_task_result_response(
                     local_id,

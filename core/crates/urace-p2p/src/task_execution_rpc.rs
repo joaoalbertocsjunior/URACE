@@ -48,6 +48,9 @@ pub struct RemoteExecutionResult {
     pub duration_ms: u64,
     pub sandbox_hash: Option<String>,
     pub transaction_id: String,
+    /// Tokens consumed by the remote executor. `None` when the peer does not report usage.
+    #[serde(default)]
+    pub tokens_used: Option<u64>,
 }
 
 /// Prefix used in `StoreValue.key` to identify task-execution messages.
@@ -237,6 +240,7 @@ mod tests {
             duration_ms: 42,
             sandbox_hash: Some("deadbeef".into()),
             transaction_id: "txabc".into(),
+            tokens_used: Some(42),
         };
         let msg = build_task_result_response("local-node", &result);
         assert!(matches!(msg, KademliaMessage::FindValueResponse { .. }));
@@ -266,6 +270,7 @@ mod tests {
                         duration_ms: 1,
                         sandbox_hash: Some("abc".into()),
                         transaction_id,
+                        tokens_used: Some(42),
                     };
                     let reply = build_task_result_response("responder", &result);
                     let _ = resp_transport.send(&from.to_string(), &reply).await;
