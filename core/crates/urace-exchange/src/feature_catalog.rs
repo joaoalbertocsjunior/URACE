@@ -309,7 +309,7 @@ impl FeatureCatalog {
 
         // ── L2 + L3: semantic deduplication ──────────────────────────────────
         {
-            let mut dedup = self.dedup.lock().unwrap_or_else(|p| p.into_inner());
+            let dedup = self.dedup.lock().unwrap_or_else(|p| p.into_inner());
             if let Err(e) = dedup.pre_declare_check(
                 &desc.interface_sha384,
                 &desc.acceptance_sha384,

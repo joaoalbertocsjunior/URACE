@@ -324,12 +324,7 @@ impl BudgetWindow {
 
     /// Consume 1 unit. Returns the new in-window count, or `Err` if exhausted.
     pub fn consume(&self) -> Result<usize, &'static str> {
-        let mut inner = self.inner.lock();
-        if !inner.has_capacity() {
-            return Err("budget window exhausted");
-        }
-        inner.ops_in_window.push(std::time::Instant::now());
-        Ok(inner.ops_in_window.len())
+        self.inner.lock().consume()
     }
 
     /// Remaining capacity within the current window.
@@ -372,7 +367,7 @@ static FINANCIAL_SCOPES: &[&str] = &["settlement", "financial"];
 
 fn is_financial_scope(scope: &str) -> bool {
     let lower = scope.to_lowercase();
-    FINANCIAL_SCOPES.iter().any(|s| *s == lower.as_str())
+    FINANCIAL_SCOPES.contains(&lower.as_str())
 }
 
 fn scope_required_authorities(scope: &str) -> Option<HashSet<&'static str>> {

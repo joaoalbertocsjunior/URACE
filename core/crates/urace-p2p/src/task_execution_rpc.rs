@@ -66,6 +66,17 @@ pub enum RpcError {
     Serialise(String),
 }
 
+/// Parameters for `TaskExecutionRpc::dispatch_to_peer`.
+pub struct DispatchParams<'a> {
+    pub task_id: &'a str,
+    pub scope: &'a str,
+    pub code: &'a str,
+    pub cpu_ms: u64,
+    pub memory_mb: u64,
+    pub timeout_secs: u64,
+    pub local_node_id: &'a str,
+}
+
 // ── TaskExecutionRpc ──────────────────────────────────────────────────────────
 
 pub struct TaskExecutionRpc {
@@ -95,14 +106,9 @@ impl TaskExecutionRpc {
     pub async fn dispatch_to_peer(
         &self,
         bid: &TaskBid,
-        task_id: &str,
-        scope: &str,
-        code: &str,
-        cpu_ms: u64,
-        memory_mb: u64,
-        timeout_secs: u64,
-        local_node_id: &str,
+        params: DispatchParams<'_>,
     ) -> Result<RemoteExecutionResult, RpcError> {
+        let DispatchParams { task_id, scope, code, cpu_ms, memory_mb, timeout_secs, local_node_id } = params;
         let txid = new_txid();
 
         let req = RemoteExecutionRequest {
@@ -283,13 +289,15 @@ mod tests {
         let result = rpc
             .dispatch_to_peer(
                 &fake_bid,
-                "task-loopback",
-                "implementation",
-                "print('hello')",
-                5000,
-                256,
-                30,
-                "requester-node",
+                DispatchParams {
+                    task_id: "task-loopback",
+                    scope: "implementation",
+                    code: "print('hello')",
+                    cpu_ms: 5000,
+                    memory_mb: 256,
+                    timeout_secs: 30,
+                    local_node_id: "requester-node",
+                },
             )
             .await
             .unwrap();

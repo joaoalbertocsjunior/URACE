@@ -384,7 +384,7 @@ mod tests {
             tuner.record("gpt-4o", "code", 1.0, 0.001, 100);
         }
         let score = tuner.fit_score("gpt-4o", "code");
-        assert!(score >= 0.0 && score <= 1.0, "score={score}");
+        assert!((0.0..=1.0).contains(&score), "score={score}");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-use urace_audit::{AuditEvent, AuditKind, AuditLedger, ChainIntegrityReport, verify_audit_chain};
+use urace_audit::{AuditEvent, AuditKind, AuditLedger, verify_audit_chain};
 use serde_json::json;
 
 const HMAC_KEY: [u8; 32] = *b"test-audit-integ-000000000000000";

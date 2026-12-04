@@ -204,7 +204,7 @@ mod tests {
 
         BoundedWorkRequestBuilder::new(
             "test-intent",
-            SecretString::new("tok".to_string().into()),
+            SecretString::new("tok".to_string()),
             Decimal::new(100, 2),
             5,
             "base-state",

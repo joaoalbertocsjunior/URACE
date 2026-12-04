@@ -589,7 +589,7 @@ async fn handle_inbound(
                     // TODO: wire full authority token from the P2P authority pipeline.
                     let bwr = BoundedWorkRequestBuilder::new(
                         "p2p_local_execution",
-                        SecretString::new("internal".to_string().into()),
+                        SecretString::new("internal".to_string()),
                         rust_decimal::Decimal::new(1, 0),
                         30,
                         req.task_id.clone(),

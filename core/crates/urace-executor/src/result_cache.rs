@@ -234,9 +234,9 @@ mod tests {
         cache.store.insert(h2.clone(), CachedResult { prompt_hash: h2.clone(), output: "2".into(), cost_usd: 0.0, cached_at: now - 50 });
         // Adding a third should evict the oldest (h1, cached_at = now - 100).
         cache.put(&h3, "3".into(), 0.0);
-        assert!(cache.store.get(&h1).is_none(), "h1 should have been evicted");
-        assert!(cache.store.get(&h2).is_some(), "h2 should remain");
-        assert!(cache.store.get(&h3).is_some(), "h3 should be present");
+        assert!(!cache.store.contains_key(&h1), "h1 should have been evicted");
+        assert!(cache.store.contains_key(&h2), "h2 should remain");
+        assert!(cache.store.contains_key(&h3), "h3 should be present");
     }
 
     #[test]

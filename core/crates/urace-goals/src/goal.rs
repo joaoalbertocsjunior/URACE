@@ -92,10 +92,43 @@ pub struct GoalStore {
 impl GoalStore {
     pub fn open(path: impl AsRef<std::path::Path>, hmac_key: [u8; 32]) -> Result<Self, GoalError> {
         let journal = Journal::open(path, hmac_key)?;
-        Ok(GoalStore {
-            goals: DashMap::new(),
-            journal,
-        })
+        let goals: DashMap<String, Goal> = DashMap::new();
+        // Replay persisted journal entries to restore in-memory state across restarts.
+        // Best-effort: a failed integrity check leaves goals empty (safe degraded mode).
+        if let Ok(entries) = journal.verify_integrity() {
+            for entry in &entries {
+                match entry.kind.as_str() {
+                    "GOAL_CREATED" => {
+                        if let Ok(goal) = serde_json::from_value::<Goal>(entry.payload.clone()) {
+                            goals.insert(goal.goal_id.clone(), goal);
+                        }
+                    }
+                    "GOAL_COMPLETED" => {
+                        if let Some(goal_id) = entry.payload.get("goal_id").and_then(|v| v.as_str()) {
+                            if let Some(mut g) = goals.get_mut(goal_id) {
+                                g.status = GoalStatus::Completed;
+                            }
+                        }
+                    }
+                    "GOAL_CANCELLED" => {
+                        if let Some(goal_id) = entry.payload.get("goal_id").and_then(|v| v.as_str()) {
+                            if let Some(mut g) = goals.get_mut(goal_id) {
+                                g.status = GoalStatus::Cancelled;
+                            }
+                        }
+                    }
+                    "GOAL_RESET_TO_DORMANT" => {
+                        if let Some(goal_id) = entry.payload.get("goal_id").and_then(|v| v.as_str()) {
+                            if let Some(mut g) = goals.get_mut(goal_id) {
+                                g.status = GoalStatus::Pending;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(GoalStore { goals, journal })
     }
 
     /// Construct a volatile in-memory GoalStore backed by a temporary file.

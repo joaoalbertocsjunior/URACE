@@ -585,7 +585,7 @@ impl SandboxBackend for LinuxSandboxBackend {
                     // Set no-new-privs so the filter cannot be escalated.
                     libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
                     crate::seccomp::install_seccomp_filter_pre_exec()
-                        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+                        .map_err(std::io::Error::other)?;
                     Ok(())
                 });
             }

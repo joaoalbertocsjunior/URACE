@@ -1253,15 +1253,30 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                     let rpc = urace_p2p::task_execution_rpc::TaskExecutionRpc::new(Arc::clone(transport));
                     let exec_start = std::time::Instant::now();
                     match rpc
-                        .dispatch_to_peer(&peer, &task.task_id, &capability, &code, 0, 0, 30, "daemon")
+                        .dispatch_to_peer(&peer, urace_p2p::task_execution_rpc::DispatchParams {
+                            task_id: &task.task_id,
+                            scope: &capability,
+                            code: &code,
+                            cpu_ms: 0,
+                            memory_mb: 0,
+                            timeout_secs: 30,
+                            local_node_id: "daemon",
+                        })
                         .await
                     {
                         Ok(remote_result) => {
                             let duration_ms = exec_start.elapsed().as_millis() as f64;
                             // G1: record with known bid_usd as actual cost — not pricing-table lookup.
                             let rec = ctx.cost_ledger.record_p2p_borrow(
-                                &peer.peer_id, &task.task_id, "daemon",
-                                input_tokens, duration_ms, peer.bid_usd, direct_usd,
+                                urace_cost::P2pBorrowParams {
+                                    peer_id: peer.peer_id.clone(),
+                                    task_id: task.task_id.clone(),
+                                    session_id: "daemon".into(),
+                                    input_tokens,
+                                    duration_ms,
+                                    bid_usd: peer.bid_usd,
+                                    direct_usd,
+                                },
                             );
                             // G2: append SavingsStack with real P2P discount.
                             {
@@ -1363,7 +1378,7 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
 
             let req = match BoundedWorkRequestBuilder::new(
                 &task.task_id,
-                SecretString::new("".to_string().into()),
+                SecretString::new(String::new()),
                 Decimal::new(100, 0),
                 120,
                 "",
@@ -2167,7 +2182,7 @@ async fn process_task_inbox(ctx: &Arc<LoopContext>) {
                 std::fs::create_dir_all(parent)?;
             }
             let line = serde_json::to_string(&result_entry)
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+                .map_err(std::io::Error::other)?;
             let mut file = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
@@ -2465,10 +2480,38 @@ mod tests {
             let ctx = make_ctx_with_config(dir.path(), cfg.clone());
             ctx.goal_store.active_goals().len()
         };
-        // Restart — goal store journal is replayed from disk.
+        assert!(count_first > 0, "first boot must seed goals");
+        // Restart: journal replay restores goals — seeder must not re-create them.
         let ctx2 = make_ctx_with_config(dir.path(), cfg);
         let count_second = ctx2.goal_store.active_goals().len();
-        assert_eq!(count_first, count_second, "restart must not duplicate starter goals");
+        assert_eq!(count_first, count_second, "restart must not add goals via seeder");
+    }
+
+    #[test]
+    fn completed_goals_do_not_reappear_after_restart() {
+        let dir = TempDir::new().unwrap();
+        let mut cfg = RuntimeConfig::default();
+        cfg.auto_goals.enabled = true;
+        let goal_id = {
+            let ctx = make_ctx_with_config(dir.path(), cfg.clone());
+            let goals = ctx.goal_store.active_goals();
+            assert!(!goals.is_empty());
+            let gid = goals[0].goal_id.clone();
+            ctx.goal_store.complete(&gid, 1).unwrap();
+            let active_after = ctx.goal_store.active_goals().len();
+            assert_eq!(active_after, goals.len() - 1, "completed goal must leave active set");
+            gid
+        };
+        // Boot 2: replay must restore completed state.
+        let ctx2 = make_ctx_with_config(dir.path(), cfg);
+        let active = ctx2.goal_store.active_goals();
+        for g in &active {
+            assert!(
+                matches!(g.status, urace_goals::GoalStatus::Active | urace_goals::GoalStatus::Pending),
+                "active_goals must not contain completed goals"
+            );
+            assert_ne!(g.goal_id, goal_id, "completed goal must not reappear as active after restart");
+        }
     }
 
     #[tokio::test]

@@ -276,7 +276,7 @@ mod tests {
         let secret_value = "super-secret-token-xyz";
         let req = BoundedWorkRequestBuilder::new(
             "intent-1",
-            SecretString::new(secret_value.to_string().into()),
+            SecretString::new(secret_value.to_string()),
             Decimal::new(100, 2),
             30,
             "base-state-1",
@@ -298,22 +298,22 @@ mod tests {
 
     #[test]
     fn authority_tokens_equal_same_value() {
-        let a = SecretString::new("token-abc".to_string().into());
-        let b = SecretString::new("token-abc".to_string().into());
+        let a = SecretString::new("token-abc".to_string());
+        let b = SecretString::new("token-abc".to_string());
         assert!(authority_tokens_equal(&a, &b));
     }
 
     #[test]
     fn authority_tokens_equal_different_value() {
-        let a = SecretString::new("token-abc".to_string().into());
-        let b = SecretString::new("token-xyz".to_string().into());
+        let a = SecretString::new("token-abc".to_string());
+        let b = SecretString::new("token-xyz".to_string());
         assert!(!authority_tokens_equal(&a, &b));
     }
 
     #[test]
     fn authority_tokens_equal_different_length() {
-        let a = SecretString::new("short".to_string().into());
-        let b = SecretString::new("much-longer-token".to_string().into());
+        let a = SecretString::new("short".to_string());
+        let b = SecretString::new("much-longer-token".to_string());
         assert!(!authority_tokens_equal(&a, &b));
     }
 
@@ -321,7 +321,7 @@ mod tests {
     fn builder_compiles_glob_patterns() {
         let result = BoundedWorkRequestBuilder::new(
             "intent-glob-test",
-            SecretString::new("tok".to_string().into()),
+            SecretString::new("tok".to_string()),
             Decimal::new(50, 2),
             60,
             "base-state-2",

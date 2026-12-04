@@ -269,8 +269,7 @@ pub fn assert_dangerous_blocked(filter: &SeccompFilter) -> Result<(), Vec<String
 /// Dangerous syscalls blocked:
 ///   - `ptrace`           — debugger attach / memory snooping
 ///   - `kexec_load`       — replace running kernel
-///   - `create_module` / `delete_module` / `init_module` / `finit_module`
-///                        — loadable kernel modules
+///   - `create_module` / `delete_module` / `init_module` / `finit_module` — loadable kernel modules
 ///   - `mount` / `umount2`/ `pivot_root` — filesystem manipulation
 ///   - `reboot`           — system restart
 ///   - `unshare`          — namespace escape (combined with user namespace)

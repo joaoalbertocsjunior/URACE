@@ -18,8 +18,6 @@ use urace_p2p::peer_task_router::{PeerTaskRouter, TaskBid};
 const MAX_BIDS_PER_PEER_PER_WINDOW: usize = 100;
 /// Rolling-window length for bid rate enforcement (60 seconds).
 const BID_RATE_WINDOW_SECS: u64 = 60;
-/// A peer may submit at most one bid per task (prevents flooding a single task).
-const MAX_BIDS_PER_TASK_PER_PEER: usize = 1;
 
 /// Per-peer rolling-window bid counter.
 #[derive(Debug)]

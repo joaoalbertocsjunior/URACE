@@ -35,7 +35,7 @@ fn now_secs() -> u64 {
 fn build_work_request(baseline: &str, timeout_secs: u64) -> urace_types::BoundedWorkRequest {
     BoundedWorkRequestBuilder::new(
         "intent-openhands-test",
-        SecretString::new("test-token".to_string().into()),
+        SecretString::new("test-token".to_string()),
         Decimal::new(100, 0),
         timeout_secs,
         baseline,

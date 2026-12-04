@@ -94,7 +94,7 @@ pub fn check_chunk_concentration(
 
     // Union-Find with iterative path compression (halving).
     // This correctly detects transitive clusters: A↔B, B↔C → {A,B,C} as one cluster.
-    fn uf_find(parent: &mut Vec<usize>, mut x: usize) -> usize {
+    fn uf_find(parent: &mut [usize], mut x: usize) -> usize {
         while parent[x] != x {
             parent[x] = parent[parent[x]]; // path halving
             x = parent[x];
@@ -132,9 +132,9 @@ pub fn check_chunk_concentration(
 
     // Group peers by root; largest component = most suspicious cluster.
     let mut components: HashMap<usize, Vec<String>> = HashMap::new();
-    for i in 0..n {
+    for (i, peer) in peers.iter().enumerate() {
         let root = uf_find(&mut parent, i);
-        components.entry(root).or_default().push(peers[i].clone());
+        components.entry(root).or_default().push(peer.clone());
     }
 
     let mut best_cluster: Vec<String> = components
@@ -526,7 +526,7 @@ impl CartelGuard {
         let result =
             check_chunk_concentration(feature_id, &established.into_iter().cloned().collect::<Vec<_>>(), self.n_total, self.threshold);
         let registry = self.collateral_registry.lock().unwrap();
-        let events = slash_cartel_cluster(&result, &*registry, sink, now_unix);
+        let events = slash_cartel_cluster(&result, &registry, sink, now_unix);
         (result, events)
     }
 }

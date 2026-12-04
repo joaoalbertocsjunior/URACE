@@ -233,7 +233,7 @@ pub async fn handle_goals(root: &Path, args: &GoalsArgs, json_mode: bool) -> Res
             } else if goals.is_empty() {
                 println!("no active goals");
             } else {
-                println!("{:<36} {:<10} {:<6} {}", "id", "scope", "delta", "title");
+                println!("{:<36} {:<10} {:<6} title", "id", "scope", "delta");
                 println!("{}", "-".repeat(76));
                 for g in &goals {
                     println!(

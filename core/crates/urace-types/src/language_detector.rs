@@ -105,8 +105,6 @@ pub struct LanguageDetector {
     consecutive_failures: u32,
     /// Remaining executor calls available in this detector's lifetime.
     budget_remaining: u32,
-    /// Budget cap stored for error reporting.
-    budget_cap: u32,
     /// Retries per individual call.
     max_retries: u32,
 }
@@ -126,7 +124,6 @@ impl LanguageDetector {
             cache_order: std::collections::VecDeque::new(),
             consecutive_failures: 0,
             budget_remaining: 0,
-            budget_cap: 0,
             max_retries: MAX_RETRIES,
         }
     }
@@ -145,7 +142,6 @@ impl LanguageDetector {
             cache_order: std::collections::VecDeque::new(),
             consecutive_failures: 0,
             budget_remaining: budget,
-            budget_cap: budget,
             max_retries: MAX_RETRIES,
         }
     }

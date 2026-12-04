@@ -285,12 +285,12 @@ mod tests {
 
     #[test]
     fn idle_reap_constant_is_sensible() {
-        assert!(IDLE_REAP_SECS >= 30, "reap interval should be at least 30s");
+        const { assert!(IDLE_REAP_SECS >= 30) };
     }
 
     #[test]
     fn pool_max_workers_is_sensible() {
-        assert!(POOL_MAX_WORKERS >= 1 && POOL_MAX_WORKERS <= 16);
+        const { assert!(POOL_MAX_WORKERS >= 1 && POOL_MAX_WORKERS <= 16) };
     }
 
     #[test]

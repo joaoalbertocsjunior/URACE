@@ -1,7 +1,6 @@
 use urace_qualification::{
     FastPathError, FastPathRegistry, OutcomeKind, OutcomeSignal, OutcomeSignalError,
-    FAST_PATH_CHAIN_RESET_SECS, FAST_PATH_MAX_CHAIN_DEPTH, FAST_PATH_MAX_DIFF_BYTES,
-    MINIMUM_CORROBORATING_PEERS,
+    FAST_PATH_MAX_CHAIN_DEPTH, FAST_PATH_MAX_DIFF_BYTES,
 };
 use urace_qualification::{validate_signal, reputation_delta_from_signal};
 

@@ -72,7 +72,7 @@ fn build_reconciliation_input(
 fn build_work_request(baseline: &str, timeout_secs: u64) -> urace_types::BoundedWorkRequest {
     BoundedWorkRequestBuilder::new(
         "intent-e2e-test",
-        SecretString::new("test-token".to_string().into()),
+        SecretString::new("test-token".to_string()),
         Decimal::new(100, 0),
         timeout_secs,
         baseline,

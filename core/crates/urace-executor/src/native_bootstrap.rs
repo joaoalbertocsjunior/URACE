@@ -192,7 +192,7 @@ mod tests {
     fn make_request(payload: &str) -> BoundedWorkRequest {
         BoundedWorkRequestBuilder::new(
             "intent",
-            SecretString::new("token".to_string().into()),
+            SecretString::new("token".to_string()),
             Decimal::ONE,
             30,
             "baseline",

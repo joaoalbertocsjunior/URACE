@@ -28,6 +28,6 @@ pub use baseline::{
 };
 pub use cost_adapter::{CostAdapter, DefaultCostAdapter, NullCostAdapter};
 pub use cost_model::{ModelRates, PricingError, PricingTable};
-pub use cost_tracker::{CostLedger, CostRecord};
+pub use cost_tracker::{CostLedger, CostRecord, P2pBorrowParams};
 pub use rate::{UcrUsdRate, UCR_TO_USD_DEFAULT};
 pub use savings_stack::SavingsStack;

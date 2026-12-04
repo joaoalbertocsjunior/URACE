@@ -43,6 +43,17 @@ impl CostRecord {
     }
 }
 
+/// Parameters for `CostLedger::record_p2p_borrow`.
+pub struct P2pBorrowParams {
+    pub peer_id: String,
+    pub task_id: String,
+    pub session_id: String,
+    pub input_tokens: u64,
+    pub duration_ms: f64,
+    pub bid_usd: f64,
+    pub direct_usd: f64,
+}
+
 /// In-process ledger for accumulating `CostRecord`s within a session.
 ///
 /// Thread-safe via `Mutex`. All mutations go through `record_call`.
@@ -211,24 +222,19 @@ impl CostLedger {
     /// `bid_usd` IS the actual cost and is stored directly in `cost_usd`.
     pub fn record_p2p_borrow(
         &self,
-        peer_id: impl Into<String>,
-        task_id: impl Into<String>,
-        session_id: impl Into<String>,
-        input_tokens: u64,
-        duration_ms: f64,
-        bid_usd: f64,
-        direct_usd: f64,
+        params: P2pBorrowParams,
     ) -> CostRecord {
+        let P2pBorrowParams { peer_id, task_id, session_id, input_tokens, duration_ms, bid_usd, direct_usd } = params;
         let net_savings_pct = if direct_usd > 0.0 {
             (direct_usd - bid_usd).max(0.0) / direct_usd * 100.0
         } else {
             0.0
         };
         let rec = CostRecord {
-            provider: peer_id.into(),
+            provider: peer_id,
             model: "p2p_borrow".into(),
-            operation_id: task_id.into(),
-            session_id: session_id.into(),
+            operation_id: task_id,
+            session_id,
             input_tokens,
             output_tokens: 0,
             cache_read_tokens: 0,

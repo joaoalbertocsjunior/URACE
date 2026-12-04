@@ -182,7 +182,7 @@ impl SemanticFingerprinter {
             }
             // Further split snake_case and kebab-case into sub-tokens,
             // then split each sub-token for camelCase/digit boundaries.
-            for sub in raw_token.split(|c| c == '_' || c == '-') {
+            for sub in raw_token.split(['_', '-']) {
                 if sub.is_empty() {
                     continue;
                 }
@@ -237,7 +237,7 @@ fn split_camel_digits(s: &str) -> Vec<String> {
 
     for (i, &c) in chars.iter().enumerate() {
         let prev = i.checked_sub(1).map(|j| chars[j]);
-        let should_split = prev.map_or(false, |p| {
+        let should_split = prev.is_some_and(|p| {
             (p.is_alphabetic() && c.is_ascii_digit())
                 || (p.is_ascii_digit() && c.is_alphabetic())
         });
@@ -267,7 +267,7 @@ pub(crate) fn extract_tokens_case_preserving(text: &str) -> Vec<String> {
         if raw_token.is_empty() {
             continue;
         }
-        for sub in raw_token.split(|c| c == '_' || c == '-') {
+        for sub in raw_token.split(['_', '-']) {
             if sub.is_empty() {
                 continue;
             }
@@ -301,7 +301,7 @@ fn split_camel_case_with_digits(s: &str) -> Vec<String> {
             (prev.is_lowercase() && c.is_uppercase())
             // UPPER UPPER lower: "HTTPRequest" → "HTTP|Request"
             || (prev.is_uppercase() && c.is_uppercase()
-                && next.map_or(false, |n| n.is_lowercase()))
+                && next.is_some_and(|n| n.is_lowercase()))
             // letter → digit: "hash256" → "hash|256"
             || (prev.is_alphabetic() && c.is_ascii_digit())
             // digit → letter: "2FA" → "2|FA"
@@ -713,7 +713,7 @@ mod tests {
             "hash calculation produce output",
         );
         // If in gray zone, executor returns true → 1.0; else static score
-        assert!(score >= 0.0 && score <= 1.0);
+        assert!((0.0..=1.0).contains(&score));
     }
 
     #[test]

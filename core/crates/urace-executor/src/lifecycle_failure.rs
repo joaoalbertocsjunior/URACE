@@ -96,7 +96,7 @@ impl LifecycleFailureHandler {
                 }
                 // delay = base * 2^(attempt - 1), capped at MAX_BACKOFF_SECS.
                 // attempt is 1-based; guard against 0 by treating 0 the same as 1.
-                let exponent = attempt.saturating_sub(1) as u32;
+                let exponent = attempt.saturating_sub(1);
                 // 2^exponent, treating overflow as saturated to MAX_BACKOFF_SECS.
                 let multiplier = 1u64.checked_shl(exponent).unwrap_or(u64::MAX);
                 let delay_secs = self
