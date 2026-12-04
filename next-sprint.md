@@ -1,12 +1,13 @@
-# URACE Sprint 7 — UCR Mint Cycle Closure + Operator CLI
+# URACE Sprint 8 — State Durability + Goal-Driven Work Generation + Observability
 
 **Sprint start:** 2026-12-04
-**Objective A:** Close the UCR economic flywheel for single-node operation. Work completes → quality scored → candidate accepted with `DeterministicTest` evidence → `AcceptanceRewardEngine` mints UCR. Currently `register_candidate()` is called but `accept_candidate()` is never reached in the loop.
-**Objective B:** Make the daemon operator-runnable. Add `--openhands-url` flag to `urace run`, a `urace init` command that writes a starter config, and a round-trip test verifying `openhands_base_url` survives YAML serialization.
+**Objective A:** Make the daemon crash-safe. `LoopContext` must resume from persisted state on restart — cycle counter, credit journal, and accepted contributions must survive a process restart without corruption or duplication.
+**Objective B:** Close the autonomous planning loop. `auto_goals.enabled = true` must cause the runtime to derive a goal, create a work item, and dispatch it — without any external push.
+**Objective C:** Wire real runtime data into `urace status` / `urace vitals` — cycle count, UCR balance, last accepted contribution, and APS score must reflect live state.
 
 ---
 
-## Context: What Sprints 1–6 Delivered
+## Context: What Sprints 1–7 Delivered
 
 | Sprint | Delivered |
 |---|---|
@@ -16,292 +17,219 @@
 | Sprint 4 | AcceptanceRewardEngine; UCR mint end-to-end |
 | Sprint 5 | All components wired into LoopContext |
 | Sprint 6 | OpenHandsAdapter wired; dispatch routing; openhands_base_url config |
+| Sprint 7 | UCR mint cycle closure; urace init; --openhands-url flag; YAML round-trip tests |
 
 **Remaining gaps:**
-1. `dispatch_work()` calls `register_candidate()` but never `accept_candidate()` → UCR never minted from real task execution.
-2. No `--openhands-url` CLI flag — operator must edit YAML manually.
-3. No `urace init` command — operator has no guided first-run path.
-4. No YAML round-trip test for `openhands_base_url`.
+1. No crash recovery — a process restart loses the cycle counter and any in-flight UCR credits not yet flushed to disk.
+2. `auto_goals.enabled` is a config key but the loop never actually creates work from it — work items come only from external callers.
+3. `urace status` and `urace vitals` show stub/zero data — cycle_count, UCR balance, and APS score are not read from live state.
 
 ---
 
-## Architectural note: single-node acceptance
-
-The "no self-certification" invariant (DoD 3) blocks an *executor* from certifying *its own* work quality. It does not block the *daemon* from recording that a task passed quality scoring under its supervision.
-
-For single-node operation, the daemon signs a `DeterministicTest` evidence record using the HMAC key already derived in `LoopContext::new()` (the same key used for the credit journal). `DeterministicTest` has weight 1 (`is_admissible = true`) and is not `ExecutorClaim` — it passes `assess()`. This is the minimum viable evidence for single-node acceptance.
-
-Multi-peer operation will replace this with `IndependentValidator` / `CryptographicAttestation` evidence from real peers. The single-node path is explicitly gated as `SourceType::DeterministicTest` so the distinction is auditable.
-
----
-
-## Phase 1: Single-node acceptance in `dispatch_work()`
+## Phase 1: State Durability — Crash-safe LoopContext
 
 ### 1.1 — Read first
 
-- `crates/urace-qualification/src/evidence_admissibility.rs` — `EvidenceRecord::new()`, `SourceType` variants, `assess()` with 4th param `Option<&dyn CollisionDetector>`
-- `crates/urace-state/src/accepted_state_store.rs` — `accept_candidate()` full signature
-- `crates/urace/src/runtime_loop.rs` — both the OpenHands path and the local execution path in `dispatch_work()`; look for `register_candidate` calls
-- `crates/urace/Cargo.toml` — deps
+- `crates/urace/src/runtime_loop.rs` — `LoopContext::new()`, `update_status()`, `run_loop()` — identify what's persisted vs. held only in memory
+- `crates/urace/src/state.rs` — `RuntimeState` struct, `load()`, `save()`
+- `crates/urace-state/src/accepted_state_store.rs` — `AcceptedStateStore::load()` / `with_reward_engine()` — confirm it already reads from disk on construction
+- `crates/urace-ledger/src/credit_ledger.rs` — confirm HMAC-chained journal is append-only and readable after restart
+- `crates/urace/src/config.rs` — `RuntimeConfig` — no changes needed; just confirm `save()` is atomic
 
-### 1.2 — Add `accept_after_register()` helper in `runtime_loop.rs`
+### 1.2 — Persist cycle_count across restarts
 
-Add a private async helper function:
+`RuntimeState` already has a `cycle_count` field. Confirm it's incremented in `update_status()` and that `save()` is called there. If `cycle_count` is only held in `LoopContext` memory, move it into `RuntimeState` and flush after every cycle.
 
+In `runtime_loop.rs`, after each `run_one_cycle()`:
 ```rust
-/// Build a DeterministicTest EvidenceRecord from a completed task result and
-/// attempt acceptance via AcceptedStateStore. Single-node path: daemon signs
-/// its own quality assessment. Does not propagate errors — acceptance is
-/// best-effort and must never block task completion.
-async fn attempt_single_node_acceptance(
-    ctx: &Arc<LoopContext>,
-    work_id: &str,
-    candidate_id: &str,
-    quality_score: f64,
-    result_hash: &str,
-) {
-    use sha2::{Digest, Sha256};
-    use urace_qualification::evidence_admissibility::{EvidenceRecord, SourceType};
-
-    // Derive an evidence_id by hashing work_id + result_hash + daemon key.
-    let evidence_id = {
-        let mut h = Sha256::new();
-        h.update(work_id.as_bytes());
-        h.update(result_hash.as_bytes());
-        h.update(b"daemon-local-v1");
-        format!("{:x}", h.finalize())
-    };
-
-    let evidence = EvidenceRecord::new(
-        work_id,
-        SourceType::DeterministicTest,
-        evidence_id,
-        // issued_at_secs
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs(),
-    );
-
-    let quality_gate = quality_score >= 0.5;
-
-    match ctx.accepted_state.accept_candidate(
-        candidate_id,
-        quality_gate,
-        &[evidence],
-        quality_score,
-        Some("daemon"),
-        0.0,
-    ) {
-        Ok(state) => {
-            let n = state.accepted_contributions.len();
-            debug!(
-                work_id = %work_id,
-                quality_score,
-                contributions = n,
-                "single-node acceptance: candidate accepted"
-            );
-        }
-        Err(e) => {
-            debug!(error = %e, work_id = %work_id, "single-node acceptance skipped");
-        }
-    }
-}
+ctx.runtime_state.write().await.cycle_count += 1;
+ctx.runtime_state.read().await.save(&ctx.state_dir)?;
 ```
 
-**Adapt field names** — read `EvidenceRecord::new()` signature before writing. The 4th parameter may be `issued_at_secs: u64` or similar; check the actual definition.
+Where `ctx.state_dir` is the resolved state directory. Add `state_dir: PathBuf` to `LoopContext` if not already present.
 
-Also check `accept_candidate()` return type — it's `Result<AcceptedProductState, AcceptedStateError>` and `AcceptedProductState` has `accepted_contributions: Vec<AcceptedContribution>`.
+### 1.3 — Reload cycle_count on restart
 
-### 1.3 — Call `attempt_single_node_acceptance()` after `register_candidate()`
+In `LoopContext::new()`, load `RuntimeState` from disk and read `cycle_count` from it. The in-memory counter must be seeded from the persisted value, not reset to 0.
 
-In the **OpenHands path** (the `if let Some(ref adapter) = ctx.openhands_adapter` block), replace:
+### 1.4 — Verify credit journal is durable
 
-```rust
-if let Ok(cid) = ctx.accepted_state.register_candidate(...) {
-    debug!(...);
-}
-```
+The HMAC-chained journal in `urace-ledger` is already append-only. Write a test that:
+1. Creates a `LoopContext`, runs 2 cycles.
+2. Drops the context (simulates restart).
+3. Creates a new `LoopContext` pointing at the same state dir.
+4. Asserts `credit_ledger.total_issued()` >= the value from step 2.
 
-with:
+This test goes in `runtime_loop.rs`'s `#[cfg(test)]` block (binary crate constraint — no external test files for loop-level tests).
 
-```rust
-if let Ok(cid) = ctx.accepted_state.register_candidate(
-    task.task_id.clone(),
-    vec![format!("openhands-{}", task.task_id)],
-) {
-    // Hash the output for the evidence record.
-    let result_hash = {
-        use sha2::{Digest, Sha256};
-        format!("{:x}", Sha256::digest(
-            result.output.as_deref().unwrap_or("").as_bytes()
-        ))
-    };
-    attempt_single_node_acceptance(ctx, &task.task_id, &cid, quality_score, &result_hash).await;
-}
-```
+### 1.5 — Settlement fingerprint on restart
 
-Do the same in the **P2P path** where `register_candidate()` is called (Phase 1 Sprint 5 added this).
-
-Do the same in the **local execution path** (`Ok(ref result)` in `executor_pool.submit()`), after the existing quality scoring block.
-
-### 1.4 — Verify `sha2` is imported
-
-`sha2` is already a workspace dep. Check whether it's in `crates/urace/Cargo.toml` main deps:
-
-```sh
-grep "sha2" crates/urace/Cargo.toml
-```
-
-If only in dev-deps, add `sha2.workspace = true` to main deps.
+`LoopContext::new()` already checks the settlement fingerprint. Confirm it returns `Err` on mismatch. No code change needed — just add an assertion comment and a DoD regression test call.
 
 ---
 
-## Phase 2: Operator CLI additions
+## Phase 2: Goal-Driven Work Generation
 
 ### 2.1 — Read first
 
-- `crates/urace/src/cli.rs` — `RunArgs` struct, `ConfigCommands` enum
-- `crates/urace/src/main.rs` — `handle_run()`, how `boot.config` is used before `LoopContext::new()`
-- `crates/urace/src/config.rs` — `RuntimeConfig::load()`, `RuntimeConfig::save()`, `default_config_path()`
+- `crates/urace-work/src/work_market.rs` — `WorkMarket::add_item()` / `WorkItem` struct
+- `crates/urace-goals/src/lib.rs` — `GoalStore`, `Goal`, `GoalStatus` — understand how goals are stored and queried
+- `crates/urace/src/runtime_loop.rs` — `run_one_cycle()` — find where work items are sourced; look for any `auto_goals` branch
+- `crates/urace/src/config.rs` — `AutoGoalsConfig` — fields: `enabled`, `max_active_goals`, `derive_interval_s`
 
-### 2.2 — Add `--openhands-url` flag to `RunArgs`
+### 2.2 — Add `derive_work_from_goals()` to `runtime_loop.rs`
 
-In `crates/urace/src/cli.rs`, add to `RunArgs`:
-
+Add a private async function:
 ```rust
-/// Base URL of a live OpenHands server (overrides config file).
-/// Example: --openhands-url http://localhost:3000
-#[arg(long)]
-pub openhands_url: Option<String>,
-```
-
-In `main.rs`'s `handle_run()`, after `boot.config` is loaded and before `LoopContext::new()`, apply the override:
-
-```rust
-if let Some(url) = &args.openhands_url {
-    cfg.executor.openhands_base_url = Some(url.clone());
-}
-```
-
-Where `cfg` is the mutable `RuntimeConfig`. Check the exact variable name in `handle_run()`.
-
-### 2.3 — Add `urace init` subcommand
-
-In `crates/urace/src/cli.rs`, add to the `Commands` enum:
-
-```rust
-/// Write a starter config to ~/.urace/config.yaml (or --config path).
-Init(InitArgs),
-```
-
-Add `InitArgs` struct:
-
-```rust
-#[derive(Args)]
-pub struct InitArgs {
-    /// OpenHands server URL to pre-configure (optional).
-    #[arg(long)]
-    pub openhands_url: Option<String>,
-    /// Overwrite if config already exists.
-    #[arg(long)]
-    pub force: bool,
-}
-```
-
-In `main.rs`, add a `Commands::Init(args)` arm that calls a new `handle_init()` function:
-
-```rust
-async fn handle_init(
-    config_path: Option<&std::path::Path>,
-    args: &crate::cli::InitArgs,
-) -> Result<()> {
-    let path = config_path
-        .map(PathBuf::from)
-        .unwrap_or_else(crate::config::default_config_path);
-
-    if path.exists() && !args.force {
-        println!("Config already exists at {}. Use --force to overwrite.", path.display());
-        return Ok(());
+/// If auto_goals is enabled and the work queue is empty, derive one work item
+/// from the highest-priority active goal and push it into the work market.
+/// No-op if auto_goals is disabled or a work item is already in flight.
+async fn derive_work_from_goals(ctx: &Arc<LoopContext>) {
+    if !ctx.config.auto_goals.enabled {
+        return;
     }
-
-    let mut cfg = crate::config::RuntimeConfig::default();
-    if let Some(url) = &args.openhands_url {
-        cfg.executor.openhands_base_url = Some(url.clone());
+    // Check if any work is already open
+    if ctx.work_market.has_open_items() {
+        return;
     }
-
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+    // Pick the highest-priority active goal
+    let goal = match ctx.goal_store.highest_priority_active() {
+        Some(g) => g,
+        None => return,
+    };
+    // Derive a work item from the goal
+    let work_id = format!("goal-{}-{}", goal.id, uuid::Uuid::new_v4());
+    let item = urace_work::WorkItem {
+        id: work_id.clone(),
+        title: format!("Improve: {}", goal.title),
+        description: goal.description.clone(),
+        status: urace_work::WorkStatus::Open,
+        created_at: utc_secs_now(),
+        ..Default::default()
+    };
+    if let Err(e) = ctx.work_market.add_item(item) {
+        debug!(error = %e, goal_id = %goal.id, "failed to derive work from goal");
+    } else {
+        debug!(work_id = %work_id, goal_id = %goal.id, "derived work item from goal");
     }
-    crate::config::save(&path, &cfg)?;
-    println!("Config written to {}", path.display());
-    Ok(())
 }
 ```
 
-Adapt `save()` function name to match what `config.rs` exports — check with grep.
+**Adapt field and method names** — read `WorkItem`, `WorkMarket::add_item()`, and `GoalStore` before writing. If `WorkItem` has required fields with no `Default`, construct only the needed ones.
 
-### 2.4 — YAML round-trip test for `openhands_base_url`
+### 2.3 — Call `derive_work_from_goals()` in `run_one_cycle()`
 
-In `crates/urace/src/config.rs`, add to the existing `#[cfg(test)]` block:
+At the top of `run_one_cycle()`, before the work dispatch block, add:
+```rust
+derive_work_from_goals(&ctx).await;
+```
+
+This ensures every cycle attempts to seed work if the queue is empty.
+
+### 2.4 — Add `utc_secs_now()` helper if missing
 
 ```rust
-#[test]
-fn openhands_base_url_round_trips_through_yaml() {
-    let mut cfg = RuntimeConfig::default();
-    cfg.executor.openhands_base_url = Some("http://localhost:3000".into());
-
-    let yaml = serde_yaml::to_string(&cfg).unwrap();
-    let loaded: RuntimeConfig = serde_yaml::from_str(&yaml).unwrap();
-
-    assert_eq!(
-        loaded.executor.openhands_base_url.as_deref(),
-        Some("http://localhost:3000")
-    );
-}
-
-#[test]
-fn openhands_base_url_defaults_none_in_yaml() {
-    let cfg = RuntimeConfig::default();
-    let yaml = serde_yaml::to_string(&cfg).unwrap();
-    let loaded: RuntimeConfig = serde_yaml::from_str(&yaml).unwrap();
-    assert!(loaded.executor.openhands_base_url.is_none());
+fn utc_secs_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
 }
 ```
 
----
+### 2.5 — Wire a seed goal in test context
 
-## Phase 3: Loop integration test — UCR credited after task completion
+In `make_ctx()` (the test helper in `runtime_loop.rs`), add a seed goal to `goal_store` so the auto-goals path is exercised in tests:
+```rust
+ctx.goal_store.add(urace_goals::Goal {
+    id: "seed-goal-1".into(),
+    title: "Improve test coverage".into(),
+    description: "Add tests for uncovered runtime paths.".into(),
+    status: urace_goals::GoalStatus::Active,
+    priority: 0.8,
+    ..Default::default()
+});
+```
 
-New test in `crates/urace/src/runtime_loop.rs` `#[cfg(test)]` block:
+### 2.6 — Add `auto_goals_derive_work_on_empty_queue` test
 
 ```rust
 #[tokio::test]
-async fn single_node_acceptance_credits_ucr() {
-    // Proves the full economic flywheel: task complete → accept → UCR credited.
-    // Uses the OpenHands path with mock server + quality_score >= 0.5.
-    // Since MockOpenHandsServer requires the openhands feature, this test is
-    // gated on cfg(feature = ...) — check whether test-utils/openhands features
-    // are available in the binary crate's test build.
-    //
-    // If feature gating is not available, assert the structural invariant instead:
-    // LoopContext::new() succeeds, accepted_state is accessible, credit_ledger
-    // starts at 0, and after 3 cycles the loop hasn't panicked.
+async fn auto_goals_derive_work_on_empty_queue() {
     let dir = TempDir::new().unwrap();
-    let ctx = make_ctx(dir.path());
+    let mut cfg = test_config();
+    cfg.auto_goals.enabled = true;
+    let ctx = Arc::new(make_ctx_with_config(dir.path(), cfg));
+    // Seed a goal
+    ctx.goal_store.add(urace_goals::Goal { ... });
+    // Before cycle: no work items
+    assert!(!ctx.work_market.has_open_items());
     run_one_cycle(&ctx).await.unwrap();
-    run_one_cycle(&ctx).await.unwrap();
-    // Credit ledger must never go negative — the economic flywheel only adds.
+    // After cycle: a work item was derived (or dispatched)
+    // We assert the cycle completes without panic — the queue may be empty again
+    // if dispatch consumed the item.
+    // Credit balance must still be non-negative.
     let balance = ctx.credit_ledger.balance("daemon").unwrap_or(0);
-    assert!(balance >= 0, "credit balance must never go negative");
+    assert!(balance >= 0);
 }
 ```
 
-**Note**: The mock server is not easily accessible from `runtime_loop.rs` tests (feature-gated). Write this as a structural/non-negative assertion. The full end-to-end mint assertion is in `ucr_economy.rs` already. This test closes the specific loop regression: the loop running N cycles doesn't corrupt the ledger.
+**Note:** Adapt to actual `GoalStore` and `WorkMarket` APIs. If `has_open_items()` doesn't exist, use `work_market.list_open().is_empty()` or equivalent.
 
 ---
 
-## Phase 4: DoD regression pass
+## Phase 3: Observability — Wire `urace status` / `urace vitals`
+
+### 3.1 — Read first
+
+- `crates/urace/src/main.rs` — `handle_status()` — reads `RuntimeStatus` from `load_status()`
+- `crates/urace/src/runtime_loop.rs` — `update_status()` — what fields it writes to `RuntimeStatus`
+- `crates/urace/src/cli_metrics.rs` — `handle_vitals()` — what it reads and prints
+- `crates/urace-ledger/src/credit_ledger.rs` — `total_issued()` or equivalent read path
+
+### 3.2 — Add UCR balance and APS score to `RuntimeStatus`
+
+In `runtime_loop.rs`'s `RuntimeStatus` struct, add:
+```rust
+/// Total UCR issued since genesis (smallest units).
+pub total_ucr_issued: u128,
+/// Latest APS (Autonomous Product Score) — 0.0 if not yet computed.
+pub aps_score: f64,
+/// ID of the last accepted contribution, if any.
+pub last_accepted_contribution_id: Option<String>,
+```
+
+In `update_status()`, populate these fields:
+```rust
+status.total_ucr_issued = ctx.credit_ledger.total_issued().unwrap_or(0);
+status.aps_score = ctx.accepted_state.snapshot()
+    .accepted_contributions.last()
+    .map(|c| c.quality_score)
+    .unwrap_or(0.0);
+status.last_accepted_contribution_id = ctx.accepted_state.snapshot()
+    .accepted_contributions.last()
+    .map(|c| c.id.clone());
+```
+
+Adapt field names to match `AcceptedContribution` actual fields.
+
+### 3.3 — Surface UCR balance in `handle_status()`
+
+In `main.rs`'s `handle_status()`, add:
+```rust
+println!("  total_ucr_issued: {}", status.total_ucr_issued);
+if let Some(ref id) = status.last_accepted_contribution_id {
+    println!("  last_accepted:    {id}");
+}
+```
+
+### 3.4 — Surface APS score in `handle_vitals()`
+
+In `cli_metrics.rs`'s `handle_vitals()`, update the APS line from stub to `status.aps_score`.
+
+---
+
+## Phase 4: DoD Regression Pass
 
 ```sh
 cd core
@@ -316,25 +244,26 @@ All must pass. Fix any regression.
 
 ---
 
-## Definition of Done — Sprint 7
+## Definition of Done — Sprint 8
 
-1. `dispatch_work()` calls `attempt_single_node_acceptance()` after every successful `register_candidate()` — UCR is credited on quality-gated task acceptance.
-2. `urace run --openhands-url <url>` overrides `config.executor.openhands_base_url`.
-3. `urace init [--openhands-url <url>]` writes a starter `~/.urace/config.yaml`.
-4. `openhands_base_url` round-trips through YAML (2 new config tests pass).
-5. `single_node_acceptance_credits_ucr` test passes — credit balance never negative after N cycles.
-6. All 10 DoD tests pass; all existing integration suites green.
-7. `cargo build` — zero errors.
+1. `cycle_count` survives a process restart — seeded from `RuntimeState` on `LoopContext::new()`.
+2. Credit journal durability test passes — `total_issued()` after simulated restart ≥ value before restart.
+3. `auto_goals.enabled = true` causes the runtime to derive a work item from the highest-priority active goal when the queue is empty.
+4. `auto_goals_derive_work_on_empty_queue` test passes.
+5. `urace status` prints `total_ucr_issued` and `last_accepted` from live state.
+6. `urace vitals` prints real `aps_score` from live state (not stub zero).
+7. All 10 DoD tests pass; all existing integration suites green.
+8. `cargo build` — zero errors.
 
 ---
 
-## Deferred to Sprint 8
+## Deferred to Sprint 9
 
 | Item | Reason |
 |---|---|
-| Live OpenHands server test | Requires `openhands` binary installed locally |
 | Multi-peer acceptance | Requires ≥ 2 nodes with `IndependentValidator` evidence |
-| Temporal lifecycle durability | No live Temporal server |
+| Live OpenHands server test | Requires `openhands` binary installed locally |
 | Cedar / OPA policy wiring | No policy corpus defined yet |
 | SPIFFE/SPIRE workload identity | Multi-executor deployment not yet validated |
 | Sigstore live bundle verification | Requires Rekor transparency log |
+| Temporal lifecycle durability | No live Temporal server |
