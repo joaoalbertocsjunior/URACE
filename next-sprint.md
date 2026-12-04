@@ -1,12 +1,11 @@
-# URACE Sprint 11 — Goal CLI Completeness + Stale Task GC
+# URACE Sprint 13 — Stuck-Goal Recovery + Active-Goal Timeout
 
 **Sprint start:** 2026-12-04
-**Objective A:** Make goals fully observable and operator-controllable from the CLI. `urace goals list` must show real live data from `GoalStore`; `urace goals create` must let operators add custom goals through the §62z gate.
-**Objective B:** Prevent work market bloat. Failed or abandoned tasks must expire after a configurable number of cycles rather than accumulating as zombie items that re-bid indefinitely.
+**Objective:** Wire stuck-goal recovery into the runtime loop. Goals that reach `Active` status and never complete (executor crash, dispatch timeout, never picked up) stay `Active` forever. After Sprint 12's replay fix, these now also persist across restarts. The fix: each cycle, scan `list_in_progress()`, find goals whose `updated_at_secs` is older than a configurable timeout, and call `reset_to_dormant()` to recycle them back to `Pending`.
 
 ---
 
-## Context: What Sprints 1–10 Delivered
+## Context: What Sprints 1–12 Delivered
 
 | Sprint | Delivered |
 |---|---|
@@ -20,274 +19,249 @@
 | Sprint 8 | State durability; goal-driven work derivation; observability fields |
 | Sprint 9 | Goal completion loop closure; cost tracking verified |
 | Sprint 10 | Cold-start goal seeding; mint signal confirmation; urace doctor |
+| Sprint 11 | Goal CLI wired to live GoalStore; stale task GC |
+| Sprint 12 | GoalStore journal replay; workspace lint clean |
 
-**Remaining gaps:**
-1. `urace goals list` / `urace goals create` are either stubs or missing — operator cannot inspect or control the goal backlog from the CLI without reading raw JSONL.
-2. Failed dispatch leaves `WorkTask` entries in the `WorkMarket` permanently — no expiry, no retry cap; the market fills with zombie tasks over long runs.
+**The stuck-goal bug in detail:**
+
+When `derive_work_from_goals()` posts a task for a goal, it does NOT mark the goal Active:
+```rust
+// derive_work_from_goals() — current implementation
+let task = WorkTask { task_id: format!("auto-goal-{}", goal.goal_id), ... };
+ctx.work_market.post_task(task)?;
+// ← goal.status remains Pending; never transitions to Active
+```
+
+Consequence: `list_in_progress()` returns nothing (all goals stay Pending), so stuck-goal detection never fires. And if the executor never picks up the task, the goal stays Pending indefinitely but the task may expire — leaving the goal stuck in a "queued but not running" limbo.
+
+The full fix requires two parts:
+1. Mark a goal `Active` when work is derived from it.
+2. Detect goals that have been `Active` too long and reset them.
 
 ---
 
-## Phase 1: Goal CLI Completeness
+## Phase 1: Mark Goal Active When Work Is Derived
 
-### 1.1 — Read first
-
-- `crates/urace/src/cli_metrics.rs` — `handle_goals()`, `GoalsArgs` — what subcommands exist today
-- `crates/urace-goals/src/goal.rs` — `GoalStore::active_goals()`, `GoalStore::create()`, `Goal` struct fields, `GoalStatus`
-- `crates/urace/src/main.rs` — how `Commands::Goals` is dispatched; check whether `handle_goals` reads from a live store or a static state file
-
-### 1.2 — Audit `handle_goals()` current behaviour
-
-Check whether `handle_goals()` in `cli_metrics.rs` reads from the live `GoalStore` journal or just parses `state.json`. If it reads from a static file, it shows stale data. The fix is to open `GoalStore` from the state dir and call `active_goals()` directly.
-
-### 1.3 — Wire `urace goals list` to live `GoalStore`
-
-If not already reading live data, update `handle_goals()` to open the goal store and call `active_goals()`:
+### 1.1 — Add `GoalStore::mark_active()`
 
 ```rust
-pub async fn handle_goals(root: &Path, args: &GoalsArgs, json_mode: bool) -> Result<()> {
-    match &args.cmd {
-        GoalsCommands::List => {
-            let state_dir = root.join("state");
-            let hmac_key = derive_key_for_cli(root); // see note below
-            let store = urace_goals::GoalStore::open(
-                state_dir.join("goals.jsonl"),
-                hmac_key,
-            ).unwrap_or_else(|_| urace_goals::GoalStore::in_memory());
-
-            let goals = store.active_goals();
-            if json_mode {
-                println!("{}", serde_json::to_string_pretty(&goals)?);
-            } else if goals.is_empty() {
-                println!("no active goals");
-            } else {
-                println!("{:<36} {:<12} {:<8} {}", "id", "scope", "delta", "title");
-                println!("{}", "-".repeat(80));
-                for g in &goals {
-                    println!("{:<36} {:<12} {:<8} {}",
-                        g.goal_id, g.scope,
-                        g.score_delta.unwrap_or(0),
-                        g.title);
-                }
-            }
-        }
-        // ... other subcommands
+/// Transition a goal from Pending → Active, recording the transition time.
+pub fn mark_active(&self, goal_id: &str) -> Result<(), GoalError> {
+    let mut goal = self.goals.get_mut(goal_id)
+        .ok_or_else(|| GoalError::NotFound { goal_id: goal_id.to_owned() })?;
+    if matches!(goal.status, GoalStatus::Completed | GoalStatus::Cancelled) {
+        return Err(GoalError::InvalidTransition {
+            goal_id: goal_id.to_owned(),
+            status: goal.status.clone(),
+        });
     }
+    goal.status = GoalStatus::Active;
+    goal.updated_at_secs = current_unix_secs();
+    self.journal.append(
+        "GOAL_ACTIVATED",
+        json!({ "goal_id": goal_id, "activated_at": goal.updated_at_secs }),
+    )?;
     Ok(())
 }
 ```
 
-**Key derivation for CLI**: `GoalStore::open()` requires an HMAC key. The runtime derives it in `LoopContext::new()` via `derive_journal_key(&root)`. The CLI must use the same derivation so it can read the same journal. Check whether `derive_journal_key` is `pub` or `pub(crate)` and either expose it or add a CLI-accessible wrapper.
+### 1.2 — Replay `GOAL_ACTIVATED` entries
 
-### 1.4 — Add `urace goals create` subcommand
-
-Check whether `GoalsArgs` already has a `Create` variant. If not, add it:
-
-In `cli_metrics.rs` or the relevant `GoalsArgs` definition:
+Add a `"GOAL_ACTIVATED"` arm to the replay loop in `GoalStore::open()`:
 ```rust
-#[derive(Subcommand)]
-pub enum GoalsCommands {
-    /// List active goals
-    List,
-    /// Create a new goal (requires authority)
-    Create {
-        /// Short title
-        #[arg(long)]
-        title: String,
-        /// Scope (e.g. sources, work, testing)
-        #[arg(long, default_value = "general")]
-        scope: String,
-        /// Priority hint [0–10]
-        #[arg(long, default_value = "3")]
-        priority: i64,
-    },
+"GOAL_ACTIVATED" => {
+    if let Some(goal_id) = entry.payload.get("goal_id").and_then(|v| v.as_str()) {
+        if let Some(mut g) = goals.get_mut(goal_id) {
+            g.status = GoalStatus::Active;
+            if let Some(ts) = entry.payload.get("activated_at").and_then(|v| v.as_u64()) {
+                g.updated_at_secs = ts;
+            }
+        }
+    }
 }
 ```
 
-In `handle_goals()`, handle `GoalsCommands::Create`:
+### 1.3 — Call `mark_active()` in `derive_work_from_goals()`
+
+After `ctx.work_market.post_task(task)` succeeds, call:
 ```rust
-GoalsCommands::Create { title, scope, priority } => {
-    // §62z gate: goal creation is an implementation-scope action.
-    // For CLI use, check env-based authority config (same as bootstrap).
-    let goal = urace_goals::Goal {
-        goal_id: uuid::Uuid::new_v4().to_string(),
-        title: title.clone(),
-        scope: scope.clone(),
-        status: urace_goals::GoalStatus::Active,
-        created_at: "0".to_string(),
-        completed_at: None,
-        score_delta: Some(*priority),
-        updated_at_secs: 0,
-    };
-    store.create(goal)?;
-    println!("goal created");
-}
+let _ = ctx.goal_store.mark_active(&goal.goal_id);
 ```
-
-### 1.5 — Add CLI tests
-
-```rust
-#[test]
-fn goals_list_parses() {
-    let cli = Cli::try_parse_from(["urace", "goals", "list"]).unwrap();
-    assert!(matches!(cli.command, Commands::Goals(_)));
-}
-
-#[test]
-fn goals_create_parses() {
-    let cli = Cli::try_parse_from([
-        "urace", "goals", "create", "--title", "Test goal", "--scope", "testing"
-    ]).unwrap();
-    assert!(matches!(cli.command, Commands::Goals(_)));
-}
-```
+Ignore errors (best-effort; goal stays Pending if mark_active fails, which is safe — it will just be re-derived next cycle).
 
 ---
 
-## Phase 2: Stale Task GC
+## Phase 2: Stuck-Goal Detection in the Runtime Loop
 
-### 2.1 — Read first
+### 2.1 — Add `stuck_goal_timeout_secs` to `AutoGoalsConfig`
 
-- `crates/urace-work/src/work_market.rs` — `WorkMarket::list_active()`, `pending_task_count()`, `complete_job()`, `pending_tasks: DashMap<String, WorkTask>` — check whether tasks have a `posted_at` timestamp
-- `crates/urace/src/runtime_loop.rs` — `dispatch_work()` — look for the existing `complete_job()` calls; understand how tasks stay in the market after failure
-- `crates/urace/src/config.rs` — check whether `WorkPolicy` or `RuntimeConfig` has a `max_task_age` field; if not, add one to `AutoGoalsConfig` or a new `WorkConfig`
-
-### 2.2 — Add `max_task_age_cycles` to config
-
-If not already present, add to `AutoGoalsConfig` in `config.rs`:
 ```rust
-/// Number of cycles before a pending task is considered stale and removed.
-/// 0 = never expire (default for backwards compatibility).
-#[serde(default)]
-pub max_task_age_cycles: u64,
+pub struct AutoGoalsConfig {
+    pub enabled: bool,
+    pub replenish_backlog: bool,
+    pub max_task_age_cycles: u64,
+    /// Goals in Active status older than this are reset to Pending (0 = disabled).
+    #[serde(default)]
+    pub stuck_goal_timeout_secs: u64,
+}
 ```
 
-Default to `0` (no expiry) for backwards compatibility.
+Default: `0` (disabled; callers that want recovery set a non-zero value). The cold-start seeder in tests uses `RuntimeConfig::default()` which will have `stuck_goal_timeout_secs = 0` — no change to existing test behaviour.
 
-### 2.3 — Add `expire_stale_tasks()` to `runtime_loop.rs`
+### 2.2 — Add `check_stuck_goals()` helper in `runtime_loop.rs`
 
 ```rust
-/// Remove tasks from the work market that have exceeded the configured age.
-///
-/// `WorkTask::posted_at` is a string timestamp (unix seconds). Tasks older than
-/// `config.auto_goals.max_task_age_cycles` cycles are dropped unconditionally.
-/// No-op when `max_task_age_cycles == 0`.
-async fn expire_stale_tasks(ctx: &Arc<LoopContext>) {
-    let max_age = ctx.config.auto_goals.max_task_age_cycles;
-    if max_age == 0 {
+fn check_stuck_goals(ctx: &LoopContext) {
+    let timeout = ctx.config.auto_goals.stuck_goal_timeout_secs;
+    if timeout == 0 {
         return;
     }
-    let cycle = ctx.status.lock().await.cycle_count;
-    // posted_at is stored as a unix-seconds string; derive a cycle-relative
-    // age by comparing against the cycle counter used when the task was posted.
-    // Since we store posted_at as a timestamp string, use a simpler heuristic:
-    // expire tasks whose posted_at parses to a unix time older than
-    // max_age * interval_seconds ago.
-    let interval = ctx.config.runtime_workflow.interval_seconds as u64;
-    let cutoff_secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
-        .saturating_sub(max_age * interval);
-
-    let stale: Vec<String> = ctx.work_market
-        .list_active()
-        .into_iter()
-        .filter(|t| {
-            t.posted_at.parse::<u64>().map(|ts| ts < cutoff_secs).unwrap_or(false)
-        })
-        .map(|t| t.task_id.clone())
-        .collect();
-
-    for task_id in &stale {
-        // complete_job() decrements active_job_count; remove from pending map.
-        ctx.work_market.expire_task(task_id);
-        debug!(task_id = %task_id, "stale task expired");
-    }
-
-    if !stale.is_empty() {
-        debug!(count = stale.len(), "stale task GC complete");
+    let now = urace_goals::current_unix_secs();
+    for goal in ctx.goal_store.list_in_progress() {
+        if now.saturating_sub(goal.updated_at_secs) >= timeout {
+            let _ = ctx.goal_store.reset_to_dormant(&goal.goal_id);
+        }
     }
 }
 ```
 
-**Note:** `WorkMarket` may not have an `expire_task()` method. Read `work_market.rs` before writing — if only `complete_job()` exists (which decrements the counter without targeting a specific task), you may need to add `expire_task(task_id: &str)` to `WorkMarket`.
+### 2.3 — Call `check_stuck_goals()` in `run_one_cycle()`
 
-### 2.4 — Add `expire_task()` to `WorkMarket` if missing
+Insert after `expire_stale_tasks(ctx)` at the top of the cycle:
+```rust
+expire_stale_tasks(ctx);
+check_stuck_goals(ctx);
+```
+
+---
+
+## Phase 3: Tests
+
+### 3.1 — `mark_active_transitions_pending_to_active`
 
 ```rust
-/// Remove a task from the pending map without going through bid/select.
-/// Used by the GC path to drop stale tasks that were never bid on.
-pub fn expire_task(&self, task_id: &str) {
-    self.pending_tasks.remove(task_id);
+#[test]
+fn mark_active_transitions_pending_to_active() {
+    let dir = TempDir::new().unwrap();
+    let store = GoalStore::open(dir.path().join("g.jsonl"), KEY).unwrap();
+    store.create(goal("g1")).unwrap();
+    store.mark_active("g1").unwrap();
+    let active = store.list_in_progress();
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0].goal_id, "g1");
+}
+```
+(This test lives in `urace-goals/src/goal.rs`'s `#[cfg(test)]` block.)
+
+### 3.2 — `goal_activated_status_survives_restart`
+
+```rust
+#[test]
+fn goal_activated_status_survives_restart() {
+    let dir = tempdir().unwrap();
+    {
+        let store = GoalStore::open(dir.path().join("g.jsonl"), KEY).unwrap();
+        store.create(goal("g1")).unwrap();
+        store.mark_active("g1").unwrap();
+    }
+    // Reopen — replay must restore Active status.
+    let store2 = GoalStore::open(dir.path().join("g.jsonl"), KEY).unwrap();
+    let in_progress = store2.list_in_progress();
+    assert_eq!(in_progress.len(), 1, "Active goal must survive restart");
 }
 ```
 
-### 2.5 — Call `expire_stale_tasks()` in `run_one_cycle()`
-
-At the top of `run_one_cycle()`, before `run_auto_plan`:
-```rust
-expire_stale_tasks(ctx).await;
-```
-
-### 2.6 — Add `stale_tasks_are_expired` test
+### 3.3 — `stuck_goal_is_reset_to_pending` (in `runtime_loop.rs` tests)
 
 ```rust
-#[tokio::test]
-async fn stale_tasks_are_expired() {
+#[test]
+fn stuck_goal_is_reset_to_pending() {
     let dir = TempDir::new().unwrap();
     let mut cfg = RuntimeConfig::default();
-    cfg.auto_goals.max_task_age_cycles = 1;
-    cfg.runtime_workflow.interval_seconds = 1; // 1-second interval → 1-cycle cutoff
-    let ctx = Arc::new(make_ctx_with_config(dir.path(), cfg));
-
-    // Post a task with a posted_at in the distant past.
-    let old_task = WorkTask {
-        task_id: "old-task-1".into(),
-        required_capabilities: vec![],
-        budget_ucr: 0,
-        posted_at: "1".into(), // unix epoch — always stale
-        poster_peer_id: "daemon".into(),
+    cfg.auto_goals.enabled = true;
+    cfg.auto_goals.stuck_goal_timeout_secs = 1; // 1-second timeout
+    let ctx = make_ctx_with_config(dir.path(), cfg);
+    // Create a goal and mark it Active with an old timestamp.
+    let g = urace_goals::Goal {
+        goal_id: "stuck-g".into(),
+        title: "Stuck".into(),
+        scope: "testing".into(),
+        status: urace_goals::GoalStatus::Active,
+        created_at: "0".into(),
+        completed_at: None,
+        score_delta: None,
+        updated_at_secs: 0, // epoch — far in the past
     };
-    ctx.work_market.post_task(old_task, true).unwrap();
-    assert_eq!(ctx.work_market.pending_task_count(), 1);
+    ctx.goal_store.create(g).unwrap();
+    check_stuck_goals(&ctx);
+    // Goal must have been reset to Pending.
+    let active = ctx.goal_store.list_in_progress();
+    assert!(active.is_empty(), "stuck goal must be reset to Pending");
+    let all = ctx.goal_store.active_goals();
+    assert!(all.iter().any(|g| g.goal_id == "stuck-g"), "reset goal must still be in active set as Pending");
+}
+```
 
-    run_one_cycle(&ctx).await.unwrap();
+### 3.4 — `non_stuck_goal_is_not_reset`
 
-    assert_eq!(ctx.work_market.pending_task_count(), 0, "stale task must be expired");
+```rust
+#[test]
+fn non_stuck_goal_is_not_reset() {
+    let dir = TempDir::new().unwrap();
+    let mut cfg = RuntimeConfig::default();
+    cfg.auto_goals.enabled = true;
+    cfg.auto_goals.stuck_goal_timeout_secs = 3600; // 1-hour timeout
+    let ctx = make_ctx_with_config(dir.path(), cfg);
+    let now = urace_goals::current_unix_secs();
+    let g = urace_goals::Goal {
+        goal_id: "fresh-g".into(),
+        title: "Fresh".into(),
+        scope: "testing".into(),
+        status: urace_goals::GoalStatus::Active,
+        created_at: "0".into(),
+        completed_at: None,
+        score_delta: None,
+        updated_at_secs: now, // just now
+    };
+    ctx.goal_store.create(g).unwrap();
+    check_stuck_goals(&ctx);
+    // Goal must NOT have been reset.
+    let in_progress = ctx.goal_store.list_in_progress();
+    assert_eq!(in_progress.len(), 1, "fresh goal must not be reset");
 }
 ```
 
 ---
 
-## Phase 3: DoD Regression Pass
+## Phase 4: DoD Regression Pass
 
 ```sh
 cd core
-cargo test -p urace 2>&1 | grep -E "^running|^test result|FAILED"
+cargo test -p urace -- 2>&1 | grep -E "^running|^test result|FAILED"
 cargo test --test dod 2>&1 | tail -15
 cargo test --test openhands_loop 2>&1 | tail -8
 cargo test --test ucr_economy 2>&1 | tail -8
 cargo build 2>&1 | tail -3
+cargo clippy --all-targets -- -D warnings 2>&1 | grep "^error" | wc -l
+# Must be 0
 ```
 
-All must pass. Fix any regression.
+---
+
+## Definition of Done — Sprint 13
+
+1. `GoalStore::mark_active()` transitions a goal from Pending/Active → Active and journals `GOAL_ACTIVATED`.
+2. `GOAL_ACTIVATED` entries are replayed in `GoalStore::open()` — Active status survives restart.
+3. `derive_work_from_goals()` calls `mark_active()` after successfully posting a task.
+4. `check_stuck_goals()` resets Active goals older than `stuck_goal_timeout_secs` to Pending.
+5. `stuck_goal_is_reset_to_pending` and `non_stuck_goal_is_not_reset` tests pass.
+6. `goal_activated_status_survives_restart` test passes.
+7. `cargo clippy --all-targets -- -D warnings` exits clean.
+8. All existing tests pass; `cargo build` clean.
 
 ---
 
-## Definition of Done — Sprint 11
-
-1. `urace goals list` reads from the live `GoalStore` journal and prints real goal data.
-2. `urace goals create --title X --scope Y` creates a goal through the §62z-compatible path.
-3. `goals_list_parses` and `goals_create_parses` CLI tests pass.
-4. `AutoGoalsConfig.max_task_age_cycles` field exists with default `0`.
-5. `expire_stale_tasks()` is called each cycle; `WorkMarket::expire_task()` removes targeted tasks.
-6. `stale_tasks_are_expired` test passes.
-7. All 10 DoD tests pass; all existing integration suites green.
-8. `cargo build` — zero errors.
-
----
-
-## Deferred to Sprint 12
+## Deferred to Sprint 14
 
 | Item | Reason |
 |---|---|
