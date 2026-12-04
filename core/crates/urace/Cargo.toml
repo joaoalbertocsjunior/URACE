@@ -53,4 +53,11 @@ urace-product         = { path = "../urace-product" }
 urace-upgrade         = { path = "../urace-upgrade" }
 
 [dev-dependencies]
-tempfile = "3"
+tempfile          = "3"
+rust_decimal.workspace = true
+secrecy.workspace      = true
+hex.workspace          = true
+sha2.workspace         = true
+urace-state       = { path = "../urace-state" }
+urace-governance  = { path = "../urace-governance" }
+urace-artifacts   = { path = "../urace-artifacts" }
