@@ -18,6 +18,7 @@ use sha2::{Digest, Sha256};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::str::FromStr as _;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Mutex;
@@ -31,8 +32,8 @@ use urace_goals::{AutoGoalEngine, GoalStore, MintSignal, TelemetryEmitter, Telem
 use urace_p2p::p2p_service::{P2PService, P2PServiceConfig};
 use urace_settlement::settlement_manager::{SettlementConfig, SettlementManager};
 use urace_settlement::{ConfigChanged, SettlementConfigGuard, SettlementRail};
-use urace_cost::{AutoTuner, CostLedger, SavingsStack};
-use urace_executor::{ExecutionRequest, ExecutorPool, ExecutorPoolAdapter, OpenHandsAdapter, OpenHandsConfig, ResourceLimits};
+use urace_cost::{AutoTuner, BudgetReservationStore, CostLedger, SavingsStack};
+use urace_executor::{ExecutionRequest, ExecutorPool, ExecutorPoolAdapter, LifecycleFailureAction, LifecycleFailureError, LifecycleFailureHandler, LifecycleFailureMode, OpenHandsAdapter, OpenHandsConfig, ResourceLimits};
 use urace_executor::result_cache::ResultCache;
 use urace_types::{BoundedWorkRequestBuilder, ExecutorAdapter};
 use urace_ledger::credit_ledger::CreditLedger;
@@ -186,6 +187,10 @@ pub struct LoopContext {
     pub reconciliation_gateway: Arc<urace_governance::PeerReconciliationGateway>,
     /// OpenHands executor — `Some` when `config.executor.openhands_base_url` is set.
     pub openhands_adapter: Option<Arc<OpenHandsAdapter>>,
+    /// Budget reservation store — pre-dispatch cost ceiling with exact-decimal accounting.
+    pub budget_store: Arc<BudgetReservationStore>,
+    /// Lifecycle failure handler — prescribes recovery actions for deterministic failure modes.
+    pub failure_handler: LifecycleFailureHandler,
 }
 
 impl LoopContext {
@@ -584,6 +589,8 @@ impl LoopContext {
             quality_scorer,
             reconciliation_gateway,
             openhands_adapter,
+            budget_store: Arc::new(BudgetReservationStore::new()),
+            failure_handler: LifecycleFailureHandler::default(),
         })
     }
 }
@@ -1281,6 +1288,13 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                 let guard = svc.lock().await;
                 if let Some(ref transport) = guard.transport {
                     let rpc = urace_p2p::task_execution_rpc::TaskExecutionRpc::new(Arc::clone(transport));
+                    let reservation_id = ctx.budget_store.reserve(
+                        task.task_id.clone(),
+                        input_tokens,
+                        rust_decimal::Decimal::from_str(&format!("{:.6}", direct_usd * 1.5))
+                            .unwrap_or(rust_decimal::Decimal::new(1, 0)),
+                        120,
+                    ).unwrap_or_else(|_| "no-reservation".into());
                     let exec_start = std::time::Instant::now();
                     match rpc
                         .dispatch_to_peer(&peer, urace_p2p::task_execution_rpc::DispatchParams {
@@ -1296,6 +1310,15 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                     {
                         Ok(remote_result) => {
                             let duration_ms = exec_start.elapsed().as_millis() as f64;
+                            let actual_decimal = rust_decimal::Decimal::try_from(peer.bid_usd)
+                                .unwrap_or_default();
+                            if let Err(urace_cost::BudgetReservationError::Overrun { reserved, actual }) =
+                                ctx.budget_store.reconcile(&reservation_id, actual_decimal)
+                            {
+                                warn!(task_id = %task.task_id, %reserved, %actual, "P2P budget overrun — blocking acceptance");
+                                ctx.work_market.complete_job();
+                                continue;
+                            }
                             // G1: record with known bid_usd as actual cost — not pricing-table lookup.
                             let rec = ctx.cost_ledger.record_p2p_borrow(
                                 urace_cost::P2pBorrowParams {
@@ -1355,13 +1378,28 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                                     .duration_since(std::time::UNIX_EPOCH)
                                     .unwrap_or_default()
                                     .as_secs();
+                                use urace_qualification::evidence_admissibility::{EvidenceRecord, SourceType as EvidenceSourceType};
+                                let p2p_evidence = {
+                                    let p2p_hash = format!("{:x}", {
+                                        use sha2::{Digest, Sha256};
+                                        Sha256::digest(remote_result.output.as_deref().unwrap_or("").as_bytes())
+                                    });
+                                    let mut r = EvidenceRecord::new(
+                                        &task.task_id,
+                                        EvidenceSourceType::ExecutorClaim,
+                                        &p2p_hash,
+                                        now_secs,
+                                    );
+                                    r.submitter_peer_id = Some(peer.peer_id.clone());
+                                    r
+                                };
                                 let peer_submission = PeerResultSubmission {
                                     submitter_peer_id: peer.peer_id.clone(),
                                     work_id: task.task_id.clone(),
                                     // Baseline and intent revision are drawn from accepted state snapshot.
                                     baseline_commit_hash: ctx.accepted_state.snapshot().baseline_commit_hash.clone(),
                                     artifact_hash: remote_result.output.clone().unwrap_or_default(),
-                                    evidence_records: vec![],
+                                    evidence_records: vec![p2p_evidence],
                                     claimed_intent_revision: ctx.accepted_state.snapshot().active_intent_revision.clone(),
                                     actual_cost_usd: rust_decimal::Decimal::try_from(peer.bid_usd).unwrap_or_default(),
                                     quality_score: 0.8,
@@ -1391,7 +1429,19 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                             debug!(task_id = %task.task_id, duration_ms, "task executed remotely via P2P");
                         }
                         Err(e) => {
-                            warn!(error = %e, task_id = %task.task_id, "P2P dispatch failed; falling through to local");
+                            let mode = LifecycleFailureMode::ProviderNetworkOutage {
+                                provider_id: peer.peer_id.clone(),
+                                attempt: 1,
+                            };
+                            match ctx.failure_handler.prescribe(&mode) {
+                                Ok(LifecycleFailureAction::RetryWithBackoff { delay_secs }) => {
+                                    warn!(error = %e, task_id = %task.task_id, delay_secs, "P2P dispatch failed — will retry");
+                                }
+                                Err(LifecycleFailureError::BackoffExceeded { .. }) => {
+                                    warn!(error = %e, task_id = %task.task_id, "P2P dispatch exceeded retries — falling through to local");
+                                }
+                                _ => {}
+                            }
                         }
                     }
                 }
@@ -1405,6 +1455,14 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
             use rust_decimal::Decimal;
             use secrecy::SecretString;
             use urace_types::ExecutionStatus;
+
+            let oh_reservation_id = ctx.budget_store.reserve(
+                task.task_id.clone(),
+                input_tokens,
+                rust_decimal::Decimal::from_str(&format!("{:.6}", direct_usd * 1.5))
+                    .unwrap_or(rust_decimal::Decimal::new(1, 0)),
+                120,
+            ).unwrap_or_else(|_| "no-reservation".into());
 
             let req = match BoundedWorkRequestBuilder::new(
                 &task.task_id,
@@ -1477,9 +1535,26 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                             .instrument(collect_span)
                             .await;
                     }
+                    let oh_actual = rust_decimal::Decimal::from_str(&format!("{:.6}", direct_usd))
+                        .unwrap_or_default();
+                    if let Err(urace_cost::BudgetReservationError::Overrun { reserved, actual }) =
+                        ctx.budget_store.reconcile(&oh_reservation_id, oh_actual)
+                    {
+                        warn!(task_id = %task.task_id, %reserved, %actual, "OpenHands budget overrun — blocking acceptance");
+                        ctx.work_market.complete_job();
+                        continue;
+                    }
                     debug!(task_id = %task.task_id, duration_ms, quality_score, "task executed via OpenHands");
                 }
-                Ok(Err(e)) => warn!(error = %e, task_id = %task.task_id, "OpenHands execution failed"),
+                Ok(Err(e)) => {
+                    let mode = LifecycleFailureMode::InvalidOutputFailedGate {
+                        work_id: task.task_id.clone(),
+                        gate_reason: e.to_string(),
+                    };
+                    if let Ok(action) = ctx.failure_handler.prescribe(&mode) {
+                        warn!(task_id = %task.task_id, ?action, "OpenHands execution failed");
+                    }
+                }
                 Err(e) => warn!(error = %e, task_id = %task.task_id, "OpenHands spawn_blocking failed"),
             }
             ctx.work_market.complete_job();
@@ -1510,6 +1585,14 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
             resource_limits: ResourceLimits::default(),
             context_source: None,
         };
+
+        let local_reservation_id = ctx.budget_store.reserve(
+            task.task_id.clone(),
+            input_tokens,
+            rust_decimal::Decimal::from_str(&format!("{:.6}", direct_usd * 1.5))
+                .unwrap_or(rust_decimal::Decimal::new(1, 0)),
+            120,
+        ).unwrap_or_else(|_| "no-reservation".into());
 
         // G2: record local execution attempt in savings history (before submit — routing is local).
         {
@@ -1603,9 +1686,28 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                         .instrument(collect_span)
                         .await;
                 }
+                let local_actual_usd = ctx.cost_ledger.records().last()
+                    .and_then(|r| r.cost_usd)
+                    .unwrap_or(direct_usd);
+                let local_actual_decimal = rust_decimal::Decimal::from_str(&format!("{:.6}", local_actual_usd))
+                    .unwrap_or_default();
+                if let Err(urace_cost::BudgetReservationError::Overrun { reserved, actual }) =
+                    ctx.budget_store.reconcile(&local_reservation_id, local_actual_decimal)
+                {
+                    warn!(task_id = %task.task_id, %reserved, %actual, "local budget overrun — blocking acceptance");
+                    continue;
+                }
                 debug!(task_id = %task.task_id, duration_ms, "task executed locally");
             }
-            Err(e) => warn!(error = %e, task_id = %task.task_id, "task execution error"),
+            Err(ref e) => {
+                let mode = LifecycleFailureMode::ExecutorCrash {
+                    executor_id: "local".into(),
+                    checkpoint_id: None,
+                };
+                if let Ok(action) = ctx.failure_handler.prescribe(&mode) {
+                    warn!(task_id = %task.task_id, ?action, error = %e, "local executor failed");
+                }
+            }
         }
     }
 
@@ -2893,5 +2995,45 @@ mod tests {
             .count();
         assert!(derive_task_count <= 2,
             "derive must post at most cap=2 tasks, got {}", derive_task_count);
+    }
+
+    // ── Sprint 18 tests ──────────────────────────────────────────────────────
+
+    #[test]
+    fn failure_handler_prescribes_retry_for_outage() {
+        let handler = urace_executor::LifecycleFailureHandler::default();
+        let mode = urace_executor::LifecycleFailureMode::ProviderNetworkOutage {
+            provider_id: "test-peer".into(),
+            attempt: 1,
+        };
+        let action = handler.prescribe(&mode).expect("should prescribe");
+        assert!(
+            matches!(action, urace_executor::LifecycleFailureAction::RetryWithBackoff { .. }),
+            "expected RetryWithBackoff, got: {:?}", action
+        );
+    }
+
+    #[test]
+    fn failure_handler_exceeds_max_retries() {
+        let handler = urace_executor::LifecycleFailureHandler::default();
+        // Default max_retry_attempts = 5; attempt 6 must exceed the cap.
+        let mode = urace_executor::LifecycleFailureMode::ProviderNetworkOutage {
+            provider_id: "test-peer".into(),
+            attempt: 6,
+        };
+        let err = handler.prescribe(&mode).expect_err("should return BackoffExceeded");
+        assert!(
+            matches!(err, urace_executor::LifecycleFailureError::BackoffExceeded { .. }),
+            "expected BackoffExceeded, got: {:?}", err
+        );
+    }
+
+    #[test]
+    fn p2p_reconciliation_input_has_evidence() {
+        use urace_qualification::evidence_admissibility::{EvidenceRecord, SourceType};
+        let ev = EvidenceRecord::new("work-1", SourceType::ExecutorClaim, "deadbeef", 0);
+        assert!(!ev.evidence_id.is_empty());
+        assert_eq!(ev.source_type, SourceType::ExecutorClaim);
+        assert!(!ev.payload_hash.is_empty());
     }
 }

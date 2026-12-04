@@ -166,6 +166,10 @@ impl BudgetReservationStore {
     pub fn get(&self, reservation_id: &str) -> Option<BudgetReservation> {
         self.reservations.lock().get(reservation_id).cloned()
     }
+
+    pub fn reservation_count(&self) -> usize {
+        self.reservations.lock().len()
+    }
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
