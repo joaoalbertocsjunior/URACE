@@ -1,118 +1,147 @@
 # URACE
 
-URACE promise is to consistently improves a product autonomously in the long run — at prices lower than calling an executor directly — using AI agents and other executors — and generates revenue or reduces costs through its P2P-first design.
+Governance-first P2P runtime for autonomous product improvement via AI executors.
 
-Open-source, community-governed.
-
----
-
-## Important
-
-**Status: Not Ready for General Use**
-Do not download or use this project yet. We will announce when a usable release is ready.
-
-Contributors are welcome to clone the repository and get involved early. 
-
-Documentation is out-of-date. Full documentation will follow once the project reaches a stable state.
+URACE is NOT a coding agent, LLM framework, workflow engine, IAM system, or sandbox.
 
 ---
 
-## Conceptual Preview
+## Status
 
-<p align="center">
-  <img src="docs/images/preview.webp" alt="Conceptual Preview" width="100%" />
-</p>
+Pre-release. All governance kernel components and unit tests are in place. No live
+execution loop has completed against a real OpenHands endpoint. Tier 2/3 adapter
+interfaces are scaffolded but are no-op stubs (see Known Limitations below).
 
-This will change. It is a high level intent preview.
-
----
-
-Deferred - UX, non-p2p scopes
-
-Last Changes - [LATEST](docs/LATEST.md)
+Do not use in production.
 
 ---
 
-## Install
+## §62z Authority Boundary
+
+No automated path may take a qualifying action — spend, transfer, or create a goal —
+without passing the §62z confirmation gate in `urace-authority::authority`. Reserved
+phrases (`override authority`, `bypass authority`, `ignore authority`) trigger hard
+rejection. All gate outcomes are one of four values: `AUTONOMOUSLY_AUTHORIZED`,
+`DENIED`, `REQUIRES_AUTHORITATIVE_DECISION`, or `UNRESOLVED` (treated as DENIED).
+Scopes `settlement` and `financial` require explicit `financial_operations` delegation
+even under `Autonomy::Full`; they never use the Full-autonomy fast-path.
+
+---
+
+## Architecture
+
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│                        URACE Runtime                                │
+│                                                                     │
+│  ┌──────────────┐   ┌────────────────┐   ┌──────────────────────┐  │
+│  │ Intent       │   │ Authority &    │   │ Lifecycle Engine     │  │
+│  │ Resolver     │──▶│ Delegation     │──▶│ (continuous loop)    │  │
+│  │              │   │ Engine (§62z)  │   │                      │  │
+│  └──────────────┘   └────────────────┘   └──────────┬───────────┘  │
+│                                                      │              │
+│  ┌──────────────────────────────────────────────────▼───────────┐  │
+│  │                   ExecutorAdapter (Tier 1)                   │  │
+│  │  NativeBootstrapExecutor  |  OpenHandsAdapter (openhands ft) │  │
+│  └──────────────────────────────────────────────────┬───────────┘  │
+│                                                      │              │
+│  ┌───────────────────┐   ┌──────────────────────────▼───────────┐  │
+│  │ Evidence          │◀──│ ExecutionResult + artifact_hashes    │  │
+│  │ Admissibility     │   └──────────────────────────────────────┘  │
+│  │ Pipeline          │                                              │
+│  └─────────┬─────────┘                                             │
+│            │                                                        │
+│  ┌─────────▼─────────┐   ┌──────────────────────────────────────┐  │
+│  │ Reconciliation    │──▶│ AcceptedStateResolver                │  │
+│  │ Engine (7 stages) │   │ (canonical AcceptedProductState)     │  │
+│  └───────────────────┘   └──────────────────────────────────────┘  │
+│                                                                     │
+│  ┌──────────────────────────────────────────────────────────────┐  │
+│  │ P2P Layer  |  Ledger  |  Settlement  |  Cost  |  MCP Server  │  │
+│  └──────────────────────────────────────────────────────────────┘  │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## Six Kernel Components
+
+| Component | Crate | Role |
+|---|---|---|
+| Intent Resolver | `urace-goals` | Parses and validates operator-supplied intents |
+| Authority & Delegation Engine | `urace-authority` | §62z gate; `GovernanceGuard` protects seven governance paths from autonomous modification |
+| Lifecycle Engine | `urace` (`runtime_loop.rs`) | Drives the continuous improvement loop; wires all kernel stages |
+| Evidence Admissibility Engine | `urace-qualification` | Classifies evidence by `SourceType`, rejects `ExecutorClaim`-only sets, enforces hash integrity and G-10 anti-collusion |
+| Quality & Acceptance Engine | `urace-state` | `AcceptedStateResolver` enforces quality gate + admissibility guards before advancing canonical state |
+| Cross-Executor Reconciliation Engine | `urace-governance` | 7-stage sequential check (Baseline → Authority → Artifact → Evidence → Intent → Resource → Acceptance); first failure short-circuits |
+
+---
+
+## Tier Stack
+
+| Tier | Purpose | Status |
+|---|---|---|
+| Tier 1 — Native kernel | Six kernel components above, `NativeBootstrapExecutor`, P2P (Kademlia/mainline DHT), ledger, settlement, cost, MCP server | Implemented and unit-tested |
+| Tier 2 — Optional adapters | `urace-adapters`: temporal, policy (Cedar/OPA), provenance (Sigstore), P2P transport, inference | Scaffolded; all no-op stubs; default features = none |
+| Tier 3 — External services | Temporal, OpenBao, immudb, SPIRE, live Polygon RPC | Not wired; deferred to Sprint 3+ |
+
+---
+
+## Quickstart
 
 ```sh
-# one-liner (Linux / macOS / WSL):
-curl -fsSL https://raw.githubusercontent.com/joaoalbertocsjunior/URACE/main/install.sh | sh
+cd core
+cargo build          # build all crates
+cargo test           # full workspace test suite (no external services required)
 ```
-
-```sh
-export ANTHROPIC_API_KEY=...  # or OPENAI_API_KEY
-urace start                   # auto-init + boot daemon + wire executor + join P2P
-```
-
-`urace start` self-initializes on first run: detects your API keys, assigns node roles, probes NAT, and prints network setup guidance if any manual step is needed (e.g. `cloudflared tunnel login` for a permanent bootstrap URL). Nothing else required.
 
 ---
 
-## Daily use
+## Known Limitations
 
-```sh
-urace start                      # boot
-urace                            # open shell — type goals, rules, context, questions
-urace status                     # see health, goals, decisions, activity
-urace reload                     # apply config.json changes without restarting
-urace stop                       # shutdown
-```
-
-Status and reload will gain more user-friendly surfaces over time; these commands remain direct, useful controls for checking runtime health and applying configuration changes.
-
-Inside the shell:
-
-```
-> improve test coverage and reduce build time
-→ Goal added
-
-> never modify database migrations without a review
-→ Rule added (prohibition)
-
-> /events --follow               # live activity tail
-> /status                        # daemon + network status
-```
-
-## How you earn
-
-| You do | You earn |
-|--------|---------|
-| Peers borrow your minted feature | Royalty per borrow (asset_royalty) |
-| You deliver an artifact to a borrow request | Delivery fee (% of borrow cost) |
-| A derivative of your feature is filled | Composition referral |
-| You file a successful APS challenge | Challenge bounty (50% of stake) |
-| You seal a ledger block | Seal reward (0.0100 UCR) |
-| You relay a P2P connection | Relay reward (0.0100 UCR) |
-| You win a work-market bid and deliver | Work-market delivery fee |
-
-→ [Node rewards](docs/economy/node-rewards.md) · [Token economics](docs/economy/tokenomics.md)
+- No live OpenHands endpoint integration. `OpenHandsAdapter` compiles only with
+  `--features openhands` and requires a running OpenHands Agent Server. The mock
+  server (`mock_openhands_server.rs`) is test-only.
+- Tier 2/3 adapters (`urace-adapters`) are no-op stubs. Temporal lifecycle durability,
+  Cedar/OPA policy enforcement, Sigstore bundle cryptographic verification, and
+  SPIFFE/SPIRE workload identity are not operational.
+- EVM settlement is a stub — no live Polygon RPC by default.
+- `GovernanceGuard::check_path()` signature verification is stubbed; Ed25519
+  verification via `urace-crypto` is wired in Phase 3.
+- Cross-node distributed sybil resistance requires a live DHT-backed shared subnet
+  registry (structural fix deferred; collateral-staking deterrent is in place).
 
 ---
 
-## P2P exchange
+## Security Gaps
 
-Peers mint, list, and borrow verified software features. Borrow cost is a small fraction of calling an executor directly — micro features (≤50 LOC) cost ≤5% of executor price, saving 94%+ per borrow.
+### Open — economic deterrent applied; structural fix requires live network
 
-P2P borrows have `$0` provider cost in the current runtime; buyers pay URACE units at the listing ask.
+| Gap | Location | Deterrent |
+|---|---|---|
+| Cross-node distributed sybil | `sybil_gate.rs` | Collateral-gated admission |
+| Peer cap circumvention | `credit_ledger.rs` | Collateral staking |
 
-No URACE↔USD exchange rate exists. Polygon is planned as mainnet.
+### Closed
 
-→ [P2P exchange](docs/power-users/exchange-index.md) · [Price mechanics](docs/economy/price-mechanics.md)
+| Gap | Location | How closed |
+|---|---|---|
+| Cartel timing evasion | `cartel_guard.rs` | `RegistrationTimeLock` (300 s) |
+| Settlement rail substitution | `settlement_manager.rs` | §62z gate + `SettlementConfigGuard` fingerprint |
+| EVM nonce=0 footgun | `evm.rs` | Explicit `nonce`/`chain_id`/`gas_price_gwei` params |
+| Fake savings baseline | `cost_tracker.rs` | Baseline from compiled pricing table |
+| Non-Linux sandbox silent skip | `lib.rs` | `assert_sandbox_active()` guard |
+| Journal integrity | `state_reader.rs` | `seq_monotonic` gap detection |
+| MCP tools missing per-tool §62z scope | `urace-mcp/src/server.rs` | `authority_scope_for_tool()` per tool |
 
 ---
 
-## Docs
+## Economics
 
-**Users:** [Quick start](docs/users/quick-start.md) · [Daily use](docs/users/ux-guide.md) · [CLI reference](docs/users/cli.md) · [Config](docs/users/config.md)
-
-**Power users:** [P2P exchange](docs/power-users/exchange-index.md) · [Full UX surfaces](docs/power-users/ux-surfaces.md) · [RPC contract](docs/power-users/urace-rpc-v1.md) · [Agent integrations](docs/power-users/agent-integrations.md)
-
-**Economy:** [Token economics](docs/economy/tokenomics.md) · [Node rewards](docs/economy/node-rewards.md) · [Price mechanics](docs/economy/price-mechanics.md)
-
-**Security & Spec:** [Security model](docs/security/security-model.md) · [Runtime spec](docs/spec/runtime.md) · [Peer security](docs/security/peer-security.md)
-
-**Roadmap:** [Polygon](docs/roadmap/polygon-roadmap.md) · [Benchmarks](docs/roadmap/benchmark-proof.md) · [Full docs index](docs/index.md)
+`UNIT = 10^8 UCR`. Peer cap: 50 UNIT per peer_id. Mint on qualified acceptance only
+(`score_delta > 0`). Up to ~50% cost savings under P2P cache-optimal conditions
+(60–75% cache hit rate); savings require P2P routing. Tokens earned internally are
+non-transferable until a settlement rail is configured.
 
 ---
 

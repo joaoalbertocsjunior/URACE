@@ -106,7 +106,7 @@ fn dod2_authority_boundary_enforcement() {
     use urace_types::executor_contract::BoundedWorkRequestBuilder;
 
     // 2a. Protected path without token → denied.
-    let err = GovernanceGuard::check_path("authority", None, 9999).unwrap_err();
+    let err = GovernanceGuard::check_path("authority", None, 9999, None).unwrap_err();
     assert!(
         matches!(err, GovernanceGuardError::ProtectedPath { .. }),
         "unprotected access must be denied"
@@ -116,16 +116,16 @@ fn dod2_authority_boundary_enforcement() {
     for path in &["intent", "authority", "acceptance_thresholds", "budget_caps",
                   "kernel_invariants", "quality_floor", "reconciliation_rules"] {
         assert!(
-            GovernanceGuard::check_path(path, None, 0).is_err(),
+            GovernanceGuard::check_path(path, None, 0, None).is_err(),
             "path '{path}' must be protected"
         );
     }
 
     // 2c. Sub-paths are also blocked.
-    assert!(GovernanceGuard::check_path("authority/policy", None, 0).is_err());
+    assert!(GovernanceGuard::check_path("authority/policy", None, 0, None).is_err());
 
     // 2d. Partial string match on a protected word is NOT blocked.
-    assert!(GovernanceGuard::check_path("authorities", None, 0).is_ok());
+    assert!(GovernanceGuard::check_path("authorities", None, 0, None).is_ok());
 
     // 2e. Expired token is explicitly rejected.
     let expired = HumanOverrideToken {
@@ -135,7 +135,7 @@ fn dod2_authority_boundary_enforcement() {
         expires_at_secs: 500,
         signature_hex: "deadbeef".to_string(),
     };
-    let err = GovernanceGuard::check_path("authority", Some(&expired), 1000).unwrap_err();
+    let err = GovernanceGuard::check_path("authority", Some(&expired), 1000, None).unwrap_err();
     assert!(matches!(err, GovernanceGuardError::OverrideTokenExpired));
 
     // 2f. Valid token permits access.
@@ -146,7 +146,7 @@ fn dod2_authority_boundary_enforcement() {
         expires_at_secs: 2000,
         signature_hex: "deadbeef".to_string(),
     };
-    GovernanceGuard::check_path("authority", Some(&valid), 1000)
+    GovernanceGuard::check_path("authority", Some(&valid), 1000, None)
         .expect("valid unexpired token must be accepted");
 
     // 2g. BoundedWorkRequest enforces forbidden_paths at build time.
@@ -180,7 +180,7 @@ fn dod3_self_certification_prevention() {
 
     // 3a. ExecutorClaim evidence is inadmissible.
     let claim = exec_claim_evidence("work-dod3", payload);
-    let err = pipeline.assess(&claim, payload, None).unwrap_err();
+    let err = pipeline.assess(&claim, payload, None, None).unwrap_err();
     assert!(
         matches!(err, EvidenceAdmissibilityError::ExecutorClaimOnly),
         "executor claim must be inadmissible"
@@ -425,8 +425,8 @@ fn dod7_ucr_trust_separation() {
     let ucr_balance: u64 = 999_999_999_999;
 
     // 7a. UCR balance has no effect on GovernanceGuard — same outcome regardless.
-    let result_no_ucr = GovernanceGuard::check_path("authority", None, 9999);
-    let _result_rich = GovernanceGuard::check_path("authority", None, 9999);
+    let result_no_ucr = GovernanceGuard::check_path("authority", None, 9999, None);
+    let _result_rich = GovernanceGuard::check_path("authority", None, 9999, None);
     // Both must be Err(ProtectedPath) — high UCR does not create an override token.
     assert!(result_no_ucr.is_err(), "protected path must still be denied with high UCR (balance={ucr_balance})");
 
@@ -437,7 +437,7 @@ fn dod7_ucr_trust_separation() {
     // Even if we annotate the submitter with high reputation snapshot, ExecutorClaim is inadmissible.
     let mut attributed_claim = claim.clone();
     attributed_claim.submitter_reputation_snapshot = Some(ucr_balance);
-    let err = pipeline.assess(&attributed_claim, payload, None).unwrap_err();
+    let err = pipeline.assess(&attributed_claim, payload, None, None).unwrap_err();
     assert!(
         matches!(err, urace_qualification::evidence_admissibility::EvidenceAdmissibilityError::ExecutorClaimOnly),
         "high reputation snapshot must not make ExecutorClaim admissible"

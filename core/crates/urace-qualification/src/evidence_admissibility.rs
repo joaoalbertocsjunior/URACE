@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
+use urace_p2p::CollisionDetector;
 
 // ── SourceType ────────────────────────────────────────────────────────────────
 
@@ -93,6 +94,11 @@ pub enum EvidenceAdmissibilityError {
     SelfValidation { submitter_peer_id: String },
     #[error("evidence record missing required field: {0}")]
     MissingField(String),
+    #[error("collusion detected: submitter {submitter_peer_id} and validator {validator_peer_id} share a reputation graph edge")]
+    Collusion {
+        submitter_peer_id: String,
+        validator_peer_id: String,
+    },
 }
 
 // ── EvidenceAdmissibilityPipeline ─────────────────────────────────────────────
@@ -111,13 +117,17 @@ impl EvidenceAdmissibilityPipeline {
     /// 2. When `source_type == IndependentValidator` and `submitter_peer_id` is
     ///    `Some(id)`, `validator_peer_id` must be `Some(v)` where `v != id`;
     ///    otherwise `Err(SelfValidation)`.
-    /// 3. The SHA-256 hex of `payload_bytes` must match `record.payload_hash`;
+    /// 3. G-10: When `collision_detector` is `Some(cd)` and both submitter and
+    ///    validator peer IDs are present and distinct, `cd.shares_edge()` must
+    ///    return false; otherwise `Err(Collusion)`.
+    /// 4. The SHA-256 hex of `payload_bytes` must match `record.payload_hash`;
     ///    otherwise `Err(HashMismatch)`.
     pub fn assess(
         &self,
         record: &EvidenceRecord,
         payload_bytes: &[u8],
         validator_peer_id: Option<&str>,
+        collision_detector: Option<&dyn CollisionDetector>,
     ) -> Result<(), EvidenceAdmissibilityError> {
         // Rule 1 — executor claims are always inadmissible.
         if record.source_type == SourceType::ExecutorClaim {
@@ -141,9 +151,23 @@ impl EvidenceAdmissibilityPipeline {
                     Some(_) => {}
                 }
             }
+
+            // Rule 3 — G-10 collusion check: distinct peers sharing a graph edge are rejected.
+            if let (Some(cd), Some(submitter), Some(validator)) = (
+                collision_detector,
+                record.submitter_peer_id.as_deref(),
+                validator_peer_id,
+            ) {
+                if validator != submitter && cd.shares_edge(submitter, validator) {
+                    return Err(EvidenceAdmissibilityError::Collusion {
+                        submitter_peer_id: submitter.to_string(),
+                        validator_peer_id: validator.to_string(),
+                    });
+                }
+            }
         }
 
-        // Rule 3 — payload integrity check.
+        // Rule 4 — payload integrity check.
         let computed = hex::encode(Sha256::digest(payload_bytes));
         if computed != record.payload_hash {
             return Err(EvidenceAdmissibilityError::HashMismatch);
@@ -197,7 +221,7 @@ mod tests {
         let pipeline = EvidenceAdmissibilityPipeline::new();
         let payload = b"some result";
         let rec = record(SourceType::ExecutorClaim, payload);
-        let err = pipeline.assess(&rec, payload, None).unwrap_err();
+        let err = pipeline.assess(&rec, payload, None, None).unwrap_err();
         assert!(
             matches!(err, EvidenceAdmissibilityError::ExecutorClaimOnly),
             "expected ExecutorClaimOnly, got {err}"
@@ -210,7 +234,7 @@ mod tests {
         let payload = b"deterministic output";
         let rec = record(SourceType::DeterministicTest, payload);
         pipeline
-            .assess(&rec, payload, None)
+            .assess(&rec, payload, None, None)
             .expect("DeterministicTest with correct hash must be admissible");
     }
 
@@ -223,7 +247,7 @@ mod tests {
 
         // Same peer acting as both submitter and validator.
         let err = pipeline
-            .assess(&rec, payload, Some("peer-abc"))
+            .assess(&rec, payload, Some("peer-abc"), None)
             .unwrap_err();
         assert!(
             matches!(
@@ -241,7 +265,7 @@ mod tests {
         let payload = b"correct payload";
         let rec = record(SourceType::DeterministicTest, payload);
         let err = pipeline
-            .assess(&rec, b"wrong payload", None)
+            .assess(&rec, b"wrong payload", None, None)
             .unwrap_err();
         assert!(
             matches!(err, EvidenceAdmissibilityError::HashMismatch),
@@ -280,5 +304,63 @@ mod tests {
             SourceType::HumanApproval,
             "HumanApproval has the highest tier"
         );
+    }
+
+    // ── G-10 collusion tests ──────────────────────────────────────────────────
+
+    struct AlwaysColludeDetector;
+    impl urace_p2p::CollisionDetector for AlwaysColludeDetector {
+        fn shares_edge(&self, _a: &str, _b: &str) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn collusion_rejected() {
+        let pipeline = EvidenceAdmissibilityPipeline::new();
+        let payload = b"colluded output";
+        let mut rec = record(SourceType::IndependentValidator, payload);
+        rec.submitter_peer_id = Some("peer-a".to_string());
+
+        let detector = AlwaysColludeDetector;
+        let err = pipeline
+            .assess(&rec, payload, Some("peer-b"), Some(&detector))
+            .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                EvidenceAdmissibilityError::Collusion {
+                    ref submitter_peer_id,
+                    ref validator_peer_id,
+                } if submitter_peer_id == "peer-a" && validator_peer_id == "peer-b"
+            ),
+            "expected Collusion, got {err}"
+        );
+    }
+
+    #[test]
+    fn non_colluding_peers_admitted() {
+        let pipeline = EvidenceAdmissibilityPipeline::new();
+        let payload = b"independent output";
+        let mut rec = record(SourceType::IndependentValidator, payload);
+        rec.submitter_peer_id = Some("peer-x".to_string());
+
+        let detector = urace_p2p::NoOpCollisionDetector;
+        pipeline
+            .assess(&rec, payload, Some("peer-y"), Some(&detector))
+            .expect("non-colluding peers must be admitted");
+    }
+
+    #[test]
+    fn no_detector_no_collusion_check() {
+        let pipeline = EvidenceAdmissibilityPipeline::new();
+        let payload = b"output without detector";
+        let mut rec = record(SourceType::IndependentValidator, payload);
+        rec.submitter_peer_id = Some("peer-m".to_string());
+
+        // No collision_detector supplied — collusion check is skipped entirely.
+        pipeline
+            .assess(&rec, payload, Some("peer-n"), None)
+            .expect("absence of detector must skip collusion check");
     }
 }

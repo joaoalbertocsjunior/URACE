@@ -10,6 +10,7 @@ repository.workspace = true
 [features]
 default = []
 openhands = []
+test-utils = ["dep:axum"]
 
 [dependencies]
 serde.workspace       = true
@@ -27,10 +28,12 @@ urace-types           = { path = "../urace-types" }
 urace-authority       = { path = "../urace-authority" }
 urace-ledger          = { path = "../urace-ledger" }
 libc                  = "0.2"
+axum                  = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile = "3"
 secrecy.workspace = true
+reqwest.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 seccompiler = "0.3"

@@ -12,6 +12,8 @@ pub mod capabilities;
 pub mod codex_executor;
 pub mod native_bootstrap;
 pub mod openhands_adapter;
+#[cfg(any(test, feature = "test-utils"))]
+pub mod mock_openhands_server;
 pub mod pool_adapter;
 pub mod lifecycle_failure;
 pub mod model_selector;

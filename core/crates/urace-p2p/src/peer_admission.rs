@@ -13,6 +13,24 @@ use thiserror::Error;
 use crate::sybil_gate::{SybilAdmissionResult, SybilGate};
 use crate::cartel_guard::CartelGuard;
 
+// ── CollisionDetector ─────────────────────────────────────────────────────────
+
+/// G-10 — Reputation graph-edge anti-collusion interface.
+///
+/// Callers supply a concrete detector; `NoOpCollisionDetector` satisfies the
+/// interface when no graph data is available.
+pub trait CollisionDetector: Send + Sync {
+    /// Returns true if peers `a` and `b` share a known reputation graph edge.
+    fn shares_edge(&self, a: &str, b: &str) -> bool;
+}
+
+pub struct NoOpCollisionDetector;
+impl CollisionDetector for NoOpCollisionDetector {
+    fn shares_edge(&self, _a: &str, _b: &str) -> bool {
+        false
+    }
+}
+
 // ── Decision types ────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

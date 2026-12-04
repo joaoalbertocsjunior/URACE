@@ -136,3 +136,6 @@ pub use peer_admission::{
     AdmissionDecision, CartelGuardAdmissionAdapter, PeerAdmissionContract, PeerAdmissionError,
     QuarantineToken, SybilGateAdmissionAdapter,
 };
+
+// G-10 — Reputation graph-edge anti-collusion
+pub use peer_admission::{CollisionDetector, NoOpCollisionDetector};
