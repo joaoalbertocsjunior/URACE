@@ -1202,6 +1202,13 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
 
     debug!(posted, "work dispatch complete");
 
+    // Load operator override token once per dispatch call — allows protected-scope tasks to proceed.
+    let governance_token: Option<urace_authority::HumanOverrideToken> = {
+        let token_path = ctx.root.join("state").join("governance_token.json");
+        std::fs::read_to_string(&token_path).ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+    };
+
     // Drain the work market and route each task — P2P when available, local otherwise.
     let pending = ctx.work_market.list_active();
     for task in pending {
@@ -1229,7 +1236,12 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        if let Err(e) = GovernanceGuard::check_path(&capability, None, now_dispatch_secs, None) {
+        if let Err(e) = GovernanceGuard::check_path(
+            &capability,
+            governance_token.as_ref(),
+            now_dispatch_secs,
+            None,
+        ) {
             warn!(task_id = %task.task_id, capability = %capability, error = %e,
                   "task targets protected governance path — skipping dispatch");
             continue;
@@ -3105,6 +3117,21 @@ mod tests {
         // Success resets
         counts.remove(&peer_id);
         assert!(!counts.contains_key(&peer_id));
+    }
+
+    #[test]
+    fn governance_check_path_with_token_allows_protected_scope() {
+        use urace_authority::{GovernanceGuard, HumanOverrideToken};
+        let now = 1000u64;
+        let token = HumanOverrideToken {
+            token_id: "test-id".into(),
+            path: "intent".into(),
+            issued_at_secs: now,
+            expires_at_secs: now + 300,
+            signature_hex: String::new(),
+        };
+        assert!(GovernanceGuard::check_path("intent", Some(&token), now + 1, None).is_ok());
+        assert!(GovernanceGuard::check_path("intent", Some(&token), now + 400, None).is_err());
     }
 
     #[test]

@@ -30,7 +30,8 @@ use clap::{Args, Parser, Subcommand};
 
 pub use crate::cli_exchange::{AssetCommands, ExchangeArgs, ExchangeCommands, PeersCommands};
 pub use crate::cli_governance::{
-    BlockerArgs, ComplianceArgs, DecisionArgs, EvidenceArgs, InboxArgs, MilestoneArgs, RulesArgs,
+    BlockerArgs, ComplianceArgs, DecisionArgs, EvidenceArgs, GovernanceArgs, InboxArgs,
+    MilestoneArgs, RulesArgs,
 };
 pub use crate::cli_metrics::{AuditArgs, DataArgs, GoalsArgs, TraceArgs, VitalsArgs};
 pub use crate::cli_product::{ContentArgs, PeerReviewArgs, ProductArgs, RollbackArgs};
@@ -121,6 +122,9 @@ pub enum Commands {
 
     /// Manage patch proposal inbox (list / apply / reject / count)
     Inbox(InboxArgs),
+
+    /// Governance token and path management (issue-token / list-protected-paths)
+    Governance(GovernanceArgs),
 
     // ── Metrics ───────────────────────────────────────────────────────────────
     /// Show runtime vitals (lifecycle, APS score, cycle count, counts)

@@ -123,6 +123,10 @@ async fn main() -> Result<()> {
             cli_governance::handle_inbox(&root, &args, cli.json).await?;
         }
 
+        Commands::Governance(args) => {
+            cli_governance::handle_governance(&root, &args, cli.json).await?;
+        }
+
         // ── Metrics ───────────────────────────────────────────────────────────
         Commands::Vitals(args) => {
             cli_metrics::handle_vitals(&root, &args, cli.json).await?;

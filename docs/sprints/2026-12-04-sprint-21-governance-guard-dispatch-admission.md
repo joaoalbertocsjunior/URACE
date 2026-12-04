@@ -148,3 +148,11 @@ cargo build 2>&1 | tail -3
 | `IndependentValidator` attestation from second peer | Requires attestation wire protocol between peers — design not settled |
 | `HumanOverrideToken` path in operator CLI | Needs CLI surface for token issuance before the guard has teeth |
 | Cedar / OPA policy wiring | No policy corpus defined |
+
+---
+
+## Archive — Sprint 21 Completed
+
+**Completed:** 2026-12-04  **Commit:** 593bd58
+
+All 5 DoD criteria met. `GovernanceGuard::check_path()` wired before every task dispatch; `SybilGateAdmissionAdapter::new(0)` replaces the inline `NoOpAdmissionAdapter` in `LoopContext`. 162 tests pass.

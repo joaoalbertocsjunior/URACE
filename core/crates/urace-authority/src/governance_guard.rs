@@ -37,6 +37,11 @@ pub struct HumanOverrideToken {
 }
 
 impl GovernanceGuard {
+    /// Returns the list of protected governance path prefixes.
+    pub fn protected_paths() -> &'static [&'static str] {
+        PROTECTED_GOVERNANCE_PATHS
+    }
+
     /// Returns true if the path prefix matches any protected governance path.
     /// e.g. `"authority/policy"` matches `"authority"`.
     pub fn is_protected(path: &str) -> bool {

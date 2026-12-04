@@ -769,6 +769,71 @@ pub async fn handle_inbox(root: &Path, args: &InboxArgs, json_mode: bool) -> Res
     Ok(())
 }
 
+// ── governance token ──────────────────────────────────────────────────────────
+
+#[derive(Debug, clap::Args)]
+#[command(about = "Governance token and path management")]
+pub struct GovernanceArgs {
+    /// Sub-action: issue-token | list-protected-paths
+    #[arg(default_value = "list-protected-paths")]
+    pub action: String,
+
+    /// Governance path to unlock (for 'issue-token')
+    #[arg(long)]
+    pub path: Option<String>,
+
+    /// Token validity in seconds (for 'issue-token', default 300)
+    #[arg(long, default_value = "300")]
+    pub ttl: u64,
+}
+
+pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bool) -> Result<()> {
+    match args.action.as_str() {
+        "issue-token" => {
+            let path = args.path.as_deref()
+                .ok_or_else(|| anyhow::anyhow!("issue-token requires --path <governance-path>"))?;
+            let now_secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+            let token = urace_authority::HumanOverrideToken {
+                token_id: uuid::Uuid::now_v7().to_string(),
+                path: path.to_string(),
+                issued_at_secs: now_secs,
+                expires_at_secs: now_secs + args.ttl,
+                signature_hex: String::new(),
+            };
+            let token_path = root.join("state").join("governance_token.json");
+            if let Some(parent) = token_path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let json = serde_json::to_string_pretty(&token)?;
+            let tmp = token_path.with_extension("json.tmp");
+            std::fs::write(&tmp, json.as_bytes())?;
+            std::fs::rename(&tmp, &token_path)?;
+            if json_mode {
+                println!("{}", serde_json::to_string_pretty(&token)?);
+            } else {
+                println!("token issued: path={} expires_in={}s file={}",
+                    path, args.ttl, token_path.display());
+            }
+        }
+        _ => {
+            use urace_authority::GovernanceGuard;
+            let paths = GovernanceGuard::protected_paths();
+            if json_mode {
+                println!("{}", serde_json::to_string_pretty(&paths)?);
+            } else {
+                println!("Protected governance paths (require HumanOverrideToken to dispatch):");
+                for p in paths {
+                    println!("  {p}");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 // ── tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -867,6 +932,34 @@ mod tests {
             note: None,
         };
         handle_blocker(dir.path(), &args, false).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn governance_token_round_trip() {
+        let dir = TempDir::new().unwrap();
+        let args = GovernanceArgs {
+            action: "issue-token".into(),
+            path: Some("intent".into()),
+            ttl: 600,
+        };
+        handle_governance(dir.path(), &args, false).await.unwrap();
+        let token_path = dir.path().join("state").join("governance_token.json");
+        assert!(token_path.exists(), "token file must be written");
+        let raw = std::fs::read_to_string(&token_path).unwrap();
+        let token: urace_authority::HumanOverrideToken = serde_json::from_str(&raw).unwrap();
+        assert_eq!(token.path, "intent");
+        assert!(token.expires_at_secs > token.issued_at_secs);
+    }
+
+    #[tokio::test]
+    async fn governance_list_protected_paths_nonempty() {
+        let dir = TempDir::new().unwrap();
+        let args = GovernanceArgs {
+            action: "list-protected-paths".into(),
+            path: None,
+            ttl: 300,
+        };
+        handle_governance(dir.path(), &args, true).await.unwrap();
     }
 
     #[tokio::test]
