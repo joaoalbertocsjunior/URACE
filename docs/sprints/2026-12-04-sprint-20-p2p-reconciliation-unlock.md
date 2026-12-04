@@ -207,3 +207,11 @@ cargo build 2>&1 | tail -3
 | `IndependentValidator` attestation from second peer | Requires attestation wire protocol between peers — design not settled |
 | `GovernanceGuard` path checking in dispatch | Requires path extraction from `ExecutionRequest` — design not settled |
 | Cedar / OPA policy wiring | No policy corpus defined |
+
+---
+
+## Archive — Sprint 20 Completed
+
+**Completed:** 2026-12-04  **Commit:** 6866662
+
+All 6 DoD criteria met. P2P submissions now carry a `DeterministicTest` evidence record when `sandbox_hash` is present — `ReconciliationEngine` can accept P2P results for the first time. `tokens_used: Option<u64>` added to `RemoteExecutionResult` with serde default; wired into `QualityScoringInput`. 160 tests pass.

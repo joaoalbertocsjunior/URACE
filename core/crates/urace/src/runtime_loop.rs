@@ -27,6 +27,7 @@ use tracing::{debug, error, info, warn, Instrument as _};
 use urace_audit::{AuditEvent, AuditKind, AuditLedger};
 use urace_authority::{AuthorityConfig, BudgetWindow};
 use urace_authority::authority::{Objective, resolve_with_config};
+use urace_authority::GovernanceGuard;
 use urace_upgrade::launcher::{Launcher, EXIT_REVALIDATE, EXIT_ONE_RETRY};
 use urace_goals::{AutoGoalEngine, GoalStore, MintSignal, TelemetryEmitter, TelemetryEvent};
 use urace_p2p::p2p_service::{P2PService, P2PServiceConfig};
@@ -40,7 +41,7 @@ use urace_ledger::credit_ledger::CreditLedger;
 use urace_qualification::{HeuristicQualityScorer, QualityScorer, QualityScoringInput};
 use urace_ledger::{AttestationSet, GenesisAnchorGuard, mint_amount_with_attestation, AcceptanceRewardEngine};
 use urace_state::accepted_state_store::AcceptedStateStore;
-use urace_p2p::{AdmissionDecision, PeerAdmissionContract, PeerAdmissionError, QuarantineToken};
+use urace_p2p::peer_admission::SybilGateAdmissionAdapter;
 use urace_work::{
     implementation_sequence::{Task as PlanTask, TaskStatus},
     AnyPlanner, AutoPlanner, ClaudeAutoPlanner, PlannerKind, PlanningContext,
@@ -499,36 +500,12 @@ impl LoopContext {
 
         let quality_scorer: Arc<dyn QualityScorer> = Arc::new(HeuristicQualityScorer);
 
-        // Phase 3: build the peer reconciliation gateway with a no-op admission adapter.
-        // The no-op adapter admits all peers unconditionally; callers on a live network
-        // should swap in a SybilGateAdmissionAdapter or CartelGuardAdmissionAdapter.
+        // Collateral-gated peer admission; min_collateral_ucr=0 matches pre-live network default.
         let reconciliation_gateway = {
-            struct NoOpAdmissionAdapter;
-            impl PeerAdmissionContract for NoOpAdmissionAdapter {
-                fn evaluate(
-                    &self,
-                    _peer_id: &str,
-                    _peer_addr: &str,
-                    _collateral_ucr: u128,
-                    _now_unix: u64,
-                ) -> AdmissionDecision {
-                    AdmissionDecision::Admitted
-                }
-                fn quarantine(&self, peer_id: &str) -> QuarantineToken {
-                    QuarantineToken {
-                        token_id: "noop".into(),
-                        peer_id: peer_id.to_string(),
-                        issued_at_secs: 0,
-                    }
-                }
-                fn revoke(&self, _token: QuarantineToken) -> Result<(), PeerAdmissionError> {
-                    Ok(())
-                }
-            }
             let recon_engine = urace_governance::ReconciliationEngine::new(0.75);
             Arc::new(urace_governance::PeerReconciliationGateway::new(
                 recon_engine,
-                Arc::new(NoOpAdmissionAdapter),
+                Arc::new(SybilGateAdmissionAdapter::new(0)),
             ))
         };
 
@@ -1246,6 +1223,17 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
         let input_tokens = urace_executor::estimate_tokens(&code);
         let baseline = urace_cost::DirectCallBaseline::new();
         let direct_usd = baseline.estimate_direct_cost("claude-sonnet-4-6", input_tokens, 0);
+
+        // §62z: reject tasks targeting protected governance paths before any execution.
+        let now_dispatch_secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        if let Err(e) = GovernanceGuard::check_path(&capability, None, now_dispatch_secs, None) {
+            warn!(task_id = %task.task_id, capability = %capability, error = %e,
+                  "task targets protected governance path — skipping dispatch");
+            continue;
+        }
 
         // F7: route via P2P when a router is available; otherwise execute locally.
         let use_p2p = if let Some(ref svc) = ctx.p2p_service {
@@ -3117,6 +3105,37 @@ mod tests {
         // Success resets
         counts.remove(&peer_id);
         assert!(!counts.contains_key(&peer_id));
+    }
+
+    #[test]
+    fn governance_guard_blocks_protected_scope() {
+        use urace_authority::GovernanceGuard;
+        let now = 9999u64;
+        for scope in &["intent", "authority", "acceptance_thresholds", "budget_caps",
+                       "kernel_invariants", "quality_floor", "reconciliation_rules"] {
+            assert!(
+                GovernanceGuard::check_path(scope, None, now, None).is_err(),
+                "scope '{scope}' must be blocked"
+            );
+        }
+        for scope in &["implementation", "runtime", "settlement", "objectives", "general"] {
+            assert!(
+                GovernanceGuard::check_path(scope, None, now, None).is_ok(),
+                "scope '{scope}' must be allowed"
+            );
+        }
+    }
+
+    #[test]
+    fn sybil_gate_adapter_admits_new_peer() {
+        use urace_p2p::peer_admission::SybilGateAdmissionAdapter;
+        use urace_p2p::{PeerAdmissionContract, AdmissionDecision};
+        let adapter = SybilGateAdmissionAdapter::new(0);
+        let decision = adapter.evaluate("peer-1", "10.0.0.1:4000", 0, 1000);
+        assert!(
+            matches!(decision, AdmissionDecision::Admitted),
+            "new peer with zero collateral minimum must be admitted"
+        );
     }
 
     #[test]
