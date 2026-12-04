@@ -16,6 +16,7 @@ rust_decimal.workspace   = true
 urace-economics          = { path = "../urace-economics" }
 urace-qualification      = { path = "../urace-qualification" }
 urace-state              = { path = "../urace-state" }
+urace-p2p                = { path = "../urace-p2p" }
 
 [dev-dependencies]
 tempfile = "3"

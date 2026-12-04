@@ -9,8 +9,10 @@
 
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use thiserror::Error;
 use urace_qualification::evidence_admissibility::{EvidenceAdmissibilityPipeline, EvidenceRecord};
+use urace_qualification::quality_scorer::{QualityScorer, QualityScoringInput};
 use urace_state::accepted_state::AcceptedProductState;
 
 // ── ReconciliationStage ───────────────────────────────────────────────────────
@@ -99,6 +101,7 @@ pub struct ReconciliationEngine {
     #[allow(dead_code)]
     admissibility: EvidenceAdmissibilityPipeline,
     quality_floor: f64,
+    quality_scorer: Option<Arc<dyn QualityScorer>>,
 }
 
 impl ReconciliationEngine {
@@ -106,6 +109,16 @@ impl ReconciliationEngine {
         Self {
             admissibility: EvidenceAdmissibilityPipeline::new(),
             quality_floor,
+            quality_scorer: None,
+        }
+    }
+
+    /// Build an engine with an optional quality scorer injected for stage 7.
+    pub fn with_scorer(quality_floor: f64, scorer: Arc<dyn QualityScorer>) -> Self {
+        Self {
+            admissibility: EvidenceAdmissibilityPipeline::new(),
+            quality_floor,
+            quality_scorer: Some(scorer),
         }
     }
 
@@ -242,10 +255,32 @@ impl ReconciliationEngine {
     }
 
     /// Stage 7: quality_score must meet or exceed quality_floor.
+    ///
+    /// When a `QualityScorer` is configured, its computed score overrides the
+    /// caller-supplied `input.quality_score`. On scorer error, falls back to
+    /// `input.quality_score` so a scorer failure never hard-blocks reconciliation.
     fn check_acceptance(&self, input: &ReconciliationInput) -> Result<(), ReconciliationError> {
-        if input.quality_score < self.quality_floor {
+        let effective_score = if let Some(scorer) = &self.quality_scorer {
+            let scoring_input = QualityScoringInput {
+                work_id: input.work_id.clone(),
+                // artifact_hash is a proxy for diff — real diff arrives in Phase 4.
+                diff: input.artifact_hash.clone(),
+                test_output: String::new(),
+                tokens_used: 0,
+                wall_seconds: 0,
+                baseline_score: input.quality_score,
+            };
+            match scorer.score(&scoring_input) {
+                Ok(computed) => computed,
+                Err(_) => input.quality_score,
+            }
+        } else {
+            input.quality_score
+        };
+
+        if effective_score < self.quality_floor {
             return Err(ReconciliationError::QualityGateFailed {
-                score: input.quality_score,
+                score: effective_score,
                 floor: self.quality_floor,
             });
         }
@@ -259,6 +294,7 @@ impl ReconciliationEngine {
 mod tests {
     use super::*;
     use rust_decimal::Decimal;
+    use std::sync::Arc;
     use urace_qualification::evidence_admissibility::{EvidenceRecord, SourceType};
 
     fn make_state() -> AcceptedProductState {
@@ -466,6 +502,78 @@ mod tests {
                 }
             ),
             "baseline must be checked first; expected Baseline rejection, got {verdict:?}"
+        );
+    }
+
+    // ── Scorer integration tests ──────────────────────────────────────────────
+
+    struct AlwaysOneScorer;
+    impl urace_qualification::quality_scorer::QualityScorer for AlwaysOneScorer {
+        fn score(
+            &self,
+            _input: &urace_qualification::quality_scorer::QualityScoringInput,
+        ) -> Result<f64, urace_qualification::quality_scorer::QualityScorerError> {
+            Ok(1.0)
+        }
+    }
+
+    struct AlwaysErrScorer;
+    impl urace_qualification::quality_scorer::QualityScorer for AlwaysErrScorer {
+        fn score(
+            &self,
+            _input: &urace_qualification::quality_scorer::QualityScoringInput,
+        ) -> Result<f64, urace_qualification::quality_scorer::QualityScorerError> {
+            Err(urace_qualification::quality_scorer::QualityScorerError::ScoringFailed(
+                "test error".to_string(),
+            ))
+        }
+    }
+
+    /// Scorer returning 1.0 must override a low caller-supplied quality_score
+    /// and allow acceptance even though the raw score is below the floor.
+    #[test]
+    fn scorer_overrides_caller_supplied_score() {
+        let engine = ReconciliationEngine::with_scorer(0.8, Arc::new(AlwaysOneScorer));
+        let mut input = make_input();
+        // Caller quality below floor — without scorer this would be Rejected.
+        input.quality_score = 0.1;
+        let state = make_state();
+        let verdict = engine.reconcile(&input, &state, 1_000).unwrap();
+        assert!(
+            matches!(verdict, ReconciliationVerdict::Accepted),
+            "scorer returning 1.0 must override low caller score → Accepted, got {verdict:?}"
+        );
+    }
+
+    /// Scorer returning Err must fall back to `input.quality_score`.
+    #[test]
+    fn scorer_error_falls_back_to_input_score() {
+        let state = make_state();
+
+        // Fallback score above floor → accept.
+        let engine = ReconciliationEngine::with_scorer(0.8, Arc::new(AlwaysErrScorer));
+        let mut input = make_input();
+        input.quality_score = 0.9;
+        let verdict = engine.reconcile(&input, &state, 1_000).unwrap();
+        assert!(
+            matches!(verdict, ReconciliationVerdict::Accepted),
+            "scorer error fallback to 0.9 must accept, got {verdict:?}"
+        );
+
+        // Fallback score below floor → reject.
+        let engine2 = ReconciliationEngine::with_scorer(0.8, Arc::new(AlwaysErrScorer));
+        let mut input2 = make_input();
+        input2.quality_score = 0.1;
+        let verdict2 = engine2.reconcile(&input2, &state, 1_000).unwrap();
+        assert!(
+            matches!(
+                verdict2,
+                ReconciliationVerdict::Rejected {
+                    stage: ReconciliationStage::Acceptance,
+                    ..
+                }
+            ),
+            "scorer error fallback to 0.1 must reject at Acceptance, got {verdict2:?}"
         );
     }
 }

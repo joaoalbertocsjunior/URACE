@@ -76,5 +76,11 @@ pub use evidence_admissibility::{
     EvidenceAdmissibilityError, EvidenceAdmissibilityPipeline, EvidenceRecord, SourceType,
 };
 
+// Phase 2 Step 2 — quality scorer trait and heuristic implementation
+pub mod quality_scorer;
+pub use quality_scorer::{
+    HeuristicQualityScorer, QualityScorer, QualityScoringInput, QualityScorerError,
+};
+
 /// 1 UCR = 100_000_000 base units (10^8, satoshi-style).
 pub const UNIT: u64 = 100_000_000;

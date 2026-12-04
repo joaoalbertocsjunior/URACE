@@ -15,6 +15,10 @@
 pub mod voting_escrow;
 // Step 4 (Phase 2) — reconciliation engine
 pub mod reconciliation;
+// Phase 3 — remote peer result type
+pub mod peer_result;
+// Phase 3 — two-node reconciliation gateway
+pub mod peer_reconciliation;
 
 pub use voting_escrow::{
     CheckpointRecord, EscrowError, EscrowRegistry, VotingEscrow, CHECKPOINT_INTERVAL_EPOCHS,
@@ -24,3 +28,5 @@ pub use reconciliation::{
     ReconciliationEngine, ReconciliationError, ReconciliationInput, ReconciliationStage,
     ReconciliationVerdict,
 };
+pub use peer_result::PeerResultSubmission;
+pub use peer_reconciliation::{PeerReconciliationError, PeerReconciliationGateway};
