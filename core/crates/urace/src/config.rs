@@ -172,7 +172,7 @@ impl RuntimeConfig {
             auto_goals: AutoGoalsConfig {
                 enabled: true,
                 replenish_backlog: true,
-                max_task_age_cycles: 0,
+                max_task_age_cycles: default_max_task_age_cycles(),
                 stuck_goal_timeout_secs: default_stuck_goal_timeout_secs(),
                 max_concurrent_tasks: default_max_concurrent_tasks(),
             },
@@ -341,8 +341,8 @@ pub struct AutoGoalsConfig {
     pub enabled: bool,
     pub replenish_backlog: bool,
     /// Cycles before a pending work item is considered stale and removed.
-    /// 0 = never expire (default — backwards compatible).
-    #[serde(default)]
+    /// Default 100 — prevents tasks accumulating from crashed cycles.
+    #[serde(default = "default_max_task_age_cycles")]
     pub max_task_age_cycles: u64,
     /// Seconds an Active goal may remain without progress before being reset to Pending.
     /// Default 300 (5 minutes) — prevents goals stalling forever when stub planner
@@ -355,6 +355,7 @@ pub struct AutoGoalsConfig {
     pub max_concurrent_tasks: u64,
 }
 
+fn default_max_task_age_cycles() -> u64 { 100 }
 fn default_stuck_goal_timeout_secs() -> u64 { 300 }
 fn default_max_concurrent_tasks() -> u64 { 8 }
 
@@ -363,7 +364,7 @@ impl Default for AutoGoalsConfig {
         AutoGoalsConfig {
             enabled: false,
             replenish_backlog: true,
-            max_task_age_cycles: 0,
+            max_task_age_cycles: default_max_task_age_cycles(),
             stuck_goal_timeout_secs: default_stuck_goal_timeout_secs(),
             max_concurrent_tasks: default_max_concurrent_tasks(),
         }

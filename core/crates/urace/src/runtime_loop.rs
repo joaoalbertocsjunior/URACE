@@ -2818,6 +2818,13 @@ mod tests {
     }
 
     #[test]
+    fn max_task_age_cycles_default_is_100() {
+        let cfg = RuntimeConfig::default();
+        assert_eq!(cfg.auto_goals.max_task_age_cycles, 100,
+            "max_task_age_cycles default must be 100, not 0");
+    }
+
+    #[test]
     fn max_concurrent_tasks_default_is_8() {
         let cfg = RuntimeConfig::default();
         assert_eq!(cfg.auto_goals.max_concurrent_tasks, 8,

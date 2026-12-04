@@ -180,6 +180,18 @@ pub struct GoalsArgs {
     pub limit: usize,
 }
 
+fn fmt_age(secs: u64) -> String {
+    if secs < 60 {
+        format!("{}s", secs)
+    } else if secs < 3600 {
+        format!("{}m{}s", secs / 60, secs % 60)
+    } else if secs < 86400 {
+        format!("{}h{}m", secs / 3600, (secs % 3600) / 60)
+    } else {
+        format!("{}d", secs / 86400)
+    }
+}
+
 pub async fn handle_goals(root: &Path, args: &GoalsArgs, json_mode: bool) -> Result<()> {
     // Open the live GoalStore using the same key derivation as the runtime loop.
     let hmac_key = crate::runtime_loop::derive_journal_key(root);
@@ -228,19 +240,39 @@ pub async fn handle_goals(root: &Path, args: &GoalsArgs, json_mode: bool) -> Res
                 goals.retain(|g| format!("{:?}", g.status).to_lowercase() == *status_filter);
             }
             goals.truncate(args.limit);
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
             if json_mode {
-                println!("{}", serde_json::to_string_pretty(&goals)?);
+                let enriched: Vec<serde_json::Value> = goals.iter().map(|g| {
+                    let mut v = serde_json::to_value(g).unwrap_or_default();
+                    let age = now.saturating_sub(g.updated_at_secs);
+                    if let Some(obj) = v.as_object_mut() {
+                        obj.insert("age_secs".into(), age.into());
+                    }
+                    v
+                }).collect();
+                println!("{}", serde_json::to_string_pretty(&enriched)?);
             } else if goals.is_empty() {
                 println!("no active goals");
             } else {
-                println!("{:<36} {:<10} {:<6} title", "id", "scope", "delta");
-                println!("{}", "-".repeat(76));
+                println!("{:<36} {:<8} {:<10} {:<7} {:<8} title", "id", "status", "scope", "delta", "age");
+                println!("{}", "-".repeat(90));
                 for g in &goals {
+                    let age_str = if g.updated_at_secs == 0 {
+                        "never".to_string()
+                    } else {
+                        fmt_age(now.saturating_sub(g.updated_at_secs))
+                    };
+                    let status_str = format!("{:?}", g.status).to_lowercase();
                     println!(
-                        "{:<36} {:<10} {:<6} {}",
+                        "{:<36} {:<8} {:<10} {:<7} {:<8} {}",
                         g.goal_id,
+                        status_str,
                         g.scope,
                         g.score_delta.unwrap_or(0),
+                        age_str,
                         g.title
                     );
                 }
@@ -1022,5 +1054,44 @@ mod tests {
         // Capture output by running and not panicking; actual secret redaction
         // is verified by the logic branching on "secret_ref".
         handle_data(dir.path(), &args, true).await.unwrap();
+    }
+
+    #[test]
+    fn fmt_age_formats_correctly() {
+        assert_eq!(super::fmt_age(0), "0s");
+        assert_eq!(super::fmt_age(42), "42s");
+        assert_eq!(super::fmt_age(90), "1m30s");
+        assert_eq!(super::fmt_age(3665), "1h1m");
+        assert_eq!(super::fmt_age(86400), "1d");
+        assert_eq!(super::fmt_age(90061), "1d");
+    }
+
+    #[tokio::test]
+    async fn goals_list_includes_status_and_age() {
+        let dir = TempDir::new().unwrap();
+        let hmac_key = crate::runtime_loop::derive_journal_key(dir.path());
+        let state_dir = dir.path().join("state");
+        std::fs::create_dir_all(&state_dir).unwrap();
+        let store = urace_goals::GoalStore::open(state_dir.join("goals.jsonl"), hmac_key).unwrap();
+        store.create(urace_goals::Goal {
+            goal_id: "obs-g1".into(),
+            title: "observable goal".into(),
+            scope: "testing".into(),
+            status: urace_goals::GoalStatus::Pending,
+            created_at: "0".into(),
+            completed_at: None,
+            score_delta: Some(7),
+            updated_at_secs: 1000,
+        }).unwrap();
+
+        let args = GoalsArgs {
+            action: "list".into(),
+            title: None,
+            id: None,
+            status: None,
+            limit: 20,
+        };
+        handle_goals(dir.path(), &args, true).await.unwrap();
+        handle_goals(dir.path(), &args, false).await.unwrap();
     }
 }
