@@ -801,7 +801,9 @@ pub fn load_or_generate_operator_keypair(state_dir: &Path) -> Result<urace_crypt
 #[derive(Debug, clap::Args)]
 #[command(about = "Governance token and path management")]
 pub struct GovernanceArgs {
-    /// Sub-action: issue-token | list-protected-paths | show-keypair | rotate-keypair | show-token | list-migrations
+    /// Sub-action: issue-token | list-protected-paths | show-keypair | rotate-keypair
+    ///             | show-token | list-migrations | set-budget-cap | show-budget
+    /// Note: --ttl is reused as the limit value (micro-UCR) for set-budget-cap.
     #[arg(default_value = "list-protected-paths")]
     pub action: String,
 
@@ -1051,6 +1053,58 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
                         Err(_) => {
                             println!("  {}: (unparseable) {}", i + 1, &line[..line.len().min(60)]);
                         }
+                    }
+                }
+            }
+        }
+        "set-budget-cap" => {
+            let scope = args.path.as_deref()
+                .ok_or_else(|| anyhow::anyhow!("set-budget-cap requires --path <scope>"))?;
+            let limit_ucr = args.ttl;
+            let state_dir = root.join("state");
+            std::fs::create_dir_all(&state_dir)?;
+            let caps_path = state_dir.join("budget_caps.json");
+            let mut caps: serde_json::Map<String, serde_json::Value> = if caps_path.exists() {
+                let raw = std::fs::read_to_string(&caps_path)?;
+                serde_json::from_str(&raw).unwrap_or_default()
+            } else {
+                serde_json::Map::new()
+            };
+            caps.insert(scope.to_string(), serde_json::json!(limit_ucr));
+            let json = serde_json::to_string_pretty(&serde_json::Value::Object(caps))?;
+            let tmp = caps_path.with_extension("json.tmp");
+            std::fs::write(&tmp, json.as_bytes())?;
+            std::fs::rename(&tmp, &caps_path)?;
+            if json_mode {
+                println!("{}", serde_json::json!({
+                    "scope": scope,
+                    "limit_ucr": limit_ucr,
+                    "file": caps_path.display().to_string(),
+                }));
+            } else {
+                println!("budget cap set: scope={scope} limit={limit_ucr} ucr");
+            }
+        }
+        "show-budget" => {
+            let state_dir = root.join("state");
+            let caps_path = state_dir.join("budget_caps.json");
+            if !caps_path.exists() {
+                if json_mode {
+                    println!("{}", serde_json::json!({"caps": {}, "note": "no budget_caps.json — run set-budget-cap to configure"}));
+                } else {
+                    println!("No budget caps configured. Run `urace governance set-budget-cap --path <scope> --ttl <limit_ucr>`.");
+                }
+                return Ok(());
+            }
+            let raw = std::fs::read_to_string(&caps_path)?;
+            let caps: serde_json::Value = serde_json::from_str(&raw)?;
+            if json_mode {
+                println!("{}", serde_json::json!({"caps": caps}));
+            } else {
+                println!("Budget caps:");
+                if let Some(obj) = caps.as_object() {
+                    for (scope, limit) in obj {
+                        println!("  {scope}: {limit} ucr");
                     }
                 }
             }
@@ -1336,6 +1390,46 @@ mod tests {
             dir.path().join("state").join("operator_migration.jsonl")
         ).unwrap();
         assert_eq!(log.lines().count(), 3, "three rotations must produce three log entries");
+    }
+
+    #[tokio::test]
+    async fn set_and_show_budget_cap() {
+        let dir = TempDir::new().unwrap();
+        handle_governance(dir.path(), &GovernanceArgs {
+            action: "set-budget-cap".into(), path: Some("implementation".into()), ttl: 1000,
+        }, false).await.unwrap();
+        let caps_path = dir.path().join("state").join("budget_caps.json");
+        assert!(caps_path.exists());
+        let raw = std::fs::read_to_string(&caps_path).unwrap();
+        let caps: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(caps["implementation"].as_u64(), Some(1000));
+        handle_governance(dir.path(), &GovernanceArgs {
+            action: "show-budget".into(), path: None, ttl: 300,
+        }, true).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn show_budget_no_file_returns_ok() {
+        let dir = TempDir::new().unwrap();
+        handle_governance(dir.path(), &GovernanceArgs {
+            action: "show-budget".into(), path: None, ttl: 300,
+        }, true).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn budget_cap_overwrites_scope() {
+        let dir = TempDir::new().unwrap();
+        handle_governance(dir.path(), &GovernanceArgs {
+            action: "set-budget-cap".into(), path: Some("settlement".into()), ttl: 500,
+        }, false).await.unwrap();
+        handle_governance(dir.path(), &GovernanceArgs {
+            action: "set-budget-cap".into(), path: Some("settlement".into()), ttl: 999,
+        }, false).await.unwrap();
+        let raw = std::fs::read_to_string(
+            dir.path().join("state").join("budget_caps.json")
+        ).unwrap();
+        let caps: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(caps["settlement"].as_u64(), Some(999), "second set must overwrite");
     }
 
     #[tokio::test]

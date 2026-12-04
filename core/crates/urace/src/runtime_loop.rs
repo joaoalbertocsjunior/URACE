@@ -1222,6 +1222,18 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
             .and_then(|s| serde_json::from_str(&s).ok())
     };
 
+    // Load budget caps and dispatch counts for per-scope enforcement.
+    let budget_caps: HashMap<String, u64> = {
+        let caps_path = ctx.root.join("state").join("budget_caps.json");
+        std::fs::read_to_string(&caps_path).ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    };
+    let dispatch_counts_path = ctx.root.join("state").join("dispatch_counts.json");
+    let mut dispatch_counts: HashMap<String, u64> = std::fs::read_to_string(&dispatch_counts_path).ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+
     // Drain the work market and route each task — P2P when available, local otherwise.
     let pending = ctx.work_market.list_active();
     for task in pending {
@@ -1259,6 +1271,17 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                   "task targets protected governance path — skipping dispatch");
             continue;
         }
+
+        // Budget cap check: skip tasks whose scope has reached the declared dispatch limit.
+        if let Some(&cap) = budget_caps.get(&capability) {
+            let count = dispatch_counts.get(&capability).copied().unwrap_or(0);
+            if count >= cap {
+                warn!(task_id = %task.task_id, capability = %capability, count, cap,
+                      "budget cap reached for scope — skipping dispatch");
+                continue;
+            }
+        }
+        *dispatch_counts.entry(capability.clone()).or_insert(0) += 1;
 
         // F7: route via P2P when a router is available; otherwise execute locally.
         let use_p2p = if let Some(ref svc) = ctx.p2p_service {
@@ -1753,6 +1776,15 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                     warn!(task_id = %task.task_id, ?action, error = %e, "local executor failed");
                 }
             }
+        }
+    }
+
+    // Persist updated dispatch counts atomically for budget cap tracking across cycles.
+    if !dispatch_counts.is_empty() {
+        if let Ok(counts_json) = serde_json::to_string_pretty(&dispatch_counts) {
+            let tmp = dispatch_counts_path.with_extension("json.tmp");
+            let _ = std::fs::write(&tmp, counts_json.as_bytes())
+                .and_then(|_| std::fs::rename(&tmp, &dispatch_counts_path));
         }
     }
 

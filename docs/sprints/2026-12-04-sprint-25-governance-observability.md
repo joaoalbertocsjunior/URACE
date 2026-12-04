@@ -259,3 +259,11 @@ cargo build 2>&1 | tail -3
 | `IndependentValidator` attestation from second peer | Design not settled |
 | Cold-reset path (`urace governance reset-keypair`) | Out of scope |
 | Cedar / OPA policy wiring | No policy corpus defined |
+
+---
+
+## Archive — Sprint 25 Completed
+
+**Completed:** 2026-12-04  **Commit:** bae0f0b
+
+All 4 DoD criteria met. `show-token` reads `state/governance_token.json`, prints token ID, path, expiry countdown, and Ed25519 signature validity against the active operator key. `list-migrations` reads `state/operator_migration.jsonl` and displays each rotation as `old_key_id → new_key_id  at=<timestamp>`. 175 tests pass.
