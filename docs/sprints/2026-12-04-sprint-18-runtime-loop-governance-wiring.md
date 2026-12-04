@@ -266,6 +266,15 @@ cargo build 2>&1 | tail -3
 5. P2P `evidence_records` populated — no longer `vec![]`; `p2p_reconciliation_input_has_evidence` test passes.
 6. All existing tests pass; `cargo build` clean.
 
+## Outcome — Sprint 18 (completed 2026-12-04)
+
+All six DoD criteria met. Commit `eafd28d`.
+
+- `BudgetReservationStore` wired in all three dispatch paths; `reservation_count()` helper added; overruns block acceptance.
+- `LifecycleFailureHandler.prescribe()` replaces bare `warn!()` at all three failure sites.
+- P2P `evidence_records` populated with SHA-256-hashed `ExecutorClaim` `EvidenceRecord`; fixes silent `Rejected { stage: Evidence }` on every prior P2P reconciliation.
+- Three new tests: `failure_handler_prescribes_retry_for_outage`, `failure_handler_exceeds_max_retries`, `p2p_reconciliation_input_has_evidence`. 155 tests pass.
+
 ---
 
 ## Deferred to Sprint 19

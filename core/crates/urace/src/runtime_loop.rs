@@ -191,6 +191,8 @@ pub struct LoopContext {
     pub budget_store: Arc<BudgetReservationStore>,
     /// Lifecycle failure handler — prescribes recovery actions for deterministic failure modes.
     pub failure_handler: LifecycleFailureHandler,
+    /// Per-peer consecutive failure counter — feeds `ProviderNetworkOutage.attempt`; reset on success.
+    pub p2p_failure_counts: Arc<Mutex<HashMap<String, u32>>>,
 }
 
 impl LoopContext {
@@ -591,6 +593,7 @@ impl LoopContext {
             openhands_adapter,
             budget_store: Arc::new(BudgetReservationStore::new()),
             failure_handler: LifecycleFailureHandler::default(),
+            p2p_failure_counts: Arc::new(Mutex::new(HashMap::new())),
         })
     }
 }
@@ -1319,6 +1322,8 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                                 ctx.work_market.complete_job();
                                 continue;
                             }
+                            // P2P succeeded — reset consecutive failure counter for this peer.
+                            ctx.p2p_failure_counts.lock().await.remove(&peer.peer_id);
                             // G1: record with known bid_usd as actual cost — not pricing-table lookup.
                             let rec = ctx.cost_ledger.record_p2p_borrow(
                                 urace_cost::P2pBorrowParams {
@@ -1393,6 +1398,14 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                                     r.submitter_peer_id = Some(peer.peer_id.clone());
                                     r
                                 };
+                                let p2p_quality_score = ctx.quality_scorer.score(&QualityScoringInput {
+                                    work_id: task.task_id.clone(),
+                                    diff: String::new(),
+                                    test_output: remote_result.output.clone().unwrap_or_default(),
+                                    tokens_used: input_tokens,
+                                    wall_seconds: (duration_ms / 1000.0) as u64,
+                                    baseline_score: 0.0,
+                                }).unwrap_or(0.5);
                                 let peer_submission = PeerResultSubmission {
                                     submitter_peer_id: peer.peer_id.clone(),
                                     work_id: task.task_id.clone(),
@@ -1402,7 +1415,7 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                                     evidence_records: vec![p2p_evidence],
                                     claimed_intent_revision: ctx.accepted_state.snapshot().active_intent_revision.clone(),
                                     actual_cost_usd: rust_decimal::Decimal::try_from(peer.bid_usd).unwrap_or_default(),
-                                    quality_score: 0.8,
+                                    quality_score: p2p_quality_score,
                                     submitted_at_secs: now_secs,
                                 };
                                 let accepted_snapshot = ctx.accepted_state.snapshot();
@@ -1429,9 +1442,15 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                             debug!(task_id = %task.task_id, duration_ms, "task executed remotely via P2P");
                         }
                         Err(e) => {
+                            let attempt = {
+                                let mut counts = ctx.p2p_failure_counts.lock().await;
+                                let n = counts.entry(peer.peer_id.clone()).or_insert(0);
+                                *n += 1;
+                                *n
+                            };
                             let mode = LifecycleFailureMode::ProviderNetworkOutage {
                                 provider_id: peer.peer_id.clone(),
-                                attempt: 1,
+                                attempt,
                             };
                             match ctx.failure_handler.prescribe(&mode) {
                                 Ok(LifecycleFailureAction::RetryWithBackoff { delay_secs }) => {
@@ -3035,5 +3054,55 @@ mod tests {
         assert!(!ev.evidence_id.is_empty());
         assert_eq!(ev.source_type, SourceType::ExecutorClaim);
         assert!(!ev.payload_hash.is_empty());
+    }
+
+    // ── Sprint 19 tests ──────────────────────────────────────────────────────
+
+    #[test]
+    fn p2p_quality_score_non_hardcoded() {
+        // Verify the scorer produces different scores for different inputs rather than
+        // always returning a constant (which the old hardcode of 0.8 would).
+        use urace_qualification::{HeuristicQualityScorer, QualityScorer, QualityScoringInput};
+        let scorer = HeuristicQualityScorer;
+        // No test result line → test_pass_rate defaults to 0.5.
+        let no_tests = scorer.score(&QualityScoringInput {
+            work_id: "w1".into(),
+            diff: String::new(),
+            test_output: String::new(),
+            tokens_used: 100,
+            wall_seconds: 1,
+            baseline_score: 0.0,
+        }).unwrap();
+        // All tests pass → test_pass_rate = 1.0.
+        let all_pass = scorer.score(&QualityScoringInput {
+            work_id: "w1".into(),
+            diff: String::new(),
+            test_output: "test result: ok. 10 passed; 0 failed".into(),
+            tokens_used: 100,
+            wall_seconds: 1,
+            baseline_score: 0.0,
+        }).unwrap();
+        assert_ne!(no_tests, all_pass, "scorer must distinguish no-test-output from all-pass output");
+        assert!(all_pass > no_tests, "all-pass output must score higher than no test output");
+    }
+
+    #[test]
+    fn p2p_failure_counter_logic() {
+        let mut counts: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+        let peer_id = "peer-abc".to_string();
+
+        // First failure
+        let n = counts.entry(peer_id.clone()).or_insert(0);
+        *n += 1;
+        assert_eq!(*n, 1);
+
+        // Second failure
+        let n = counts.entry(peer_id.clone()).or_insert(0);
+        *n += 1;
+        assert_eq!(*n, 2);
+
+        // Success resets
+        counts.remove(&peer_id);
+        assert!(!counts.contains_key(&peer_id));
     }
 }
