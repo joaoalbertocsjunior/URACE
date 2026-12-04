@@ -713,6 +713,8 @@ async fn run_one_cycle(ctx: &Arc<LoopContext>) -> Result<String> {
 
     // GC: remove tasks that have exceeded the configured age before planning.
     expire_stale_tasks(ctx).await;
+    // Recovery: reset Active goals that have been stuck too long back to Pending.
+    check_stuck_goals(ctx);
     // Auto-plan: convert active goals → tasks; post ready tasks to work market.
     run_auto_plan(ctx).await;
     // Fallback: if auto_goals is enabled and the queue is still empty after planning,
@@ -991,6 +993,22 @@ async fn expire_stale_tasks(ctx: &Arc<LoopContext>) {
     }
 }
 
+/// Reset Active goals that have exceeded `stuck_goal_timeout_secs` back to Pending.
+/// No-op when timeout is 0 or auto_goals is disabled.
+fn check_stuck_goals(ctx: &Arc<LoopContext>) {
+    let timeout = ctx.config.auto_goals.stuck_goal_timeout_secs;
+    if timeout == 0 {
+        return;
+    }
+    let now = urace_goals::current_unix_secs();
+    for goal in ctx.goal_store.list_in_progress() {
+        if now.saturating_sub(goal.updated_at_secs) >= timeout {
+            let _ = ctx.goal_store.reset_to_dormant(&goal.goal_id);
+            debug!(goal_id = %goal.goal_id, "stuck goal reset to Pending");
+        }
+    }
+}
+
 /// Fallback work derivation: if `auto_goals.enabled` and the work queue is empty after
 /// planning, create one `WorkTask` from the highest-priority active goal so the daemon
 /// never sits idle when goals exist but no AI planner fired this cycle.
@@ -1017,6 +1035,8 @@ async fn derive_work_from_goals(ctx: &Arc<LoopContext>) {
     };
     // Ignore duplicate-post errors — the task may already exist from a prior cycle.
     let _ = ctx.work_market.post_task(task, true);
+    // Best-effort: mark Active so stuck-goal detection tracks this goal's start time.
+    let _ = ctx.goal_store.mark_active(&goal.goal_id);
     debug!(goal_id = %goal.goal_id, "derived work item from goal (fallback path)");
 }
 
@@ -2576,6 +2596,58 @@ mod tests {
         assert_eq!(ctx.work_market.pending_task_count(), 1);
         run_one_cycle(&ctx).await.unwrap();
         assert_eq!(ctx.work_market.pending_task_count(), 0, "stale task must be expired");
+    }
+
+    #[test]
+    fn stuck_goal_is_reset_to_pending() {
+        let dir = TempDir::new().unwrap();
+        let mut cfg = RuntimeConfig::default();
+        cfg.auto_goals.enabled = true;
+        cfg.auto_goals.stuck_goal_timeout_secs = 1; // 1-second timeout
+        let ctx = Arc::new(make_ctx_with_config(dir.path(), cfg));
+        // Insert an Active goal with updated_at_secs at epoch — always "stuck".
+        let g = urace_goals::Goal {
+            goal_id: "stuck-g".into(),
+            title: "Stuck".into(),
+            scope: "testing".into(),
+            status: urace_goals::GoalStatus::Active,
+            created_at: "0".into(),
+            completed_at: None,
+            score_delta: None,
+            updated_at_secs: 0,
+        };
+        ctx.goal_store.create(g).unwrap();
+        check_stuck_goals(&ctx);
+        // The goal must have been reset — no longer in list_in_progress.
+        assert!(ctx.goal_store.list_in_progress().is_empty(), "stuck goal must be reset to Pending");
+        // But it must still appear in active_goals (as Pending).
+        let all = ctx.goal_store.active_goals();
+        assert!(all.iter().any(|g| g.goal_id == "stuck-g"), "reset goal must remain in active set as Pending");
+    }
+
+    #[test]
+    fn non_stuck_goal_is_not_reset() {
+        let dir = TempDir::new().unwrap();
+        let mut cfg = RuntimeConfig::default();
+        cfg.auto_goals.enabled = true;
+        cfg.auto_goals.stuck_goal_timeout_secs = 3600; // 1-hour timeout
+        let ctx = Arc::new(make_ctx_with_config(dir.path(), cfg));
+        let now = urace_goals::current_unix_secs();
+        let g = urace_goals::Goal {
+            goal_id: "fresh-g".into(),
+            title: "Fresh".into(),
+            scope: "testing".into(),
+            status: urace_goals::GoalStatus::Active,
+            created_at: "0".into(),
+            completed_at: None,
+            score_delta: None,
+            updated_at_secs: now,
+        };
+        ctx.goal_store.create(g).unwrap();
+        check_stuck_goals(&ctx);
+        // Fresh goal must NOT have been reset.
+        let in_progress = ctx.goal_store.list_in_progress();
+        assert_eq!(in_progress.len(), 1, "fresh goal must not be reset by stuck-goal detection");
     }
 
     #[tokio::test]

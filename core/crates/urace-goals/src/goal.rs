@@ -124,6 +124,16 @@ impl GoalStore {
                             }
                         }
                     }
+                    "GOAL_ACTIVATED" => {
+                        if let Some(goal_id) = entry.payload.get("goal_id").and_then(|v| v.as_str()) {
+                            if let Some(mut g) = goals.get_mut(goal_id) {
+                                g.status = GoalStatus::Active;
+                                if let Some(ts) = entry.payload.get("activated_at").and_then(|v| v.as_u64()) {
+                                    g.updated_at_secs = ts;
+                                }
+                            }
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -341,6 +351,33 @@ impl GoalStore {
         Ok(())
     }
 
+    /// Transition a goal from Pending → Active, recording the activation timestamp.
+    ///
+    /// Called when work is dispatched for the goal so stuck-goal detection can
+    /// later identify goals that have been Active too long without completing.
+    pub fn mark_active(&self, goal_id: &str) -> Result<(), GoalError> {
+        let mut goal = self
+            .goals
+            .get_mut(goal_id)
+            .ok_or_else(|| GoalError::NotFound { goal_id: goal_id.to_owned() })?;
+
+        if matches!(goal.status, GoalStatus::Completed | GoalStatus::Cancelled) {
+            return Err(GoalError::InvalidTransition {
+                goal_id: goal_id.to_owned(),
+                status: goal.status.clone(),
+            });
+        }
+
+        goal.status = GoalStatus::Active;
+        goal.updated_at_secs = current_unix_secs();
+
+        self.journal.append(
+            "GOAL_ACTIVATED",
+            json!({ "goal_id": goal_id, "activated_at": goal.updated_at_secs }),
+        )?;
+        Ok(())
+    }
+
     /// Cancel a goal.
     pub fn cancel(&self, goal_id: &str) -> Result<(), GoalError> {
         let mut goal = self
@@ -494,5 +531,30 @@ mod tests {
         store.create(goal("g1")).unwrap();
         store.cancel("g1").unwrap();
         assert!(store.active_goals().is_empty());
+    }
+
+    #[test]
+    fn mark_active_transitions_pending_to_active() {
+        let dir = tempdir().unwrap();
+        let store = GoalStore::open(dir.path().join("goals.jsonl"), KEY).unwrap();
+        store.create(goal("g1")).unwrap();
+        store.mark_active("g1").unwrap();
+        let in_progress = store.list_in_progress();
+        assert_eq!(in_progress.len(), 1);
+        assert_eq!(in_progress[0].goal_id, "g1");
+        assert_eq!(in_progress[0].status, GoalStatus::Active);
+    }
+
+    #[test]
+    fn goal_activated_status_survives_restart() {
+        let dir = tempdir().unwrap();
+        {
+            let store = GoalStore::open(dir.path().join("goals.jsonl"), KEY).unwrap();
+            store.create(goal("g1")).unwrap();
+            store.mark_active("g1").unwrap();
+        }
+        let store2 = GoalStore::open(dir.path().join("goals.jsonl"), KEY).unwrap();
+        let in_progress = store2.list_in_progress();
+        assert_eq!(in_progress.len(), 1, "Active goal must survive restart via journal replay");
     }
 }

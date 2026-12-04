@@ -173,6 +173,7 @@ impl RuntimeConfig {
                 enabled: true,
                 replenish_backlog: true,
                 max_task_age_cycles: 0,
+                stuck_goal_timeout_secs: 0,
             },
             resources: ResourcesConfig {
                 effort: "medium".to_string(),
@@ -342,6 +343,10 @@ pub struct AutoGoalsConfig {
     /// 0 = never expire (default — backwards compatible).
     #[serde(default)]
     pub max_task_age_cycles: u64,
+    /// Seconds an Active goal may remain without progress before being reset to Pending.
+    /// 0 = disabled (default — backwards compatible).
+    #[serde(default)]
+    pub stuck_goal_timeout_secs: u64,
 }
 
 impl Default for AutoGoalsConfig {
@@ -350,6 +355,7 @@ impl Default for AutoGoalsConfig {
             enabled: false,
             replenish_backlog: true,
             max_task_age_cycles: 0,
+            stuck_goal_timeout_secs: 0,
         }
     }
 }
