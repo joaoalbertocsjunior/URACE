@@ -775,4 +775,26 @@ mod tests {
         assert_eq!(cfg.sources.auto_sync_interval_s, RuntimeConfig::default().sources.auto_sync_interval_s);
         assert_eq!(cfg.logging.level, RuntimeConfig::default().logging.level);
     }
+
+    #[test]
+    fn openhands_base_url_round_trips_through_yaml() {
+        let mut cfg = RuntimeConfig::default();
+        cfg.executor.openhands_base_url = Some("http://localhost:3000".into());
+
+        let yaml = serde_yaml::to_string(&cfg).unwrap();
+        let loaded: RuntimeConfig = serde_yaml::from_str(&yaml).unwrap();
+
+        assert_eq!(
+            loaded.executor.openhands_base_url.as_deref(),
+            Some("http://localhost:3000")
+        );
+    }
+
+    #[test]
+    fn openhands_base_url_defaults_none_in_yaml() {
+        let cfg = RuntimeConfig::default();
+        let yaml = serde_yaml::to_string(&cfg).unwrap();
+        let loaded: RuntimeConfig = serde_yaml::from_str(&yaml).unwrap();
+        assert!(loaded.executor.openhands_base_url.is_none());
+    }
 }

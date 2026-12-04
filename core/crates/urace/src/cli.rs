@@ -196,6 +196,21 @@ pub enum Commands {
     // ── Onboarding ────────────────────────────────────────────────────────────
     /// Check configuration and show what would happen (operator setup helper)
     Setup,
+
+    /// Write a starter config to ~/.urace/config.yaml (or --config path)
+    Init(InitArgs),
+}
+
+// ── init ──────────────────────────────────────────────────────────────────────
+
+#[derive(Args)]
+pub struct InitArgs {
+    /// OpenHands server URL to pre-configure (optional).
+    #[arg(long)]
+    pub openhands_url: Option<String>,
+    /// Overwrite if config already exists.
+    #[arg(long)]
+    pub force: bool,
 }
 
 // ── run ───────────────────────────────────────────────────────────────────────
@@ -213,6 +228,11 @@ pub struct RunArgs {
     /// Allow execution (default: true)
     #[arg(long, default_value = "true")]
     pub allow_execution: bool,
+
+    /// Base URL of a live OpenHands server (overrides config file value).
+    /// Example: --openhands-url http://localhost:3000
+    #[arg(long)]
+    pub openhands_url: Option<String>,
 }
 
 // ── status ────────────────────────────────────────────────────────────────────

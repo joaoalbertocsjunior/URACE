@@ -33,8 +33,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::cli::{
-    Cli, Commands, ConfigArgs, ConfigCommands, RunArgs, SettleArgs, SourceCommands, StatusArgs,
-    TuiArgs, WebArgs, WorkCommands,
+    Cli, Commands, ConfigArgs, ConfigCommands, InitArgs, RunArgs, SettleArgs, SourceCommands,
+    StatusArgs, TuiArgs, WebArgs, WorkCommands,
 };
 use crate::state::RuntimeState;
 use urace_mcp::{McpServer, McpServerConfig};
@@ -190,6 +190,10 @@ async fn main() -> Result<()> {
         Commands::Setup => {
             handle_setup(&root, boot.config).await?;
         }
+
+        Commands::Init(args) => {
+            handle_init(config_path.as_deref(), &args).await?;
+        }
     }
 
     Ok(())
@@ -253,9 +257,14 @@ async fn handle_status(root: &std::path::Path, args: StatusArgs, json_mode: bool
 
 async fn handle_run(
     root: &std::path::Path,
-    cfg: config::RuntimeConfig,
+    mut cfg: config::RuntimeConfig,
     args: RunArgs,
 ) -> Result<()> {
+    // Apply CLI override before passing cfg into LoopContext.
+    if let Some(ref url) = args.openhands_url {
+        cfg.executor.openhands_base_url = Some(url.clone());
+    }
+
     let state_dir = root.join(&args.state_dir);
     let runtime_state = RuntimeState::load(&state_dir)?;
 
@@ -863,6 +872,34 @@ async fn handle_setup(
     println!("    sources.auto_sync:         {}s", cfg.sources.auto_sync_interval_s);
     println!("    goal_templates:            {} defined", cfg.goal_templates.len());
 
+    Ok(())
+}
+
+// ── init ──────────────────────────────────────────────────────────────────────
+
+async fn handle_init(config_path: Option<&std::path::Path>, args: &InitArgs) -> Result<()> {
+    let path = config_path
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(config::default_config_path);
+
+    if path.exists() && !args.force {
+        println!(
+            "Config already exists at {}. Use --force to overwrite.",
+            path.display()
+        );
+        return Ok(());
+    }
+
+    let mut cfg = config::RuntimeConfig::default();
+    if let Some(ref url) = args.openhands_url {
+        cfg.executor.openhands_base_url = Some(url.clone());
+    }
+
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    config::save(&cfg, &path)?;
+    println!("Config written to {}", path.display());
     Ok(())
 }
 
