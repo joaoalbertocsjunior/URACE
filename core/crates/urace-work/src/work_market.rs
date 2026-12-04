@@ -369,6 +369,10 @@ impl WorkMarket {
         self.pending_tasks.len()
     }
 
+    pub fn has_pending_task(&self, task_id: &str) -> bool {
+        self.pending_tasks.contains_key(task_id)
+    }
+
     pub fn active_bid_count(&self, task_id: &str) -> usize {
         self.active_bids.get(task_id).map(|b| b.len()).unwrap_or(0)
     }

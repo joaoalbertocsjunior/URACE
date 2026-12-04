@@ -1009,14 +1009,10 @@ fn check_stuck_goals(ctx: &Arc<LoopContext>) {
     }
 }
 
-/// Fallback work derivation: if `auto_goals.enabled` and the work queue is empty after
-/// planning, create one `WorkTask` from the highest-priority active goal so the daemon
-/// never sits idle when goals exist but no AI planner fired this cycle.
+/// Fallback work derivation: if `auto_goals.enabled`, post one task per Pending goal so
+/// every goal in the backlog progresses concurrently — not just the top-priority one.
 async fn derive_work_from_goals(ctx: &Arc<LoopContext>) {
     if !ctx.config.auto_goals.enabled {
-        return;
-    }
-    if ctx.work_market.pending_task_count() > 0 {
         return;
     }
     let mut goals: Vec<_> = ctx.goal_store.active_goals()
@@ -1026,21 +1022,25 @@ async fn derive_work_from_goals(ctx: &Arc<LoopContext>) {
     if goals.is_empty() {
         return;
     }
-    // Pick the goal with the largest score_delta (treat None as 0) as highest-priority.
     goals.sort_by_key(|g| std::cmp::Reverse(g.score_delta.unwrap_or(0)));
-    let goal = &goals[0];
-    let task = WorkTask {
-        task_id: format!("auto-goal-{}", goal.goal_id),
-        required_capabilities: vec!["planning".into()],
-        budget_ucr: 0,
-        posted_at: utc_now(),
-        poster_peer_id: "daemon".into(),
-    };
-    // Ignore duplicate-post errors — the task may already exist from a prior cycle.
-    let _ = ctx.work_market.post_task(task, true);
-    // Best-effort: mark Active so stuck-goal detection tracks this goal's start time.
-    let _ = ctx.goal_store.mark_active(&goal.goal_id);
-    debug!(goal_id = %goal.goal_id, "derived work item from goal (fallback path)");
+    for goal in &goals {
+        let task_id = format!("auto-goal-{}", goal.goal_id);
+        // Idempotency guard: skip if a task is already pending for this goal.
+        if ctx.work_market.has_pending_task(&task_id) {
+            continue;
+        }
+        let task = WorkTask {
+            task_id: task_id.clone(),
+            required_capabilities: vec!["planning".into()],
+            budget_ucr: 0,
+            posted_at: utc_now(),
+            poster_peer_id: "daemon".into(),
+        };
+        if ctx.work_market.post_task(task, true).is_ok() {
+            let _ = ctx.goal_store.mark_active(&goal.goal_id);
+            debug!(goal_id = %goal.goal_id, "derived work item from goal (fallback path)");
+        }
+    }
 }
 
 /// Fetch AGENTS.md from sources-lib MCP for a given source_id.
@@ -2705,5 +2705,101 @@ mod tests {
         run_one_cycle(&ctx).await.unwrap();
         let balance = ctx.credit_ledger.balance("daemon").unwrap_or(0);
         assert!(balance >= 0, "credit balance must never go negative");
+    }
+
+    #[tokio::test]
+    async fn two_pending_goals_both_get_tasks() {
+        let dir = TempDir::new().unwrap();
+        let mut cfg = RuntimeConfig::default();
+        cfg.auto_goals.enabled = true;
+        let ctx = Arc::new(make_ctx_with_config(dir.path(), cfg));
+
+        for id in ["g-alpha", "g-beta"] {
+            ctx.goal_store.create(urace_goals::Goal {
+                goal_id: id.into(),
+                title: id.into(),
+                scope: "testing".into(),
+                status: urace_goals::GoalStatus::Pending,
+                created_at: "0".into(),
+                completed_at: None,
+                score_delta: None,
+                updated_at_secs: 0,
+            }).unwrap();
+        }
+
+        run_one_cycle(&ctx).await.unwrap();
+
+        let in_progress = ctx.goal_store.list_in_progress();
+        let active_ids: Vec<_> = in_progress.iter()
+            .filter(|g| g.status == urace_goals::GoalStatus::Active)
+            .map(|g| g.goal_id.as_str())
+            .collect();
+        assert!(active_ids.contains(&"g-alpha"), "g-alpha must be Active");
+        assert!(active_ids.contains(&"g-beta"), "g-beta must be Active");
+    }
+
+    #[tokio::test]
+    async fn no_duplicate_tasks_for_active_goal() {
+        let dir = TempDir::new().unwrap();
+        let mut cfg = RuntimeConfig::default();
+        cfg.auto_goals.enabled = true;
+        cfg.auto_goals.stuck_goal_timeout_secs = 0;
+        let ctx = Arc::new(make_ctx_with_config(dir.path(), cfg));
+
+        ctx.goal_store.create(urace_goals::Goal {
+            goal_id: "dup-g".into(),
+            title: "dup".into(),
+            scope: "testing".into(),
+            status: urace_goals::GoalStatus::Pending,
+            created_at: "0".into(),
+            completed_at: None,
+            score_delta: None,
+            updated_at_secs: 0,
+        }).unwrap();
+
+        run_one_cycle(&ctx).await.unwrap();
+        let count_after_1 = ctx.work_market.pending_task_count();
+        run_one_cycle(&ctx).await.unwrap();
+        let count_after_2 = ctx.work_market.pending_task_count();
+
+        assert!(
+            count_after_2 <= count_after_1,
+            "pending task count must not increase on second cycle: {} -> {}",
+            count_after_1, count_after_2
+        );
+    }
+
+    #[tokio::test]
+    async fn stub_cycle_does_not_complete_goal() {
+        let dir = TempDir::new().unwrap();
+        let mut cfg = RuntimeConfig::default();
+        cfg.auto_goals.enabled = true;
+        cfg.auto_goals.stuck_goal_timeout_secs = 0;
+        let ctx = Arc::new(make_ctx_with_config(dir.path(), cfg));
+
+        assert_eq!(ctx.planner_kind, "stub", "test requires stub planner");
+
+        ctx.goal_store.create(urace_goals::Goal {
+            goal_id: "stub-g".into(),
+            title: "stub goal".into(),
+            scope: "testing".into(),
+            status: urace_goals::GoalStatus::Pending,
+            created_at: "0".into(),
+            completed_at: None,
+            score_delta: None,
+            updated_at_secs: 0,
+        }).unwrap();
+
+        run_one_cycle(&ctx).await.unwrap();
+
+        // active_goals() returns Pending | Active goals only. If the goal were
+        // Completed it would not appear in active_goals().
+        let still_active = ctx.goal_store.active_goals();
+        let stub_goal = still_active.iter().find(|g| g.goal_id == "stub-g");
+        assert!(stub_goal.is_some(), "stub-g must still be in active/pending set — stub cycle must not complete it");
+        assert_ne!(
+            stub_goal.unwrap().status, urace_goals::GoalStatus::Completed,
+            "stub cycle must not advance stub-g to Completed"
+        );
     }
 }
