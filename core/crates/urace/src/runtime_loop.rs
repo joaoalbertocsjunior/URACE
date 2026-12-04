@@ -32,8 +32,9 @@ use urace_p2p::p2p_service::{P2PService, P2PServiceConfig};
 use urace_settlement::settlement_manager::{SettlementConfig, SettlementManager};
 use urace_settlement::{ConfigChanged, SettlementConfigGuard, SettlementRail};
 use urace_cost::{AutoTuner, CostLedger, SavingsStack};
-use urace_executor::{ExecutionRequest, ExecutorPool, ExecutorPoolAdapter, ResourceLimits};
+use urace_executor::{ExecutionRequest, ExecutorPool, ExecutorPoolAdapter, OpenHandsAdapter, OpenHandsConfig, ResourceLimits};
 use urace_executor::result_cache::ResultCache;
+use urace_types::{BoundedWorkRequestBuilder, ExecutorAdapter};
 use urace_ledger::credit_ledger::CreditLedger;
 use urace_qualification::{HeuristicQualityScorer, QualityScorer, QualityScoringInput};
 use urace_ledger::{AttestationSet, GenesisAnchorGuard, mint_amount_with_attestation, AcceptanceRewardEngine};
@@ -174,6 +175,8 @@ pub struct LoopContext {
     pub quality_scorer: Arc<dyn QualityScorer>,
     /// Peer reconciliation gateway — evaluates P2P task results for acceptance.
     pub reconciliation_gateway: Arc<urace_governance::PeerReconciliationGateway>,
+    /// OpenHands executor — `Some` when `config.executor.openhands_base_url` is set.
+    pub openhands_adapter: Option<Arc<OpenHandsAdapter>>,
 }
 
 impl LoopContext {
@@ -484,6 +487,16 @@ impl LoopContext {
             ))
         };
 
+        // OpenHands adapter — wired when operator sets executor.openhands_base_url.
+        let openhands_adapter = config.executor.openhands_base_url.as_deref().map(|url| {
+            let oh_cfg = OpenHandsConfig {
+                base_url: url.to_string(),
+                ..OpenHandsConfig::default()
+            };
+            info!(url, "OpenHandsAdapter wired");
+            Arc::new(OpenHandsAdapter::new(oh_cfg))
+        });
+
         // F6+F9: instantiate P2PService with real executor when network is enabled.
         let p2p_service = if config.network.enabled {
             let p2p_cfg = P2PServiceConfig {
@@ -532,6 +545,7 @@ impl LoopContext {
             accepted_state,
             quality_scorer,
             reconciliation_gateway,
+            openhands_adapter,
         })
     }
 }
@@ -1167,6 +1181,86 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                         }
                     }
                 }
+            }
+            ctx.work_market.complete_job();
+            continue;
+        }
+
+        // OpenHands path: when adapter is configured, dispatch via OpenHands instead of local pool.
+        if let Some(ref adapter) = ctx.openhands_adapter {
+            use rust_decimal::Decimal;
+            use secrecy::SecretString;
+            use urace_types::ExecutionStatus;
+
+            let req = match BoundedWorkRequestBuilder::new(
+                &task.task_id,
+                SecretString::new("".to_string().into()),
+                Decimal::new(100, 0),
+                120,
+                "",
+                &code,
+            ).build() {
+                Ok(r) => r,
+                Err(e) => {
+                    warn!(error = %e, task_id = %task.task_id, "failed to build BoundedWorkRequest for OpenHands");
+                    ctx.work_market.complete_job();
+                    continue;
+                }
+            };
+
+            let exec_start = std::time::Instant::now();
+            let oh_result = tokio::task::spawn_blocking({
+                let adapter = Arc::clone(adapter);
+                move || {
+                    let handle = adapter.submit(req)?;
+                    adapter.collect(&handle)
+                }
+            }).await;
+            let duration_ms = exec_start.elapsed().as_millis() as f64;
+
+            match oh_result {
+                Ok(Ok(result)) => {
+                    let succeeded = matches!(result.status, ExecutionStatus::Completed);
+                    let quality_input = QualityScoringInput {
+                        work_id: task.task_id.clone(),
+                        diff: String::new(),
+                        test_output: result.output.clone().unwrap_or_default(),
+                        tokens_used: result.tokens_used,
+                        wall_seconds: (duration_ms / 1000.0) as u64,
+                        baseline_score: 0.0,
+                    };
+                    let quality_score = ctx.quality_scorer.score(&quality_input).unwrap_or(0.0);
+
+                    if succeeded && quality_score >= 0.5 {
+                        if let Ok(cid) = ctx.accepted_state.register_candidate(
+                            task.task_id.clone(),
+                            vec![format!("openhands-{}", task.task_id)],
+                        ) {
+                            debug!(cid = %cid, quality_score, "OpenHands candidate registered");
+                        }
+                    }
+
+                    ctx.cost_ledger.record_call_with_baseline(
+                        "openhands", "claude-sonnet-4-6", &task.task_id, "daemon",
+                        result.tokens_used, 0, 0, 0, 0.0, direct_usd,
+                    );
+
+                    if succeeded {
+                        let collect_span = tracing::info_span!("urace.lifecycle.collect",
+                            "urace.lifecycle_id" = tracing::field::Empty,
+                            "urace.intent_id"    = tracing::field::Empty,
+                            "urace.operation_id" = tracing::field::Empty,
+                            "urace.executor_id"  = tracing::field::Empty,
+                            "urace.state_id"     = tracing::field::Empty,
+                        );
+                        advance_goal_from_task(ctx, &task.task_id, true)
+                            .instrument(collect_span)
+                            .await;
+                    }
+                    debug!(task_id = %task.task_id, duration_ms, quality_score, "task executed via OpenHands");
+                }
+                Ok(Err(e)) => warn!(error = %e, task_id = %task.task_id, "OpenHands execution failed"),
+                Err(e) => warn!(error = %e, task_id = %task.task_id, "OpenHands spawn_blocking failed"),
             }
             ctx.work_market.complete_job();
             continue;

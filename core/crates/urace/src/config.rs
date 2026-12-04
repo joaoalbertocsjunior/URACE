@@ -161,6 +161,7 @@ impl RuntimeConfig {
                 freeform_confidence_threshold: 0.75,
                 agora_quorum_threshold: 0.5,
                 agora_proposal_ttl_hours: 72,
+                openhands_base_url: None,
             },
             sources: SourcesConfig {
                 auto_sync_interval_s: 300,
@@ -287,6 +288,11 @@ pub struct ExecutorConfig {
     pub freeform_confidence_threshold: f64,
     pub agora_quorum_threshold: f64,
     pub agora_proposal_ttl_hours: u32,
+    /// Base URL for a live OpenHands server (e.g. "http://localhost:3000").
+    /// When `None`, the sandbox ExecutorPool handles all work locally.
+    /// When `Some(url)`, tasks are dispatched via OpenHandsAdapter instead.
+    #[serde(default)]
+    pub openhands_base_url: Option<String>,
 }
 
 impl Default for ExecutorConfig {
@@ -297,6 +303,7 @@ impl Default for ExecutorConfig {
             freeform_confidence_threshold: 0.8,
             agora_quorum_threshold: 0.5,
             agora_proposal_ttl_hours: 72,
+            openhands_base_url: None,
         }
     }
 }
