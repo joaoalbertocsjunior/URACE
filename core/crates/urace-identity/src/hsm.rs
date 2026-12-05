@@ -51,12 +51,12 @@ pub trait HsmBackend: Send + Sync {
 /// for unit testing.  `is_hardware()` returns `false` so production guards can
 /// reject it.
 pub struct SoftwareHsm {
-    keys: std::sync::RwLock<std::collections::HashMap<String, [u8; 32]>>,
+    keys: parking_lot::RwLock<std::collections::HashMap<String, [u8; 32]>>,
 }
 
 impl SoftwareHsm {
     pub fn new() -> Self {
-        SoftwareHsm { keys: std::sync::RwLock::new(std::collections::HashMap::new()) }
+        SoftwareHsm { keys: parking_lot::RwLock::new(std::collections::HashMap::new()) }
     }
 }
 
@@ -69,13 +69,13 @@ impl HsmBackend for SoftwareHsm {
         use rand::RngCore;
         let mut seed = [0u8; 32];
         rand::thread_rng().fill_bytes(&mut seed);
-        self.keys.write().unwrap().insert(key_id.to_owned(), seed);
+        self.keys.write().insert(key_id.to_owned(), seed);
         Ok(HsmKeyHandle(key_id.to_owned()))
     }
 
     fn sign(&self, handle: &HsmKeyHandle, message: &[u8]) -> Result<Vec<u8>, HsmError> {
         use sha2::{Digest, Sha256};
-        let keys = self.keys.read().unwrap();
+        let keys = self.keys.read();
         let seed = keys.get(&handle.0).ok_or_else(|| HsmError::KeyNotFound(handle.0.clone()))?;
         // Minimal stub: SHA-256(seed || message) as a fake signature.
         let mut h = Sha256::new();
@@ -85,14 +85,14 @@ impl HsmBackend for SoftwareHsm {
     }
 
     fn public_key(&self, handle: &HsmKeyHandle) -> Result<Vec<u8>, HsmError> {
-        let keys = self.keys.read().unwrap();
+        let keys = self.keys.read();
         let seed = keys.get(&handle.0).ok_or_else(|| HsmError::KeyNotFound(handle.0.clone()))?;
         // Stub: return the seed as a fake "public key" (not real ed25519, but functional for tests).
         Ok(seed.to_vec())
     }
 
     fn destroy_key(&self, handle: &HsmKeyHandle) -> Result<(), HsmError> {
-        self.keys.write().unwrap().remove(&handle.0);
+        self.keys.write().remove(&handle.0);
         Ok(())
     }
 

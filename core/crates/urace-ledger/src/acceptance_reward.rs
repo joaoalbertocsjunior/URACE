@@ -1,4 +1,5 @@
-use std::sync::{Arc, Mutex};
+use parking_lot::Mutex;
+use std::sync::Arc;
 
 use crate::credit_ledger::CreditLedger;
 use urace_economics::{log_emission_amount, MINT_MIN_SCORE_DELTA};
@@ -45,10 +46,7 @@ impl AcceptanceRewardEngine {
             return Ok(0);
         }
 
-        let total_issued = *self
-            .total_issued_ucr
-            .lock()
-            .map_err(|e| RewardError::Ledger(e.to_string()))?;
+        let total_issued = *self.total_issued_ucr.lock();
 
         // scale score_delta to base units for emission calculation
         let delta_base = (score_delta * self.epoch_target_ucr as f64) as i64;
@@ -69,10 +67,7 @@ impl AcceptanceRewardEngine {
                 }
             })?;
 
-        *self
-            .total_issued_ucr
-            .lock()
-            .map_err(|e| RewardError::Ledger(e.to_string()))? += mint_amount;
+        *self.total_issued_ucr.lock() += mint_amount;
 
         Ok(mint_amount)
     }
@@ -176,7 +171,7 @@ mod tests {
             .unwrap();
 
         // total_issued grows; logarithmic curve means mint2 <= mint1
-        let total = *engine.total_issued_ucr.lock().unwrap();
+        let total = *engine.total_issued_ucr.lock();
         assert_eq!(total, mint1 + mint2, "total_issued must accumulate");
         assert!(
             mint2 <= mint1,
@@ -195,7 +190,7 @@ mod tests {
         let engine = AcceptanceRewardEngine::new(Arc::clone(&ledger), max_supply, 1_000_000);
 
         // Set total_issued to 99% of max supply.
-        *engine.total_issued_ucr.lock().unwrap() = max_supply * 99 / 100;
+        *engine.total_issued_ucr.lock() = max_supply * 99 / 100;
 
         let mint = engine
             .reward_acceptance("peer-1", 0.9, 0.5, "work-1")

@@ -15,7 +15,8 @@ use crate::replay_guard::{ReplayGuard, ReplayResult};
 use crate::service_registry::ServiceRegistry;
 use crate::transport::{new_txid, KademliaMessage, RPC_TIMEOUT_SECS, UdpTransport};
 use serde::{Deserialize, Serialize};
-use std::sync::{Arc, Mutex};
+use parking_lot::Mutex;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::RwLock;
 use urace_cost::DirectCallBaseline;
@@ -116,7 +117,6 @@ impl PeerTaskRouter {
         let replay_result = self
             .replay_guard
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
             .check_with_nonce(task_id, None, now_unix);
         if replay_result != ReplayResult::Fresh {
             tracing::debug!(

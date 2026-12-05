@@ -21,7 +21,8 @@ pub const GOSSIP_MAX_AGE_SECS: u64 = 300;
 ///
 /// Adding a new application message type here does not require any change in
 /// `urace-p2p` — the P2P layer routes by tag byte, not by semantic meaning.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize,
+         strum_macros::Display, strum_macros::IntoStaticStr)]
 pub enum GossipMessageKind {
     /// Peer joining or updating DHT state.
     PeerAnnounce,
@@ -54,15 +55,7 @@ impl GossipMessageKind {
     }
 
     pub fn as_str(&self) -> &'static str {
-        match self {
-            GossipMessageKind::PeerAnnounce     => "PeerAnnounce",
-            GossipMessageKind::OutcomeSignal    => "OutcomeSignal",
-            GossipMessageKind::SkillDeclaration => "SkillDeclaration",
-            GossipMessageKind::GoalBroadcast    => "GoalBroadcast",
-            GossipMessageKind::ReputationUpdate => "ReputationUpdate",
-            GossipMessageKind::WorkListing      => "WorkListing",
-            GossipMessageKind::StateRoot        => "StateRoot",
-        }
+        self.into()
     }
 
     /// Parse a `GossipMessageKind` from its string representation.

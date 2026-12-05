@@ -443,8 +443,8 @@ impl Default for RegistrationTimeLock {
 pub struct CartelGuard {
     n_total: usize,
     threshold: f64,
-    collateral_registry: std::sync::Arc<std::sync::Mutex<HashMap<String, u128>>>,
-    timelock: std::sync::Mutex<RegistrationTimeLock>,
+    collateral_registry: std::sync::Arc<parking_lot::Mutex<HashMap<String, u128>>>,
+    timelock: parking_lot::Mutex<RegistrationTimeLock>,
 }
 
 impl CartelGuard {
@@ -452,8 +452,8 @@ impl CartelGuard {
         CartelGuard {
             n_total: N_TOTAL,
             threshold: DEFAULT_THRESHOLD,
-            collateral_registry: std::sync::Arc::new(std::sync::Mutex::new(HashMap::new())),
-            timelock: std::sync::Mutex::new(RegistrationTimeLock::new()),
+            collateral_registry: std::sync::Arc::new(parking_lot::Mutex::new(HashMap::new())),
+            timelock: parking_lot::Mutex::new(RegistrationTimeLock::new()),
         }
     }
 
@@ -464,10 +464,7 @@ impl CartelGuard {
 
     /// Update the collateral balance for a peer.
     pub fn set_collateral(&self, peer_id: &str, ucr: u128) {
-        self.collateral_registry
-            .lock()
-            .unwrap()
-            .insert(peer_id.to_owned(), ucr);
+        self.collateral_registry.lock().insert(peer_id.to_owned(), ucr);
     }
 
     /// Record a new chunk registration in the time-lock.
@@ -475,12 +472,12 @@ impl CartelGuard {
     /// Call this when a `BUNDLE_REPLICA_REGISTERED` event arrives. The registration
     /// will not count toward cartel detection until `MIN_REGISTRATION_AGE_SECS` elapses.
     pub fn register_chunk(&self, peer_id: &str, feature_id: &str, chunk_idx: usize, now_unix: u64) {
-        self.timelock.lock().unwrap().register(peer_id, feature_id, chunk_idx, now_unix);
+        self.timelock.lock().register(peer_id, feature_id, chunk_idx, now_unix);
     }
 
     /// Remove a chunk registration from the time-lock (peer withdrew).
     pub fn withdraw_chunk(&self, peer_id: &str, feature_id: &str, chunk_idx: usize) {
-        self.timelock.lock().unwrap().withdraw(peer_id, feature_id, chunk_idx);
+        self.timelock.lock().withdraw(peer_id, feature_id, chunk_idx);
     }
 
     /// Detect cartel concentration for `feature_id` and, if flagged, immediately
@@ -499,12 +496,12 @@ impl CartelGuard {
         now_unix: u64,
     ) -> (CartelCheckResult, Vec<SlashEvent>) {
         let established: Vec<&HashMap<String, Value>> = {
-            let lock = self.timelock.lock().unwrap();
+            let lock = self.timelock.lock();
             lock.filter_established_rows(replica_rows, now_unix)
         };
         let result =
             check_chunk_concentration(feature_id, &established.into_iter().cloned().collect::<Vec<_>>(), self.n_total, self.threshold);
-        let registry = self.collateral_registry.lock().unwrap();
+        let registry = self.collateral_registry.lock();
         let events = slash_cartel_cluster(&result, &registry, sink, now_unix);
         (result, events)
     }
