@@ -168,7 +168,7 @@ pub struct LoopContext {
     /// Planner descriptor for startup log ("claude" | "stub").
     pub planner_kind: &'static str,
     /// Local result cache — avoids re-running identical planning prompts.
-    pub result_cache: Arc<std::sync::Mutex<ResultCache>>,
+    pub result_cache: Arc<parking_lot::Mutex<ResultCache>>,
     /// Sandboxed executor pool — runs tasks picked off the work market.
     pub executor_pool: Arc<std::sync::Mutex<ExecutorPool>>,
     /// Per-session cost ledger — records USD cost for every executor call.
@@ -204,7 +204,7 @@ pub struct LoopContext {
     /// Cumulative count of mint suppressions due to stub planner (no real AI work performed).
     pub stub_mint_suppressed_total: Arc<std::sync::atomic::AtomicU64>,
     /// Work IDs paused by BudgetExhaustedOrPaused handler; skipped in dispatch until cleared.
-    pub paused_work_ids: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+    pub paused_work_ids: Arc<parking_lot::Mutex<std::collections::HashSet<String>>>,
     /// Operator-defined intent corpus — bounds what the AI planner may generate.
     pub intent: Arc<crate::intent::IntentCorpus>,
     /// True when `state/intent.json` hash differs from `accepted_state.active_intent_revision`.
@@ -446,7 +446,7 @@ impl LoopContext {
             let cache_path = state_dir.join("result_cache.jsonl");
             let mut cache = ResultCache::with_persistence(512, 3600, &cache_path);
             cache.load_from_jsonl(&cache_path);
-            Arc::new(std::sync::Mutex::new(cache))
+            Arc::new(parking_lot::Mutex::new(cache))
         };
 
         let executor_pool = Arc::new(std::sync::Mutex::new({
@@ -603,7 +603,7 @@ impl LoopContext {
             p2p_failure_counts: Arc::new(Mutex::new(HashMap::new())),
             operator_pubkey,
             stub_mint_suppressed_total: Arc::new(std::sync::atomic::AtomicU64::new(0)),
-            paused_work_ids: Arc::new(std::sync::Mutex::new(std::collections::HashSet::new())),
+            paused_work_ids: Arc::new(parking_lot::Mutex::new(std::collections::HashSet::new())),
             intent,
             intent_mismatch: false,
         })
@@ -927,9 +927,7 @@ async fn run_auto_plan(ctx: &Arc<LoopContext>) {
 
     // --- Result cache: skip LLM call if identical goals were planned recently ---
     let prompt_key = ResultCache::hash_prompt(&serde_json::to_string(&goals_json).unwrap_or_default());
-    let cache_hit = ctx.result_cache.lock()
-        .map(|c| c.get(&prompt_key).map(|r| r.output.clone()))
-        .unwrap_or(None);
+    let cache_hit = ctx.result_cache.lock().get(&prompt_key).map(|r| r.output.clone());
 
     if let Some(cached_output) = cache_hit {
         debug!(prompt_key = %prompt_key, "plan served from result cache (100% savings)");
@@ -978,7 +976,8 @@ async fn run_auto_plan(ctx: &Arc<LoopContext>) {
     // Cache the plan output for future cycles with identical goals.
     if let Some(ref plan_json) = plan_json_opt {
         let plan_str = serde_json::to_string(plan_json).unwrap_or_default();
-        if let Ok(mut cache) = ctx.result_cache.lock() {
+        {
+            let mut cache = ctx.result_cache.lock();
             cache.put(&prompt_key, plan_str, 0.0);
             cache.evict_expired();
         }
@@ -1413,7 +1412,7 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        if ctx.paused_work_ids.lock().map_or(false, |p| p.contains(&task.task_id)) {
+        if ctx.paused_work_ids.lock().contains(&task.task_id) {
             continue;
         }
 
@@ -1470,9 +1469,7 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                 {
                     warn!(task_id = %task.task_id, capability = %capability, count, cap,
                           "budget cap reached — task paused awaiting re-authorization");
-                    if let Ok(mut paused) = ctx.paused_work_ids.lock() {
-                        paused.insert(work_id);
-                    }
+                    ctx.paused_work_ids.lock().insert(work_id);
                 }
                 continue;
             }
@@ -1491,9 +1488,7 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                 {
                     warn!(task_id = %task.task_id, capability = %capability, spent, usd_cap,
                           "USD budget cap reached — task paused awaiting re-authorization");
-                    if let Ok(mut paused) = ctx.paused_work_ids.lock() {
-                        paused.insert(work_id);
-                    }
+                    ctx.paused_work_ids.lock().insert(work_id);
                 }
                 continue;
             }

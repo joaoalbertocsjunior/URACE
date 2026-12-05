@@ -69,19 +69,19 @@ fn default_gas_price_gwei() -> u64 {
 pub struct EvmSettlementAdapter {
     config: EvmConfig,
     /// address → next nonce (cached from on-chain or incremented after each submission).
-    nonce_cache: std::sync::Mutex<HashMap<String, u64>>,
+    nonce_cache: parking_lot::Mutex<HashMap<String, u64>>,
     /// Tracks addresses whose nonce has been seeded from the chain in this session.
     /// An address not in this set will be queried via `eth_getTransactionCount` before
     /// its first submission to prevent replay after daemon restart.
-    seeded_addresses: std::sync::Mutex<std::collections::HashSet<String>>,
+    seeded_addresses: parking_lot::Mutex<std::collections::HashSet<String>>,
 }
 
 impl EvmSettlementAdapter {
     pub fn new(config: EvmConfig) -> Self {
         EvmSettlementAdapter {
             config,
-            nonce_cache: std::sync::Mutex::new(HashMap::new()),
-            seeded_addresses: std::sync::Mutex::new(std::collections::HashSet::new()),
+            nonce_cache: parking_lot::Mutex::new(HashMap::new()),
+            seeded_addresses: parking_lot::Mutex::new(std::collections::HashSet::new()),
         }
     }
 
@@ -94,9 +94,9 @@ impl EvmSettlementAdapter {
     pub fn seed_nonce_from_chain(&self, address: &str) -> Result<u64, SettlementError> {
         // Skip if already seeded in this session.
         {
-            let seeded = self.seeded_addresses.lock().unwrap_or_else(|p| p.into_inner());
+            let seeded = self.seeded_addresses.lock();
             if seeded.contains(address) {
-                let cache = self.nonce_cache.lock().unwrap_or_else(|p| p.into_inner());
+                let cache = self.nonce_cache.lock();
                 return Ok(*cache.get(address).unwrap_or(&0));
             }
         }
@@ -137,10 +137,7 @@ impl EvmSettlementAdapter {
             .map_err(|e| SettlementError::RpcError(format!("nonce parse: {e}")))?;
 
         self.set_nonce(address, nonce);
-        self.seeded_addresses
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(address.to_owned());
+        self.seeded_addresses.lock().insert(address.to_owned());
 
         Ok(nonce)
     }
@@ -151,20 +148,20 @@ impl EvmSettlementAdapter {
     /// transaction submission, callers should call `advance_nonce()` to
     /// record the consumption.
     pub fn next_nonce(&self, address: &str) -> u64 {
-        let cache = self.nonce_cache.lock().unwrap_or_else(|p| p.into_inner());
+        let cache = self.nonce_cache.lock();
         *cache.get(address).unwrap_or(&0)
     }
 
     /// Advance the cached nonce for `address` by 1 (call after a successful submission).
     pub fn advance_nonce(&self, address: &str) {
-        let mut cache = self.nonce_cache.lock().unwrap_or_else(|p| p.into_inner());
+        let mut cache = self.nonce_cache.lock();
         let n = cache.entry(address.to_string()).or_insert(0);
         *n += 1;
     }
 
     /// Set the cached nonce for `address` to `nonce` (use after fetching on-chain nonce).
     pub fn set_nonce(&self, address: &str, nonce: u64) {
-        let mut cache = self.nonce_cache.lock().unwrap_or_else(|p| p.into_inner());
+        let mut cache = self.nonce_cache.lock();
         cache.insert(address.to_string(), nonce);
     }
 
