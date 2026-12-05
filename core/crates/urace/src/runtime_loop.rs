@@ -437,9 +437,14 @@ impl LoopContext {
             Arc::new(std::sync::Mutex::new(cache))
         };
 
-        let executor_pool = Arc::new(std::sync::Mutex::new(
-            ExecutorPool::new(HashMap::new(), vec![]),
-        ));
+        let executor_pool = Arc::new(std::sync::Mutex::new({
+            let mut auth_map = HashMap::new();
+            auth_map.insert(
+                "delegated".into(),
+                serde_json::json!(authority_config.delegated),
+            );
+            ExecutorPool::new(auth_map, vec![])
+        }));
 
         let cost_ledger = Arc::new(
             CostLedger::new()
@@ -3276,5 +3281,38 @@ mod tests {
         // No sandbox_hash → no DeterministicTest record added
         assert!(!records.iter().any(|r| r.source_type == SourceType::DeterministicTest),
             "no DeterministicTest when sandbox_hash absent");
+    }
+
+    // Sprint 27: prove the executor pool authority fix — dispatch must reach the executor.
+    #[tokio::test]
+    async fn dispatch_reaches_executor_with_authority_fix() {
+        let dir = TempDir::new().unwrap();
+        let ctx = make_ctx(dir.path());
+
+        // dispatch_work early-exits when sources is empty; add one to proceed past that gate.
+        {
+            let mut state = ctx.state.lock().await;
+            state.set_source("test-src", serde_json::json!({"kind": "general"}));
+        }
+
+        // Post a task directly — bypasses source-to-task derivation.
+        ctx.work_market.post_task(WorkTask {
+            task_id: "test-dispatch-task".into(),
+            required_capabilities: vec!["general".into()],
+            budget_ucr: 0,
+            posted_at: utc_now(),
+            poster_peer_id: "daemon".into(),
+        }, true).unwrap();
+
+        assert_eq!(ctx.work_market.pending_task_count(), 1);
+
+        // Before the fix: pool.submit() returned AuthorityDenied for every task; task was
+        // never complete_job()'d and stayed in the market. After the fix: the dispatch
+        // loop processes the task (execution may fail on the sandbox, but complete_job
+        // is called regardless — the market is drained).
+        dispatch_work(&ctx).await.unwrap();
+
+        assert_eq!(ctx.work_market.pending_task_count(), 0,
+            "task must be drained from work market after dispatch");
     }
 }
