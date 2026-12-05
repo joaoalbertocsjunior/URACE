@@ -802,7 +802,7 @@ pub fn load_or_generate_operator_keypair(state_dir: &Path) -> Result<urace_crypt
 #[command(about = "Governance token and path management")]
 pub struct GovernanceArgs {
     /// Sub-action: issue-token | list-protected-paths | show-keypair | rotate-keypair
-    ///             | show-token | list-migrations | set-budget-cap | show-budget
+    ///             | show-token | list-migrations | set-budget-cap | show-budget | reset-budget-counter
     /// Note: --ttl is reused as the limit value (micro-UCR) for set-budget-cap.
     #[arg(default_value = "list-protected-paths")]
     pub action: String,
@@ -1107,6 +1107,27 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
                         println!("  {scope}: {limit} ucr");
                     }
                 }
+            }
+        }
+        "reset-budget-counter" => {
+            let scope = args.path.as_deref()
+                .ok_or_else(|| anyhow::anyhow!("reset-budget-counter requires --path <scope>"))?;
+            let counts_path = root.join("state").join("dispatch_counts.json");
+            let mut counts: serde_json::Map<String, serde_json::Value> = if counts_path.exists() {
+                let raw = std::fs::read_to_string(&counts_path)?;
+                serde_json::from_str(&raw).unwrap_or_default()
+            } else {
+                serde_json::Map::new()
+            };
+            counts.remove(scope);
+            let json = serde_json::to_string_pretty(&serde_json::Value::Object(counts))?;
+            let tmp = counts_path.with_extension("json.tmp");
+            std::fs::write(&tmp, json.as_bytes())?;
+            std::fs::rename(&tmp, &counts_path)?;
+            if json_mode {
+                println!("{}", serde_json::json!({"scope": scope, "reset": true}));
+            } else {
+                println!("dispatch counter reset for scope: {scope}");
             }
         }
         _ => {

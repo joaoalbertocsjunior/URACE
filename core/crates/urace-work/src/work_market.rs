@@ -186,8 +186,8 @@ impl WorkMarket {
         if task.poster_peer_id.is_empty() {
             return Err(WorkError::InvalidTask { reason: "poster_peer_id is empty" });
         }
-        if task.budget_ucr < 0 {
-            return Err(WorkError::InvalidTask { reason: "budget_ucr must be >= 0" });
+        if task.budget_ucr <= 0 {
+            return Err(WorkError::InvalidTask { reason: "budget_ucr must be > 0 for governed tasks" });
         }
         if task.required_capabilities.is_empty() {
             return Err(WorkError::InvalidTask { reason: "required_capabilities must not be empty" });

@@ -29,11 +29,13 @@ pub enum AuditKind {
     GoalCreated,
     GoalCompleted,
     GoalCancelled,
+    GoalReset,
     MintTriggered,
     // Settlement
     SettlementInitiated,
     SettlementCompleted,
     SettlementFailed,
+    SettlementDenied,
     // Sources
     SourceAdded,
     SourceRemoved,

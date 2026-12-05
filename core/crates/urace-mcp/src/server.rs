@@ -334,7 +334,17 @@ async fn tools_call_handler(
 
     // §62z authority gate — required for all mutating tools.
     if !state.registry.is_read_only(&params.name) {
-        let scope = authority_scope_for_tool(&params.name).unwrap_or("implementation");
+        let scope = match authority_scope_for_tool(&params.name) {
+            Some(s) => s,
+            None => {
+                let err = JsonRpcError::new(
+                    request.id,
+                    -32602,
+                    format!("tool '{}' has no registered §62z scope — add it to authority_scope_for_tool()", params.name),
+                );
+                return (StatusCode::BAD_REQUEST, Json(serde_json::to_value(err).unwrap()));
+            }
+        };
         let objective = Objective {
             id: None,
             scope: scope.into(),

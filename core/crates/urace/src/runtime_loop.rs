@@ -87,6 +87,9 @@ pub struct LoopStatus {
     /// Contribution ID of the last accepted contribution, if any.
     #[serde(default)]
     pub last_accepted_contribution_id: Option<String>,
+    /// Cumulative mint suppressions due to stub planner since daemon start.
+    #[serde(default)]
+    pub stub_mint_suppressed_total: u64,
 }
 
 /// Persistent path for the loop status file.
@@ -198,6 +201,8 @@ pub struct LoopContext {
     /// Operator Ed25519 public key for `HumanOverrideToken` signature verification.
     /// `None` on new installs until `urace governance issue-token` generates `state/operator.key`.
     pub operator_pubkey: Option<[u8; 32]>,
+    /// Cumulative count of mint suppressions due to stub planner (no real AI work performed).
+    pub stub_mint_suppressed_total: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl LoopContext {
@@ -589,6 +594,7 @@ impl LoopContext {
             failure_handler: LifecycleFailureHandler::default(),
             p2p_failure_counts: Arc::new(Mutex::new(HashMap::new())),
             operator_pubkey,
+            stub_mint_suppressed_total: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         })
     }
 }
@@ -766,8 +772,10 @@ async fn run_one_cycle(ctx: &Arc<LoopContext>) -> Result<String> {
                 .insert(id.clone(), format!("{:?}", cb.status().state));
         }
 
-        // Observability: wire live UCR balance and last accepted contribution.
+        // Observability: wire live UCR balance, stub suppression counter, and last accepted contribution.
         status.total_ucr_issued = ctx.credit_ledger.balance("daemon").unwrap_or(0);
+        status.stub_mint_suppressed_total = ctx.stub_mint_suppressed_total
+            .load(std::sync::atomic::Ordering::Relaxed);
         let snap = ctx.accepted_state.snapshot();
         if let Some(last) = snap.accepted_contributions.last() {
             status.aps_score = last.quality_gate_score;
@@ -1822,7 +1830,8 @@ async fn advance_goal_from_task(ctx: &Arc<LoopContext>, task_id: &str, real_work
         .or_else(|| task_id.strip_prefix("goal-"));
     if let Some(goal_id) = goal_id_opt {
         if !real_work {
-            debug!(
+            ctx.stub_mint_suppressed_total.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            warn!(
                 goal_id = %goal_id,
                 "stub planner active — mint suppressed (no real AI work performed)"
             );
@@ -1894,8 +1903,10 @@ async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSignal, goal_id:
             Ok(_) => {
                 info!(goal_id = %goal_id, amount_ucr = signal.amount, "UCR credited after improvement mint");
                 // Confirm mint signal so pending_mint_signals() doesn't grow without bound.
+                // A confirmation failure is a double-mint vector — skip settlement for this goal.
                 if let Err(e) = ctx.goal_store.confirm_settlement(goal_id) {
-                    debug!(error = %e, goal_id = %goal_id, "mint signal confirmation skipped");
+                    warn!(error = %e, goal_id = %goal_id, "mint signal confirmation failed — skipping settlement to prevent double-mint");
+                    return;
                 }
                 // F5: use cumulative balance, not per-mint amount, for settlement threshold.
                 let balance_ucr = ctx.credit_ledger.balance("daemon").unwrap_or(0).max(0) as u64;
@@ -1920,12 +1931,29 @@ async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSignal, goal_id:
                     &ctx.budget_window,
                 );
                 if !matches!(settlement_auth.outcome, urace_types::AuthorityOutcome::AutonomouslyAuthorized) {
+                    let outcome_str = match settlement_auth.outcome {
+                        urace_types::AuthorityOutcome::Denied => "denied",
+                        urace_types::AuthorityOutcome::Unresolved => "unresolved",
+                        _ => "requires_authoritative_decision",
+                    };
                     warn!(
                         goal_id = %goal_id,
-                        outcome = ?settlement_auth.outcome,
+                        outcome = %outcome_str,
                         gate = %settlement_auth.gate,
                         "settlement blocked by §62z authority gate"
                     );
+                    let evt = AuditEvent::new(
+                        AuditKind::SettlementDenied,
+                        "daemon",
+                        serde_json::json!({
+                            "goal_id": goal_id,
+                            "outcome": outcome_str,
+                            "gate": settlement_auth.gate,
+                        }),
+                    );
+                    if let Err(e) = ctx.audit.record(evt) {
+                        warn!(error = %e, "audit record error for settlement denial");
+                    }
                 } else {
                     match ctx.settlement_manager.maybe_auto_settle(
                         balance_ucr,
@@ -2227,7 +2255,7 @@ pub fn recover_stuck_goals(
                 continue;
             }
             let evt = AuditEvent::new(
-                AuditKind::GoalCreated, // repurposing GoalCreated; TODO: add GoalReset kind
+                AuditKind::GoalReset,
                 "daemon",
                 serde_json::json!({
                     "event": "GOAL_RESET_TO_DORMANT",
