@@ -212,43 +212,34 @@ impl Journal {
             }
         }
 
-        // HTTP POST: attempt synchronously with curl, capture exit status,
-        // then update the local checkpoint file with the http_published receipt.
+        // HTTP POST: attempt synchronously via reqwest blocking client (5-second timeout).
+        // Non-fatal: failure is logged and recorded in the checkpoint file but does not
+        // interrupt the journal write path.
         if let Some(ref url) = cfg.http_url {
-            let body = serde_json::to_string(&checkpoint_json).unwrap_or_default();
-            let result = std::process::Command::new("curl")
-                .args([
-                    "-s", "-X", "POST",
-                    "-H", "Content-Type: application/json",
-                    "-d", &body,
-                    "--max-time", "5",
-                    "-w", "%{http_code}",
-                    "-o", "/dev/null",
-                    url,
-                ])
-                .output();
+            let client = reqwest::blocking::Client::builder()
+                .timeout(std::time::Duration::from_secs(5))
+                .build();
 
-            match result {
-                Ok(out) if out.status.success() => {
-                    let code_str = String::from_utf8_lossy(&out.stdout);
-                    let http_code: u16 = code_str.trim().parse().unwrap_or(0);
-                    if (200..300).contains(&http_code) {
-                        checkpoint_json["http_published"] = serde_json::json!(true);
-                        checkpoint_json["http_status_code"] = serde_json::json!(http_code);
-                    } else {
-                        let msg = format!("HTTP {http_code}");
-                        eprintln!("[urace-ledger] checkpoint HTTP non-2xx epoch={epoch} url={url} status={http_code}");
-                        checkpoint_json["http_error"] = serde_json::json!(msg);
+            match client {
+                Ok(client) => match client.post(url).json(&checkpoint_json).send() {
+                    Ok(resp) => {
+                        let status = resp.status().as_u16();
+                        if resp.status().is_success() {
+                            checkpoint_json["http_published"] = serde_json::json!(true);
+                            checkpoint_json["http_status_code"] = serde_json::json!(status);
+                        } else {
+                            let msg = format!("HTTP {status}");
+                            eprintln!("[urace-ledger] checkpoint HTTP non-2xx epoch={epoch} url={url} status={status}");
+                            checkpoint_json["http_error"] = serde_json::json!(msg);
+                        }
                     }
-                }
-                Ok(out) => {
-                    let msg = format!("curl exited {}", out.status);
-                    eprintln!("[urace-ledger] checkpoint HTTP failed epoch={epoch} url={url} err={msg}");
-                    checkpoint_json["http_error"] = serde_json::json!(msg);
-                }
+                    Err(e) => {
+                        eprintln!("[urace-ledger] checkpoint HTTP failed epoch={epoch} url={url} err={e}");
+                        checkpoint_json["http_error"] = serde_json::json!(e.to_string());
+                    }
+                },
                 Err(e) => {
-                    // curl not available — log and record in checkpoint, but do not panic.
-                    eprintln!("[urace-ledger] checkpoint HTTP skipped (curl unavailable) epoch={epoch} err={e}");
+                    eprintln!("[urace-ledger] checkpoint HTTP client build failed epoch={epoch} err={e}");
                     checkpoint_json["http_error"] = serde_json::json!(e.to_string());
                 }
             }

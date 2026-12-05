@@ -28,6 +28,7 @@ urace-types           = { path = "../urace-types" }
 urace-authority       = { path = "../urace-authority" }
 uuid.workspace        = true
 urace-cost            = { path = "../urace-cost" }
+petgraph.workspace    = true
 
 [dev-dependencies]
 rand.workspace     = true

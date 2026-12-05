@@ -10,6 +10,74 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+// ── Constrained string enums — invalid values fail at deserialise time ───────
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum NetworkMode {
+    Intranet,
+    #[default]
+    Hybrid,
+    Internet,
+}
+
+impl std::fmt::Display for NetworkMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let s = serde_json::to_string(self).unwrap_or_default();
+        write!(f, "{}", s.trim_matches('"'))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Effort {
+    Low,
+    #[default]
+    Medium,
+    High,
+    Inherit,
+}
+
+impl std::fmt::Display for Effort {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let s = serde_json::to_string(self).unwrap_or_default();
+        write!(f, "{}", s.trim_matches('"'))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum EvolutionMode {
+    #[default]
+    NecessaryOnly,
+    Continuous,
+    Disabled,
+}
+
+impl std::fmt::Display for EvolutionMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let s = serde_json::to_string(self).unwrap_or_default();
+        write!(f, "{}", s.trim_matches('"'))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum LogLevel {
+    Debug,
+    Info,
+    #[default]
+    Warning,
+    Error,
+}
+
+impl std::fmt::Display for LogLevel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let s = serde_json::to_string(self).unwrap_or_default();
+        write!(f, "{}", s.trim_matches('"'))
+    }
+}
+
 // ── Config structs ────────────────────────────────────────────────────────────
 
 /// An operator-defined goal template that is merged with the auto-goal engine's
@@ -146,7 +214,7 @@ impl RuntimeConfig {
             },
             network: NetworkConfig {
                 enabled: true,
-                mode: "internet".to_string(),
+                mode: NetworkMode::Internet,
                 port: 7301,
                 bootstrap_peers,
                 advertise: true,
@@ -177,13 +245,13 @@ impl RuntimeConfig {
                 max_concurrent_tasks: default_max_concurrent_tasks(),
             },
             resources: ResourcesConfig {
-                effort: "medium".to_string(),
+                effort: Effort::Medium,
             },
             self_evolution_policy: SelfEvolutionPolicy {
-                mode: "NECESSARY_ONLY".to_string(),
+                mode: EvolutionMode::NecessaryOnly,
             },
             logging: LoggingConfig {
-                level: "INFO".to_string(),
+                level: LogLevel::Info,
                 format: "text".to_string(),
                 file: String::new(),
                 max_bytes: 10_485_760,
@@ -256,8 +324,7 @@ impl Default for CapabilityFlags {
 #[serde(default)]
 pub struct NetworkConfig {
     pub enabled: bool,
-    /// "intranet" | "hybrid" | "internet"
-    pub mode: String,
+    pub mode: NetworkMode,
     pub port: u16,
     pub bootstrap_peers: Vec<String>,
     pub advertise: bool,
@@ -271,7 +338,7 @@ impl Default for NetworkConfig {
     fn default() -> Self {
         NetworkConfig {
             enabled: false,
-            mode: "hybrid".to_string(),
+            mode: NetworkMode::Hybrid,
             port: 7301,
             bootstrap_peers: vec![],
             advertise: false,
@@ -374,14 +441,13 @@ impl Default for AutoGoalsConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ResourcesConfig {
-    /// "low" | "medium" | "high" | "inherit"
-    pub effort: String,
+    pub effort: Effort,
 }
 
 impl Default for ResourcesConfig {
     fn default() -> Self {
         ResourcesConfig {
-            effort: "medium".to_string(),
+            effort: Effort::Medium,
         }
     }
 }
@@ -389,14 +455,13 @@ impl Default for ResourcesConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SelfEvolutionPolicy {
-    /// "NECESSARY_ONLY" | "CONTINUOUS" | "DISABLED"
-    pub mode: String,
+    pub mode: EvolutionMode,
 }
 
 impl Default for SelfEvolutionPolicy {
     fn default() -> Self {
         SelfEvolutionPolicy {
-            mode: "NECESSARY_ONLY".to_string(),
+            mode: EvolutionMode::NecessaryOnly,
         }
     }
 }
@@ -404,8 +469,7 @@ impl Default for SelfEvolutionPolicy {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LoggingConfig {
-    /// "DEBUG" | "INFO" | "WARNING" | "ERROR"
-    pub level: String,
+    pub level: LogLevel,
     /// "text" | "json"
     pub format: String,
     pub file: String,
@@ -420,7 +484,7 @@ pub struct LoggingConfig {
 impl Default for LoggingConfig {
     fn default() -> Self {
         LoggingConfig {
-            level: "WARNING".to_string(),
+            level: LogLevel::Warning,
             format: "text".to_string(),
             file: String::new(),
             max_bytes: 10_485_760,
@@ -502,18 +566,6 @@ pub fn validate(cfg: &RuntimeConfig) -> Vec<ValidationError> {
         });
     }
 
-    // network.mode must be one of the allowed values
-    let valid_modes = ["intranet", "hybrid", "internet"];
-    if !valid_modes.contains(&cfg.network.mode.as_str()) {
-        errors.push(ValidationError {
-            path: "network.mode".into(),
-            message: format!(
-                "must be one of {:?}, got {:?}",
-                valid_modes, cfg.network.mode
-            ),
-        });
-    }
-
     // network.port must be in [1, 65535]
     if cfg.network.port == 0 {
         errors.push(ValidationError {
@@ -539,42 +591,6 @@ pub fn validate(cfg: &RuntimeConfig) -> Vec<ValidationError> {
         errors.push(ValidationError {
             path: "executor.agora_proposal_ttl_hours".into(),
             message: "must be >= 1".into(),
-        });
-    }
-
-    // resources.effort must be valid
-    let valid_efforts = ["low", "medium", "high", "inherit"];
-    if !valid_efforts.contains(&cfg.resources.effort.as_str()) {
-        errors.push(ValidationError {
-            path: "resources.effort".into(),
-            message: format!(
-                "must be one of {:?}, got {:?}",
-                valid_efforts, cfg.resources.effort
-            ),
-        });
-    }
-
-    // self_evolution_policy.mode must be valid
-    let valid_modes = ["NECESSARY_ONLY", "CONTINUOUS", "DISABLED"];
-    if !valid_modes.contains(&cfg.self_evolution_policy.mode.as_str()) {
-        errors.push(ValidationError {
-            path: "self_evolution_policy.mode".into(),
-            message: format!(
-                "must be one of {:?}, got {:?}",
-                valid_modes, cfg.self_evolution_policy.mode
-            ),
-        });
-    }
-
-    // logging.level must be valid
-    let valid_levels = ["DEBUG", "INFO", "WARNING", "ERROR"];
-    if !valid_levels.contains(&cfg.logging.level.as_str()) {
-        errors.push(ValidationError {
-            path: "logging.level".into(),
-            message: format!(
-                "must be one of {:?}, got {:?}",
-                valid_levels, cfg.logging.level
-            ),
         });
     }
 
@@ -696,25 +712,21 @@ mod tests {
         let mut cfg = RuntimeConfig::default();
         cfg.executor.enabled = true;
         cfg.network.port = 7302;
-        cfg.logging.level = "DEBUG".to_string();
+        cfg.logging.level = LogLevel::Debug;
 
         save(&cfg, &path).unwrap();
 
         let loaded = load(&path).unwrap();
         assert!(loaded.executor.enabled);
         assert_eq!(loaded.network.port, 7302);
-        assert_eq!(loaded.logging.level, "DEBUG");
+        assert_eq!(loaded.logging.level, LogLevel::Debug);
     }
 
     #[test]
-    fn validation_catches_bad_mode() {
-        let mut cfg = RuntimeConfig::default();
-        cfg.network.mode = "INVALID_MODE".to_string();
-        let errors = validate(&cfg);
-        assert!(
-            errors.iter().any(|e| e.path == "network.mode"),
-            "expected network.mode error, got: {errors:?}"
-        );
+    fn invalid_network_mode_rejected_at_deserialise() {
+        let json = r#"{"mode":"INVALID_MODE"}"#;
+        let result = serde_json::from_str::<NetworkConfig>(json);
+        assert!(result.is_err(), "invalid mode must be rejected by serde");
     }
 
     #[test]
@@ -731,16 +743,10 @@ mod tests {
     }
 
     #[test]
-    fn validation_catches_bad_self_evolution_mode() {
-        let mut cfg = RuntimeConfig::default();
-        cfg.self_evolution_policy.mode = "ALWAYS".to_string();
-        let errors = validate(&cfg);
-        assert!(
-            errors
-                .iter()
-                .any(|e| e.path == "self_evolution_policy.mode"),
-            "expected self_evolution_policy.mode error, got: {errors:?}"
-        );
+    fn invalid_evolution_mode_rejected_at_deserialise() {
+        let json = r#"{"mode":"ALWAYS"}"#;
+        let result = serde_json::from_str::<SelfEvolutionPolicy>(json);
+        assert!(result.is_err(), "invalid mode must be rejected by serde");
     }
 
     #[test]
@@ -760,14 +766,14 @@ mod tests {
         let path = dir.path().join("config.yaml");
         let mut cfg = RuntimeConfig::default();
         cfg.network.port = 7310;
-        cfg.logging.level = "DEBUG".to_string();
+        cfg.logging.level = LogLevel::Debug;
         save(&cfg, &path).unwrap();
         let raw = std::fs::read_to_string(&path).unwrap();
         // YAML file should not contain JSON braces at the top level
         assert!(!raw.trim_start().starts_with('{'), "expected YAML output");
         let loaded = load(&path).unwrap();
         assert_eq!(loaded.network.port, 7310);
-        assert_eq!(loaded.logging.level, "DEBUG");
+        assert_eq!(loaded.logging.level, LogLevel::Debug);
     }
 
     #[test]

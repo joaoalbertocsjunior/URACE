@@ -182,11 +182,11 @@ pub fn resolve_root() -> PathBuf {
 /// Respects `RUST_LOG`; falls back to the level in `cfg.logging.level`.
 /// Returns an error if a subscriber is already installed (safe to ignore in tests).
 pub fn init_tracing(cfg: &RuntimeConfig) -> Result<()> {
-    let default_level = match cfg.logging.level.to_uppercase().as_str() {
-        "DEBUG" => Level::DEBUG,
-        "INFO" => Level::INFO,
-        "ERROR" => Level::ERROR,
-        _ => Level::WARN,
+    let default_level = match cfg.logging.level {
+        crate::config::LogLevel::Debug => Level::DEBUG,
+        crate::config::LogLevel::Info => Level::INFO,
+        crate::config::LogLevel::Error => Level::ERROR,
+        crate::config::LogLevel::Warning => Level::WARN,
     };
 
     let filter = EnvFilter::try_from_default_env()
@@ -256,7 +256,7 @@ pub fn check_authority_policy(
     let mut self_evo_policy: HashMap<String, serde_json::Value> = HashMap::new();
     self_evo_policy.insert(
         "mode".to_string(),
-        serde_json::Value::String(cfg.self_evolution_policy.mode.clone()),
+        serde_json::to_value(&cfg.self_evolution_policy.mode).unwrap_or_default(),
     );
 
     let resolution = resolve(&obj, &authority_config, Some(&self_evo_policy), &[]);

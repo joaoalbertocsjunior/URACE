@@ -11,6 +11,7 @@
 //! filtered out before cartel concentration checks.
 
 use dashmap::DashMap;
+use petgraph::unionfind::UnionFind;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
@@ -92,40 +93,18 @@ pub fn check_chunk_concentration(
         };
     }
 
-    // Union-Find with iterative path compression (halving).
-    // This correctly detects transitive clusters: A↔B, B↔C → {A,B,C} as one cluster.
-    fn uf_find(parent: &mut [usize], mut x: usize) -> usize {
-        while parent[x] != x {
-            parent[x] = parent[parent[x]]; // path halving
-            x = parent[x];
-        }
-        x
-    }
-
     let peers: Vec<String> = peer_chunks.keys().cloned().collect();
     let n = peers.len();
 
-    let mut parent: Vec<usize> = (0..n).collect();
-    let mut rank: Vec<usize> = vec![0; n];
-
-    // Union any pair that shares ≥1 chunk (builds transitive clusters).
+    // Union-Find via petgraph: unions peers that share ≥1 chunk, detecting
+    // transitive clusters (A↔B, B↔C → {A,B,C} as one cluster).
+    let mut uf = UnionFind::<usize>::new(n);
     for i in 0..n {
         for j in (i + 1)..n {
             let chunks_i = &peer_chunks[&peers[i]];
             let chunks_j = &peer_chunks[&peers[j]];
             if chunks_i.intersection(chunks_j).next().is_some() {
-                let ri = uf_find(&mut parent, i);
-                let rj = uf_find(&mut parent, j);
-                if ri != rj {
-                    if rank[ri] < rank[rj] {
-                        parent[ri] = rj;
-                    } else if rank[ri] > rank[rj] {
-                        parent[rj] = ri;
-                    } else {
-                        parent[rj] = ri;
-                        rank[ri] += 1;
-                    }
-                }
+                uf.union(i, j);
             }
         }
     }
@@ -133,7 +112,7 @@ pub fn check_chunk_concentration(
     // Group peers by root; largest component = most suspicious cluster.
     let mut components: HashMap<usize, Vec<String>> = HashMap::new();
     for (i, peer) in peers.iter().enumerate() {
-        let root = uf_find(&mut parent, i);
+        let root = uf.find(i);
         components.entry(root).or_default().push(peer.clone());
     }
 
