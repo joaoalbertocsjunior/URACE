@@ -5,8 +5,9 @@
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, strum_macros::Display)]
 #[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
 pub enum AuditKind {
     // Authority
     AuthorityDecision,
@@ -59,12 +60,6 @@ pub enum AuditKind {
     // Multi-peer attestation
     AttestContradicted,
     // Generic
+    #[strum(to_string = "{0}")]
     Custom(String),
-}
-
-impl std::fmt::Display for AuditKind {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let s = serde_json::to_string(self).unwrap_or_else(|_| "\"unknown\"".into());
-        write!(f, "{}", s.trim_matches('"'))
-    }
 }

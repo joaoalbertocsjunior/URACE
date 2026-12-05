@@ -16,26 +16,15 @@ pub enum RunnerError {
 }
 
 /// Phase of the autonomous improvement loop.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, strum_macros::Display)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
 pub enum RunPhase {
     Idle,
     Planned,
     Created,
     Mutated,
     Evaluated,
-}
-
-impl std::fmt::Display for RunPhase {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Idle => write!(f, "IDLE"),
-            Self::Planned => write!(f, "PLANNED"),
-            Self::Created => write!(f, "CREATED"),
-            Self::Mutated => write!(f, "MUTATED"),
-            Self::Evaluated => write!(f, "EVALUATED"),
-        }
-    }
 }
 
 /// Configuration for a portfolio runner cycle.

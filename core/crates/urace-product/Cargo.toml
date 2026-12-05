@@ -24,7 +24,8 @@ urace-executor    = { path = "../urace-executor" }
 urace-types       = { path = "../urace-types" }
 urace-settlement    = { path = "../urace-settlement" }
 urace-benchmarking  = { path = "../urace-benchmarking" }
-tempfile = "3"
-libc     = "0.2"
+tempfile          = "3"
+libc              = "0.2"
+strum_macros.workspace = true
 
 [dev-dependencies]
