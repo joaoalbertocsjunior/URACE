@@ -56,6 +56,8 @@ pub enum AuditKind {
     PlannerTaskProposed,
     PlannerTaskRejected,
     IntentMismatch,
+    // Multi-peer attestation
+    AttestContradicted,
     // Generic
     Custom(String),
 }

@@ -16,6 +16,7 @@
 //! M16 — Gossip integrity
 //! M71 — Gossip flood throttle (in peer_exchange)
 
+pub mod attestation;
 pub mod net_utils;
 pub mod peer_admission;
 pub mod p2p_service;
