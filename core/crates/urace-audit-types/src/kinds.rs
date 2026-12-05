@@ -37,6 +37,7 @@ pub enum AuditKind {
     SettlementCompleted,
     SettlementFailed,
     SettlementDenied,
+    P2PPeerCredited,
     // Sources
     SourceAdded,
     SourceRemoved,

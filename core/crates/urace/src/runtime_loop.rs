@@ -1593,7 +1593,7 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                                 let savings = SavingsStack::full(false, 0.0, p2p_pct, 0.0);
                                 append_savings_record(ctx, &savings).await;
                             }
-                            // F8: debit UCR for the borrow.
+                            // F8: debit UCR for the borrow; credit the earning peer (§62z-gated).
                             if peer.bid_usd > 0.0 {
                                 let bid_ucr = (peer.bid_usd / urace_cost::UCR_TO_USD_DEFAULT
                                     * urace_ledger::credit_ledger::UNIT as f64) as i64;
@@ -1602,6 +1602,100 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                                         "daemon", bid_ucr, "p2p_borrow",
                                         Some(task.task_id.as_str()),
                                     );
+                                    // G1: credit the remote peer that performed the work.
+                                    let earn_obj = Objective {
+                                        id: Some(format!("p2p-earn-{}", task.task_id)),
+                                        scope: "settlement".into(),
+                                        title: format!(
+                                            "credit peer {} for P2P task {}",
+                                            peer.peer_id, task.task_id
+                                        ),
+                                        reason: Some("p2p_earn_post_success".into()),
+                                        necessity_evidence: None,
+                                        lower_impact_route_sufficient: Some(false),
+                                        subset_ref: None,
+                                    };
+                                    let earn_auth = resolve_with_config(
+                                        &earn_obj,
+                                        &ctx.authority_config,
+                                        Some(&ctx.self_evolution_policy),
+                                        &[],
+                                        &ctx.budget_window,
+                                    );
+                                    if matches!(earn_auth.outcome, urace_types::AuthorityOutcome::AutonomouslyAuthorized) {
+                                        match ctx.credit_ledger.credit(
+                                            &peer.peer_id,
+                                            bid_ucr,
+                                            "p2p_earn",
+                                            Some(task.task_id.as_str()),
+                                        ) {
+                                            Ok(_) => {
+                                                let evt = AuditEvent::new(
+                                                    AuditKind::P2PPeerCredited,
+                                                    "daemon",
+                                                    serde_json::json!({
+                                                        "peer_id": peer.peer_id,
+                                                        "task_id": task.task_id,
+                                                        "amount_ucr": bid_ucr,
+                                                    }),
+                                                );
+                                                let _ = ctx.audit.record(evt);
+                                            }
+                                            Err(urace_ledger::credit_ledger::CreditError::PeerCapExceeded { cap, would_reach }) => {
+                                                warn!(
+                                                    peer_id = %peer.peer_id,
+                                                    task_id = %task.task_id,
+                                                    cap,
+                                                    would_reach,
+                                                    "P2P peer UCR cap exceeded — credit skipped (sybil deterrent)"
+                                                );
+                                            }
+                                            Err(e) => {
+                                                warn!(
+                                                    error = %e,
+                                                    peer_id = %peer.peer_id,
+                                                    task_id = %task.task_id,
+                                                    "P2P peer credit failed"
+                                                );
+                                                let evt = AuditEvent::new(
+                                                    AuditKind::LedgerEntry,
+                                                    "daemon",
+                                                    serde_json::json!({
+                                                        "event": "p2p_earn_failed",
+                                                        "peer_id": peer.peer_id,
+                                                        "task_id": task.task_id,
+                                                        "error": e.to_string(),
+                                                    }),
+                                                );
+                                                let _ = ctx.audit.record(evt);
+                                            }
+                                        }
+                                    } else {
+                                        let outcome_str = match earn_auth.outcome {
+                                            urace_types::AuthorityOutcome::Denied => "denied",
+                                            urace_types::AuthorityOutcome::Unresolved => "unresolved",
+                                            _ => "requires_authoritative_decision",
+                                        };
+                                        warn!(
+                                            peer_id = %peer.peer_id,
+                                            task_id = %task.task_id,
+                                            outcome = %outcome_str,
+                                            gate = %earn_auth.gate,
+                                            "P2P peer credit blocked by §62z authority gate"
+                                        );
+                                        let evt = AuditEvent::new(
+                                            AuditKind::SettlementDenied,
+                                            "daemon",
+                                            serde_json::json!({
+                                                "event": "p2p_earn_denied",
+                                                "peer_id": peer.peer_id,
+                                                "task_id": task.task_id,
+                                                "outcome": outcome_str,
+                                                "gate": earn_auth.gate,
+                                            }),
+                                        );
+                                        let _ = ctx.audit.record(evt);
+                                    }
                                 }
                             }
                             // E2: negative savings alert.
@@ -3637,5 +3731,44 @@ mod tests {
             &dir.path().join("state").join("accepted_state.json")
         ).expect("reload must succeed");
         assert_eq!(reloaded.snapshot().seq, 1, "seq must survive reload from disk");
+    }
+
+    // G1: cross-peer UCR settlement — after a P2P borrow the earning peer's balance increases.
+    #[test]
+    fn p2p_earn_credits_remote_peer() {
+        let dir = TempDir::new().unwrap();
+        let hmac = [0u8; 32];
+        let ledger = urace_ledger::CreditLedger::open(
+            dir.path().join("credit.jsonl"),
+            hmac,
+        ).expect("ledger open");
+
+        // Seed daemon with enough UCR to pay.
+        let bid_ucr: i64 = 500_000;
+        ledger.credit("daemon", bid_ucr * 2, "seed", None).unwrap();
+
+        ledger.debit("daemon", bid_ucr, "p2p_borrow", Some("task-1")).unwrap();
+        ledger.credit("peer-alpha", bid_ucr, "p2p_earn", Some("task-1")).unwrap();
+
+        assert_eq!(ledger.balance("daemon").unwrap(), bid_ucr);
+        assert_eq!(ledger.balance("peer-alpha").unwrap(), bid_ucr);
+    }
+
+    // G1: peer cap is enforced — credit over cap returns PeerCapExceeded, not a panic.
+    #[test]
+    fn p2p_earn_respects_peer_cap() {
+        let dir = TempDir::new().unwrap();
+        let hmac = [0u8; 32];
+        let ledger = urace_ledger::CreditLedger::open(
+            dir.path().join("credit.jsonl"),
+            hmac,
+        ).expect("ledger open");
+
+        let err = ledger.credit("peer-beta", urace_ledger::PEER_CAP + 1, "p2p_earn", None)
+            .unwrap_err();
+        assert!(
+            matches!(err, urace_ledger::CreditError::PeerCapExceeded { .. }),
+            "expected PeerCapExceeded, got {:?}", err
+        );
     }
 }

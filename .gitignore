@@ -82,4 +82,4 @@ __pycache__/
 *.pyc
 *.pyo
 /.ai-switch
-/PROGRESS.md
+!/PROGRESS.md
