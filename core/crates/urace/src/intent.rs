@@ -350,4 +350,87 @@ mod tests {
         let corpus = IntentCorpus::load(dir.path());
         assert_eq!(corpus.forbidden_scopes, vec!["settlement"]);
     }
+
+    #[cfg(test)]
+    mod prop_tests {
+        use super::*;
+        use proptest::prelude::*;
+        use std::collections::HashMap;
+
+        fn task_for(scope: &str, title: &str) -> WorkTask {
+            WorkTask {
+                task_id: title.to_string(),
+                required_capabilities: vec![scope.to_string()],
+                budget_ucr: 0,
+                posted_at: "0".to_string(),
+                poster_peer_id: "daemon".to_string(),
+            }
+        }
+
+        /// Randomly upper/lowercase a string.
+        fn arb_mixed_case(s: &str) -> impl Strategy<Value = String> + '_ {
+            let chars: Vec<char> = s.chars().collect();
+            let n = chars.len();
+            proptest::collection::vec(any::<bool>(), n).prop_map(move |flips| {
+                chars.iter().zip(flips.iter()).map(|(c, upper)| {
+                    if *upper { c.to_uppercase().next().unwrap_or(*c) }
+                    else { c.to_lowercase().next().unwrap_or(*c) }
+                }).collect()
+            })
+        }
+
+        proptest! {
+            /// Invariant: a forbidden keyword embedded anywhere in a title (any
+            /// capitalisation) must always be rejected by validate_task.
+            #[test]
+            fn forbidden_keyword_always_rejected(
+                prefix in "[a-z ]{0,10}",
+                suffix in "[a-z ]{0,10}",
+                flip_bits in proptest::collection::vec(any::<bool>(), 8),
+            ) {
+                let keyword = "transfer";
+                // Build a mixed-case version of the keyword using flip_bits.
+                let mixed: String = keyword.chars().zip(flip_bits.iter().cycle()).map(|(c, up)| {
+                    if *up { c.to_uppercase().next().unwrap_or(c) } else { c }
+                }).collect();
+                let title = format!("{prefix}{mixed}{suffix}");
+                let corpus = IntentCorpus {
+                    forbidden_keywords: vec![keyword.to_string()],
+                    ..Default::default()
+                };
+                // The fallback path (no compiled keyword_set) must also reject.
+                let t = task_for("general", &title);
+                prop_assert!(
+                    matches!(corpus.validate_task(&t, &HashMap::new()), Err(IntentViolation::ForbiddenKeyword { .. })),
+                    "title {:?} should be rejected for keyword {:?}", title, keyword
+                );
+            }
+
+            /// Invariant: permissive corpus never rejects regardless of scope/title.
+            #[test]
+            fn permissive_corpus_never_rejects(
+                scope in "[a-z]{1,12}",
+                title in "[a-zA-Z0-9 ]{1,40}",
+            ) {
+                let corpus = IntentCorpus::default();
+                let t = task_for(&scope, &title);
+                prop_assert!(corpus.validate_task(&t, &HashMap::new()).is_ok());
+            }
+
+            /// Invariant: forbidden scope is always rejected regardless of title.
+            #[test]
+            fn forbidden_scope_always_rejected(title in "[a-zA-Z0-9 ]{1,40}") {
+                let corpus = IntentCorpus {
+                    forbidden_scopes: vec!["settlement".to_string()],
+                    ..Default::default()
+                };
+                let t = task_for("settlement", &title);
+                let rejected = matches!(
+                    corpus.validate_task(&t, &HashMap::new()),
+                    Err(IntentViolation::ForbiddenScope { .. })
+                );
+                prop_assert!(rejected, "settlement scope must be rejected");
+            }
+        }
+    }
 }

@@ -76,3 +76,4 @@ urace-executor    = { path = "../urace-executor", features = ["openhands", "test
 urace-types       = { path = "../urace-types" }
 urace-cost        = { path = "../urace-cost" }
 axum.workspace    = true
+proptest.workspace = true

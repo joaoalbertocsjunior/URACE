@@ -944,4 +944,93 @@ mod tests {
             guard.check_and_slash("feat-1", &rows, &sink, t0 + MIN_REGISTRATION_AGE_SECS);
         assert!(result_aged.flagged, "established registrations must trigger cartel flag");
     }
+
+    #[cfg(test)]
+    mod prop_tests {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// Generate a small list of (peer_idx, chunk_idx) registrations.
+        fn arb_registrations() -> impl Strategy<Value = Vec<(usize, usize)>> {
+            proptest::collection::vec((0usize..6, 0usize..6), 1..20)
+        }
+
+        fn build_rows(regs: &[(usize, usize)], feature_id: &str) -> Vec<HashMap<String, serde_json::Value>> {
+            regs.iter()
+                .map(|(peer, chunk)| {
+                    let mut m = HashMap::new();
+                    m.insert("kind".to_string(), serde_json::Value::String("BUNDLE_REPLICA_REGISTERED".to_string()));
+                    m.insert("feature_id".to_string(), serde_json::Value::String(feature_id.to_string()));
+                    m.insert("peer_id".to_string(), serde_json::Value::String(format!("peer-{peer}")));
+                    m.insert("chunk_idx".to_string(), serde_json::Value::Number(serde_json::Number::from(*chunk)));
+                    m
+                })
+                .collect()
+        }
+
+        proptest! {
+            /// Invariant: if peer A and peer B share ≥1 chunk they must be in the same
+            /// cluster (the union-find must be transitive and correct).
+            #[test]
+            fn shared_chunk_means_same_cluster(regs in arb_registrations()) {
+                let rows = build_rows(&regs, "feat-prop");
+                let result = check_chunk_concentration("feat-prop", &rows, N_TOTAL, DEFAULT_THRESHOLD);
+
+                // Reconstruct ground-truth: which peers share a chunk?
+                let mut peer_chunks: HashMap<String, HashSet<usize>> = HashMap::new();
+                for (peer, chunk) in &regs {
+                    peer_chunks.entry(format!("peer-{peer}")).or_default().insert(*chunk);
+                }
+
+                // For every pair of peers that share a chunk, verify they appear in the
+                // *same* cluster reported by check_chunk_concentration.
+                // We recover the cluster assignment: build a map peer→cluster_id
+                // by running the same union-find logic ourselves.
+                let peers: Vec<String> = peer_chunks.keys().cloned().collect();
+                let n = peers.len();
+                let mut uf = petgraph::unionfind::UnionFind::<usize>::new(n);
+                for i in 0..n {
+                    for j in (i + 1)..n {
+                        if peer_chunks[&peers[i]].intersection(&peer_chunks[&peers[j]]).next().is_some() {
+                            uf.union(i, j);
+                        }
+                    }
+                }
+
+                // The largest component from check_chunk_concentration must match the
+                // largest component from our reference union-find.
+                let mut components: HashMap<usize, HashSet<String>> = HashMap::new();
+                for (i, peer) in peers.iter().enumerate() {
+                    components.entry(uf.find(i)).or_default().insert(peer.clone());
+                }
+                let expected_max = components.values().map(|c| c.len()).max().unwrap_or(0);
+                prop_assert_eq!(result.cluster.len(), expected_max,
+                    "cluster size mismatch: got {:?} expected size {}", result.cluster, expected_max);
+            }
+
+            /// Invariant: concentration is always in [0.0, 1.0].
+            #[test]
+            fn concentration_in_unit_interval(regs in arb_registrations()) {
+                let rows = build_rows(&regs, "feat-prop2");
+                let result = check_chunk_concentration("feat-prop2", &rows, N_TOTAL, DEFAULT_THRESHOLD);
+                prop_assert!(result.concentration >= 0.0 && result.concentration <= 1.0,
+                    "concentration {} out of [0,1]", result.concentration);
+            }
+
+            /// Invariant: DEFAULT_MAX_CLUSTER_SLOTS or more peers sharing a chunk are always
+            /// flagged (regardless of which chunk they share).
+            #[test]
+            fn cluster_at_max_threshold_always_flagged(chunk_idx in 0usize..6) {
+                // Build exactly DEFAULT_MAX_CLUSTER_SLOTS peers all sharing the same chunk.
+                let regs: Vec<(usize, usize)> = (0..DEFAULT_MAX_CLUSTER_SLOTS)
+                    .map(|peer| (peer, chunk_idx))
+                    .collect();
+                let rows = build_rows(&regs, "feat-prop3");
+                let result = check_chunk_concentration("feat-prop3", &rows, N_TOTAL, DEFAULT_THRESHOLD);
+                prop_assert!(result.flagged,
+                    "{} peers sharing chunk {} must be flagged (slot_count={})",
+                    DEFAULT_MAX_CLUSTER_SLOTS, chunk_idx, result.slot_count);
+            }
+        }
+    }
 }

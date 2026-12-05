@@ -34,3 +34,4 @@ governor.workspace    = true
 [dev-dependencies]
 rand.workspace     = true
 tempfile.workspace = true
+proptest.workspace = true

@@ -104,6 +104,7 @@ governor          = { version = "0.6", features = ["dashmap"] }
 strum             = "0.28"
 strum_macros      = "0.28"
 tempfile          = "3"
+proptest          = "1"
 flate2            = "1"
 libc              = "0.2"
 petgraph          = "0.6"
