@@ -101,6 +101,8 @@ dashmap        = "5"
 regex-lite        = "0.1"
 regex             = "1"
 governor          = { version = "0.6", features = ["dashmap"] }
+strum             = "0.28"
+strum_macros      = "0.28"
 tempfile          = "3"
 flate2            = "1"
 libc              = "0.2"

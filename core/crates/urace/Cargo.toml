@@ -58,6 +58,8 @@ secrecy.workspace      = true
 rand                   = "0.8"
 hex.workspace          = true
 regex.workspace        = true
+strum.workspace        = true
+strum_macros.workspace = true
 
 [dev-dependencies]
 tempfile          = "3"

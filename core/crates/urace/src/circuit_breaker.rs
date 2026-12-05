@@ -15,6 +15,7 @@
 //! - Only called from CLI commands, never from the hot execution path.
 
 use std::time::{Duration, Instant};
+use rand::Rng;
 use urace_executor::routing::UnavailabilityClass;
 
 /// Number of consecutive failures that trip the breaker (§spec default).
@@ -38,7 +39,7 @@ pub fn backoff_secs(class: &UnavailabilityClass, attempt: u32) -> u64 {
     };
     let raw = base * multiplier.powi(attempt as i32);
     let capped = raw.min(max) as u64;
-    let jitter = (attempt * 7 % 20) as u64;
+    let jitter = rand::thread_rng().gen_range(0..20u64);
     capped.saturating_add(jitter).min(max as u64)
 }
 

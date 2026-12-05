@@ -13,7 +13,9 @@ use std::path::PathBuf;
 // ── Constrained string enums — invalid values fail at deserialise time ───────
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(strum_macros::Display, strum_macros::EnumString)]
 #[serde(rename_all = "lowercase")]
+#[strum(serialize_all = "lowercase")]
 pub enum NetworkMode {
     Intranet,
     #[default]
@@ -21,15 +23,10 @@ pub enum NetworkMode {
     Internet,
 }
 
-impl std::fmt::Display for NetworkMode {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let s = serde_json::to_string(self).unwrap_or_default();
-        write!(f, "{}", s.trim_matches('"'))
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(strum_macros::Display, strum_macros::EnumString)]
 #[serde(rename_all = "lowercase")]
+#[strum(serialize_all = "lowercase")]
 pub enum Effort {
     Low,
     #[default]
@@ -38,15 +35,10 @@ pub enum Effort {
     Inherit,
 }
 
-impl std::fmt::Display for Effort {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let s = serde_json::to_string(self).unwrap_or_default();
-        write!(f, "{}", s.trim_matches('"'))
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(strum_macros::Display, strum_macros::EnumString)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
 pub enum EvolutionMode {
     #[default]
     NecessaryOnly,
@@ -54,28 +46,16 @@ pub enum EvolutionMode {
     Disabled,
 }
 
-impl std::fmt::Display for EvolutionMode {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let s = serde_json::to_string(self).unwrap_or_default();
-        write!(f, "{}", s.trim_matches('"'))
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(strum_macros::Display, strum_macros::EnumString)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
 pub enum LogLevel {
     Debug,
     Info,
     #[default]
     Warning,
     Error,
-}
-
-impl std::fmt::Display for LogLevel {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let s = serde_json::to_string(self).unwrap_or_default();
-        write!(f, "{}", s.trim_matches('"'))
-    }
 }
 
 // ── Config structs ────────────────────────────────────────────────────────────
