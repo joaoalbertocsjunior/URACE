@@ -22,7 +22,7 @@ use dashmap::DashMap;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::sync::Mutex;
+use parking_lot::Mutex;
 use thiserror::Error;
 use time::OffsetDateTime;
 
@@ -309,7 +309,7 @@ impl FeatureCatalog {
 
         // ── L2 + L3: semantic deduplication ──────────────────────────────────
         {
-            let dedup = self.dedup.lock().unwrap_or_else(|p| p.into_inner());
+            let dedup = self.dedup.lock();
             if let Err(e) = dedup.pre_declare_check(
                 &desc.interface_sha384,
                 &desc.acceptance_sha384,
@@ -350,7 +350,7 @@ impl FeatureCatalog {
 
         // ── Register in dedup index ───────────────────────────────────────────
         {
-            let mut dedup = self.dedup.lock().unwrap_or_else(|p| p.into_inner());
+            let mut dedup = self.dedup.lock();
             dedup.register(
                 &id,
                 &desc.interface_sha384,

@@ -23,7 +23,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use parking_lot::Mutex;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use thiserror::Error;
 
@@ -200,13 +201,13 @@ impl PersistentWorkerPool {
     /// potentially broken process.
     pub fn submit(&self, req: WorkerRequest) -> Result<WorkerResponse, WorkerPoolError> {
         let mut worker = {
-            let mut state = self.state.lock().expect("pool mutex poisoned");
+            let mut state = self.state.lock();
             state.acquire()?
         };
 
         match worker.call(&req) {
             Ok(resp) => {
-                let mut state = self.state.lock().expect("pool mutex poisoned");
+                let mut state = self.state.lock();
                 state.release(worker);
                 Ok(resp)
             }
@@ -221,8 +222,7 @@ impl PersistentWorkerPool {
     pub fn idle_count(&self) -> usize {
         self.state
             .lock()
-            .expect("pool mutex poisoned")
-            .workers
+                        .workers
             .len()
     }
 }

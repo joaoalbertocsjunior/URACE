@@ -12,8 +12,9 @@ use crate::peer_task_router::PeerTaskRouter;
 use crate::transport::{new_txid, InboundMessage, KademliaMessage, NodeContact, UdpTransport};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use parking_lot::{Mutex, RwLock};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 use urace_authority::{AuthorityConfig, BudgetWindow, Objective};
@@ -112,9 +113,9 @@ pub struct P2PService {
     pub executor: Option<Arc<dyn ExecutorAdapter>>,
     /// Per-peer network rate limiter — shared with the inbound message handler.
     /// Enforces message-count and bandwidth limits on all inbound P2P traffic.
-    pub rate_limiter: Arc<std::sync::Mutex<NetRateLimiter>>,
+    pub rate_limiter: Arc<Mutex<NetRateLimiter>>,
     /// Cross-node sybil registry — tracks collateral records for all admitted peers.
-    pub sybil_registry: Arc<std::sync::Mutex<SybilRegistry>>,
+    pub sybil_registry: Arc<Mutex<SybilRegistry>>,
 }
 
 impl P2PService {
@@ -135,10 +136,10 @@ impl P2PService {
             async_routing_table: None,
             _recv_handle: None,
             executor: None,
-            rate_limiter: Arc::new(std::sync::Mutex::new(
+            rate_limiter: Arc::new(Mutex::new(
                 NetRateLimiter::new(NET_RATE_MESSAGES_PER_SEC),
             )),
-            sybil_registry: Arc::new(std::sync::Mutex::new(
+            sybil_registry: Arc::new(Mutex::new(
                 SybilRegistry::new(MIN_COLLATERAL_UCR),
             )),
         }
@@ -162,9 +163,7 @@ impl P2PService {
         for peer_addr in &self.config.bootstrap_peers.clone() {
             if let Some((peer_id, addr)) = parse_peer_addr(peer_addr) {
                 let node = NodeInfo::new(&peer_id, &addr);
-                if let Ok(mut table) = self.routing_table.write() {
-                    table.add(node);
-                }
+                self.routing_table.write().add(node);
                 self.bootstrap_connected.store(true, Ordering::SeqCst);
             }
         }
@@ -211,9 +210,7 @@ impl P2PService {
         for peer_addr in &self.config.bootstrap_peers.clone() {
             if let Some((peer_id, addr)) = parse_peer_addr(peer_addr) {
                 let node = NodeInfo::new(&peer_id, &addr);
-                if let Ok(mut table) = self.routing_table.write() {
-                    table.add(node);
-                }
+                self.routing_table.write().add(node);
                 self.bootstrap_connected.store(true, Ordering::SeqCst);
             }
         }
@@ -352,9 +349,7 @@ impl P2PService {
     pub fn stop(&mut self) {
         self.running.store(false, Ordering::SeqCst);
         self.bootstrap_connected.store(false, Ordering::SeqCst);
-        if let Ok(mut peers) = self.peers.write() {
-            peers.clear();
-        }
+        self.peers.write().clear();
     }
 
     /// Announce `(peer_id, addr)` to the DHT routing table.
@@ -369,16 +364,11 @@ impl P2PService {
         self.admission.admit(peer_id, 1);
         // Check sybil registry: admitted peers get min-collateral credit in the routing table.
         let collateral = {
-            let reg = self.sybil_registry.lock().unwrap_or_else(|p| p.into_inner());
-            if reg.is_admitted(peer_id) { MIN_COLLATERAL_UCR } else { 0 }
+            if self.sybil_registry.lock().is_admitted(peer_id) { MIN_COLLATERAL_UCR } else { 0 }
         };
         let node = NodeInfo::with_collateral(peer_id, addr, collateral);
-        if let Ok(mut table) = self.routing_table.write() {
-            table.add(node);
-        }
-        if let Ok(mut peers) = self.peers.write() {
-            peers.insert(peer_id.to_string(), addr.to_string());
-        }
+        self.routing_table.write().add(node);
+        self.peers.write().insert(peer_id.to_string(), addr.to_string());
     }
 
     /// Register a peer in the sybil registry with a collateral record.
@@ -398,19 +388,12 @@ impl P2PService {
             registered_at,
             subnet,
         };
-        self.sybil_registry
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .register(record)
+        self.sybil_registry.lock().register(record)
     }
 
     /// Return a snapshot of the service status.
     pub fn status(&self) -> P2PServiceStatus {
-        let peer_count = self
-            .peers
-            .read()
-            .map(|p| p.len())
-            .unwrap_or(0);
+        let peer_count = self.peers.read().len();
         P2PServiceStatus {
             running: self.running.load(Ordering::SeqCst),
             peer_count,
@@ -491,7 +474,7 @@ async fn handle_inbound(
     transport: &Arc<UdpTransport>,
     local_id: &str,
     executor: Option<Arc<dyn ExecutorAdapter>>,
-    rate_limiter: Arc<std::sync::Mutex<NetRateLimiter>>,
+    rate_limiter: Arc<Mutex<NetRateLimiter>>,
     authority_config: Arc<AuthorityConfig>,
 ) {
     let from_addr = msg.from.to_string();
@@ -501,7 +484,7 @@ async fn handle_inbound(
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
-        let result = rate_limiter.lock().unwrap().check_and_record(&from_addr, now_ms);
+        let result = rate_limiter.lock().check_and_record(&from_addr, now_ms);
         if !matches!(result, NetRateResult::Allowed) {
             tracing::debug!(peer=%from_addr, "inbound message rate-limited; dropping");
             return;
