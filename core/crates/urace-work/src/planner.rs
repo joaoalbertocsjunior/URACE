@@ -248,6 +248,50 @@ impl ClaudeAutoPlanner {
         Ok(Some(seq_plan))
     }
 
+    /// Like `maybe_plan` but injects an operator intent constraint into the system prompt.
+    pub fn maybe_plan_with_intent(
+        &self,
+        goals: &serde_json::Value,
+        metrics: &serde_json::Value,
+        ctx: &PlanningContext,
+        intent_constraint: Option<&str>,
+    ) -> Result<Option<SequencePlan>, ClaudeError> {
+        {
+            let guard = self.inner.last.lock();
+            let stale = guard
+                .as_ref()
+                .map(|(_, at)| at.elapsed() >= self.inner.interval)
+                .unwrap_or(true);
+            if !stale {
+                return Ok(None);
+            }
+        }
+
+        let user_content = serde_json::json!({"goals": goals, "metrics": metrics}).to_string();
+
+        let tasks = match self.call_claude_api_with_intent(&user_content, intent_constraint) {
+            Ok(t) => t,
+            Err(ClaudeError::InvalidApiKey) => {
+                tracing::error!(
+                    "ClaudeAutoPlanner: ANTHROPIC_API_KEY is invalid — skipping plan cycle"
+                );
+                return Ok(None);
+            }
+            Err(e) => {
+                tracing::warn!("ClaudeAutoPlanner: API call failed, skipping cycle: {e}");
+                return Ok(None);
+            }
+        };
+
+        let seq_plan = plan(tasks, ctx.scores.as_ref(), ctx.eligible.as_ref())
+            .map_err(ClaudeError::Sequence)?;
+        {
+            let mut guard = self.inner.last.lock();
+            *guard = Some((seq_plan.clone(), Instant::now()));
+        }
+        Ok(Some(seq_plan))
+    }
+
     /// Return the most recent plan, if any.
     pub fn last_plan(&self) -> Option<SequencePlan> {
         self.inner.last_plan()
@@ -264,7 +308,15 @@ impl ClaudeAutoPlanner {
     /// We attempt to parse the first code-fence or raw JSON array in the
     /// response.  If parsing fails we return `ClaudeError::ParseError`.
     fn call_claude_api(&self, user_content: &str) -> Result<Vec<Task>, ClaudeError> {
-        let system = "You are an autonomous improvement planner for a software product. \
+        self.call_claude_api_with_intent(user_content, None)
+    }
+
+    fn call_claude_api_with_intent(
+        &self,
+        user_content: &str,
+        intent_constraint: Option<&str>,
+    ) -> Result<Vec<Task>, ClaudeError> {
+        let base_system = "You are an autonomous improvement planner for a software product. \
             Given the current product goals and metrics, generate a prioritized list of \
             concrete improvement tasks as JSON. \
             Return ONLY a JSON array of task objects. Each task must have at minimum: \
@@ -273,6 +325,16 @@ impl ClaudeAutoPlanner {
             Optional fields: \"title\", \"priority\" (0-100 float), \
             \"expected_benefit_score\" (float), \"action_recommendation\" (string). \
             Do not include any other text outside the JSON array.";
+
+        let system = match intent_constraint {
+            Some(ic) => format!(
+                "{base_system}\n\nOperator-defined intent (you must respect this):\
+                \n<intent>{ic}</intent>\
+                \nOnly generate tasks within allowed_scopes. Never use forbidden_keywords."
+            ),
+            None => base_system.to_string(),
+        };
+        let system = system.as_str();
 
         let body = serde_json::json!({
             "model": CLAUDE_PLANNER_MODEL,

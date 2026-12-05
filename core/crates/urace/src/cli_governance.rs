@@ -803,9 +803,10 @@ pub fn load_or_generate_operator_keypair(state_dir: &Path) -> Result<urace_crypt
 pub struct GovernanceArgs {
     /// Sub-action: issue-token | list-protected-paths | show-keypair | rotate-keypair
     ///             | show-token | list-migrations | set-budget-cap | set-budget-usd-cap
-    ///             | show-budget | reset-budget-counter
+    ///             | show-budget | reset-budget-counter | set-intent
     /// Note: --ttl is reused as the limit value (micro-UCR) for set-budget-cap.
     /// Note: --budget-usd is the USD ceiling for set-budget-usd-cap.
+    /// Note: set-intent --path <file> writes state/intent.json; --path --acknowledge clears mismatch flag.
     #[arg(default_value = "list-protected-paths")]
     pub action: String,
 
@@ -1179,6 +1180,51 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
                 println!("{}", serde_json::json!({"scope": scope, "reset": true}));
             } else {
                 println!("dispatch counter reset for scope: {scope}");
+            }
+        }
+        "set-intent" => {
+            let state_dir = root.join("state");
+            std::fs::create_dir_all(&state_dir)?;
+            let intent_path = state_dir.join("intent.json");
+            let ack_path = state_dir.join("intent_acknowledged");
+
+            if args.path.as_deref() == Some("--acknowledge") || args.action == "set-intent" && args.path.is_none() {
+                // Acknowledge-only mode: write current hash to ack file without changing intent.
+                if !intent_path.exists() {
+                    return Err(anyhow::anyhow!("no intent.json found — run set-intent --file <path> first"));
+                }
+                let raw = std::fs::read_to_string(&intent_path)?;
+                let hash = crate::intent::IntentCorpus::revision_hash(&raw);
+                std::fs::write(&ack_path, &hash)?;
+                if json_mode {
+                    println!("{}", serde_json::json!({"acknowledged": true, "revision": hash}));
+                } else {
+                    println!("intent acknowledged: revision={hash}");
+                }
+            } else {
+                let file_path = args.path.as_deref()
+                    .ok_or_else(|| anyhow::anyhow!("set-intent requires --path <file> or --path --acknowledge"))?;
+                let raw = std::fs::read_to_string(file_path)
+                    .map_err(|e| anyhow::anyhow!("cannot read intent file '{file_path}': {e}"))?;
+                // Validate it parses as IntentCorpus.
+                let mut corpus: crate::intent::IntentCorpus = serde_json::from_str(&raw)
+                    .map_err(|e| anyhow::anyhow!("intent file is not valid IntentCorpus JSON: {e}"))?;
+                // Set revision hash in the corpus before writing.
+                corpus.revision = crate::intent::IntentCorpus::revision_hash(&raw);
+                let final_json = serde_json::to_string_pretty(&corpus)?;
+                let tmp = intent_path.with_extension("json.tmp");
+                std::fs::write(&tmp, final_json.as_bytes())?;
+                std::fs::rename(&tmp, &intent_path)?;
+                // Write acknowledgment automatically on set.
+                std::fs::write(&ack_path, &corpus.revision)?;
+                if json_mode {
+                    println!("{}", serde_json::json!({
+                        "revision": corpus.revision,
+                        "file": intent_path.display().to_string(),
+                    }));
+                } else {
+                    println!("intent set: revision={} file={}", corpus.revision, intent_path.display());
+                }
             }
         }
         _ => {

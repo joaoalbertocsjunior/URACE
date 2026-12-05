@@ -205,6 +205,11 @@ pub struct LoopContext {
     pub stub_mint_suppressed_total: Arc<std::sync::atomic::AtomicU64>,
     /// Work IDs paused by BudgetExhaustedOrPaused handler; skipped in dispatch until cleared.
     pub paused_work_ids: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+    /// Operator-defined intent corpus — bounds what the AI planner may generate.
+    pub intent: Arc<crate::intent::IntentCorpus>,
+    /// True when `state/intent.json` hash differs from `accepted_state.active_intent_revision`.
+    /// Planning is suspended until operator runs `set-intent --acknowledge`.
+    pub intent_mismatch: bool,
 }
 
 impl LoopContext {
@@ -560,6 +565,7 @@ impl LoopContext {
             None
         };
 
+        let intent = Arc::new(crate::intent::IntentCorpus::load(root.as_path()));
         Ok(LoopContext {
             config,
             root,
@@ -598,6 +604,8 @@ impl LoopContext {
             operator_pubkey,
             stub_mint_suppressed_total: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             paused_work_ids: Arc::new(std::sync::Mutex::new(std::collections::HashSet::new())),
+            intent,
+            intent_mismatch: false,
         })
     }
 }
@@ -735,6 +743,9 @@ async fn run_one_cycle(ctx: &Arc<LoopContext>) -> Result<String> {
     }
     // Recovery: reset Active goals that have been stuck too long back to Pending.
     check_stuck_goals(ctx);
+    // Intent mismatch check: suspend planning when operator changed state/intent.json
+    // since the last accepted state without acknowledging via set-intent --acknowledge.
+    check_intent_mismatch(ctx).await;
     // Auto-plan: convert active goals → tasks; post ready tasks to work market.
     run_auto_plan(ctx).await;
     // Fallback: if auto_goals is enabled and the queue is still empty after planning,
@@ -827,12 +838,54 @@ async fn poll_sources(ctx: &Arc<LoopContext>) -> String {
     "sources_polled".to_string()
 }
 
+/// Check whether the on-disk intent document hash matches `accepted_state.active_intent_revision`.
+/// Emits an `IntentMismatch` audit event and sets `ctx.intent_mismatch = true` on divergence.
+/// Clears the flag when hashes match (i.e. operator has acknowledged the change).
+async fn check_intent_mismatch(ctx: &Arc<LoopContext>) {
+    let disk_hash = crate::intent::IntentCorpus::current_revision_hash(&ctx.root);
+    let stored_rev = ctx.accepted_state.snapshot().active_intent_revision;
+    // No mismatch when: disk has no intent file (empty hash) OR revisions match OR
+    // stored revision has never been set (empty — fresh install).
+    let mismatch = !disk_hash.is_empty()
+        && !stored_rev.is_empty()
+        && disk_hash != stored_rev;
+
+    // Safety: interior mutability via Arc — we cast through a raw pointer here only
+    // because LoopContext is Arc-shared and intent_mismatch is a plain bool updated
+    // only from the single cycle task. This avoids adding a Mutex for a bool flag.
+    // SAFETY: run_one_cycle is never called concurrently for the same ctx.
+    #[allow(clippy::cast_ref_to_mut)]
+    let ctx_mut = unsafe { &mut *(Arc::as_ptr(ctx) as *mut LoopContext) };
+    ctx_mut.intent_mismatch = mismatch;
+
+    if mismatch {
+        warn!(disk_hash = %disk_hash, stored_rev = %stored_rev,
+              "intent document changed since last accepted state — planning suspended; \
+               run `urace governance set-intent --acknowledge` to resume");
+        let evt = AuditEvent::new(
+            AuditKind::IntentMismatch,
+            "daemon",
+            serde_json::json!({
+                "disk_hash": disk_hash,
+                "stored_revision": stored_rev,
+            }),
+        );
+        if let Err(e) = ctx.audit.record(evt) {
+            warn!(error = %e, "audit record error for IntentMismatch");
+        }
+    }
+}
+
 /// Run the auto-planner against active goals; post newly-ready tasks to the work market.
 ///
 /// No-op when no active goals exist or the replan interval has not elapsed.
 /// Never panics — planning errors are logged and skipped.
 async fn run_auto_plan(ctx: &Arc<LoopContext>) {
     if !ctx.config.auto_goals.enabled {
+        return;
+    }
+    // Suspend AI planning when the intent document changed without acknowledgment.
+    if ctx.intent_mismatch {
         return;
     }
     let goals = ctx.goal_store.active_goals();
@@ -888,10 +941,17 @@ async fn run_auto_plan(ctx: &Arc<LoopContext>) {
     let active_providers = ctx.planner.active_planners();
     let dual_provider = active_providers.len() > 1;
 
+    // Pass intent corpus as constraint to the planner when non-permissive.
+    let intent_constraint = if !ctx.intent.is_permissive() {
+        Some(ctx.intent.as_prompt_constraint())
+    } else {
+        None
+    };
+
     // Determine plan_opt: compound when dual-provider, single otherwise.
     // Any transient API error returns Ok(None) which we treat as "skip cycle".
     let plan_json_opt = if dual_provider {
-        match ctx.planner.compound_plan(&goals_json, &metrics_json, "auto_plan") {
+        match ctx.planner.compound_plan_with_intent(&goals_json, &metrics_json, "auto_plan", intent_constraint.as_deref()) {
             Ok(opt) => opt,
             Err(e) => {
                 warn!(error = %e, "compound_plan error; skipping cycle");
@@ -899,7 +959,7 @@ async fn run_auto_plan(ctx: &Arc<LoopContext>) {
             }
         }
     } else {
-        match ctx.planner.maybe_plan(&goals_json, &metrics_json, "auto_plan", "planning") {
+        match ctx.planner.maybe_plan_with_intent(&goals_json, &metrics_json, "auto_plan", "planning", intent_constraint.as_deref()) {
             Ok(opt) => opt,
             Err(e) => {
                 warn!(error = %e, "maybe_plan error; skipping cycle");
@@ -971,6 +1031,16 @@ async fn run_auto_plan(ctx: &Arc<LoopContext>) {
 
         debug!(ready = ready.len(), "auto-plan ready tasks");
 
+        // Build a scope → active-count map for the concurrent cap check.
+        let active_scope_counts: std::collections::HashMap<String, usize> = {
+            let mut m = std::collections::HashMap::new();
+            for t in ctx.work_market.list_active() {
+                let scope = t.required_capabilities.first().cloned().unwrap_or_else(|| "general".into());
+                *m.entry(scope).or_insert(0) += 1;
+            }
+            m
+        };
+
         for task_id in ready {
             let task = WorkTask {
                 task_id: format!("goal-{task_id}"),
@@ -979,8 +1049,55 @@ async fn run_auto_plan(ctx: &Arc<LoopContext>) {
                 posted_at: utc_now(),
                 poster_peer_id: "daemon".into(),
             };
-            // Ignore duplicate-post errors (task may already be queued).
-            let _ = ctx.work_market.post_task(task, true);
+
+            // Intent gate: validate before posting; violations are audited and skipped.
+            match ctx.intent.validate_task(&task, &active_scope_counts) {
+                Ok(()) => {
+                    let evt = AuditEvent::new(
+                        AuditKind::PlannerTaskProposed,
+                        "daemon",
+                        serde_json::json!({
+                            "task_id": task.task_id,
+                            "scope": task.required_capabilities.first(),
+                            "source": ctx.planner_kind,
+                        }),
+                    );
+                    if let Err(e) = ctx.audit.record(evt) {
+                        warn!(error = %e, "audit record error for PlannerTaskProposed");
+                    }
+                    let _ = ctx.work_market.post_task(task, true);
+                }
+                Err(v) => {
+                    warn!(task_id = %task.task_id, violation = %v,
+                          "planner task rejected by intent corpus");
+                    let evt = AuditEvent::new(
+                        AuditKind::PlannerTaskRejected,
+                        "daemon",
+                        serde_json::json!({
+                            "task_id": task.task_id,
+                            "violation": v.to_string(),
+                        }),
+                    );
+                    if let Err(e) = ctx.audit.record(evt) {
+                        warn!(error = %e, "audit record error for PlannerTaskRejected");
+                    }
+                    // Append to intent_violations.jsonl for operator review.
+                    let quarantine_path = ctx.root.join("state").join("intent_violations.jsonl");
+                    if let Ok(mut f) = std::fs::OpenOptions::new()
+                        .create(true).append(true).open(&quarantine_path)
+                    {
+                        use std::io::Write as _;
+                        let entry = serde_json::json!({
+                            "task_id": task.task_id,
+                            "violation": v.to_string(),
+                            "timestamp_secs": std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .unwrap_or_default().as_secs(),
+                        });
+                        let _ = writeln!(f, "{}", entry);
+                    }
+                }
+            }
         }
     }
 }

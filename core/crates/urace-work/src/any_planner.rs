@@ -164,6 +164,58 @@ impl AnyPlanner {
         }
     }
 
+    /// Like `maybe_plan` but passes an operator intent constraint to the LLM system prompt.
+    pub fn maybe_plan_with_intent(
+        &self,
+        goals: &[Value],
+        metrics: &Value,
+        ctx: &str,
+        task_type: &str,
+        intent_constraint: Option<&str>,
+    ) -> Result<Option<Value>, PlannerError> {
+        match (&self.claude, &self.codex) {
+            (None, None) => Ok(None),
+            (Some(claude), None) => {
+                let goals_json = serde_json::json!(goals);
+                claude_plan_with_intent(claude, &goals_json, metrics, intent_constraint)
+            }
+            (None, Some(codex)) => codex_plan(codex, goals, metrics, ctx),
+            (Some(claude), Some(_codex)) => match task_type {
+                "code" => self.maybe_plan(goals, metrics, ctx, task_type),
+                _ => {
+                    let goals_json = serde_json::json!(goals);
+                    claude_plan_with_intent(claude, &goals_json, metrics, intent_constraint)
+                }
+            },
+        }
+    }
+
+    /// Like `compound_plan` but passes an operator intent constraint to Claude.
+    pub fn compound_plan_with_intent(
+        &self,
+        goals: &[Value],
+        metrics: &Value,
+        ctx: &str,
+        intent_constraint: Option<&str>,
+    ) -> Result<Option<Value>, PlannerError> {
+        let goals_json = serde_json::json!(goals);
+
+        let claude_result = match &self.claude {
+            Some(c) => claude_plan_with_intent(c, &goals_json, metrics, intent_constraint)?,
+            None => None,
+        };
+        let codex_result = match &self.codex {
+            Some(c) => codex_plan(c, goals, metrics, ctx)?,
+            None => None,
+        };
+
+        match (claude_result, codex_result) {
+            (None, None) => Ok(None),
+            (Some(p), None) | (None, Some(p)) => Ok(Some(p)),
+            (Some(cp), Some(dp)) => Ok(Some(merge_plans(cp, dp))),
+        }
+    }
+
     /// Return the list of currently-active provider kinds.
     pub fn active_planners(&self) -> Vec<PlannerKind> {
         let mut kinds = Vec::new();
@@ -186,6 +238,39 @@ impl AnyPlanner {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+fn claude_plan_with_intent(
+    claude: &ClaudeAutoPlanner,
+    goals: &Value,
+    metrics: &Value,
+    intent_constraint: Option<&str>,
+) -> Result<Option<Value>, PlannerError> {
+    use crate::implementation_sequence::PlanningContext;
+    match claude.maybe_plan_with_intent(goals, metrics, &PlanningContext::default(), intent_constraint) {
+        Ok(Some(seq_plan)) => {
+            let arr: Vec<Value> = seq_plan
+                .tasks
+                .into_iter()
+                .map(|t| serde_json::json!({
+                    "id": t.id,
+                    "status": format!("{:?}", t.status).to_lowercase(),
+                    "dependencies": t.dependencies,
+                    "action_recommendation": t.action_recommendation,
+                }))
+                .collect();
+            Ok(Some(Value::Array(arr)))
+        }
+        Ok(None) => Ok(None),
+        Err(crate::planner::ClaudeError::InvalidApiKey) => {
+            tracing::error!("AnyPlanner: Claude API key invalid");
+            Ok(None)
+        }
+        Err(e) => {
+            tracing::warn!("AnyPlanner: Claude plan (with intent) failed: {e}");
+            Ok(None)
+        }
+    }
+}
 
 fn claude_plan(
     claude: &ClaudeAutoPlanner,

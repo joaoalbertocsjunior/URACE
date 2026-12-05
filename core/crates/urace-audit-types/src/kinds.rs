@@ -52,6 +52,10 @@ pub enum AuditKind {
     // Spec
     SpecCheckPassed,
     SpecCheckFailed,
+    // Planning / intent
+    PlannerTaskProposed,
+    PlannerTaskRejected,
+    IntentMismatch,
     // Generic
     Custom(String),
 }

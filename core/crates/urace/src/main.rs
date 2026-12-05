@@ -23,6 +23,7 @@ pub mod cli_reporting;
 pub mod cli_runtime;
 pub mod cli_work;
 pub mod config;
+pub mod intent;
 pub mod runtime_loop;
 pub mod state;
 pub mod version;
