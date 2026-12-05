@@ -1251,6 +1251,13 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default()
     };
+    // USD-denominated caps: scope → maximum cumulative USD spend (f64).
+    let budget_usd_caps: HashMap<String, f64> = {
+        let caps_path = ctx.root.join("state").join("budget_usd_caps.json");
+        std::fs::read_to_string(&caps_path).ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    };
     let dispatch_counts_path = ctx.root.join("state").join("dispatch_counts.json");
     let mut dispatch_counts: HashMap<String, u64> = std::fs::read_to_string(&dispatch_counts_path).ok()
         .and_then(|s| serde_json::from_str(&s).ok())
@@ -1347,6 +1354,27 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                 continue;
             }
         }
+        // USD cap gate: pause task if cumulative scope spend has reached the configured ceiling.
+        if let Some(&usd_cap) = budget_usd_caps.get(&capability) {
+            let spent = ctx.cost_ledger.total_cost_usd_for_scope(&capability).unwrap_or(0.0);
+            if spent >= usd_cap {
+                let mode = LifecycleFailureMode::BudgetExhaustedOrPaused {
+                    work_id: task.task_id.clone(),
+                    budget_remaining_usd: format!("{:.6}", usd_cap - spent),
+                    reason: urace_executor::PauseReason::BudgetExhausted,
+                };
+                if let Ok(LifecycleFailureAction::PauseAwaitingAuthorization { work_id }) =
+                    ctx.failure_handler.prescribe(&mode)
+                {
+                    warn!(task_id = %task.task_id, capability = %capability, spent, usd_cap,
+                          "USD budget cap reached — task paused awaiting re-authorization");
+                    if let Ok(mut paused) = ctx.paused_work_ids.lock() {
+                        paused.insert(work_id);
+                    }
+                }
+                continue;
+            }
+        }
         *dispatch_counts.entry(capability.clone()).or_insert(0) += 1;
 
         // F7: route via P2P when a router is available; otherwise execute locally.
@@ -1436,6 +1464,7 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                                     duration_ms,
                                     bid_usd: peer.bid_usd,
                                     direct_usd,
+                                    scope: Some(capability.clone()),
                                 },
                             );
                             // G2: append SavingsStack with real P2P discount.
@@ -1654,7 +1683,7 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
 
                     ctx.cost_ledger.record_call_with_baseline(
                         "openhands", "claude-sonnet-4-6", &task.task_id, "daemon",
-                        result.tokens_used, 0, 0, 0, 0.0, direct_usd,
+                        result.tokens_used, 0, 0, 0, 0.0, direct_usd, Some(&capability),
                     );
 
                     if succeeded {
@@ -1750,7 +1779,7 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
         // F1+F2: record cost with real token counts and direct baseline.
         ctx.cost_ledger.record_call_with_baseline(
             "local", "claude-sonnet-4-6", &task.task_id, "daemon",
-            input_tokens, 0, 0, 0, 0.0, direct_usd,
+            input_tokens, 0, 0, 0, 0.0, direct_usd, Some(&capability),
         );
 
         let exec_start = std::time::Instant::now();
@@ -2443,7 +2472,7 @@ async fn process_task_inbox(ctx: &Arc<LoopContext>) {
             };
             ctx.cost_ledger.record_call_with_baseline(
                 "local", "claude-sonnet-4-6", &task_id, "daemon",
-                input_tokens, 0, 0, 0, 0.0, direct_usd,
+                input_tokens, 0, 0, 0, 0.0, direct_usd, Some(scope.as_str()),
             );
 
             match exec_result {

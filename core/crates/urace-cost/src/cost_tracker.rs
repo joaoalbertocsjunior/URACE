@@ -35,6 +35,9 @@ pub struct CostRecord {
     pub latency_ms: f64,
     /// ISO-8601 / Unix timestamp string when the record was created.
     pub at: String,
+    /// Dispatch scope (e.g. `"implementation"`, `"settlement"`) for per-scope cost queries.
+    #[serde(default)]
+    pub scope: Option<String>,
 }
 
 impl CostRecord {
@@ -52,6 +55,7 @@ pub struct P2pBorrowParams {
     pub duration_ms: f64,
     pub bid_usd: f64,
     pub direct_usd: f64,
+    pub scope: Option<String>,
 }
 
 /// In-process ledger for accumulating `CostRecord`s within a session.
@@ -128,6 +132,7 @@ impl CostLedger {
             cache_write_tokens,
             latency_ms,
             0.0,
+            None,
         )
     }
 
@@ -152,6 +157,7 @@ impl CostLedger {
         cache_write_tokens: u64,
         latency_ms: f64,
         direct_usd: f64,
+        scope: Option<&str>,
     ) -> CostRecord {
         let model = model.into();
         let cost_usd = self.adapter.cost_for_usage(
@@ -188,6 +194,7 @@ impl CostLedger {
             cost_usd,
             latency_ms,
             at: now_iso(),
+            scope: scope.map(|s| s.to_string()),
         };
         self.records.lock().push(rec.clone());
 
@@ -224,7 +231,7 @@ impl CostLedger {
         &self,
         params: P2pBorrowParams,
     ) -> CostRecord {
-        let P2pBorrowParams { peer_id, task_id, session_id, input_tokens, duration_ms, bid_usd, direct_usd } = params;
+        let P2pBorrowParams { peer_id, task_id, session_id, input_tokens, duration_ms, bid_usd, direct_usd, scope } = params;
         let net_savings_pct = if direct_usd > 0.0 {
             (direct_usd - bid_usd).max(0.0) / direct_usd * 100.0
         } else {
@@ -242,6 +249,7 @@ impl CostLedger {
             cost_usd: Some(bid_usd),
             latency_ms: duration_ms,
             at: now_iso(),
+            scope,
         };
         self.records.lock().push(rec.clone());
         if let Some(ref mut j) = *self.journal.lock() {
@@ -288,6 +296,22 @@ impl CostLedger {
             .lock()
             .iter()
             .filter(|r| r.session_id == session_id)
+            .filter_map(|r| r.cost_usd)
+            .collect();
+        if known.is_empty() {
+            None
+        } else {
+            Some(known.iter().sum())
+        }
+    }
+
+    /// USD cost accumulated for a specific dispatch scope; `None` if no priced record for that scope.
+    pub fn total_cost_usd_for_scope(&self, scope: &str) -> Option<f64> {
+        let known: Vec<f64> = self
+            .records
+            .lock()
+            .iter()
+            .filter(|r| r.scope.as_deref() == Some(scope))
             .filter_map(|r| r.cost_usd)
             .collect();
         if known.is_empty() {
@@ -463,5 +487,62 @@ mod tests {
         let breakdown = ledger.breakdown_by_model();
         assert_eq!(breakdown["gpt-4o"]["records"], 2);
         assert_eq!(breakdown["gpt-3.5-turbo"]["records"], 1);
+    }
+
+    #[test]
+    fn scope_isolates_cost() {
+        let ledger = CostLedger::new();
+        let sid = session();
+        ledger.record_call_with_baseline(
+            "openai", "gpt-4o", "op-1", &sid, 1_000_000, 0, 0, 0, 0.0, 0.0,
+            Some("implementation"),
+        );
+        ledger.record_call_with_baseline(
+            "openai", "gpt-4o", "op-2", &sid, 1_000_000, 0, 0, 0, 0.0, 0.0,
+            Some("settlement"),
+        );
+        let impl_cost = ledger.total_cost_usd_for_scope("implementation").unwrap();
+        let settle_cost = ledger.total_cost_usd_for_scope("settlement").unwrap();
+        assert!((impl_cost - 2.50).abs() < 1e-9, "implementation scope cost mismatch");
+        assert!((settle_cost - 2.50).abs() < 1e-9, "settlement scope cost mismatch");
+        assert!(ledger.total_cost_usd_for_scope("unknown").is_none());
+    }
+
+    #[test]
+    fn scope_none_excluded_from_scoped_query() {
+        let ledger = CostLedger::new();
+        let sid = session();
+        ledger.record_call_with_baseline(
+            "openai", "gpt-4o", "op-1", &sid, 1_000_000, 0, 0, 0, 0.0, 0.0, None,
+        );
+        assert!(ledger.total_cost_usd_for_scope("implementation").is_none());
+    }
+
+    #[test]
+    fn scope_field_round_trips_via_json() {
+        let rec = CostRecord {
+            provider: "local".into(),
+            model: "m".into(),
+            operation_id: "op".into(),
+            session_id: "s".into(),
+            input_tokens: 0,
+            output_tokens: 0,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0,
+            cost_usd: None,
+            latency_ms: 0.0,
+            at: "0".into(),
+            scope: Some("implementation".into()),
+        };
+        let json = serde_json::to_string(&rec).unwrap();
+        let restored: CostRecord = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored.scope.as_deref(), Some("implementation"));
+    }
+
+    #[test]
+    fn scope_field_defaults_to_none_on_missing_json() {
+        let json = r#"{"provider":"p","model":"m","operation_id":"op","session_id":"s","input_tokens":0,"output_tokens":0,"cache_read_tokens":0,"cache_write_tokens":0,"cost_usd":null,"latency_ms":0.0,"at":"0"}"#;
+        let rec: CostRecord = serde_json::from_str(json).unwrap();
+        assert!(rec.scope.is_none(), "missing scope field must deserialize as None");
     }
 }

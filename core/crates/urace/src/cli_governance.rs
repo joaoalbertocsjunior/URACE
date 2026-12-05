@@ -802,8 +802,10 @@ pub fn load_or_generate_operator_keypair(state_dir: &Path) -> Result<urace_crypt
 #[command(about = "Governance token and path management")]
 pub struct GovernanceArgs {
     /// Sub-action: issue-token | list-protected-paths | show-keypair | rotate-keypair
-    ///             | show-token | list-migrations | set-budget-cap | show-budget | reset-budget-counter
+    ///             | show-token | list-migrations | set-budget-cap | set-budget-usd-cap
+    ///             | show-budget | reset-budget-counter
     /// Note: --ttl is reused as the limit value (micro-UCR) for set-budget-cap.
+    /// Note: --budget-usd is the USD ceiling for set-budget-usd-cap.
     #[arg(default_value = "list-protected-paths")]
     pub action: String,
 
@@ -814,6 +816,10 @@ pub struct GovernanceArgs {
     /// Token validity in seconds (for 'issue-token', default 300)
     #[arg(long, default_value = "300")]
     pub ttl: u64,
+
+    /// USD spending ceiling per scope (for 'set-budget-usd-cap')
+    #[arg(long)]
+    pub budget_usd: Option<f64>,
 }
 
 pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bool) -> Result<()> {
@@ -1085,26 +1091,71 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
                 println!("budget cap set: scope={scope} limit={limit_ucr} ucr");
             }
         }
+        "set-budget-usd-cap" => {
+            let scope = args.path.as_deref()
+                .ok_or_else(|| anyhow::anyhow!("set-budget-usd-cap requires --path <scope>"))?;
+            let usd_cap = args.budget_usd
+                .ok_or_else(|| anyhow::anyhow!("set-budget-usd-cap requires --budget-usd <f64>"))?;
+            if usd_cap <= 0.0 {
+                return Err(anyhow::anyhow!("--budget-usd must be positive"));
+            }
+            let state_dir = root.join("state");
+            std::fs::create_dir_all(&state_dir)?;
+            let caps_path = state_dir.join("budget_usd_caps.json");
+            let mut caps: serde_json::Map<String, serde_json::Value> = if caps_path.exists() {
+                let raw = std::fs::read_to_string(&caps_path)?;
+                serde_json::from_str(&raw).unwrap_or_default()
+            } else {
+                serde_json::Map::new()
+            };
+            caps.insert(scope.to_string(), serde_json::json!(usd_cap));
+            let json = serde_json::to_string_pretty(&serde_json::Value::Object(caps))?;
+            let tmp = caps_path.with_extension("json.tmp");
+            std::fs::write(&tmp, json.as_bytes())?;
+            std::fs::rename(&tmp, &caps_path)?;
+            if json_mode {
+                println!("{}", serde_json::json!({
+                    "scope": scope,
+                    "budget_usd": usd_cap,
+                    "file": caps_path.display().to_string(),
+                }));
+            } else {
+                println!("USD budget cap set: scope={scope} limit=${usd_cap:.6}");
+            }
+        }
         "show-budget" => {
             let state_dir = root.join("state");
             let caps_path = state_dir.join("budget_caps.json");
-            if !caps_path.exists() {
-                if json_mode {
-                    println!("{}", serde_json::json!({"caps": {}, "note": "no budget_caps.json — run set-budget-cap to configure"}));
-                } else {
-                    println!("No budget caps configured. Run `urace governance set-budget-cap --path <scope> --ttl <limit_ucr>`.");
-                }
-                return Ok(());
-            }
-            let raw = std::fs::read_to_string(&caps_path)?;
-            let caps: serde_json::Value = serde_json::from_str(&raw)?;
-            if json_mode {
-                println!("{}", serde_json::json!({"caps": caps}));
+            let usd_caps_path = state_dir.join("budget_usd_caps.json");
+            let caps: serde_json::Value = if caps_path.exists() {
+                serde_json::from_str(&std::fs::read_to_string(&caps_path)?)?
             } else {
-                println!("Budget caps:");
+                serde_json::json!({})
+            };
+            let usd_caps: serde_json::Value = if usd_caps_path.exists() {
+                serde_json::from_str(&std::fs::read_to_string(&usd_caps_path)?)?
+            } else {
+                serde_json::json!({})
+            };
+            if json_mode {
+                println!("{}", serde_json::json!({"caps_ucr": caps, "caps_usd": usd_caps}));
+            } else {
+                println!("Dispatch caps (UCR):");
                 if let Some(obj) = caps.as_object() {
+                    if obj.is_empty() {
+                        println!("  (none — run set-budget-cap to configure)");
+                    }
                     for (scope, limit) in obj {
                         println!("  {scope}: {limit} ucr");
+                    }
+                }
+                println!("USD caps:");
+                if let Some(obj) = usd_caps.as_object() {
+                    if obj.is_empty() {
+                        println!("  (none — run set-budget-usd-cap to configure)");
+                    }
+                    for (scope, limit) in obj {
+                        println!("  {scope}: ${limit}");
                     }
                 }
             }
@@ -1253,6 +1304,7 @@ mod tests {
             action: "issue-token".into(),
             path: Some("intent".into()),
             ttl: 300,
+            budget_usd: None,
         }, false).await.unwrap();
         let old_pub = load_or_generate_operator_keypair(&dir.path().join("state"))
             .unwrap().public_key_bytes();
@@ -1260,6 +1312,7 @@ mod tests {
             action: "rotate-keypair".into(),
             path: None,
             ttl: 300,
+            budget_usd: None,
         }, false).await.unwrap();
         let new_pub = load_or_generate_operator_keypair(&dir.path().join("state"))
             .unwrap().public_key_bytes();
@@ -1279,11 +1332,13 @@ mod tests {
             action: "issue-token".into(),
             path: Some("intent".into()),
             ttl: 300,
+            budget_usd: None,
         }, false).await.unwrap();
         handle_governance(dir.path(), &GovernanceArgs {
             action: "show-keypair".into(),
             path: None,
             ttl: 300,
+            budget_usd: None,
         }, true).await.unwrap();
     }
 
@@ -1292,10 +1347,12 @@ mod tests {
         let dir = TempDir::new().unwrap();
         handle_governance(dir.path(), &GovernanceArgs {
             action: "issue-token".into(), path: Some("intent".into()), ttl: 300,
+            budget_usd: None,
         }, false).await.unwrap();
         for _ in 0..2 {
             handle_governance(dir.path(), &GovernanceArgs {
                 action: "rotate-keypair".into(), path: None, ttl: 300,
+            budget_usd: None,
             }, false).await.unwrap();
         }
         let log = std::fs::read_to_string(
@@ -1321,6 +1378,7 @@ mod tests {
             action: "issue-token".into(),
             path: Some("intent".into()),
             ttl: 600,
+            budget_usd: None,
         };
         handle_governance(dir.path(), &args, false).await.unwrap();
         let raw = std::fs::read_to_string(
@@ -1345,6 +1403,7 @@ mod tests {
             action: "issue-token".into(),
             path: Some("intent".into()),
             ttl: 600,
+            budget_usd: None,
         };
         handle_governance(dir.path(), &args, false).await.unwrap();
         let token_path = dir.path().join("state").join("governance_token.json");
@@ -1362,6 +1421,7 @@ mod tests {
             action: "list-protected-paths".into(),
             path: None,
             ttl: 300,
+            budget_usd: None,
         };
         handle_governance(dir.path(), &args, true).await.unwrap();
     }
@@ -1371,6 +1431,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         handle_governance(dir.path(), &GovernanceArgs {
             action: "show-token".into(), path: None, ttl: 300,
+            budget_usd: None,
         }, true).await.unwrap();
     }
 
@@ -1379,9 +1440,11 @@ mod tests {
         let dir = TempDir::new().unwrap();
         handle_governance(dir.path(), &GovernanceArgs {
             action: "issue-token".into(), path: Some("intent".into()), ttl: 600,
+            budget_usd: None,
         }, false).await.unwrap();
         handle_governance(dir.path(), &GovernanceArgs {
             action: "show-token".into(), path: None, ttl: 300,
+            budget_usd: None,
         }, true).await.unwrap();
     }
 
@@ -1390,6 +1453,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         handle_governance(dir.path(), &GovernanceArgs {
             action: "list-migrations".into(), path: None, ttl: 300,
+            budget_usd: None,
         }, true).await.unwrap();
     }
 
@@ -1398,14 +1462,17 @@ mod tests {
         let dir = TempDir::new().unwrap();
         handle_governance(dir.path(), &GovernanceArgs {
             action: "issue-token".into(), path: Some("intent".into()), ttl: 300,
+            budget_usd: None,
         }, false).await.unwrap();
         for _ in 0..3 {
             handle_governance(dir.path(), &GovernanceArgs {
                 action: "rotate-keypair".into(), path: None, ttl: 300,
+            budget_usd: None,
             }, false).await.unwrap();
         }
         handle_governance(dir.path(), &GovernanceArgs {
             action: "list-migrations".into(), path: None, ttl: 300,
+            budget_usd: None,
         }, true).await.unwrap();
         let log = std::fs::read_to_string(
             dir.path().join("state").join("operator_migration.jsonl")
@@ -1418,6 +1485,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         handle_governance(dir.path(), &GovernanceArgs {
             action: "set-budget-cap".into(), path: Some("implementation".into()), ttl: 1000,
+            budget_usd: None,
         }, false).await.unwrap();
         let caps_path = dir.path().join("state").join("budget_caps.json");
         assert!(caps_path.exists());
@@ -1426,6 +1494,7 @@ mod tests {
         assert_eq!(caps["implementation"].as_u64(), Some(1000));
         handle_governance(dir.path(), &GovernanceArgs {
             action: "show-budget".into(), path: None, ttl: 300,
+            budget_usd: None,
         }, true).await.unwrap();
     }
 
@@ -1434,6 +1503,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         handle_governance(dir.path(), &GovernanceArgs {
             action: "show-budget".into(), path: None, ttl: 300,
+            budget_usd: None,
         }, true).await.unwrap();
     }
 
@@ -1442,9 +1512,11 @@ mod tests {
         let dir = TempDir::new().unwrap();
         handle_governance(dir.path(), &GovernanceArgs {
             action: "set-budget-cap".into(), path: Some("settlement".into()), ttl: 500,
+            budget_usd: None,
         }, false).await.unwrap();
         handle_governance(dir.path(), &GovernanceArgs {
             action: "set-budget-cap".into(), path: Some("settlement".into()), ttl: 999,
+            budget_usd: None,
         }, false).await.unwrap();
         let raw = std::fs::read_to_string(
             dir.path().join("state").join("budget_caps.json")
