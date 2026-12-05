@@ -59,7 +59,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | Sprint | Title | Key goal | Status |
 |--------|-------|---------|--------|
 | 42 | Cross-peer UCR settlement | Credit remote peer wallet after P2P success; §62z-gated; both ledger sides settle | ✅ Done |
-| 43 | Canonical JSON + base64 OSS | `serde_json_canonicalize` replaces hand-rolled BTreeMap walk; `base64` crate replaces hand-rolled decode | ⬜ Pending |
+| 43 | Canonical JSON + base64 OSS | `serde_json_canonicalizer` replaces hand-rolled BTreeMap walk; `base64` crate replaces hand-rolled decode | ✅ Done |
 
 ### Phase B — Structural Decomposition
 

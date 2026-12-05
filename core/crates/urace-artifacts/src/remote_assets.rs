@@ -317,57 +317,10 @@ pub fn verify_bundle_integrity(
 }
 
 fn base64_decode(s: &str) -> Result<Vec<u8>, RemoteAssetError> {
-    base64_decode_std(s).map_err(RemoteAssetError::Base64)
-}
-
-fn base64_decode_std(s: &str) -> Result<Vec<u8>, String> {
-    // Minimal standard base64 decode (RFC 4648, no URL-safe)
-    let s = s.trim();
-    let s_no_pad = s.trim_end_matches('=');
-    let padding = s.len() - s_no_pad.len();
-    if padding > 2 {
-        return Err("invalid padding".to_owned());
-    }
-
-    let table: HashMap<u8, u8> = {
-        let chars = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        chars
-            .iter()
-            .enumerate()
-            .map(|(i, &c)| (c, i as u8))
-            .collect()
-    };
-
-    let mut out = Vec::with_capacity(s.len() * 3 / 4);
-    let bytes: Vec<u8> = s_no_pad.bytes().collect();
-    for chunk in bytes.chunks(4) {
-        let vals: Result<Vec<u8>, String> = chunk
-            .iter()
-            .map(|b| {
-                table
-                    .get(b)
-                    .copied()
-                    .ok_or_else(|| format!("invalid char: {b}"))
-            })
-            .collect();
-        let vals = vals?;
-        match vals.len() {
-            4 => {
-                out.push((vals[0] << 2) | (vals[1] >> 4));
-                out.push((vals[1] << 4) | (vals[2] >> 2));
-                out.push((vals[2] << 6) | vals[3]);
-            }
-            3 => {
-                out.push((vals[0] << 2) | (vals[1] >> 4));
-                out.push((vals[1] << 4) | (vals[2] >> 2));
-            }
-            2 => {
-                out.push((vals[0] << 2) | (vals[1] >> 4));
-            }
-            _ => return Err("short chunk".to_owned()),
-        }
-    }
-    Ok(out)
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD
+        .decode(s.trim())
+        .map_err(|e| RemoteAssetError::Base64(e.to_string()))
 }
 
 // ── Quarantine receipt ────────────────────────────────────────────────────────
@@ -522,27 +475,8 @@ mod tests {
     }
 
     fn base64_encode(data: &[u8]) -> String {
-        // Minimal encoder for tests
-        const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut out = String::new();
-        for chunk in data.chunks(3) {
-            let b0 = chunk[0] as usize;
-            let b1 = chunk.get(1).copied().unwrap_or(0) as usize;
-            let b2 = chunk.get(2).copied().unwrap_or(0) as usize;
-            out.push(TABLE[b0 >> 2] as char);
-            out.push(TABLE[((b0 & 0x3) << 4) | (b1 >> 4)] as char);
-            if chunk.len() > 1 {
-                out.push(TABLE[((b1 & 0xf) << 2) | (b2 >> 6)] as char);
-            } else {
-                out.push('=');
-            }
-            if chunk.len() > 2 {
-                out.push(TABLE[b2 & 0x3f] as char);
-            } else {
-                out.push('=');
-            }
-        }
-        out
+        use base64::Engine as _;
+        base64::engine::general_purpose::STANDARD.encode(data)
     }
 
     #[test]

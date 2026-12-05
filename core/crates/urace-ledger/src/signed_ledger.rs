@@ -99,40 +99,8 @@ pub fn unpack(data: &[u8]) -> Result<Vec<u8>, SignedLedgerError> {
 
 /// Canonical (sorted-keys, compact) JSON bytes for a JSON value.
 fn canonical(value: &Value) -> Vec<u8> {
-    // serde_json::to_vec produces compact JSON but does NOT sort keys.
-    // We sort by converting to a BTreeMap representation.
-    canonical_sorted(value)
-}
-
-fn canonical_sorted(v: &Value) -> Vec<u8> {
-    match v {
-        Value::Object(map) => {
-            let sorted: std::collections::BTreeMap<_, _> = map.iter().collect();
-            let mut out = vec![b'{'];
-            for (i, (k, val)) in sorted.iter().enumerate() {
-                if i > 0 {
-                    out.push(b',');
-                }
-                out.extend_from_slice(&serde_json::to_vec(k).unwrap_or_default());
-                out.push(b':');
-                out.extend_from_slice(&canonical_sorted(val));
-            }
-            out.push(b'}');
-            out
-        }
-        Value::Array(arr) => {
-            let mut out = vec![b'['];
-            for (i, item) in arr.iter().enumerate() {
-                if i > 0 {
-                    out.push(b',');
-                }
-                out.extend_from_slice(&canonical_sorted(item));
-            }
-            out.push(b']');
-            out
-        }
-        other => serde_json::to_vec(other).unwrap_or_default(),
-    }
+    // RFC 8785 / JCS compliant: sorted keys + normalized number representation.
+    serde_json_canonicalizer::to_vec(value).unwrap_or_default()
 }
 
 fn sha384_hex(data: &[u8]) -> String {
@@ -770,5 +738,29 @@ mod tests {
     fn can_read_schema_known_version() {
         assert!(can_read_schema(LEDGER_SCHEMA_VERSION));
         assert!(!can_read_schema("urace-signed-block-v99"));
+    }
+
+    // G3: RFC 8785 canonicalization — key ordering and number normalization.
+    #[test]
+    fn canonical_sorts_keys_and_normalizes_numbers() {
+        // Keys must be sorted lexicographically regardless of insertion order.
+        let v = json!({ "z": 1, "a": 2, "m": 3 });
+        let bytes = canonical(&v);
+        let s = std::str::from_utf8(&bytes).unwrap();
+        assert!(s.find("\"a\"").unwrap() < s.find("\"m\"").unwrap());
+        assert!(s.find("\"m\"").unwrap() < s.find("\"z\"").unwrap());
+
+        // Numbers must be represented without redundant decimals (1.0 → 1).
+        let v2 = json!({ "x": 1.0_f64 });
+        let bytes2 = canonical(&v2);
+        let s2 = std::str::from_utf8(&bytes2).unwrap();
+        assert!(s2.contains(":1}") || s2.contains(": 1}"), "1.0 should normalize to 1, got: {s2}");
+
+        // Nested objects and arrays are canonicalized recursively.
+        let v3 = json!({ "b": { "d": [3, 1, 2], "c": 0 }, "a": true });
+        let bytes3 = canonical(&v3);
+        let s3 = std::str::from_utf8(&bytes3).unwrap();
+        assert!(s3.find("\"a\"").unwrap() < s3.find("\"b\"").unwrap(), "top-level keys sorted");
+        assert!(s3.find("\"c\"").unwrap() < s3.find("\"d\"").unwrap(), "nested keys sorted");
     }
 }
