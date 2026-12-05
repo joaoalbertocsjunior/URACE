@@ -124,7 +124,7 @@ pub use net_rate_limit::{
 
 // Phase 3-C — Per-peer task rate limiter
 pub use rate_limiter::{
-    PeerRateLimiter, RateLimitResult, TokenBucket, DEFAULT_BUCKET_CAPACITY, DEFAULT_REFILL_RATE,
+    PeerRateLimiter, RateLimitResult, DEFAULT_BUCKET_CAPACITY, DEFAULT_REFILL_RATE,
 };
 
 // Phase 4 — Autonolas ServiceRegistry adaptation

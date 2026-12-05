@@ -99,6 +99,8 @@ globset        = "0.4"
 parking_lot    = "0.12"
 dashmap        = "5"
 regex-lite        = "0.1"
+regex             = "1"
+governor          = { version = "0.6", features = ["dashmap"] }
 tempfile          = "3"
 flate2            = "1"
 libc              = "0.2"

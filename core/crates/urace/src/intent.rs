@@ -12,6 +12,7 @@
 use std::path::Path;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use regex::RegexSet;
 
 use urace_work::WorkTask;
 
@@ -43,6 +44,12 @@ pub struct IntentCorpus {
     /// When true, a task whose scope is not in `allowed_scopes` requires human approval.
     #[serde(default)]
     pub require_human_approval_for_new_scope: bool,
+
+    /// Compiled case-insensitive `RegexSet` over `forbidden_keywords`.
+    /// Built once at load time; `None` when `forbidden_keywords` is empty.
+    /// `#[serde(skip)]` — not persisted, rebuilt from `forbidden_keywords` after load.
+    #[serde(skip)]
+    keyword_set: Option<RegexSet>,
 }
 
 impl Default for IntentCorpus {
@@ -55,6 +62,7 @@ impl Default for IntentCorpus {
             forbidden_keywords: Vec::new(),
             max_concurrent_ai_goals: 0,
             require_human_approval_for_new_scope: false,
+            keyword_set: None,
         }
     }
 }
@@ -94,15 +102,30 @@ impl IntentCorpus {
             return Self::default();
         }
         match std::fs::read_to_string(&path) {
-            Ok(raw) => serde_json::from_str(&raw).unwrap_or_else(|e| {
-                tracing::warn!(error = %e, "intent.json parse error — using permissive default");
-                Self::default()
-            }),
+            Ok(raw) => serde_json::from_str::<IntentCorpus>(&raw)
+                .unwrap_or_else(|e| {
+                    tracing::warn!(error = %e, "intent.json parse error — using permissive default");
+                    Self::default()
+                })
+                .with_compiled_keywords(),
             Err(e) => {
                 tracing::warn!(error = %e, "intent.json read error — using permissive default");
                 Self::default()
             }
         }
+    }
+
+    /// Compile `forbidden_keywords` into a `RegexSet` for O(n) matching.
+    /// Each keyword is treated as a literal substring (regex-escaped),
+    /// matched case-insensitively via the `(?i)` flag.
+    fn with_compiled_keywords(mut self) -> Self {
+        if !self.forbidden_keywords.is_empty() {
+            let patterns: Vec<String> = self.forbidden_keywords.iter()
+                .map(|k| format!("(?i){}", regex::escape(k)))
+                .collect();
+            self.keyword_set = RegexSet::new(&patterns).ok();
+        }
+        self
     }
 
     /// SHA-256 hex of raw file content. Used to detect mid-run intent changes.
@@ -142,11 +165,19 @@ impl IntentCorpus {
             }
         }
 
-        // 3. Forbidden keyword check (case-insensitive substring).
-        let title_lower = title.to_lowercase();
-        for kw in &self.forbidden_keywords {
-            if title_lower.contains(&kw.to_lowercase()) {
-                return Err(IntentViolation::ForbiddenKeyword { keyword: kw.clone() });
+        // 3. Forbidden keyword check (case-insensitive, compiled RegexSet).
+        if let Some(set) = &self.keyword_set {
+            if let Some(idx) = set.matches(title).into_iter().next() {
+                let keyword = self.forbidden_keywords.get(idx).cloned().unwrap_or_default();
+                return Err(IntentViolation::ForbiddenKeyword { keyword });
+            }
+        } else if !self.forbidden_keywords.is_empty() {
+            // Fallback for corpora built without load() (e.g. unit tests constructing directly).
+            let title_lower = title.to_lowercase();
+            for kw in &self.forbidden_keywords {
+                if title_lower.contains(&kw.to_lowercase()) {
+                    return Err(IntentViolation::ForbiddenKeyword { keyword: kw.clone() });
+                }
             }
         }
 
