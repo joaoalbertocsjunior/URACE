@@ -203,6 +203,8 @@ pub struct LoopContext {
     pub operator_pubkey: Option<[u8; 32]>,
     /// Cumulative count of mint suppressions due to stub planner (no real AI work performed).
     pub stub_mint_suppressed_total: Arc<std::sync::atomic::AtomicU64>,
+    /// Work IDs paused by BudgetExhaustedOrPaused handler; skipped in dispatch until cleared.
+    pub paused_work_ids: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
 }
 
 impl LoopContext {
@@ -595,6 +597,7 @@ impl LoopContext {
             p2p_failure_counts: Arc::new(Mutex::new(HashMap::new())),
             operator_pubkey,
             stub_mint_suppressed_total: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            paused_work_ids: Arc::new(std::sync::Mutex::new(std::collections::HashSet::new())),
         })
     }
 }
@@ -724,6 +727,12 @@ async fn run_one_cycle(ctx: &Arc<LoopContext>) -> Result<String> {
 
     // GC: remove tasks that have exceeded the configured age before planning.
     expire_stale_tasks(ctx).await;
+    // GC: remove pending candidates older than the task age threshold.
+    let candidate_max_age = ctx.config.auto_goals.max_task_age_cycles as u64
+        * ctx.config.runtime_workflow.interval_seconds as u64;
+    if let Err(e) = ctx.accepted_state.gc_stale_candidates(candidate_max_age) {
+        tracing::debug!(error = %e, "gc_stale_candidates persist failed");
+    }
     // Recovery: reset Active goals that have been stuck too long back to Pending.
     check_stuck_goals(ctx);
     // Auto-plan: convert active goals → tasks; post ready tasks to work market.
@@ -1274,14 +1283,46 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
+        if ctx.paused_work_ids.lock().map_or(false, |p| p.contains(&task.task_id)) {
+            continue;
+        }
+
         if let Err(e) = GovernanceGuard::check_path(
             &capability,
             governance_token.as_ref(),
             now_dispatch_secs,
             ctx.operator_pubkey.as_ref(),
         ) {
-            warn!(task_id = %task.task_id, capability = %capability, error = %e,
-                  "task targets protected governance path — skipping dispatch");
+            let mode = LifecycleFailureMode::PolicyScopeViolation {
+                work_id: task.task_id.clone(),
+                violation_detail: e.to_string(),
+                artifact_hash: None,
+            };
+            if let Ok(LifecycleFailureAction::BlockAndQuarantine { work_id, .. }) =
+                ctx.failure_handler.prescribe(&mode)
+            {
+                warn!(task_id = %task.task_id, capability = %capability, error = %e,
+                      "task targets protected governance path — quarantined");
+                let entry = serde_json::json!({
+                    "work_id": work_id,
+                    "timestamp_secs": now_dispatch_secs,
+                    "reason": "policy_scope_violation",
+                    "detail": e.to_string(),
+                });
+                let quarantine_path = ctx.root.join("state").join("quarantine_log.jsonl");
+                if let Ok(mut f) = std::fs::OpenOptions::new()
+                    .create(true).append(true).open(&quarantine_path)
+                {
+                    use std::io::Write;
+                    let _ = writeln!(f, "{}", entry);
+                }
+                // Reject the associated goal if task is goal-prefixed.
+                if let Some(goal_id) = task.task_id.strip_prefix("goal-")
+                    .or_else(|| task.task_id.strip_prefix("auto-goal-"))
+                {
+                    let _ = ctx.goal_store.reject(goal_id);
+                }
+            }
             continue;
         }
 
@@ -1289,8 +1330,20 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
         if let Some(&cap) = budget_caps.get(&capability) {
             let count = dispatch_counts.get(&capability).copied().unwrap_or(0);
             if count >= cap {
-                warn!(task_id = %task.task_id, capability = %capability, count, cap,
-                      "budget cap reached for scope — skipping dispatch");
+                let mode = LifecycleFailureMode::BudgetExhaustedOrPaused {
+                    work_id: task.task_id.clone(),
+                    budget_remaining_usd: "0".into(),
+                    reason: urace_executor::PauseReason::BudgetExhausted,
+                };
+                if let Ok(LifecycleFailureAction::PauseAwaitingAuthorization { work_id }) =
+                    ctx.failure_handler.prescribe(&mode)
+                {
+                    warn!(task_id = %task.task_id, capability = %capability, count, cap,
+                          "budget cap reached — task paused awaiting re-authorization");
+                    if let Ok(mut paused) = ctx.paused_work_ids.lock() {
+                        paused.insert(work_id);
+                    }
+                }
                 continue;
             }
         }
@@ -1633,7 +1686,21 @@ async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                         gate_reason: e.to_string(),
                     };
                     if let Ok(action) = ctx.failure_handler.prescribe(&mode) {
-                        warn!(task_id = %task.task_id, ?action, "OpenHands execution failed");
+                        warn!(task_id = %task.task_id, ?action, "OpenHands execution failed quality gate");
+                        if matches!(action, LifecycleFailureAction::RejectAndRecordNegativeEvidence { .. }) {
+                            let evt = AuditEvent::new(
+                                AuditKind::WorkFailed,
+                                "daemon",
+                                serde_json::json!({
+                                    "work_id": task.task_id,
+                                    "reason": "failed_quality_gate",
+                                    "gate_reason": e.to_string(),
+                                }),
+                            );
+                            if let Err(ae) = ctx.audit.record(evt) {
+                                warn!(error = %ae, "audit record error for quality gate failure");
+                            }
+                        }
                     }
                 }
                 Err(e) => warn!(error = %e, task_id = %task.task_id, "OpenHands spawn_blocking failed"),

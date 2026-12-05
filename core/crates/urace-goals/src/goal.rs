@@ -45,6 +45,7 @@ pub enum GoalStatus {
     Active,
     Completed,
     Cancelled,
+    Rejected,
 }
 
 /// A tracked goal.
@@ -397,6 +398,28 @@ impl GoalStore {
         goal.status = GoalStatus::Cancelled;
         self.journal
             .append("GOAL_CANCELLED", json!({ "goal_id": goal_id }))?;
+        Ok(())
+    }
+
+    /// Reject a goal due to a policy scope violation. Terminal — cannot transition out.
+    pub fn reject(&self, goal_id: &str) -> Result<(), GoalError> {
+        let mut goal = self
+            .goals
+            .get_mut(goal_id)
+            .ok_or_else(|| GoalError::NotFound {
+                goal_id: goal_id.to_owned(),
+            })?;
+
+        if matches!(goal.status, GoalStatus::Completed | GoalStatus::Cancelled | GoalStatus::Rejected) {
+            return Err(GoalError::InvalidTransition {
+                goal_id: goal_id.to_owned(),
+                status: goal.status.clone(),
+            });
+        }
+
+        goal.status = GoalStatus::Rejected;
+        self.journal
+            .append("GOAL_REJECTED", json!({ "goal_id": goal_id }))?;
         Ok(())
     }
 

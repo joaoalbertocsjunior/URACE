@@ -189,6 +189,20 @@ impl AcceptedStateResolver {
         self.state.lock().clone()
     }
 
+    /// Remove pending candidates older than `max_age_secs`; returns count removed.
+    pub fn gc_stale_candidates(&self, max_age_secs: u64) -> usize {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let mut state = self.state.lock();
+        let before = state.pending_candidates.len();
+        state.pending_candidates.retain(|c| {
+            now.saturating_sub(c.submitted_at_secs) < max_age_secs
+        });
+        before.saturating_sub(state.pending_candidates.len())
+    }
+
     /// True if the given commit hash matches the current baseline.
     ///
     /// Callers MUST check this before dispatching work to an executor.

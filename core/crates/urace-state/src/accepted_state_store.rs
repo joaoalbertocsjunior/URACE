@@ -146,6 +146,15 @@ impl AcceptedStateStore {
         self.resolver.snapshot()
     }
 
+    /// Remove pending candidates older than `max_age_secs`. Persists on any removal.
+    pub fn gc_stale_candidates(&self, max_age_secs: u64) -> Result<usize, StateStoreError> {
+        let removed = self.resolver.gc_stale_candidates(max_age_secs);
+        if removed > 0 {
+            self.persist()?;
+        }
+        Ok(removed)
+    }
+
     // ── Private helpers ───────────────────────────────────────────────────────
 
     /// Atomic write: serialize to `{path}.tmp` then rename to `path`.
