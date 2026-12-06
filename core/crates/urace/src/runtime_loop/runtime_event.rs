@@ -46,4 +46,10 @@ pub enum RuntimeEvent {
         reason: String,
         goal_id: String,
     },
+    /// Emitted when all active goals have a non-negative score_delta, signalling the
+    /// improvement loop has converged. The loop continues running in maintenance mode;
+    /// this event is for operator visibility only.
+    AllGoalsMet {
+        goal_count: usize,
+    },
 }

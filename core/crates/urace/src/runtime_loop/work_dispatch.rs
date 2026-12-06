@@ -465,6 +465,14 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                                     .await;
                             }
                             // Phase 3: reconcile the P2P result via the gateway.
+                            let p2p_quality_score = ctx.quality_scorer.score(&QualityScoringInput {
+                                work_id: task.task_id.clone(),
+                                diff: String::new(),
+                                test_output: remote_result.output.clone().unwrap_or_default(),
+                                tokens_used: remote_result.tokens_used.unwrap_or(input_tokens),
+                                wall_seconds: (duration_ms / 1000.0) as u64,
+                                baseline_score: 0.0,
+                            }).unwrap_or(0.5);
                             {
                                 use urace_governance::PeerResultSubmission;
                                 let now_secs = std::time::SystemTime::now()
@@ -499,14 +507,6 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                                     }
                                     records
                                 };
-                                let p2p_quality_score = ctx.quality_scorer.score(&QualityScoringInput {
-                                    work_id: task.task_id.clone(),
-                                    diff: String::new(),
-                                    test_output: remote_result.output.clone().unwrap_or_default(),
-                                    tokens_used: remote_result.tokens_used.unwrap_or(input_tokens),
-                                    wall_seconds: (duration_ms / 1000.0) as u64,
-                                    baseline_score: 0.0,
-                                }).unwrap_or(0.5);
                                 let peer_submission = PeerResultSubmission {
                                     submitter_peer_id: peer.peer_id.clone(),
                                     work_id: task.task_id.clone(),
@@ -537,7 +537,7 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                                     vec![format!("p2p-{}", peer.peer_id)],
                                 ) {
                                     debug!(work_id = %work_id, cid = %cid, peer_id = %peer.peer_id, "P2P candidate registered");
-                                    attempt_single_node_acceptance(ctx, &work_id, &cid, 0.5, &ev_id).await;
+                                    attempt_single_node_acceptance(ctx, &work_id, &cid, p2p_quality_score, &ev_id).await;
                                 }
                             }
                             debug!(task_id = %task.task_id, duration_ms, "task executed remotely via P2P");
@@ -623,7 +623,8 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                     };
                     let quality_score = ctx.quality_scorer.score(&quality_input).unwrap_or(0.0);
 
-                    if succeeded && quality_score >= 0.5 {
+                    let quality_threshold = ctx.config.auto_goals.quality_threshold;
+                    if succeeded && quality_score >= quality_threshold {
                         if let Ok(cid) = ctx.accepted_state.register_candidate(
                             task.task_id.clone(),
                             vec![format!("openhands-{}", task.task_id)],
@@ -636,6 +637,10 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                             };
                             attempt_single_node_acceptance(ctx, &task.task_id, &cid, quality_score, &result_hash).await;
                         }
+                    } else if succeeded && quality_score < quality_threshold {
+                        // Result succeeded but quality is below threshold — re-queue the goal
+                        // for another improvement pass rather than accepting a low-quality result.
+                        requeue_goal_below_threshold(ctx, &task.task_id, quality_score, quality_threshold).await;
                     }
 
                     ctx.cost_ledger.record_call_with_baseline(
@@ -643,7 +648,7 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                         result.tokens_used, 0, 0, 0, 0.0, direct_usd, Some(&capability),
                     );
 
-                    if succeeded {
+                    if succeeded && quality_score >= quality_threshold {
                         let collect_span = tracing::info_span!("urace.lifecycle.collect",
                             "urace.lifecycle_id" = tracing::field::Empty,
                             "urace.intent_id"    = tracing::field::Empty,
@@ -793,7 +798,8 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                     ctx.quality_scorer.score(&quality_input).unwrap_or(0.0)
                 };
                 debug!(task_id = %task.task_id, quality_score, "execution quality scored");
-                if result.success {
+                let local_quality_threshold = ctx.config.auto_goals.quality_threshold;
+                if result.success && quality_score >= local_quality_threshold {
                     if let Ok(cid) = ctx.accepted_state.register_candidate(
                         task.task_id.clone(),
                         vec![format!("local-{}", task.task_id)],
@@ -806,11 +812,13 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                         };
                         attempt_single_node_acceptance(ctx, &task.task_id, &cid, quality_score, &result_hash).await;
                     }
+                } else if result.success && quality_score < local_quality_threshold {
+                    requeue_goal_below_threshold(ctx, &task.task_id, quality_score, local_quality_threshold).await;
                 }
                 // F3: advance goal if task_id is goal-prefixed.
-                // Mint only when a real AI provider handled this task; stub planner
-                // executions do not qualify (fake-work mint gate — Phase 1.1).
-                if result.success {
+                // Only advance when quality meets threshold; stub planner and below-threshold
+                // results do not qualify (fake-work mint gate — Phase 1.1 + Sprint 58).
+                if result.success && quality_score >= local_quality_threshold {
                     let real_work = ctx.planner_kind != "stub";
                     let collect_span = tracing::info_span!(
                         "urace.lifecycle.collect",
@@ -867,4 +875,43 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Re-queue a goal whose execution succeeded but quality score fell below threshold.
+///
+/// Resets the goal to Pending so the next cycle can dispatch it again. Emits a
+/// WorkFailed audit event with reason "below_quality_threshold" for observability.
+async fn requeue_goal_below_threshold(
+    ctx: &Arc<LoopContext>,
+    task_id: &str,
+    quality_score: f64,
+    threshold: f64,
+) {
+    let goal_id_opt = task_id.strip_prefix("auto-goal-")
+        .or_else(|| task_id.strip_prefix("goal-"));
+    if let Some(goal_id) = goal_id_opt {
+        warn!(
+            goal_id = %goal_id,
+            quality_score,
+            threshold,
+            "quality below threshold — re-queuing goal for another improvement pass"
+        );
+        if let Err(e) = ctx.goal_store.reset_to_dormant(goal_id) {
+            debug!(error = %e, goal_id = %goal_id, "reset_to_dormant skipped (goal may already be pending)");
+        }
+        let evt = AuditEvent::new(
+            AuditKind::WorkFailed,
+            "daemon",
+            serde_json::json!({
+                "goal_id": goal_id,
+                "task_id": task_id,
+                "reason": "below_quality_threshold",
+                "quality_score": quality_score,
+                "threshold": threshold,
+            }),
+        );
+        if let Err(e) = ctx.audit.record(evt) {
+            debug!(error = %e, "audit record failed for quality requeue");
+        }
+    }
 }

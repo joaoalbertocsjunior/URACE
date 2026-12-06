@@ -394,6 +394,9 @@ async fn handle_run(
                     RuntimeEvent::SettlementSkipped { reason, goal_id } => {
                         format!("[SETTLE SKIP] goal={goal_id} reason={reason}")
                     }
+                    RuntimeEvent::AllGoalsMet { goal_count } => {
+                        format!("[ALL GOALS MET] {goal_count} goal(s) above quality threshold")
+                    }
                 };
                 app.log_lines.insert(0, line);
                 app.log_lines.truncate(100);

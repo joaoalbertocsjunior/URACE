@@ -103,6 +103,18 @@ pub(super) async fn run_one_cycle(ctx: &Arc<LoopContext>) -> Result<String> {
         });
     }
 
+    // Emit AllGoalsMet when every active goal has a non-negative score_delta.
+    // Does not stop the loop — operators control shutdown.
+    {
+        let active = ctx.goal_store.active_goals();
+        if !active.is_empty() && active.iter().all(|g| g.score_delta.map(|d| d >= 0).unwrap_or(false)) {
+            info!(goal_count = active.len(), "all active goals have met quality threshold");
+            let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::AllGoalsMet {
+                goal_count: active.len(),
+            });
+        }
+    }
+
     Ok(outcome)
 }
 
