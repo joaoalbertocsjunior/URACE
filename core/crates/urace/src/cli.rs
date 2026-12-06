@@ -240,6 +240,10 @@ pub struct RunArgs {
     /// Example: --openhands-url http://localhost:3000
     #[arg(long)]
     pub openhands_url: Option<String>,
+
+    /// Launch the TUI dashboard subscribed to live runtime events.
+    #[arg(long)]
+    pub tui: bool,
 }
 
 // ── status ────────────────────────────────────────────────────────────────────

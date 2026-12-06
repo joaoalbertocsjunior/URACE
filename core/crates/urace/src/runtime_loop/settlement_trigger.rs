@@ -59,6 +59,10 @@ pub(crate) async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSigna
         ) {
             Ok(_) => {
                 info!(goal_id = %goal_id, amount_ucr = signal.amount, "UCR credited after improvement mint");
+                let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::CreditMinted {
+                    goal_id: goal_id.to_owned(),
+                    amount_ucr: signal.amount,
+                });
                 // Confirm mint signal so pending_mint_signals() doesn't grow without bound.
                 // A confirmation failure is a double-mint vector — skip settlement for this goal.
                 if let Err(e) = ctx.goal_store.confirm_settlement(goal_id) {

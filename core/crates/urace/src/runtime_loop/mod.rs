@@ -47,6 +47,8 @@ mod work_dispatch;
 mod settlement_trigger;
 mod cycle;
 mod p2p_routing;
+pub mod runtime_event;
+use runtime_event::RuntimeEvent;
 use cycle::{run_one_cycle, check_intent_mismatch, check_stuck_goals, goal_score_delta};
 use work_dispatch::dispatch_work;
 use settlement_trigger::handle_mint_signal;
@@ -212,6 +214,9 @@ pub struct LoopContext {
     /// True when `state/intent.json` hash differs from `accepted_state.active_intent_revision`.
     /// Planning is suspended until operator runs `set-intent --acknowledge`.
     pub intent_mismatch: bool,
+    /// Broadcast channel for in-process subscribers (TUI, metrics). Lossy — slow
+    /// receivers are dropped. Subscribe via `event_bcast.subscribe()`.
+    pub event_bcast: tokio::sync::broadcast::Sender<RuntimeEvent>,
 }
 
 impl LoopContext {
@@ -608,6 +613,7 @@ impl LoopContext {
             paused_work_ids: Arc::new(parking_lot::Mutex::new(std::collections::HashSet::new())),
             intent,
             intent_mismatch: false,
+            event_bcast: tokio::sync::broadcast::channel(64).0,
         })
     }
 }

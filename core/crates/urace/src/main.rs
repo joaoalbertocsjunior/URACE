@@ -346,6 +346,76 @@ async fn handle_run(
         tracing::info!(addr = %mcp_addr, "MCP server started");
     }
 
+    // Live TUI: subscribe to broadcast events and render in a blocking thread.
+    if args.tui {
+        use crossterm::{
+            event::{self, DisableMouseCapture, EnableMouseCapture, Event},
+            execute,
+            terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
+        };
+        use ratatui::backend::CrosstermBackend;
+        use ratatui::Terminal;
+        use std::io;
+        use std::time::Duration as StdDuration;
+
+        let tui_app = Arc::new(parking_lot::Mutex::new(App::new()));
+        let tui_app_writer = Arc::clone(&tui_app);
+        let mut bcast_rx = ctx.event_bcast.subscribe();
+
+        tokio::spawn(async move {
+            while let Ok(evt) = bcast_rx.recv().await {
+                use runtime_loop::runtime_event::RuntimeEvent;
+                let mut app = tui_app_writer.lock();
+                match evt {
+                    RuntimeEvent::CycleCompleted { cycle, work_queue_len, credit_balance_ucr, last_cycle_at } => {
+                        app.log_lines.insert(0, format!(
+                            "[cycle {cycle}] queue={work_queue_len} ucr={credit_balance_ucr} at={last_cycle_at}"
+                        ));
+                        app.log_lines.truncate(100);
+                        app.lifecycle = "running".into();
+                    }
+                    RuntimeEvent::CreditMinted { goal_id, amount_ucr } => {
+                        app.log_lines.insert(0, format!("[mint] goal={goal_id} +{amount_ucr}ucr"));
+                        app.log_lines.truncate(100);
+                    }
+                }
+            }
+        });
+
+        let tui_root = root.to_path_buf();
+        tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+            enable_raw_mode()?;
+            let mut stdout = io::stdout();
+            execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
+            let backend = CrosstermBackend::new(stdout);
+            let mut terminal = Terminal::new(backend)?;
+
+            loop {
+                {
+                    let mut app = tui_app.lock();
+                    app.refresh_vitals(&tui_root);
+                    terminal.draw(|f| urace_tui::render(f, &app))?;
+                }
+                if event::poll(StdDuration::from_millis(100))? {
+                    if let Event::Key(key) = event::read()? {
+                        use urace_tui::event_handler::{apply_event, handle_key_event};
+                        let ev = handle_key_event(key);
+                        let mut app = tui_app.lock();
+                        apply_event(ev, &mut app);
+                        if app.should_quit {
+                            break;
+                        }
+                    }
+                }
+            }
+
+            disable_raw_mode()?;
+            execute!(terminal.backend_mut(), LeaveAlternateScreen, DisableMouseCapture)?;
+            terminal.show_cursor()?;
+            Ok(())
+        });
+    }
+
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
 
     // Handle SIGINT (CTRL+C) and SIGTERM for graceful shutdown.

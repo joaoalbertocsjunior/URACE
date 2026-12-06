@@ -94,6 +94,13 @@ pub(super) async fn run_one_cycle(ctx: &Arc<LoopContext>) -> Result<String> {
         if let Err(e) = save_status(&status, &ctx.root) {
             warn!(error = %e, "failed to persist loop status");
         }
+
+        let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::CycleCompleted {
+            cycle: status.cycle_count,
+            work_queue_len: ctx.work_market.pending_task_count(),
+            credit_balance_ucr: status.total_ucr_issued,
+            last_cycle_at: status.last_cycle_at.clone().unwrap_or_default(),
+        });
     }
 
     Ok(outcome)
