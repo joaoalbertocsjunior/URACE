@@ -18,37 +18,16 @@
 //! parsing only — key management stays in urace-identity.
 
 use crate::{SettlementError, SettlementRail, SettlementResult};
+use backon::{BlockingRetryable, ExponentialBuilder};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::time::Duration;
 
-// ── Retry helper (EVM) ────────────────────────────────────────────────────────
-
-/// Retry `op` up to `attempts` times with exponential back-off starting at
-/// `base_delay_ms` milliseconds (doubles on each attempt).
-///
 /// Only `NetworkError` is retried — `RpcError` and `NotConfigured` are permanent.
-fn with_evm_retry<T, F>(attempts: u8, base_delay_ms: u64, op: F) -> Result<T, SettlementError>
-where
-    F: Fn() -> Result<T, SettlementError>,
-{
-    let mut last_err = SettlementError::NetworkError("no attempts made".into());
-    let mut delay_ms = base_delay_ms;
-    for attempt in 0..attempts {
-        match op() {
-            Ok(val) => return Ok(val),
-            Err(e) => {
-                if !matches!(e, SettlementError::NetworkError(_)) {
-                    return Err(e); // permanent — do not retry
-                }
-                last_err = e;
-                if attempt + 1 < attempts {
-                    std::thread::sleep(std::time::Duration::from_millis(delay_ms));
-                    delay_ms *= 2;
-                }
-            }
-        }
-    }
-    Err(last_err)
+fn evm_retry(min_delay_ms: u64) -> ExponentialBuilder {
+    ExponentialBuilder::default()
+        .with_min_delay(Duration::from_millis(min_delay_ms))
+        .with_max_times(2)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -406,7 +385,7 @@ impl EvmSettlementAdapter {
                 .ok_or_else(|| SettlementError::RpcError("no result in response".into()))
         };
 
-        with_evm_retry(3, 1_000, attempt)
+        attempt.retry(&evm_retry(1_000)).when(|e| matches!(e, SettlementError::NetworkError(_))).call()
     }
 
     /// Query the receipt for a submitted transaction (blocking).
@@ -501,7 +480,7 @@ impl EvmSettlementAdapter {
                 .map_err(|e| SettlementError::RpcError(format!("gas parse: {e}")))
         };
 
-        with_evm_retry(3, 1_000, attempt)
+        attempt.retry(&evm_retry(1_000)).when(|e| matches!(e, SettlementError::NetworkError(_))).call()
     }
 
     /// Submit a cartel penalty for `peer_id` to the on-chain slash contract.
@@ -585,7 +564,7 @@ impl EvmSettlementAdapter {
             })
         };
 
-        match with_evm_retry(3, 1_000, attempt) {
+        match attempt.retry(&evm_retry(1_000)).when(|e| matches!(e, SettlementError::NetworkError(_))).call() {
             Ok(r) => r,
             Err(e) => SettlementResult {
                 status: "rpc_error".into(),
@@ -640,7 +619,7 @@ impl EvmSettlementAdapter {
             })
         };
 
-        with_evm_retry(3, 500, || {
+        (|| {
             let client = reqwest::blocking::Client::builder()
                 .timeout(std::time::Duration::from_secs(10))
                 .build()
@@ -662,6 +641,9 @@ impl EvmSettlementAdapter {
             u128::from_str_radix(hex.trim_start_matches("0x"), 16)
                 .map_err(|e| SettlementError::RpcError(format!("balance parse: {e}")))
         })
+        .retry(&evm_retry(500))
+        .when(|e| matches!(e, SettlementError::NetworkError(_)))
+        .call()
     }
 }
 

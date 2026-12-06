@@ -109,6 +109,7 @@ flate2            = "1"
 libc              = "0.2"
 serde_json_canonicalizer = "0.4"
 base64            = { version = "0.22", features = ["alloc"] }
+backon             = "0.4"
 petgraph          = "0.6"
 stop-words        = "0.10"
 whatlang          = "0.18"

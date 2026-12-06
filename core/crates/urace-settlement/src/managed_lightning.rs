@@ -18,46 +18,17 @@
 //! BOLT-11 string. The request uses the API key in the `Authorization` header.
 
 use crate::{SettlementError, SettlementRail, SettlementResult};
+use backon::{BlockingRetryable, ExponentialBuilder};
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
 
-// ── Retry helper ──────────────────────────────────────────────────────────────
-
-/// Retry `op` up to `attempts` times with exponential back-off starting at
-/// `base_delay_ms` milliseconds (doubles on each attempt: 1s, 2s, 4s, …).
-///
-/// Only network/timeout errors are retried — `NotConfigured` and other
-/// permanent errors (e.g. 401/403 auth failures) are returned immediately.
-fn with_retry<T, F>(attempts: u8, base_delay_ms: u64, op: F) -> Result<T, SettlementError>
-where
-    F: Fn() -> Result<T, SettlementError>,
-{
-    let mut last_err = SettlementError::NetworkError("no attempts made".into());
-    let mut delay_ms = base_delay_ms;
-    for attempt in 0..attempts {
-        match op() {
-            Ok(val) => return Ok(val),
-            Err(e) => {
-                // Permanent errors — do not retry.
-                if !is_retryable(&e) {
-                    return Err(e);
-                }
-                last_err = e;
-                if attempt + 1 < attempts {
-                    std::thread::sleep(std::time::Duration::from_millis(delay_ms));
-                    delay_ms *= 2;
-                }
-            }
-        }
-    }
-    Err(last_err)
-}
-
-/// Returns `true` for transient errors that are safe to retry.
-///
-/// `NotConfigured` and RPC-level errors (bad params, auth) are permanent and
-/// must NOT be retried.
-fn is_retryable(e: &SettlementError) -> bool {
-    matches!(e, SettlementError::NetworkError(_))
+/// ExponentialBuilder configured for Lightning API retries:
+/// 3 total attempts (2 retries), 1 s → 2 s back-off.
+/// Only `NetworkError` is retried; auth and RPC errors are permanent.
+fn lightning_retry() -> ExponentialBuilder {
+    ExponentialBuilder::default()
+        .with_min_delay(Duration::from_secs(1))
+        .with_max_times(2)
 }
 
 /// Settlement rail identifier for managed Lightning providers.
@@ -189,7 +160,7 @@ impl ManagedLightningClient {
                 .map_err(|e| SettlementError::NetworkError(format!("response parse: {e}")))
         };
 
-        match with_retry(3, 1_000, attempt) {
+        match attempt.retry(&lightning_retry()).when(|e| matches!(e, SettlementError::NetworkError(_))).call() {
             Ok(json) => {
                 let payment_id = json
                     .get("payment_id")
@@ -263,7 +234,7 @@ impl ManagedLightningClient {
                 .map_err(|e| SettlementError::NetworkError(format!("response parse: {e}")))
         };
 
-        let resp = with_retry(3, 1_000, attempt)?;
+        let resp = attempt.retry(&lightning_retry()).when(|e| matches!(e, SettlementError::NetworkError(_))).call()?;
 
         resp.get("bolt11")
             .or_else(|| resp.get("payment_request"))
