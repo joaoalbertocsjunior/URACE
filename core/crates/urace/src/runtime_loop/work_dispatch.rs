@@ -255,6 +255,26 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
         }
         *dispatch_counts.entry(capability.clone()).or_insert(0) += 1;
 
+        // Step 0: local asset cache lookup — serve from registry before hitting any executor.
+        if let Some(ref registry) = ctx.asset_registry {
+            let cached = registry.find_by_capability_fresh(&capability, 86400.0);
+            if !cached.is_empty() {
+                let savings = SavingsStack::cache_hit();
+                append_savings_record(ctx, &savings).await;
+                ctx.cost_ledger.record_call_with_baseline(
+                    "asset_cache", "none", &task.task_id, "daemon",
+                    0, 0, 0, 0, 0.0, direct_usd, Some(&capability),
+                );
+                let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::CacheHit {
+                    task_id: task.task_id.clone(),
+                    asset_id: cached[0].feature_id.clone(),
+                });
+                advance_goal_from_task(ctx, &task.task_id, true).await;
+                ctx.work_market.complete_job();
+                continue;
+            }
+        }
+
         // F7: route via P2P when a router is available; otherwise execute locally.
         let use_p2p = if let Some(ref svc) = ctx.p2p_service {
             let guard = svc.lock().await;

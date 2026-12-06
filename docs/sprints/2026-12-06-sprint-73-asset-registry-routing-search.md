@@ -1,7 +1,7 @@
 # Sprint 73 — Asset registry integrated into routing: search before executor
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 

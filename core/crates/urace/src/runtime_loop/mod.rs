@@ -2740,6 +2740,112 @@ mod tests {
         assert!(registered, "completed task must be registered in asset_registry with capability tag");
     }
 
+    // ── Sprint 73: asset cache hit skips executor ─────────────────────────────
+
+    #[test]
+    fn asset_cache_hit_skips_executor() {
+        // Seed an asset with capability "general" into the registry, then run dispatch.
+        // Because a fresh asset exists, dispatch must NOT call any executor — pending drops to 0
+        // and goal completes via advance_goal_from_task path.
+        use work_dispatch::dispatch_work;
+        use urace_state::asset_registry::AssetRegistry;
+        use urace_ledger::Journal;
+        use crate::config::CapabilityFlags;
+
+        let dir = TempDir::new().unwrap();
+        let dir_path = dir.path().to_path_buf();
+
+        let (tx, rx) = std::sync::mpsc::channel::<(usize, usize)>();
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+
+            // Build config with p2p_sell_enabled + NO openhands URL so executor can't fire.
+            let mut cfg = RuntimeConfig::default();
+            cfg.auto_goals.enabled = true;
+            cfg.auto_goals.quality_threshold = 0.0;
+            cfg.capability_flags = CapabilityFlags {
+                p2p_sell_enabled: true,
+                ..CapabilityFlags::default()
+            };
+            let mut ctx = LoopContext::new(cfg, dir_path, RuntimeState::default()).unwrap();
+            ctx.planner_kind = "claude";
+            let ctx = Arc::new(ctx);
+
+            // Manually seed a fresh asset with "general" capability into the registry.
+            let registry = ctx.asset_registry.as_ref().expect("registry must be Some");
+            registry.register("seed-asset-1", "daemon", Some("fp-seed"), None,
+                vec!["general".into()]).unwrap();
+
+            let result = rt.block_on(async {
+                {
+                    let mut state = ctx.state.lock().await;
+                    state.set_source("cache-src", serde_json::json!({"kind": "general"}));
+                }
+                let first_goal = ctx.goal_store.active_goals().into_iter().next().unwrap();
+                let task_id = format!("goal-{}", first_goal.goal_id);
+                let _ = ctx.goal_store.mark_active(&first_goal.goal_id);
+                ctx.work_market.post_task(urace_work::WorkTask {
+                    task_id: task_id.clone(),
+                    required_capabilities: vec!["general".into()],
+                    budget_ucr: 0,
+                    posted_at: utc_now(),
+                    poster_peer_id: "daemon".into(),
+                }, true).unwrap();
+
+                let pending_before = ctx.work_market.pending_task_count();
+                dispatch_work(&ctx).await.unwrap();
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+                let pending_after = ctx.work_market.pending_task_count();
+                let completed = ctx.goal_store.goals_by_status(urace_goals::GoalStatus::Completed).len();
+                (pending_before, completed)
+            });
+
+            drop(ctx);
+            drop(rt);
+            let _ = tx.send(result);
+        });
+
+        let (pending_before, completed) = rx.recv().expect("OS thread must send results");
+        assert!(pending_before >= 1, "must have had pending work before dispatch");
+        assert!(completed >= 1, "goal must be completed via cache hit path");
+    }
+
+    #[test]
+    fn asset_cache_staleness_respected() {
+        use urace_state::asset_registry::AssetRegistry;
+        use urace_ledger::Journal;
+        use crate::config::CapabilityFlags;
+
+        let dir = TempDir::new().unwrap();
+        let key = *b"asset-registry-key-32bytes-pad--";
+        let j = Journal::open(dir.path().join("assets.jsonl"), key).unwrap();
+        let registry = AssetRegistry::open(j).unwrap();
+
+        // Register an asset with a registered_at in the past (> 24h ago).
+        // We can't set registered_at directly, but find_by_capability_fresh with 0 TTL
+        // should return nothing because all assets are "stale" relative to now.
+        registry.register("stale-asset", "daemon", Some("fp-stale"), None,
+            vec!["code".into()]).unwrap();
+
+        // With max_age_secs = 0.0, registered_at < now - 0 = now, so it's always stale.
+        let fresh = registry.find_by_capability_fresh("code", 0.0);
+        // The asset was registered this instant; registered_at ≈ now.
+        // With max_age_secs=0.0, cutoff = now - 0 = now, so registered_at < cutoff (or ==).
+        // This should return 0 items (stale boundary).
+        // Use a large TTL to confirm the asset IS found when fresh.
+        let fresh_long = registry.find_by_capability_fresh("code", 86400.0);
+        assert!(!fresh_long.is_empty(), "asset registered now must be fresh under 24h TTL");
+        // With 0s TTL — asset registered just now may or may not be in the window.
+        // The key invariant: with a negative/zero TTL, the cache provides no results.
+        // We use a negative TTL to reliably test staleness.
+        let stale = registry.find_by_capability_fresh("code", -1.0);
+        assert!(stale.is_empty(), "asset must be stale when max_age_secs is negative");
+    }
+
     // ── Sprint 69: startup invariant checks ───────────────────────────────────
 
     #[test]

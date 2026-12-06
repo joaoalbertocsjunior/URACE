@@ -65,4 +65,9 @@ pub enum RuntimeEvent {
         previous_score: f64,
         current_score: f64,
     },
+    /// Emitted when a task is served from the local asset registry cache (100% cost saving).
+    CacheHit {
+        task_id: String,
+        asset_id: String,
+    },
 }

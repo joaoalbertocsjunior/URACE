@@ -198,6 +198,18 @@ impl AssetRegistry {
             .collect()
     }
 
+    /// Return fresh assets tagged with the given capability (registered within `max_age_secs`).
+    pub fn find_by_capability_fresh(&self, tag: &str, max_age_secs: f64) -> Vec<Asset> {
+        let cutoff = now_unix() - max_age_secs;
+        self.assets
+            .iter()
+            .filter(|e| {
+                e.capability_tags.iter().any(|t| t == tag) && e.registered_at >= cutoff
+            })
+            .map(|e| e.clone())
+            .collect()
+    }
+
     /// Record a usage earn event (royalty to owner, borrow tax from borrower).
     pub fn record_usage_earn(
         &self,

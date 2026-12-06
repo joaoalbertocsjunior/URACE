@@ -417,6 +417,9 @@ async fn handle_run(
                     RuntimeEvent::RegressionDetected { task_id, previous_score, current_score } => {
                         format!("[REGRESSION] task={task_id} prev={previous_score:.3} current={current_score:.3} — acceptance skipped")
                     }
+                    RuntimeEvent::CacheHit { task_id, asset_id } => {
+                        format!("[CACHE HIT] task={task_id} asset={asset_id} — executor skipped")
+                    }
                 };
                 app.log_lines.insert(0, line);
                 app.log_lines.truncate(100);
