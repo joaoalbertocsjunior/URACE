@@ -601,6 +601,20 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                                 }
                             }
                             debug!(task_id = %task.task_id, duration_ms, "task executed remotely via P2P");
+                            // Record borrow outcome in peer reputation loop.
+                            {
+                                use urace_p2p::PeerImprovementRecord;
+                                let rec = PeerImprovementRecord {
+                                    peer_id: peer.peer_id.clone(),
+                                    task_id: task.task_id.clone(),
+                                    quality_score: p2p_quality_score,
+                                    at: utc_now(),
+                                    evidence: remote_result.output.clone(),
+                                };
+                                if let Err(e) = ctx.peer_improvement.lock().record(rec) {
+                                    warn!(error = %e, "peer improvement record failed");
+                                }
+                            }
                         }
                         Err(e) => {
                             let attempt = {

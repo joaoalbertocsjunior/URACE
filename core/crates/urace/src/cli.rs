@@ -396,6 +396,8 @@ pub enum NetworkCommands {
     Peers,
     /// Show P2P network status
     Status,
+    /// Show top peers by average quality score
+    Reputation,
 }
 
 // ── settle ────────────────────────────────────────────────────────────────────

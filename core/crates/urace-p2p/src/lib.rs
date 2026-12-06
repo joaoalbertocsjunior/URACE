@@ -47,6 +47,7 @@ pub mod peer_exchange;
 pub mod peer_selection;
 pub mod peer_task_router;
 pub mod pattern_registry;
+pub mod peer_improvement;
 pub mod transport_adapter_impl;
 
 pub use transport_adapter_impl::UdpTransportAdapter;
@@ -96,6 +97,7 @@ pub use attestation::{
     IndependentValidatorThreshold, QuorumAttestationCollector, QuorumConfig, QuorumVerdict,
 };
 pub use pattern_registry::{PatternRegistry, TaskPatternRecord};
+pub use peer_improvement::{ImprovementLoop, ImprovementError, PeerImprovementRecord};
 pub use borrow_ledger::{record_borrow_cost, record_borrow_cost_to, BorrowLedgerError, BorrowRecord};
 pub use federation::{build_signed_proof, validate_signed_authority_proof};
 

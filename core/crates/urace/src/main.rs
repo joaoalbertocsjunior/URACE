@@ -1410,6 +1410,24 @@ async fn handle_network(
                 println!("P2P: {state} | peers: {peer_count} | port: {port}");
             }
         }
+        NetworkCommands::Reputation => {
+            let snap_path = root.join("state").join("peer_reputation.json");
+            let scores: Vec<(String, f64)> = std::fs::read_to_string(&snap_path)
+                .ok()
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default();
+            if json_mode {
+                println!("{}", serde_json::to_string_pretty(&scores).unwrap_or_default());
+            } else if scores.is_empty() {
+                println!("No peer reputation data recorded yet.");
+            } else {
+                println!("{:<64}  score", "peer_id");
+                println!("{:-<72}", "");
+                for (peer_id, score) in scores.iter().take(10) {
+                    println!("{peer_id:<64}  {score:.4}");
+                }
+            }
+        }
     }
 
     Ok(())

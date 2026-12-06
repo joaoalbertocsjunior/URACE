@@ -212,6 +212,9 @@ pub struct LoopContext {
     pub failure_handler: LifecycleFailureHandler,
     /// Per-peer consecutive failure counter — feeds `ProviderNetworkOutage.attempt`; reset on success.
     pub p2p_failure_counts: Arc<Mutex<HashMap<String, u32>>>,
+    /// Per-peer circuit breaker state: (failure_count, last_failure_time).
+    /// Opens after 3 consecutive failures; resets (half-open) after 60 seconds.
+    pub p2p_circuit_breakers: Arc<Mutex<HashMap<String, (u32, std::time::Instant)>>>,
     /// Operator Ed25519 public key for `HumanOverrideToken` signature verification.
     /// `None` on new installs until `urace governance issue-token` generates `state/operator.key`.
     pub operator_pubkey: Option<[u8; 32]>,
@@ -229,6 +232,8 @@ pub struct LoopContext {
     pub event_bcast: tokio::sync::broadcast::Sender<RuntimeEvent>,
     /// Asset registry — `Some` when `config.capability_flags.p2p_sell_enabled`.
     pub asset_registry: Option<Arc<urace_state::asset_registry::AssetRegistry>>,
+    /// Per-peer quality improvement loop — records borrow outcomes for reputation scoring.
+    pub peer_improvement: Arc<parking_lot::Mutex<urace_p2p::ImprovementLoop>>,
 }
 
 impl LoopContext {
@@ -650,6 +655,7 @@ impl LoopContext {
             budget_store: Arc::new(BudgetReservationStore::new()),
             failure_handler: LifecycleFailureHandler::default(),
             p2p_failure_counts: Arc::new(Mutex::new(HashMap::new())),
+            p2p_circuit_breakers: Arc::new(Mutex::new(HashMap::new())),
             operator_pubkey,
             stub_mint_suppressed_total: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             paused_work_ids: Arc::new(parking_lot::Mutex::new(std::collections::HashSet::new())),
@@ -657,6 +663,7 @@ impl LoopContext {
             intent_mismatch: false,
             event_bcast: tokio::sync::broadcast::channel(64).0,
             asset_registry,
+            peer_improvement: Arc::new(parking_lot::Mutex::new(urace_p2p::ImprovementLoop::new())),
         })
     }
 }

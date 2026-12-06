@@ -75,6 +75,8 @@ pub struct PeerTaskRouter {
     replay_guard: Arc<Mutex<ReplayGuard>>,
     /// Optional sybil registry — when set, filters candidates to peers with MIN_COLLATERAL_UCR.
     sybil_registry: Option<Arc<SybilRegistry>>,
+    /// Optional peer improvement loop — used to prefer higher-reputation peers at equal price.
+    improvement_loop: Option<Arc<parking_lot::Mutex<crate::peer_improvement::ImprovementLoop>>>,
 }
 
 impl PeerTaskRouter {
@@ -91,6 +93,7 @@ impl PeerTaskRouter {
             service_registry: None,
             replay_guard: Arc::new(Mutex::new(ReplayGuard::new())),
             sybil_registry: None,
+            improvement_loop: None,
         }
     }
 
@@ -103,6 +106,12 @@ impl PeerTaskRouter {
     /// Attach a sybil registry to enforce MIN_COLLATERAL_UCR at routing time.
     pub fn with_sybil_registry(mut self, registry: Arc<SybilRegistry>) -> Self {
         self.sybil_registry = Some(registry);
+        self
+    }
+
+    /// Attach a peer improvement loop to prefer higher-reputation peers at equal bid price.
+    pub fn with_improvement_loop(mut self, lp: Arc<parking_lot::Mutex<crate::peer_improvement::ImprovementLoop>>) -> Self {
+        self.improvement_loop = Some(lp);
         self
     }
 
@@ -254,9 +263,25 @@ impl PeerTaskRouter {
         let _ = tokio::time::timeout(deadline, collect).await;
         recv_handle.abort();
 
-        // Pick the cheapest bid; fall back to self if none arrived.
+        // Sort by price (ascending), then by peer reputation (descending) as tiebreaker.
+        let reputation = |peer_id: &str| -> f64 {
+            self.improvement_loop
+                .as_ref()
+                .map(|lp| lp.lock().peer_quality_score(peer_id))
+                .unwrap_or(0.0)
+        };
+        bids.sort_by(|a, b| {
+            a.bid_usd
+                .partial_cmp(&b.bid_usd)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| {
+                    let qa = reputation(&a.peer_id);
+                    let qb = reputation(&b.peer_id);
+                    qb.partial_cmp(&qa).unwrap_or(std::cmp::Ordering::Equal)
+                })
+        });
         bids.into_iter()
-            .min_by(|a, b| a.bid_usd.partial_cmp(&b.bid_usd).unwrap_or(std::cmp::Ordering::Equal))
+            .next()
             .unwrap_or_else(|| self.self_bid(task_id, local_cost_usd, &txid))
     }
 

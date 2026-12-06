@@ -1,7 +1,7 @@
 # Sprint 86 — Peer reputation score delta from borrow outcomes
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 
