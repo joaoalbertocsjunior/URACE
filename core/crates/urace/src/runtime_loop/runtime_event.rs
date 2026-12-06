@@ -81,4 +81,13 @@ pub enum RuntimeEvent {
         capability_tag: String,
         owner_peer_id: String,
     },
+    /// Emitted after a P2P bid round completes, listing all received bids for observability.
+    BidReceived {
+        task_id: String,
+        /// All competing bids: (peer_id, bid_usd).
+        bids: Vec<(String, f64)>,
+        /// The winning peer, or `None` when falling back to local execution.
+        winner_peer_id: Option<String>,
+        direct_cost_usd: f64,
+    },
 }

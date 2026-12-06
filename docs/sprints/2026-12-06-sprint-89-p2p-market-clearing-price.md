@@ -1,7 +1,7 @@
 # Sprint 89 — P2P market clearing price: competitive bid selection
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 

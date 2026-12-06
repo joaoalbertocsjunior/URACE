@@ -434,6 +434,12 @@ async fn handle_run(
                     RuntimeEvent::AssetRegistered { feature_id, capability_tag, owner_peer_id } => {
                         format!("[ASSET] feature={feature_id} cap={capability_tag} owner={owner_peer_id} — gossip queued")
                     }
+                    RuntimeEvent::BidReceived { task_id, bids, winner_peer_id, direct_cost_usd } => {
+                        match winner_peer_id {
+                            Some(w) => format!("[BID] task={task_id} bids={} winner={w} direct=${direct_cost_usd:.4}", bids.len()),
+                            None => format!("[BID] task={task_id} no qualifying bids (direct=${direct_cost_usd:.4}) — local"),
+                        }
+                    }
                 };
                 app.log_lines.insert(0, line);
                 app.log_lines.truncate(100);

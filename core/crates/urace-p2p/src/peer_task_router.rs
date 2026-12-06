@@ -307,6 +307,12 @@ impl PeerTaskRouter {
         let _ = tokio::time::timeout(deadline, collect).await;
         recv_handle.abort();
 
+        tracing::debug!(
+            task_id = %task_id,
+            bid_count = bids.len(),
+            "bid market cleared"
+        );
+
         // Sort by price (ascending), then by peer reputation (descending) as tiebreaker.
         let reputation = |peer_id: &str| -> f64 {
             self.improvement_loop
@@ -368,11 +374,7 @@ impl PeerTaskRouter {
             return RoutingDecision::ExecuteLocally;
         }
 
-        if DirectCallBaseline::cheaper_to_borrow(direct_usd, best_bid.bid_usd) {
-            RoutingDecision::Borrow { peer: best_bid }
-        } else {
-            RoutingDecision::ExecuteLocally
-        }
+        market_clear(vec![best_bid], direct_usd, &self.local_peer_id)
     }
 
     fn self_bid(&self, task_id: &str, cost_usd: f64, txid: &str) -> TaskBid {
@@ -384,6 +386,26 @@ impl PeerTaskRouter {
             capability_attestation: "subprocess".to_owned(),
             transaction_id: txid.to_owned(),
         }
+    }
+}
+
+// ── Market clearing ───────────────────────────────────────────────────────────
+
+/// Select the winning bid from a collected set using the epsilon rule.
+///
+/// A bid qualifies only when `bid_usd < direct_usd * 0.99` (must be at least 1% cheaper).
+/// Among qualifying bids the cheapest wins; ties are broken by existing sort order.
+/// Returns `ExecuteLocally` when no bid qualifies or `bids` is empty.
+pub fn market_clear(bids: Vec<TaskBid>, direct_usd: f64, local_peer_id: &str) -> RoutingDecision {
+    const EPSILON: f64 = 0.99;
+    let threshold = direct_usd * EPSILON;
+    let winner = bids
+        .into_iter()
+        .filter(|b| b.peer_id != local_peer_id && b.bid_usd < threshold)
+        .min_by(|a, b| a.bid_usd.partial_cmp(&b.bid_usd).unwrap_or(std::cmp::Ordering::Equal));
+    match winner {
+        Some(peer) => RoutingDecision::Borrow { peer },
+        None => RoutingDecision::ExecuteLocally,
     }
 }
 

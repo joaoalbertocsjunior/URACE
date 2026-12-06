@@ -91,7 +91,7 @@ pub use peer_discovery::{
     PeerAdmissionState, MAX_JURISDICTION_FRACTION, PEER_EXPIRY_SECS,
 };
 pub use peer_selection::{PeerCandidate, PeerSelector, ScoringParams, SelectionStatus};
-pub use peer_task_router::{PeerTaskRouter, RoutingDecision, TaskBid, TaskBidRequest};
+pub use peer_task_router::{market_clear, PeerTaskRouter, RoutingDecision, TaskBid, TaskBidRequest};
 pub use attestation::{
     AttestError, AttestRequest, AttestResponse, AttestVerdict, ContradictAck, ContradictRequest,
     IndependentValidatorThreshold, QuorumAttestationCollector, QuorumConfig, QuorumVerdict,

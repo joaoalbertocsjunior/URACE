@@ -302,10 +302,22 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                         if let Err(e) = ctx.telemetry.emit(evt) {
                             warn!(error = %e, "telemetry emit error for p2p.bid_win");
                         }
+                        let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::BidReceived {
+                            task_id: task.task_id.clone(),
+                            bids: vec![(peer.peer_id.clone(), peer.bid_usd)],
+                            winner_peer_id: Some(peer.peer_id.clone()),
+                            direct_cost_usd: direct_usd,
+                        });
                         Some(peer)
                     }
                     RoutingDecision::ExecuteLocally => {
                         ctx.cost_ledger.record_p2p_local_fallback();
+                        let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::BidReceived {
+                            task_id: task.task_id.clone(),
+                            bids: vec![],
+                            winner_peer_id: None,
+                            direct_cost_usd: direct_usd,
+                        });
                         None
                     }
                 }
