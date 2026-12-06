@@ -407,6 +407,12 @@ pub enum WorkCommands {
         /// Work item ID
         id: String,
     },
+
+    /// Remove a task from the quarantine log and allow it to be retried
+    ClearQuarantine {
+        /// Task ID to unblock
+        task_id: String,
+    },
 }
 
 // ── network ───────────────────────────────────────────────────────────────────

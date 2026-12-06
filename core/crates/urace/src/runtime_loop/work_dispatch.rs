@@ -192,7 +192,8 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                 ctx.failure_handler.prescribe(&mode)
             {
                 warn!(task_id = %task.task_id, capability = %capability, error = %e,
-                      "task targets protected governance path — quarantined");
+                      "task targets protected governance path — quarantined; \
+                       run `urace work clear-quarantine {}` to unblock", task.task_id);
                 let entry = serde_json::json!({
                     "work_id": work_id,
                     "timestamp_secs": now_dispatch_secs,

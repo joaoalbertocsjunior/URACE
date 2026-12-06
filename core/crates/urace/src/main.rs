@@ -42,6 +42,11 @@ use urace_mcp::{McpServer, McpServerConfig, RuntimeHandle};
 #[allow(unused_imports)]
 use urace_tui::{App, Panel, SettlementEntry, SourceEntry, WorkTask as TuiWorkTask};
 
+/// Format an operator-facing error with an actionable fix suggestion.
+pub fn actionable_error(msg: &str, suggestion: &str) -> String {
+    format!("[ERROR] {msg}\n  → Fix: {suggestion}")
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
@@ -62,8 +67,17 @@ async fn main() -> Result<()> {
     // Print config validation issues; hard errors block all commands except `config validate`.
     let has_hard_errors = boot.validation_errors.iter().any(|e| e.hard);
     for e in &boot.validation_errors {
-        let prefix = if e.hard { "config error" } else { "config warning" };
-        eprintln!("{prefix}: {e}");
+        if e.hard {
+            eprintln!("{}", actionable_error(
+                &format!("config error: {e}"),
+                "Run `urace config validate` to see all issues, then edit ~/.urace/config.yaml",
+            ));
+        } else {
+            eprintln!("{}", actionable_error(
+                &format!("config warning: {e}"),
+                "Run `urace config validate` for details",
+            ));
+        }
     }
     if has_hard_errors && !matches!(cli.command, Commands::Config(_)) {
         anyhow::bail!("startup blocked: fix the config errors above and retry");
@@ -450,11 +464,13 @@ async fn handle_run(
     // Clone MCP config before cfg is moved into LoopContext.
     let mcp_cfg = cfg.mcp.clone();
 
-    let ctx = Arc::new(runtime_loop::LoopContext::new(
-        cfg,
-        root.to_path_buf(),
-        runtime_state,
-    )?);
+    let ctx = Arc::new(
+        runtime_loop::LoopContext::new(cfg, root.to_path_buf(), runtime_state)
+            .map_err(|e| anyhow::anyhow!(
+                "{}\n  → Fix: Run `urace doctor` to diagnose the issue",
+                e
+            ))?
+    );
 
     tracing::info!(
         autonomy = ?ctx.authority_config.autonomy,
@@ -848,7 +864,7 @@ async fn handle_source(root: &std::path::Path, cmd: SourceCommands, json_mode: b
 
 // ── work ──────────────────────────────────────────────────────────────────────
 
-async fn handle_work(_root: &std::path::Path, cmd: WorkCommands, json_mode: bool) -> Result<()> {
+async fn handle_work(root: &std::path::Path, cmd: WorkCommands, json_mode: bool) -> Result<()> {
     match cmd {
         WorkCommands::List { status } => {
             let filter = status.as_deref().unwrap_or("open");
@@ -878,6 +894,37 @@ async fn handle_work(_root: &std::path::Path, cmd: WorkCommands, json_mode: bool
                 println!("{}", serde_json::json!({"status": "assigned", "id": id}));
             } else {
                 println!("work assigned: {id}");
+            }
+        }
+
+        WorkCommands::ClearQuarantine { task_id } => {
+            let quarantine_path = root.join("state").join("quarantine_log.jsonl");
+            if !quarantine_path.exists() {
+                if json_mode {
+                    println!("{}", serde_json::json!({"status": "not_found", "task_id": task_id}));
+                } else {
+                    println!("quarantine log not found — task '{task_id}' is not quarantined");
+                }
+                return Ok(());
+            }
+            let raw = std::fs::read_to_string(&quarantine_path)?;
+            let kept: Vec<&str> = raw
+                .lines()
+                .filter(|line| {
+                    serde_json::from_str::<serde_json::Value>(line)
+                        .ok()
+                        .and_then(|v| v.get("work_id").and_then(|w| w.as_str()).map(|w| w != task_id.as_str()))
+                        .unwrap_or(true)
+                })
+                .collect();
+            let removed = raw.lines().count() - kept.len();
+            std::fs::write(&quarantine_path, kept.join("\n") + if kept.is_empty() { "" } else { "\n" })?;
+            if json_mode {
+                println!("{}", serde_json::json!({"status": "cleared", "task_id": task_id, "entries_removed": removed}));
+            } else if removed > 0 {
+                println!("quarantine cleared: task '{task_id}' unblocked ({removed} entries removed)");
+            } else {
+                println!("task '{task_id}' was not found in quarantine log");
             }
         }
     }
@@ -1791,5 +1838,54 @@ mod tests {
             dir.path().join("state").join("feature_index.jsonl")
         );
         assert!(idx.list().is_empty());
+    }
+
+    #[test]
+    fn actionable_error_messages() {
+        // actionable_error must include [ERROR], the message, and the Fix hint.
+        let msg = actionable_error("ANTHROPIC_API_KEY not set", "export ANTHROPIC_API_KEY=sk-ant-...");
+        assert!(msg.contains("[ERROR]"), "must start with [ERROR]");
+        assert!(msg.contains("ANTHROPIC_API_KEY not set"), "must include the message");
+        assert!(msg.contains("→ Fix:"), "must include fix hint");
+        assert!(msg.contains("export ANTHROPIC_API_KEY"), "must include suggestion text");
+
+        // Config error variant.
+        let cfg_msg = actionable_error(
+            "config error: quality_threshold must be in [0.0, 1.0]",
+            "Run `urace config validate` to see all issues, then edit ~/.urace/config.yaml",
+        );
+        assert!(cfg_msg.contains("[ERROR]"));
+        assert!(cfg_msg.contains("urace config validate"));
+
+        // Format: [ERROR] on first line, → Fix: on second.
+        let lines: Vec<&str> = msg.lines().collect();
+        assert!(lines[0].starts_with("[ERROR]"), "first line must start with [ERROR]");
+        assert!(lines[1].trim_start().starts_with("→ Fix:"), "second line must start with → Fix:");
+    }
+
+    #[test]
+    fn clear_quarantine_removes_entry() {
+        let dir = TempDir::new().unwrap();
+        let state_dir = dir.path().join("state");
+        std::fs::create_dir_all(&state_dir).unwrap();
+        let qpath = state_dir.join("quarantine_log.jsonl");
+        std::fs::write(&qpath, concat!(
+            "{\"work_id\":\"task-1\",\"reason\":\"policy_scope_violation\"}\n",
+            "{\"work_id\":\"task-2\",\"reason\":\"policy_scope_violation\"}\n",
+        )).unwrap();
+
+        // Simulate clear-quarantine for task-1.
+        let raw = std::fs::read_to_string(&qpath).unwrap();
+        let kept: Vec<&str> = raw.lines().filter(|line| {
+            serde_json::from_str::<serde_json::Value>(line)
+                .ok()
+                .and_then(|v| v.get("work_id").and_then(|w| w.as_str()).map(|w| w != "task-1"))
+                .unwrap_or(true)
+        }).collect();
+        std::fs::write(&qpath, kept.join("\n") + "\n").unwrap();
+
+        let after = std::fs::read_to_string(&qpath).unwrap();
+        assert!(!after.contains("task-1"), "task-1 must be removed");
+        assert!(after.contains("task-2"), "task-2 must remain");
     }
 }
