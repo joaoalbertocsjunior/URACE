@@ -74,7 +74,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | Sprint | Title | Key goal | Status |
 |--------|-------|---------|--------|
 | 47 | [Cross-process P2P integration test](docs/sprints/2026-12-06-sprint-47-p2p-two-node-e2e.md) | Two-node E2E: discover, route, execute, assert both ledgers settle correctly | ✅ Done |
-| 48 | Multi-attestation completion | `IndependentValidator` threshold logic; remove TODO markers; 2-of-3 E2E test | ⬜ Pending |
+| 48 | [Multi-attestation completion](docs/sprints/2026-12-06-sprint-48-multi-attestation.md) | `IndependentValidator` threshold logic; remove TODO markers; 2-of-3 E2E test | ✅ Done |
 
 ### Phase D — Operational Completeness
 

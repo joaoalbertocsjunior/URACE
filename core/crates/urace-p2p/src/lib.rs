@@ -91,6 +91,10 @@ pub use peer_discovery::{
 };
 pub use peer_selection::{PeerCandidate, PeerSelector, ScoringParams, SelectionStatus};
 pub use peer_task_router::{PeerTaskRouter, RoutingDecision, TaskBid, TaskBidRequest};
+pub use attestation::{
+    AttestError, AttestRequest, AttestResponse, AttestVerdict, ContradictAck, ContradictRequest,
+    IndependentValidatorThreshold, QuorumAttestationCollector, QuorumConfig, QuorumVerdict,
+};
 pub use pattern_registry::{PatternRegistry, TaskPatternRecord};
 pub use borrow_ledger::{record_borrow_cost, record_borrow_cost_to, BorrowLedgerError, BorrowRecord};
 pub use federation::{build_signed_proof, validate_signed_authority_proof};

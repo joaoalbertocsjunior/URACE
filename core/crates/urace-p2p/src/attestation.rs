@@ -134,6 +134,45 @@ pub enum QuorumVerdict {
     Pending,
 }
 
+// ── IndependentValidatorThreshold ────────────────────────────────────────────
+
+/// Pre-configured quorum for `IndependentValidator`-tier consensus: ≥ 2 of N peers accept,
+/// with a 0.67 fraction requirement (2-of-3 is the canonical case).
+///
+/// Wraps `QuorumAttestationCollector` with the standard threshold so callers
+/// don't have to repeat the magic numbers.
+pub struct IndependentValidatorThreshold {
+    collector: QuorumAttestationCollector,
+}
+
+impl IndependentValidatorThreshold {
+    pub fn new(candidate_id: impl Into<String>) -> Self {
+        IndependentValidatorThreshold {
+            collector: QuorumAttestationCollector::new(
+                candidate_id,
+                QuorumConfig {
+                    min_peers: 2,
+                    // Exact 2/3 so that 2 accepts out of 3 responses meets the threshold.
+                    quorum_fraction: 2.0 / 3.0,
+                    timeout_secs: 30,
+                },
+            ),
+        }
+    }
+
+    pub fn collect(&mut self, response: AttestResponse) -> Result<(), AttestError> {
+        self.collector.collect(response)
+    }
+
+    pub fn verdict(&self) -> QuorumVerdict {
+        self.collector.verdict()
+    }
+
+    pub fn is_expired(&self) -> bool {
+        self.collector.is_expired()
+    }
+}
+
 // ── QuorumAttestationCollector ────────────────────────────────────────────────
 
 /// Collects `AttestResponse` messages and evaluates quorum.
@@ -315,6 +354,33 @@ mod tests {
         // Force deadline past — verdict should be NoQuorum with no responses.
         std::thread::sleep(std::time::Duration::from_millis(1));
         assert_eq!(col.verdict(), QuorumVerdict::NoQuorum);
+    }
+
+    #[test]
+    fn independent_validator_threshold_two_of_three_accepts() {
+        // Three validators: peer-a and peer-b Accept, peer-c Abstains.
+        // With min_peers=2 and quorum_fraction=0.67 (2/3 ≈ 0.67), this is quorum.
+        let mut ivt = IndependentValidatorThreshold::new("cid-ivt");
+        let abstain = AttestResponse {
+            candidate_id: "cid-ivt".into(),
+            peer_id: "peer-c".into(),
+            verdict: AttestVerdict::Abstain,
+            evidence_id: "ev-1".into(),
+            signature_hex: "00".repeat(32),
+        };
+        ivt.collect(accept_response("cid-ivt", "peer-a")).unwrap();
+        assert_eq!(ivt.verdict(), QuorumVerdict::Pending, "one accept is not quorum");
+        ivt.collect(accept_response("cid-ivt", "peer-b")).unwrap();
+        assert_eq!(ivt.verdict(), QuorumVerdict::Accept, "two accepts of three is quorum");
+        ivt.collect(abstain).unwrap();
+        assert_eq!(ivt.verdict(), QuorumVerdict::Accept, "quorum holds after abstain");
+    }
+
+    #[test]
+    fn independent_validator_threshold_single_accept_not_enough() {
+        let mut ivt = IndependentValidatorThreshold::new("cid-ivt2");
+        ivt.collect(accept_response("cid-ivt2", "peer-a")).unwrap();
+        assert_eq!(ivt.verdict(), QuorumVerdict::Pending);
     }
 
     #[test]

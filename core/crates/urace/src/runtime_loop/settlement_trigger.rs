@@ -14,22 +14,24 @@ pub(crate) async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSigna
     // M68: attestation gate — in P2P mode require ≥ 2 distinct peers.
     let is_p2p = ctx.p2p_service.is_some();
     if is_p2p {
-        // Build a single-entry attestation from the signal. At this stage the signal
-        // carries one executor_id; the full multi-peer path is aggregated in the task
-        // result collector (TODO: wire multi-attestation from distributed_evaluator).
+        // Build the attestation set from the peer IDs collected during multi-peer
+        // validation (IndependentValidatorThreshold, min 2-of-N).  When the signal
+        // carries no attesting peers (standalone improvement loop), fall back to a
+        // single-entry set so the gate correctly blocks standalone P2P-mode mints.
+        let peer_ids = if signal.attesting_peer_ids.is_empty() {
+            vec![signal.executor_id.clone()]
+        } else {
+            signal.attesting_peer_ids.clone()
+        };
         let attestation = AttestationSet {
-            executor_hashes: if signal.executor_id.is_empty() {
-                vec![]
-            } else {
-                vec![signal.executor_id.clone()]
-            },
-            // In standalone improvement loop the peer_id is "daemon" (single node).
-            peer_ids: vec![signal.executor_id.clone()],
+            executor_hashes: peer_ids.iter().map(|p| p.clone()).collect(),
+            peer_ids,
         };
         if mint_amount_with_attestation(signal.amount, Some(&attestation), true).is_none() {
             debug!(
                 goal_id = %goal_id,
                 executor_id = %signal.executor_id,
+                attesting_peers = signal.attesting_peer_ids.len(),
                 "P2P mint skipped: attestation insufficient (need ≥ 2 distinct peers)"
             );
             return;

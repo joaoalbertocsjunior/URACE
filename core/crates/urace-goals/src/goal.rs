@@ -77,6 +77,10 @@ pub struct MintSignal {
     pub amount: i64,
     pub goal_id: String,
     pub executor_id: String,
+    /// Distinct peer IDs that attested the result via multi-peer validation.
+    /// Empty in standalone mode; ≥ 2 entries required for P2P mint gate.
+    #[serde(default)]
+    pub attesting_peer_ids: Vec<String>,
     /// Whether settlement has confirmed this mint (updated externally).
     #[serde(default)]
     pub settlement_confirmed: bool,
@@ -193,6 +197,23 @@ impl GoalStore {
         self.complete_with_executor(goal_id, score_delta, "")
     }
 
+    /// Mark a goal as completed with a `score_delta`, `executor_id`, and
+    /// the list of attesting peer IDs from multi-peer validation.
+    ///
+    /// `attesting_peer_ids` is persisted in the `mint_signal` journal entry and
+    /// read back by `pending_mint_signals()` so `settlement_trigger` can build
+    /// the correct `AttestationSet` without needing the distributed evaluator at
+    /// settlement time.
+    pub fn complete_with_attestation(
+        &self,
+        goal_id: &str,
+        score_delta: i64,
+        executor_id: &str,
+        attesting_peer_ids: &[String],
+    ) -> Result<MintSignal, GoalError> {
+        self.complete_internal(goal_id, score_delta, executor_id, attesting_peer_ids)
+    }
+
     /// Mark a goal as completed with a `score_delta` and an `executor_id`.
     ///
     /// Identical to `complete` but also records the executor that produced the work.
@@ -206,6 +227,16 @@ impl GoalStore {
         goal_id: &str,
         score_delta: i64,
         executor_id: &str,
+    ) -> Result<MintSignal, GoalError> {
+        self.complete_internal(goal_id, score_delta, executor_id, &[])
+    }
+
+    fn complete_internal(
+        &self,
+        goal_id: &str,
+        score_delta: i64,
+        executor_id: &str,
+        attesting_peer_ids: &[String],
     ) -> Result<MintSignal, GoalError> {
         let mut goal = self
             .goals
@@ -262,6 +293,7 @@ impl GoalStore {
                     "goal_id": goal_id,
                     "amount": emission_amount,
                     "executor_id": executor_id,
+                    "attesting_peer_ids": attesting_peer_ids,
                     "should_settle": true,
                     "settlement_confirmed": false,
                 }),
@@ -273,6 +305,7 @@ impl GoalStore {
             amount: if should_mint { emission_amount } else { 0 },
             goal_id: goal_id.to_owned(),
             executor_id: executor_id.to_owned(),
+            attesting_peer_ids: attesting_peer_ids.to_vec(),
             settlement_confirmed: false,
         })
     }
@@ -328,11 +361,21 @@ impl GoalStore {
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_owned();
+            let attesting_peer_ids = p
+                .get("attesting_peer_ids")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str().map(|s| s.to_owned()))
+                        .collect()
+                })
+                .unwrap_or_default();
             signals.push(MintSignal {
                 should_mint: true,
                 amount,
                 goal_id,
                 executor_id,
+                attesting_peer_ids,
                 settlement_confirmed: false,
             });
         }
