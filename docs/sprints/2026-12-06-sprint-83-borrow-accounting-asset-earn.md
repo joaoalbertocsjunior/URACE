@@ -1,7 +1,7 @@
 # Sprint 83 — Borrow accounting: AssetRegistry earn on each borrow
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 

@@ -36,6 +36,8 @@ pub struct RemoteExecutionRequest {
     pub memory_mb: u64,
     pub timeout_secs: u64,
     pub transaction_id: String,
+    #[serde(default)]
+    pub requester_peer_id: String,
 }
 
 /// Result received from a remote executor.
@@ -122,6 +124,7 @@ impl TaskExecutionRpc {
             memory_mb,
             timeout_secs,
             transaction_id: txid.clone(),
+            requester_peer_id: local_node_id.to_owned(),
         };
 
         let req_value = serde_json::to_value(&req)
@@ -210,6 +213,8 @@ pub fn build_task_result_response(
 pub trait CapabilityCache: Send + Sync {
     /// Return a cached fingerprint for the given capability, if one exists and is fresh.
     fn lookup_fresh(&self, capability: &str) -> Option<String>;
+    /// Record a borrow earn event for the given capability after a cache hit. No-op by default.
+    fn record_earn(&self, _capability: &str, _requester_peer_id: &str, _earn_units: u64) {}
 }
 
 // ── Responder: serve_request ──────────────────────────────────────────────────
@@ -239,6 +244,8 @@ pub fn serve_request(
     // Step 1: local asset cache lookup.
     if let Some(c) = cache {
         if let Some(fingerprint) = c.lookup_fresh(&req.scope) {
+            let earn_units = (req.code.len() as u64 / 100).max(1);
+            c.record_earn(&req.scope, &req.requester_peer_id, earn_units);
             let sandbox_hash = format!("{:x}", Sha256::digest(fingerprint.as_bytes()));
             return RemoteExecutionResult {
                 task_id: req.task_id.clone(),
@@ -321,6 +328,7 @@ mod tests {
             memory_mb: 256,
             timeout_secs: 30,
             transaction_id: "txabc".into(),
+            requester_peer_id: String::new(),
         };
         let key = format!("{TASK_EXEC_KEY_PREFIX}txabc");
         let v = serde_json::to_value(&req).unwrap();
