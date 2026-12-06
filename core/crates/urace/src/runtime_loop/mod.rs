@@ -312,6 +312,34 @@ impl LoopContext {
             tracing::info!("cold-start: seeded 3 starter goals (auto_goals.enabled, empty store)");
         }
 
+        // Seed operator-defined goal templates (always, regardless of cold-start).
+        for template in &config.goal_templates {
+            let already_active = goal_store
+                .active_goals()
+                .iter()
+                .any(|g| g.title == template.title);
+            if !already_active {
+                let goal = urace_goals::Goal {
+                    goal_id:         format!("template-{}", sanitise_goal_id(&template.title)),
+                    title:           template.title.clone(),
+                    scope:           template.target_metric.clone(),
+                    status:          urace_goals::GoalStatus::Active,
+                    created_at:      "0".to_string(),
+                    completed_at:    None,
+                    score_delta:     Some((template.priority * 10.0) as i64),
+                    updated_at_secs: 0,
+                    pass_count:      0,
+                };
+                let _ = goal_store.create(goal);
+            }
+        }
+        if !config.goal_templates.is_empty() {
+            tracing::info!(
+                count = config.goal_templates.len(),
+                "operator goal templates merged into goal store"
+            );
+        }
+
         let telemetry =
             TelemetryEmitter::open(state_dir.join("telemetry.jsonl"), hmac_key)
                 .unwrap_or_else(|e| {
@@ -691,6 +719,18 @@ impl LoopContext {
             feature_index,
         })
     }
+}
+
+/// Convert a human-readable template title into a stable goal ID slug.
+fn sanitise_goal_id(title: &str) -> String {
+    title
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+        .collect::<String>()
+        .split('-')
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
 }
 
 /// Derive a deterministic HMAC key from the runtime root path.

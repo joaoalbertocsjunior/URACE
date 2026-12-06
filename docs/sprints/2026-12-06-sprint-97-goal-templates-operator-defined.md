@@ -1,7 +1,7 @@
 # Sprint 97 — Operator-defined goal templates: custom improvement targets
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 

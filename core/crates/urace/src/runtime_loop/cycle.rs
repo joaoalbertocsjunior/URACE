@@ -743,6 +743,8 @@ pub(super) fn goal_score_delta(
             let d = cur.completed_goals as i64 - prev.completed_goals as i64;
             if d > 0 { Some(d) } else { None }
         }
+        // Custom operator-defined target_metric scopes: any decrease in pending_work
+        // is treated as progress. Latency and other custom metrics map to this path.
         _ => {
             let d = prev.pending_work as i64 - cur.pending_work as i64;
             if d > 0 { Some(d) } else { None }
