@@ -192,6 +192,10 @@ async fn main() -> Result<()> {
             handle_settle(&root, args, boot.config, cli.json).await?;
         }
 
+        Commands::Balance => {
+            handle_balance(&root, cli.json)?;
+        }
+
         Commands::Executor { cmd } => {
             handle_executor(&root, cmd, config_path.as_deref(), boot.config).await?;
         }
@@ -251,12 +255,18 @@ async fn handle_status(root: &std::path::Path, args: StatusArgs, json_mode: bool
     let goals_active = all_active.iter().filter(|g| g.status == urace_goals::GoalStatus::Active).count();
     let pending_mints = goal_store.pending_mint_signals().map(|s| s.len()).unwrap_or(0);
     let fingerprint_ok = state_dir.join("settlement_config.fingerprint").exists();
+    let pending_settlement_ucr = urace_ledger::CreditLedger::open(state_dir.join("credit_ledger.jsonl"), hmac_key)
+        .ok()
+        .and_then(|l| l.balance("daemon").ok())
+        .unwrap_or(0)
+        .max(0) as u64;
 
     if json_mode {
         let mut v = serde_json::to_value(&status).unwrap();
         v["goals_pending"] = serde_json::json!(goals_pending);
         v["goals_active"] = serde_json::json!(goals_active);
         v["pending_mints"] = serde_json::json!(pending_mints);
+        v["pending_settlement_ucr"] = serde_json::json!(pending_settlement_ucr);
         println!("{}", serde_json::to_string_pretty(&v).unwrap());
         return;
     }
@@ -957,6 +967,25 @@ async fn handle_settle_status(root: &std::path::Path, json_mode: bool) -> Result
         println!("               UCR accumulates internally until a rail is configured.");
     }
 
+    Ok(())
+}
+
+// ── balance ───────────────────────────────────────────────────────────────────
+
+fn handle_balance(root: &std::path::Path, json_mode: bool) -> Result<()> {
+    let state_dir = root.join("state");
+    let hmac_key = runtime_loop::derive_journal_key(root);
+    let balance = urace_ledger::CreditLedger::open(state_dir.join("credit_ledger.jsonl"), hmac_key)
+        .ok()
+        .and_then(|l| l.balance("daemon").ok())
+        .unwrap_or(0)
+        .max(0) as u64;
+    let usd_estimate = balance as f64 * urace_cost::UCR_TO_USD_DEFAULT;
+    if json_mode {
+        println!("{}", serde_json::json!({"ucr": balance, "usd_estimate": usd_estimate}));
+    } else {
+        println!("UCR balance: {balance} UCR  (~${usd_estimate:.6})");
+    }
     Ok(())
 }
 

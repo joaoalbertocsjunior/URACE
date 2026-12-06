@@ -197,6 +197,9 @@ pub enum Commands {
     /// Trigger or simulate a settlement cycle
     Settle(SettleArgs),
 
+    /// Show current UCR balance and estimated USD value
+    Balance,
+
     // ── Executor ──────────────────────────────────────────────────────────────
     /// Executor configuration and status
     Executor {
