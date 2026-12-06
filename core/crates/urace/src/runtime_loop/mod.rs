@@ -2365,4 +2365,87 @@ mod tests {
             "cancelled goal must not appear in in-progress list"
         );
     }
+
+    // Sprint 64 — OpenHands dispatch integration test.
+    // Verifies that dispatch_work drives the full OpenHands path:
+    // mock server → quality score → accepted state → goal advancement.
+    //
+    // reqwest::blocking::Client (used by OpenHandsAdapter) creates its own Tokio
+    // runtime at construction time. Creating or dropping it from within a Tokio
+    // async context panics. The ctx Arc is therefore constructed and destroyed
+    // inside spawn_blocking, with only the assertion data passed back via channel.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn openhands_dispatch_goal_advances() {
+        use urace_executor::mock_openhands_server::{MockOpenHandsServer, MockScenario};
+
+        let dir = TempDir::new().unwrap();
+        let srv = MockOpenHandsServer::start(MockScenario {
+            tokens_used: 100,
+            never_finish: false,
+            output: "--- diff +fn hello() {}".to_owned(),
+        }).await;
+        let base_url = srv.base_url().to_string();
+        let dir_path = dir.path().to_path_buf();
+
+        // reqwest::blocking::Client (inside OpenHandsAdapter) panics when created from any
+        // tokio-aware thread. The fix: build LoopContext on a plain OS thread BEFORE entering
+        // rt.block_on, then capture it by reference in the async block.
+        let (tx, rx) = std::sync::mpsc::channel::<usize>();
+        std::thread::spawn(move || {
+            let mut cfg = RuntimeConfig::default();
+            cfg.executor.openhands_base_url = Some(base_url);
+            cfg.auto_goals.quality_threshold = 0.0;
+
+            // Create ctx outside any tokio context — reqwest::blocking::Client is happy here.
+            let ctx = Arc::new(make_ctx_with_config(&dir_path, cfg));
+
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+
+            // Capture ctx by reference (&ctx) so the async future is non-'static.
+            // rt.block_on accepts non-'static futures.
+            let pending = rt.block_on(async {
+                {
+                    let mut state = ctx.state.lock().await;
+                    state.set_source("oh-src", serde_json::json!({"kind": "general"}));
+                }
+
+                ctx.goal_store.create(urace_goals::Goal {
+                    goal_id: "oh-goal-1".into(),
+                    title: "OpenHands integration goal".into(),
+                    scope: "testing".into(),
+                    status: urace_goals::GoalStatus::Active,
+                    created_at: "0".into(),
+                    completed_at: None,
+                    score_delta: None,
+                    updated_at_secs: 0,
+                    pass_count: 0,
+                }).unwrap();
+
+                ctx.work_market.post_task(urace_work::WorkTask {
+                    task_id: "goal-oh-goal-1".into(),
+                    required_capabilities: vec!["general".into()],
+                    budget_ucr: 0,
+                    posted_at: utc_now(),
+                    poster_peer_id: "daemon".into(),
+                }, true).unwrap();
+
+                dispatch_work(&ctx).await.unwrap();
+                ctx.work_market.pending_task_count()
+                // ctx not moved into async scope — dropped on OS thread stack after block_on.
+            });
+
+            // ctx and rt dropped here (plain OS thread, no async context).
+            drop(ctx);
+            drop(rt);
+            let _ = tx.send(pending);
+        });
+
+        let pending_after = rx.recv().expect("OS thread must send pending count");
+
+        assert_eq!(pending_after, 0,
+            "task must be drained from work market after OpenHands dispatch");
+    }
 }

@@ -594,6 +594,24 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
             use secrecy::SecretString;
             use urace_types::ExecutionStatus;
 
+            // Self-bid and select_winner to remove the task from pending_tasks (same as local path).
+            let oh_bid = urace_work::WorkBid {
+                bid_id: uuid::Uuid::new_v4().to_string(),
+                executor_peer_id: "daemon".into(),
+                task_id: task.task_id.clone(),
+                bid_price_ucr: 0,
+                capabilities: task.required_capabilities.clone(),
+                submitted_at: utc_now(),
+            };
+            if ctx.work_market.submit_bid(oh_bid).is_err() {
+                ctx.work_market.complete_job();
+                continue;
+            }
+            if ctx.work_market.select_winner(&task.task_id).is_err() {
+                ctx.work_market.complete_job();
+                continue;
+            }
+
             let oh_reservation_id = ctx.budget_store.reserve(
                 task.task_id.clone(),
                 input_tokens,
