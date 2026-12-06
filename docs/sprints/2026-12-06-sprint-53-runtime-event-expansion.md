@@ -54,9 +54,30 @@ cargo test -p urace -- runtime_event
 # new unit tests pass for each emit point
 ```
 
+## Result
+
+Build passes. 0 test regressions. Full workspace: all suites green.
+
+## Changes delivered
+
+### `urace/src/runtime_loop/runtime_event.rs`
+5 new variants added: `AuthorityDenied { scope, task_id, gate }`, `TaskQueued { task_id, capability }`, `TaskCompleted { task_id, score_delta }`, `TaskFailed { task_id, reason }`, `SettlementSkipped { reason, goal_id }`.
+
+### `urace/src/runtime_loop/work_dispatch.rs`
+- `AuthorityDenied` emitted before quarantine on `GovernanceGuard::check_path` failure.
+- `TaskQueued` emitted just before `executor_pool.lock().submit(request)`.
+- `TaskCompleted` emitted after successful execution with `quality_score`.
+- `TaskFailed` emitted in the `Err(ref e)` arm of the pool result match.
+
+### `urace/src/runtime_loop/settlement_trigger.rs`
+- `SettlementSkipped` emitted after the authority gate denies settlement.
+
+### `urace/src/main.rs`
+TUI event handler updated from a 2-arm match to a 7-arm match. Each variant produces a prefixed log line: `[cycle …]`, `[mint]`, `[AUTH DENIED]`, `[TASK queued]`, `[TASK completed]`, `[TASK failed]`, `[SETTLE SKIP]`.
+
 ## Status
 
-- [ ] Phase A: 5 new RuntimeEvent variants
-- [ ] Phase B: emit points wired
-- [ ] Phase C: TUI renders all variants
-- [ ] `cargo test` clean
+- [x] Phase A: 5 new RuntimeEvent variants
+- [x] Phase B: emit points wired
+- [x] Phase C: TUI renders all variants
+- [x] `cargo test` clean

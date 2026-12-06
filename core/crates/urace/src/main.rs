@@ -367,19 +367,32 @@ async fn handle_run(
             while let Ok(evt) = bcast_rx.recv().await {
                 use runtime_loop::runtime_event::RuntimeEvent;
                 let mut app = tui_app_writer.lock();
-                match evt {
+                let line = match evt {
                     RuntimeEvent::CycleCompleted { cycle, work_queue_len, credit_balance_ucr, last_cycle_at } => {
-                        app.log_lines.insert(0, format!(
-                            "[cycle {cycle}] queue={work_queue_len} ucr={credit_balance_ucr} at={last_cycle_at}"
-                        ));
-                        app.log_lines.truncate(100);
                         app.lifecycle = "running".into();
+                        format!("[cycle {cycle}] queue={work_queue_len} ucr={credit_balance_ucr} at={last_cycle_at}")
                     }
                     RuntimeEvent::CreditMinted { goal_id, amount_ucr } => {
-                        app.log_lines.insert(0, format!("[mint] goal={goal_id} +{amount_ucr}ucr"));
-                        app.log_lines.truncate(100);
+                        format!("[mint] goal={goal_id} +{amount_ucr}ucr")
                     }
-                }
+                    RuntimeEvent::AuthorityDenied { scope, task_id, gate } => {
+                        format!("[AUTH DENIED] task={task_id} scope={scope} gate={gate}")
+                    }
+                    RuntimeEvent::TaskQueued { task_id, capability } => {
+                        format!("[TASK queued] id={task_id} cap={capability}")
+                    }
+                    RuntimeEvent::TaskCompleted { task_id, score_delta } => {
+                        format!("[TASK completed] id={task_id} score_delta={score_delta:.3}")
+                    }
+                    RuntimeEvent::TaskFailed { task_id, reason } => {
+                        format!("[TASK failed] id={task_id} reason={reason}")
+                    }
+                    RuntimeEvent::SettlementSkipped { reason, goal_id } => {
+                        format!("[SETTLE SKIP] goal={goal_id} reason={reason}")
+                    }
+                };
+                app.log_lines.insert(0, line);
+                app.log_lines.truncate(100);
             }
         });
 

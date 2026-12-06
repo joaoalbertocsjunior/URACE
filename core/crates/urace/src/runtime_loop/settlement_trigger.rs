@@ -103,6 +103,10 @@ pub(crate) async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSigna
                         gate = %settlement_auth.gate,
                         "settlement blocked by §62z authority gate"
                     );
+                    let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::SettlementSkipped {
+                        reason: format!("authority gate: {outcome_str} (gate={})", settlement_auth.gate),
+                        goal_id: goal_id.to_owned(),
+                    });
                     let evt = AuditEvent::new(
                         AuditKind::SettlementDenied,
                         "daemon",

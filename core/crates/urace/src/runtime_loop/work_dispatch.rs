@@ -164,6 +164,11 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                 violation_detail: e.to_string(),
                 artifact_hash: None,
             };
+            let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::AuthorityDenied {
+                scope: capability.clone(),
+                task_id: task.task_id.clone(),
+                gate: e.to_string(),
+            });
             if let Ok(LifecycleFailureAction::BlockAndQuarantine { work_id, .. }) =
                 ctx.failure_handler.prescribe(&mode)
             {
@@ -731,6 +736,10 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
             input_tokens, 0, 0, 0, 0.0, direct_usd, Some(&capability),
         );
 
+        let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::TaskQueued {
+            task_id: task.task_id.clone(),
+            capability: capability.clone(),
+        });
         let exec_start = std::time::Instant::now();
         let exec_result = {
             match ctx.executor_pool.lock() {
@@ -823,9 +832,17 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                     warn!(task_id = %task.task_id, %reserved, %actual, "local budget overrun — blocking acceptance");
                     continue;
                 }
+                let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::TaskCompleted {
+                    task_id: task.task_id.clone(),
+                    score_delta: quality_score,
+                });
                 debug!(task_id = %task.task_id, duration_ms, "task executed locally");
             }
             Err(ref e) => {
+                let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::TaskFailed {
+                    task_id: task.task_id.clone(),
+                    reason: e.to_string(),
+                });
                 let mode = LifecycleFailureMode::ExecutorCrash {
                     executor_id: "local".into(),
                     checkpoint_id: None,

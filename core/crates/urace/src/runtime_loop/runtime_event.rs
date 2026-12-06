@@ -20,4 +20,30 @@ pub enum RuntimeEvent {
         goal_id: String,
         amount_ucr: i64,
     },
+    /// Emitted when §62z denies a task at the governance path check.
+    AuthorityDenied {
+        scope: String,
+        task_id: String,
+        gate: String,
+    },
+    /// Emitted just before a task is submitted to the executor pool.
+    TaskQueued {
+        task_id: String,
+        capability: String,
+    },
+    /// Emitted when a task executes successfully and passes quality scoring.
+    TaskCompleted {
+        task_id: String,
+        score_delta: f64,
+    },
+    /// Emitted when local or remote execution returns an error.
+    TaskFailed {
+        task_id: String,
+        reason: String,
+    },
+    /// Emitted when settlement is skipped due to authority denial or no rail configured.
+    SettlementSkipped {
+        reason: String,
+        goal_id: String,
+    },
 }

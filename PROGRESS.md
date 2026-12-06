@@ -107,7 +107,7 @@ No sprint adds infrastructure that depends on other missing infrastructure.
 |--------|-------|---------|--------|
 | 51 | [Authority adversarial hardening](docs/sprints/2026-12-06-sprint-51-authority-adversarial-hardening.md) | Phrase detector property tests; key revocation path; token forgery matrix | ✅ Done |
 | 52 | [MCP executor bridge](docs/sprints/2026-12-06-sprint-52-mcp-executor-bridge.md) | `executor_handle` in RuntimeHandle; `execute_task` MCP tool; webhook→executor E2E | ✅ Done |
-| 53 | [RuntimeEvent expansion](docs/sprints/2026-12-06-sprint-53-runtime-event-expansion.md) | 5 new event variants wired from authority/work/settlement; TUI renders all | ⬜ |
+| 53 | [RuntimeEvent expansion](docs/sprints/2026-12-06-sprint-53-runtime-event-expansion.md) | 5 new event variants wired from authority/work/settlement; TUI renders all | ✅ Done |
 | 54 | [Settlement default path](docs/sprints/2026-12-06-sprint-54-settlement-default-path.md) | `NoneConfirmed` rail; `urace settle status`; auto-detect missing keys | ⬜ |
 | 55 | [Empirical cost savings](docs/sprints/2026-12-06-sprint-55-empirical-cost-savings.md) | Real two-node UDP benchmark; routing metrics in CostTotals; CI feature flag | ⬜ |
 | 56 | [Executor first-run path](docs/sprints/2026-12-06-sprint-56-executor-first-run-path.md) | `urace executor configure`; `urace doctor executor`; OpenHands stub integration test | ⬜ |
