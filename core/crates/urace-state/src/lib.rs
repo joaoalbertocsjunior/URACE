@@ -5,6 +5,7 @@
 //! bounded inbox, node self-metrics, and accepted product state.
 
 pub mod accepted_state;
+pub mod feature_index;
 pub mod accepted_state_store;
 pub mod asset_registry;
 pub mod decision_record;
@@ -27,6 +28,7 @@ pub use self_metrics::{MetricEntry, MetricsCollector, NodeMetrics};
 pub use workflow_state::{WorkflowError, WorkflowState, WorkflowTransition};
 
 // Step 3 (Phase 2) — accepted product state resolver
+pub use feature_index::{FeatureIndex, FeatureIndexEntry};
 pub use accepted_state::{
     AcceptedContribution, AcceptedProductState, AcceptedStateError, AcceptedStateResolver,
     PendingCandidate,

@@ -825,6 +825,21 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                                     None,
                                     vec![tag.clone()],
                                 );
+                                {
+                                    let now_unix = std::time::SystemTime::now()
+                                        .duration_since(std::time::UNIX_EPOCH)
+                                        .map(|d| d.as_secs_f64())
+                                        .unwrap_or(0.0);
+                                    let entry = urace_state::feature_index::FeatureIndexEntry {
+                                        feature_id: task.task_id.clone(),
+                                        capability_tag: tag.clone(),
+                                        owner_peer_id: "daemon".to_owned(),
+                                        fingerprint: oh_result_hash.clone(),
+                                        registered_at_unix: now_unix,
+                                        borrow_count: 0,
+                                    };
+                                    let _ = ctx.feature_index.append(&entry);
+                                }
                                 let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::AssetRegistered {
                                     feature_id: task.task_id.clone(),
                                     capability_tag: tag.clone(),
@@ -1066,6 +1081,21 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                                 None,
                                 vec![tag.clone()],
                             );
+                            {
+                                let now_unix = std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .map(|d| d.as_secs_f64())
+                                    .unwrap_or(0.0);
+                                let entry = urace_state::feature_index::FeatureIndexEntry {
+                                    feature_id: task.task_id.clone(),
+                                    capability_tag: tag.clone(),
+                                    owner_peer_id: "daemon".to_owned(),
+                                    fingerprint: local_result_hash.clone(),
+                                    registered_at_unix: now_unix,
+                                    borrow_count: 0,
+                                };
+                                let _ = ctx.feature_index.append(&entry);
+                            }
                             let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::AssetRegistered {
                                 feature_id: task.task_id.clone(),
                                 capability_tag: tag.clone(),

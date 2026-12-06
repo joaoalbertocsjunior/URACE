@@ -237,6 +237,8 @@ pub struct LoopContext {
     /// Sender half of the asset-announcement gossip channel.
     /// `None` when network is disabled; set when P2P is enabled so work_dispatch can notify peers.
     pub asset_announce_tx: Option<tokio::sync::mpsc::Sender<urace_p2p::p2p_service::AssetAnnouncementMsg>>,
+    /// Append-only feature index — `state/feature_index.jsonl` materialized view.
+    pub feature_index: Arc<urace_state::feature_index::FeatureIndex>,
 }
 
 impl LoopContext {
@@ -631,6 +633,10 @@ impl LoopContext {
             (None, None)
         };
 
+        let feature_index = Arc::new(urace_state::feature_index::FeatureIndex::open(
+            state_dir.join("feature_index.jsonl"),
+        ));
+
         let intent = Arc::new(crate::intent::IntentCorpus::load(root.as_path()));
         Ok(LoopContext {
             config,
@@ -677,6 +683,7 @@ impl LoopContext {
             asset_registry,
             peer_improvement: Arc::new(parking_lot::Mutex::new(urace_p2p::ImprovementLoop::new())),
             asset_announce_tx,
+            feature_index,
         })
     }
 }

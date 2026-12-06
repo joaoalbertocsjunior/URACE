@@ -207,6 +207,12 @@ pub struct FeaturesArgs {
 }
 
 pub async fn handle_features(root: &Path, args: &FeaturesArgs, json_mode: bool) -> Result<()> {
+    // For list/show: prefer feature_index.jsonl (the materialized P2P asset view) when available.
+    let feature_index_path = root.join("state").join("feature_index.jsonl");
+    if feature_index_path.exists() && matches!(args.action.as_str(), "list" | "show") {
+        return handle_features_index(&feature_index_path, args, json_mode);
+    }
+
     let state = load_state_json(root)?;
     let empty = vec![];
 
@@ -320,6 +326,62 @@ pub async fn handle_features(root: &Path, args: &FeaturesArgs, json_mode: bool) 
                         })
                         .unwrap_or_default();
                     println!("  {id:<35} {status:<12} {coverage:<8} {name}{blockers}");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn handle_features_index(path: &std::path::Path, args: &FeaturesArgs, json_mode: bool) -> Result<()> {
+    use urace_state::feature_index::FeatureIndex;
+    let idx = FeatureIndex::open(path.to_path_buf());
+    let entries = idx.list();
+
+    match args.action.as_str() {
+        "show" => {
+            let fid = args.id.as_deref().unwrap_or("");
+            if fid.is_empty() {
+                anyhow::bail!("features show requires --id <feature_id>");
+            }
+            match entries.iter().find(|e| e.feature_id == fid) {
+                Some(e) => {
+                    if json_mode {
+                        println!("{}", serde_json::to_string_pretty(e)?);
+                    } else {
+                        println!("  feature_id:       {}", e.feature_id);
+                        println!("  capability_tag:   {}", e.capability_tag);
+                        println!("  owner_peer_id:    {}", e.owner_peer_id);
+                        println!("  fingerprint:      {}", e.fingerprint);
+                        println!("  registered_at:    {}", e.registered_at_unix);
+                        println!("  borrow_count:     {}", e.borrow_count);
+                    }
+                }
+                None => {
+                    if json_mode {
+                        println!("{}", serde_json::json!({"error": "not found", "id": fid}));
+                    } else {
+                        println!("feature {fid}: not found");
+                    }
+                }
+            }
+        }
+        _ => {
+            // list
+            let mut rows: Vec<_> = entries.iter().collect();
+            if let Some(tag_filter) = &args.tag {
+                rows.retain(|e| e.capability_tag == *tag_filter);
+            }
+            rows.truncate(args.limit);
+            if json_mode {
+                println!("{}", serde_json::to_string_pretty(&rows)?);
+            } else if rows.is_empty() {
+                println!("No published features found in feature_index.jsonl.");
+            } else {
+                println!("  {:<40} {:<18} {}", "feature_id", "capability", "borrow_count");
+                println!("{}", "-".repeat(72));
+                for e in rows {
+                    println!("  {:<40} {:<18} {}", e.feature_id, e.capability_tag, e.borrow_count);
                 }
             }
         }
