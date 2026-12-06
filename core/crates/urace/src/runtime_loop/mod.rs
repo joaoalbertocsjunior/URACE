@@ -224,6 +224,8 @@ pub struct LoopContext {
     /// Broadcast channel for in-process subscribers (TUI, metrics). Lossy — slow
     /// receivers are dropped. Subscribe via `event_bcast.subscribe()`.
     pub event_bcast: tokio::sync::broadcast::Sender<RuntimeEvent>,
+    /// Asset registry — `Some` when `config.capability_flags.p2p_sell_enabled`.
+    pub asset_registry: Option<Arc<urace_state::asset_registry::AssetRegistry>>,
 }
 
 impl LoopContext {
@@ -561,6 +563,27 @@ impl LoopContext {
             ))
         };
 
+        // Asset registry — wired when p2p_sell_enabled.
+        let asset_registry = if config.capability_flags.p2p_sell_enabled {
+            use urace_state::asset_registry::AssetRegistry;
+            let journal = urace_ledger::Journal::open(
+                state_dir.join("asset_registry.jsonl"),
+                hmac_key,
+            ).map_err(|e| anyhow::anyhow!("asset registry journal open failed: {e}"))?;
+            match AssetRegistry::open(journal) {
+                Ok(reg) => {
+                    info!("AssetRegistry opened (p2p_sell_enabled)");
+                    Some(Arc::new(reg))
+                }
+                Err(e) => {
+                    warn!(error = %e, "AssetRegistry open failed — sell path disabled");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+
         // OpenHands adapter — wired when operator sets executor.openhands_base_url.
         let openhands_adapter = config.executor.openhands_base_url.as_deref().map(|url| {
             let oh_cfg = OpenHandsConfig {
@@ -630,6 +653,7 @@ impl LoopContext {
             intent,
             intent_mismatch: false,
             event_bcast: tokio::sync::broadcast::channel(64).0,
+            asset_registry,
         })
     }
 }
@@ -2640,6 +2664,80 @@ mod tests {
 
         assert!(completed >= 1, "at least one goal must be completed after E2E smoke run");
         assert!(balance > 0, "UCR balance must be positive after real work (got {balance})");
+    }
+
+    // ── Sprint 72: asset registry registers on completion ─────────────────────
+
+    #[test]
+    fn asset_registry_register_on_completion() {
+        use urace_executor::mock_openhands_server::{MockOpenHandsServer, MockScenario};
+        use work_dispatch::dispatch_work;
+        use crate::config::CapabilityFlags;
+
+        let dir = TempDir::new().unwrap();
+        let dir_path = dir.path().to_path_buf();
+
+        let (tx, rx) = std::sync::mpsc::channel::<bool>();
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+
+            let srv = rt.block_on(MockOpenHandsServer::start(MockScenario {
+                tokens_used: 50,
+                never_finish: false,
+                output: "--- diff +fn sell() {}".to_owned(),
+            }));
+            let base_url = srv.base_url().to_string();
+
+            let mut cfg = RuntimeConfig::default();
+            cfg.executor.openhands_base_url = Some(base_url);
+            cfg.auto_goals.enabled = true;
+            cfg.auto_goals.quality_threshold = 0.0;
+            cfg.capability_flags = CapabilityFlags {
+                p2p_sell_enabled: true,
+                ..CapabilityFlags::default()
+            };
+
+            let mut ctx = LoopContext::new(cfg, dir_path, RuntimeState::default()).unwrap();
+            ctx.planner_kind = "claude";
+            let ctx = Arc::new(ctx);
+
+            assert!(ctx.asset_registry.is_some(), "asset_registry must be wired when p2p_sell_enabled");
+
+            let result = rt.block_on(async {
+                {
+                    let mut state = ctx.state.lock().await;
+                    state.set_source("sell-src", serde_json::json!({"kind": "general"}));
+                }
+                let first_goal = ctx.goal_store.active_goals().into_iter().next().unwrap();
+                let task_id = format!("goal-{}", first_goal.goal_id);
+                let _ = ctx.goal_store.mark_active(&first_goal.goal_id);
+                ctx.work_market.post_task(urace_work::WorkTask {
+                    task_id: task_id.clone(),
+                    required_capabilities: vec!["general".into()],
+                    budget_ucr: 0,
+                    posted_at: utc_now(),
+                    poster_peer_id: "daemon".into(),
+                }, true).unwrap();
+
+                dispatch_work(&ctx).await.unwrap();
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+
+                let matches = ctx.asset_registry.as_ref().unwrap()
+                    .find_by_capability("general");
+                !matches.is_empty()
+            });
+
+            drop(srv);
+            drop(ctx);
+            drop(rt);
+            let _ = tx.send(result);
+        });
+
+        let registered = rx.recv().expect("OS thread must send result");
+        assert!(registered, "completed task must be registered in asset_registry with capability tag");
     }
 
     // ── Sprint 69: startup invariant checks ───────────────────────────────────

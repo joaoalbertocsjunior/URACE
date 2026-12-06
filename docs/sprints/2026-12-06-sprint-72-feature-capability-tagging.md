@@ -1,7 +1,7 @@
 # Sprint 72 — Feature capability tagging on published results
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 

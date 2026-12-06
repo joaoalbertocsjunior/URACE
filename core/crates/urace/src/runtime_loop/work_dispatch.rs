@@ -695,18 +695,18 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                     }
 
                     let quality_threshold = ctx.config.auto_goals.quality_threshold;
+                    let oh_result_hash = {
+                        use sha2::{Digest, Sha256};
+                        format!("{:x}", Sha256::digest(
+                            result.output.as_deref().unwrap_or("").as_bytes()
+                        ))
+                    };
                     if succeeded && quality_score >= quality_threshold {
                         if let Ok(cid) = ctx.accepted_state.register_candidate(
                             task.task_id.clone(),
                             vec![format!("openhands-{}", task.task_id)],
                         ) {
-                            let result_hash = {
-                                use sha2::{Digest, Sha256};
-                                format!("{:x}", Sha256::digest(
-                                    result.output.as_deref().unwrap_or("").as_bytes()
-                                ))
-                            };
-                            attempt_single_node_acceptance(ctx, &task.task_id, &cid, quality_score, &result_hash).await;
+                            attempt_single_node_acceptance(ctx, &task.task_id, &cid, quality_score, &oh_result_hash).await;
                         }
                     } else if succeeded && quality_score < quality_threshold {
                         // Result succeeded but quality is below threshold — re-queue the goal
@@ -730,6 +730,18 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                         advance_goal_from_task(ctx, &task.task_id, true)
                             .instrument(collect_span)
                             .await;
+                        if ctx.config.capability_flags.p2p_sell_enabled {
+                            if let Some(ref registry) = ctx.asset_registry {
+                                let tag = capability.clone();
+                                let _ = registry.register(
+                                    &task.task_id,
+                                    "daemon",
+                                    Some(&oh_result_hash),
+                                    None,
+                                    vec![tag],
+                                );
+                            }
+                        }
                     }
                     let oh_actual = rust_decimal::Decimal::from_str(&format!("{:.6}", direct_usd))
                         .unwrap_or_default();
@@ -906,19 +918,19 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                     continue;
                 }
 
+                let local_result_hash = {
+                    use sha2::{Digest, Sha256};
+                    format!("{:x}", Sha256::digest(
+                        result.output.as_deref().unwrap_or("").as_bytes()
+                    ))
+                };
                 let local_quality_threshold = ctx.config.auto_goals.quality_threshold;
                 if result.success && quality_score >= local_quality_threshold {
                     if let Ok(cid) = ctx.accepted_state.register_candidate(
                         task.task_id.clone(),
                         vec![format!("local-{}", task.task_id)],
                     ) {
-                        let result_hash = {
-                            use sha2::{Digest, Sha256};
-                            format!("{:x}", Sha256::digest(
-                                result.output.as_deref().unwrap_or("").as_bytes()
-                            ))
-                        };
-                        attempt_single_node_acceptance(ctx, &task.task_id, &cid, quality_score, &result_hash).await;
+                        attempt_single_node_acceptance(ctx, &task.task_id, &cid, quality_score, &local_result_hash).await;
                     }
                 } else if result.success && quality_score < local_quality_threshold {
                     requeue_goal_below_threshold(ctx, &task.task_id, quality_score, local_quality_threshold).await;
@@ -947,6 +959,18 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                     advance_goal_from_task(ctx, &task.task_id, real_work)
                         .instrument(collect_span)
                         .await;
+                    if ctx.config.capability_flags.p2p_sell_enabled {
+                        if let Some(ref registry) = ctx.asset_registry {
+                            let tag = capability.clone();
+                            let _ = registry.register(
+                                &task.task_id,
+                                "daemon",
+                                Some(&local_result_hash),
+                                None,
+                                vec![tag],
+                            );
+                        }
+                    }
                 }
                 let local_actual_usd = ctx.cost_ledger.records().last()
                     .and_then(|r| r.cost_usd)

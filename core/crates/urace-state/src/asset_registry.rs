@@ -57,6 +57,8 @@ pub struct Asset {
     pub total_uses: usize,
     pub transfer_count: usize,
     pub registered_at: f64,
+    #[serde(default)]
+    pub capability_tags: Vec<String>,
 }
 
 /// DashMap-backed, Journal-audited asset registry.
@@ -85,6 +87,14 @@ impl AssetRegistry {
                 "ASSET_REGISTERED" => {
                     let fid = p["feature_id"].as_str().unwrap_or("").to_owned();
                     if !fid.is_empty() {
+                        let capability_tags = p["capability_tags"]
+                            .as_array()
+                            .map(|arr| {
+                                arr.iter()
+                                    .filter_map(|v| v.as_str().map(str::to_owned))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
                         self.assets.insert(
                             fid.clone(),
                             Asset {
@@ -102,6 +112,7 @@ impl AssetRegistry {
                                 total_uses: 0,
                                 transfer_count: 0,
                                 registered_at: p["at_unix"].as_f64().unwrap_or(0.0),
+                                capability_tags,
                             },
                         );
                     }
@@ -134,6 +145,7 @@ impl AssetRegistry {
         creator_peer_id: &str,
         canonical_fingerprint: Option<&str>,
         nft_token_id: Option<&str>,
+        capability_tags: Vec<String>,
     ) -> Result<&'static str, AssetError> {
         if self.assets.contains_key(feature_id) {
             return Ok("already_registered");
@@ -155,6 +167,7 @@ impl AssetRegistry {
                 "owner_peer_id": creator_peer_id,
                 "canonical_fingerprint": canonical_fingerprint.unwrap_or(""),
                 "nft_token_id": nft_token_id.unwrap_or(""),
+                "capability_tags": capability_tags,
                 "cumulative_earn_units": 0,
                 "at_unix": now,
             }),
@@ -170,9 +183,19 @@ impl AssetRegistry {
                 total_uses: 0,
                 transfer_count: 0,
                 registered_at: now,
+                capability_tags,
             },
         );
         Ok("registered")
+    }
+
+    /// Return all assets tagged with the given capability.
+    pub fn find_by_capability(&self, tag: &str) -> Vec<Asset> {
+        self.assets
+            .iter()
+            .filter(|e| e.capability_tags.iter().any(|t| t == tag))
+            .map(|e| e.clone())
+            .collect()
     }
 
     /// Record a usage earn event (royalty to owner, borrow tax from borrower).
@@ -288,7 +311,7 @@ mod tests {
     #[test]
     fn register_and_lookup() {
         let (_dir, r) = make_registry();
-        r.register("feat-1", "peer-a", Some("fp1"), None).unwrap();
+        r.register("feat-1", "peer-a", Some("fp1"), None, vec![]).unwrap();
         let a = r.get("feat-1").unwrap();
         assert_eq!(a.owner_peer_id, "peer-a");
     }
@@ -296,8 +319,8 @@ mod tests {
     #[test]
     fn idempotent_register() {
         let (_dir, r) = make_registry();
-        r.register("feat-1", "peer-a", None, None).unwrap();
-        let status = r.register("feat-1", "peer-b", None, None).unwrap();
+        r.register("feat-1", "peer-a", None, None, vec![]).unwrap();
+        let status = r.register("feat-1", "peer-b", None, None, vec![]).unwrap();
         assert_eq!(status, "already_registered");
         // Owner unchanged
         assert_eq!(r.get("feat-1").unwrap().owner_peer_id, "peer-a");
@@ -306,21 +329,21 @@ mod tests {
     #[test]
     fn duplicate_fingerprint_blocked() {
         let (_dir, r) = make_registry();
-        r.register("feat-1", "peer-a", Some("fp1"), None).unwrap();
-        assert!(r.register("feat-2", "peer-b", Some("fp1"), None).is_err());
+        r.register("feat-1", "peer-a", Some("fp1"), None, vec![]).unwrap();
+        assert!(r.register("feat-2", "peer-b", Some("fp1"), None, vec![]).is_err());
     }
 
     #[test]
     fn self_borrow_blocked() {
         let (_dir, r) = make_registry();
-        r.register("feat-1", "peer-a", None, None).unwrap();
+        r.register("feat-1", "peer-a", None, None, vec![]).unwrap();
         assert!(r.record_usage_earn("feat-1", "peer-a", 100, None).is_err());
     }
 
     #[test]
     fn earn_and_transfer() {
         let (_dir, r) = make_registry();
-        r.register("feat-1", "peer-a", None, None).unwrap();
+        r.register("feat-1", "peer-a", None, None, vec![]).unwrap();
         r.record_usage_earn("feat-1", "peer-b", 50, None).unwrap();
         assert_eq!(r.get("feat-1").unwrap().cumulative_earn_units, 50);
         r.transfer("feat-1", "peer-a", "peer-b").unwrap();
@@ -328,10 +351,37 @@ mod tests {
     }
 
     #[test]
+    fn find_by_capability_returns_match() {
+        let (_dir, r) = make_registry();
+        r.register("feat-1", "peer-a", None, None, vec!["code".into()]).unwrap();
+        r.register("feat-2", "peer-a", None, None, vec!["docs".into()]).unwrap();
+        let matches = r.find_by_capability("code");
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].feature_id, "feat-1");
+        assert!(r.find_by_capability("unknown").is_empty());
+    }
+
+    #[test]
+    fn capability_tags_persisted_and_replayed() {
+        let dir = TempDir::new().unwrap();
+        let key = *b"asset-registry-key-32bytes-pad--";
+        {
+            let j = Journal::open(dir.path().join("assets.jsonl"), key).unwrap();
+            let r = AssetRegistry::open(j).unwrap();
+            r.register("feat-1", "peer-a", None, None, vec!["infra".into()]).unwrap();
+        }
+        // Reopen and verify tags survived journal replay.
+        let j2 = Journal::open(dir.path().join("assets.jsonl"), key).unwrap();
+        let r2 = AssetRegistry::open(j2).unwrap();
+        let a = r2.get("feat-1").unwrap();
+        assert_eq!(a.capability_tags, vec!["infra"]);
+    }
+
+    #[test]
     fn portfolio_sorted_by_earn() {
         let (_dir, r) = make_registry();
-        r.register("feat-1", "peer-a", None, None).unwrap();
-        r.register("feat-2", "peer-a", None, None).unwrap();
+        r.register("feat-1", "peer-a", None, None, vec![]).unwrap();
+        r.register("feat-2", "peer-a", None, None, vec![]).unwrap();
         r.record_usage_earn("feat-2", "peer-b", 100, None).unwrap();
         r.record_usage_earn("feat-1", "peer-b", 10, None).unwrap();
         let p = r.portfolio("peer-a");
