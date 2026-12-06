@@ -66,7 +66,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | Sprint | Title | Key goal | Status |
 |--------|-------|---------|--------|
 | 44 | Loop decompose: dispatch + settlement trigger | Extract `dispatch_work` (~740 lines) → `work_dispatch.rs`; `handle_mint_signal` → `settlement_trigger.rs` | ✅ Done |
-| 45 | Loop decompose: P2P routing + cycle orchestration | Extract P2P routing → `p2p_routing.rs`; `run_cycle` → `cycle.rs`; `LoopContext::new` → `loop_context.rs` | ⬜ Pending |
+| 45 | Loop decompose: P2P routing + cycle orchestration | Extract P2P routing → `p2p_routing.rs`; `run_cycle` → `cycle.rs`; `LoopContext::new` → `loop_context.rs` | ✅ Done |
 | 46 | backon retry sweep | Replace manual backoff loops with `backon::ExponentialBuilder` throughout | ⬜ Pending |
 
 ### Phase C — Proof of Claim

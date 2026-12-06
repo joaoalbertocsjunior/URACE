@@ -6,7 +6,7 @@ use tracing::{debug, error, warn, Instrument as _};
 use urace_audit::{AuditEvent, AuditKind};
 use urace_authority::authority::{Objective, resolve_with_config};
 use urace_authority::GovernanceGuard;
-use urace_cost::{BudgetReservationStore, DirectCallBaseline, SavingsStack};
+use urace_cost::{DirectCallBaseline, SavingsStack};
 use urace_executor::{ExecutionRequest, LifecycleFailureAction, LifecycleFailureError, LifecycleFailureMode, ResourceLimits};
 use urace_goals::TelemetryEvent;
 use urace_qualification::{QualityScorer, QualityScoringInput};
@@ -14,7 +14,7 @@ use urace_types::{BoundedWorkRequestBuilder, ExecutorAdapter, AuthorityOutcome};
 use urace_work::{WorkBid, WorkTask};
 use super::{LoopContext, attempt_single_node_acceptance, advance_goal_from_task, append_savings_record, utc_now, fetch_agents_md};
 
-pub(super) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
+pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
     let obj = Objective {
         id: Some("work_dispatch".into()),
         scope: "implementation".into(),

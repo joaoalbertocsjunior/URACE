@@ -6,7 +6,7 @@ use urace_goals::MintSignal;
 use urace_ledger::{AttestationSet, mint_amount_with_attestation};
 use super::LoopContext;
 
-pub(super) async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSignal, goal_id: &str) {
+pub(crate) async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSignal, goal_id: &str) {
     if !signal.should_mint {
         return;
     }
