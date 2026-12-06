@@ -162,6 +162,7 @@ const CLAUDE_PLANNER_MODEL: &str = "claude-sonnet-4-6";
 pub struct ClaudeAutoPlanner {
     api_key: String,
     inner: AutoPlanner,
+    base_url: Option<String>,
 }
 
 impl ClaudeAutoPlanner {
@@ -170,6 +171,16 @@ impl ClaudeAutoPlanner {
         ClaudeAutoPlanner {
             api_key: api_key.into(),
             inner: AutoPlanner::new(replan_interval_secs),
+            base_url: None,
+        }
+    }
+
+    /// Construct with a custom API base URL (used in tests to point at a stub server).
+    pub fn with_base_url(api_key: impl Into<String>, replan_interval_secs: u64, base_url: impl Into<String>) -> Self {
+        ClaudeAutoPlanner {
+            api_key: api_key.into(),
+            inner: AutoPlanner::new(replan_interval_secs),
+            base_url: Some(base_url.into()),
         }
     }
 
@@ -345,9 +356,11 @@ impl ClaudeAutoPlanner {
             ]
         });
 
+        let url = self.base_url.as_deref().map(|b| format!("{b}/v1/messages"))
+            .unwrap_or_else(|| ANTHROPIC_API_URL.to_string());
         let client = reqwest::blocking::Client::new();
         let response = client
-            .post(ANTHROPIC_API_URL)
+            .post(&url)
             .header("x-api-key", &self.api_key)
             .header("anthropic-version", "2023-06-01")
             .header("content-type", "application/json")

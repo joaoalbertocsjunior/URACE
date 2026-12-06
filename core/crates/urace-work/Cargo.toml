@@ -9,9 +9,12 @@ repository.workspace = true
 
 [features]
 live_planner_test = []
+ci_integration_test = []
 
 [dev-dependencies]
 tempfile = "3"
+axum = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 
 [dependencies]
 serde.workspace       = true
