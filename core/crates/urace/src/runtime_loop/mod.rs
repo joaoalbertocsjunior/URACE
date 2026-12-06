@@ -233,6 +233,12 @@ impl LoopContext {
             tracing::warn!(error = %e, path = %state_dir.display(), "failed to create state dir");
         }
 
+        // Verify state directory is writable before proceeding (data-loss guard).
+        let probe_path = state_dir.join(".write_probe");
+        std::fs::write(&probe_path, b"ok")
+            .map_err(|e| anyhow::anyhow!("state directory is not writable: {e}"))?;
+        let _ = std::fs::remove_file(&probe_path);
+
         let hmac_key = derive_journal_key(&root);
 
         let operator_pubkey: Option<[u8; 32]> = {
@@ -258,13 +264,7 @@ impl LoopContext {
         }));
 
         let goal_store = GoalStore::open(state_dir.join("goals.jsonl"), hmac_key)
-            .unwrap_or_else(|e| {
-                tracing::warn!(
-                    error = %e,
-                    "goal store failed to open, using in-memory fallback"
-                );
-                GoalStore::in_memory()
-            });
+            .map_err(|e| anyhow::anyhow!("goal store failed to open: {e} — cannot proceed (data loss risk)"))?;
 
         // Cold-start: seed built-in goals when auto_goals is enabled and no active goals exist.
         // On subsequent restarts, active goals from the journal are replayed by GoalStore::open()
@@ -302,13 +302,7 @@ impl LoopContext {
                     TelemetryEmitter::no_op()
                 });
         let audit = AuditLedger::open(state_dir.join("audit.jsonl"), hmac_key)
-            .unwrap_or_else(|e| {
-                tracing::warn!(
-                    error = %e,
-                    "audit ledger failed to open, using in-memory fallback"
-                );
-                AuditLedger::no_op()
-            });
+            .map_err(|e| anyhow::anyhow!("audit ledger failed to open: {e}"))?;
 
         // Auto-planner interval: 10× the source sync interval (at most every ~10 cycles).
         // Prefer ClaudeAutoPlanner when ANTHROPIC_API_KEY is available; degrade gracefully.
@@ -360,18 +354,16 @@ impl LoopContext {
             match authority_config.autonomy {
                 Autonomy::Conservative | Autonomy::Balanced => {
                     if authority_config.autonomy.window_secs() == 0 {
-                        error!(
-                            "authority config: window_secs is 0 for {:?} autonomy — \
-                             budget window is non-functional; operator must fix config",
+                        return Err(anyhow::anyhow!(
+                            "authority config: window_secs is 0 for {:?} autonomy — fix config",
                             authority_config.autonomy
-                        );
+                        ));
                     }
                     if authority_config.autonomy.max_ops() == 0 {
-                        error!(
-                            "authority config: max_ops is 0 for {:?} autonomy — \
-                             all operations will be denied; operator must fix config",
+                        return Err(anyhow::anyhow!(
+                            "authority config: max_ops is 0 for {:?} autonomy — fix config",
                             authority_config.autonomy
-                        );
+                        ));
                     }
                 }
                 Autonomy::Full => {}
@@ -2494,6 +2486,66 @@ mod tests {
             status.last_cycle_outcome.as_deref(),
             Some("sources_polled_no_plan"),
             "stub mode outcome must be sources_polled_no_plan"
+        );
+    }
+
+    // ── Sprint 69: startup invariant checks ───────────────────────────────────
+
+    #[test]
+    fn startup_invariant_happy_path() {
+        let dir = TempDir::new().unwrap();
+        let result = LoopContext::new(
+            RuntimeConfig::default(),
+            dir.path().to_path_buf(),
+            RuntimeState::default(),
+        );
+        assert!(result.is_ok(), "happy path should succeed: {}", result.err().map(|e| e.to_string()).unwrap_or_default());
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn startup_invariant_unwritable_state() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::new().unwrap();
+        let state_dir = dir.path().join("state");
+        std::fs::create_dir_all(&state_dir).unwrap();
+        std::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+        let result = LoopContext::new(
+            RuntimeConfig::default(),
+            dir.path().to_path_buf(),
+            RuntimeState::default(),
+        );
+
+        let _ = std::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o755));
+
+        let err = result.err().expect("unwritable state dir should fail startup");
+        assert!(
+            err.to_string().contains("not writable"),
+            "error should mention 'not writable', got: {}",
+            err
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn startup_invariant_corrupt_goal_store() {
+        // Journal::open rejects symlinks (SymlinkProhibited), causing GoalStore::open to fail.
+        let dir = TempDir::new().unwrap();
+        let state_dir = dir.path().join("state");
+        std::fs::create_dir_all(&state_dir).unwrap();
+        std::os::unix::fs::symlink("/nonexistent", state_dir.join("goals.jsonl")).unwrap();
+
+        let result = LoopContext::new(
+            RuntimeConfig::default(),
+            dir.path().to_path_buf(),
+            RuntimeState::default(),
+        );
+        let err = result.err().expect("symlinked goals.jsonl should fail startup");
+        assert!(
+            err.to_string().contains("goal store"),
+            "error should mention 'goal store', got: {}",
+            err
         );
     }
 }
