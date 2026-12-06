@@ -1,7 +1,7 @@
 # Sprint 77 — Two-node in-process integration test
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 

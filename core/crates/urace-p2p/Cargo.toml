@@ -31,6 +31,9 @@ urace-cost            = { path = "../urace-cost" }
 petgraph.workspace    = true
 governor.workspace    = true
 
+[features]
+full_p2p_test = []
+
 [dev-dependencies]
 rand.workspace     = true
 tempfile.workspace = true
