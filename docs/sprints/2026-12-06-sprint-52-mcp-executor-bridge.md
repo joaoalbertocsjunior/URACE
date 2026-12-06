@@ -60,9 +60,39 @@ cargo test -p urace-mcp -- webhook_execute
 # passes: goal created → task submitted to executor
 ```
 
+## Result
+
+Build passes. 0 test regressions. Full workspace: all suites green.
+
+## Changes delivered
+
+### `urace-mcp/Cargo.toml`
+Added `urace-executor` dependency; `tempfile` and `tokio` to dev-dependencies.
+
+### `urace-mcp/src/server.rs`
+- `RuntimeHandle`: new `executor_pool: Option<Arc<std::sync::Mutex<ExecutorPool>>>` field.
+- `Debug` impl updated to include `executor_pool`.
+- `dispatch_tool`: new `"execute_task"` arm — builds `ExecutionRequest` from `goal_id`/`payload`, submits to pool, returns JSON result with `status`/`goal_id`/`output`; returns `error` if pool not wired.
+
+### `urace-mcp/src/tools.rs`
+- `execute_task` tool registered (mutating, scope `implementation`).
+- `is_qualifying_mcp_tool`: added `"execute_task"`.
+- `authority_scope_for_tool`: maps `"execute_task"` → `"implementation"`.
+- Tool count test updated: 19 → 20.
+- 2 new scope/qualifying tests.
+
+### `urace/src/main.rs`
+`RuntimeHandle` construction populates `executor_pool: Some(Arc::clone(&ctx.executor_pool))`.
+
+### `urace-mcp/tests/webhook_execute.rs` (new)
+3 E2E tests:
+- `webhook_push_creates_goal` — POST push webhook → goal in GoalStore
+- `execute_task_submits_to_executor_pool` — tool call → pool submits → result returned
+- `execute_task_denied_without_executor_pool` — no pool wired → error body returned
+
 ## Status
 
-- [ ] Phase A: executor_handle in RuntimeHandle
-- [ ] Phase B: execute_task MCP tool with §62z gate
-- [ ] Phase C: webhook → executor E2E test
-- [ ] `cargo test` clean
+- [x] Phase A: executor_handle in RuntimeHandle
+- [x] Phase B: execute_task MCP tool with §62z gate
+- [x] Phase C: webhook → executor E2E test
+- [x] `cargo test` clean

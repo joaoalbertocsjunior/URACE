@@ -33,15 +33,18 @@ use crate::{
 
 // ── RuntimeHandle ─────────────────────────────────────────────────────────────
 
-/// Lightweight bridge to the live runtime — exposes the four stores that MCP
-/// tools need without taking a full `LoopContext` dependency (which would create
-/// a circular crate dependency through `urace`).
+/// Lightweight bridge to the live runtime — exposes the stores and executor pool
+/// that MCP tools need without taking a full `LoopContext` dependency (which would
+/// create a circular crate dependency through `urace`).
 #[derive(Clone, Default)]
 pub struct RuntimeHandle {
     pub goal_store: Option<Arc<urace_goals::GoalStore>>,
     pub credit_ledger: Option<Arc<urace_ledger::CreditLedger>>,
     pub audit: Option<Arc<urace_audit::AuditLedger>>,
     pub work_market: Option<Arc<urace_work::WorkMarket>>,
+    /// Executor pool — when set, the `execute_task` MCP tool can submit code
+    /// for sandboxed execution directly from an MCP client call.
+    pub executor_pool: Option<Arc<std::sync::Mutex<urace_executor::ExecutorPool>>>,
 }
 
 // ── Server configuration ──────────────────────────────────────────────────────
@@ -76,6 +79,7 @@ impl std::fmt::Debug for McpServerConfig {
             .field("runtime.credit_ledger", &self.runtime.credit_ledger.as_ref().map(|_| "<CreditLedger>"))
             .field("runtime.audit", &self.runtime.audit.as_ref().map(|_| "<AuditLedger>"))
             .field("runtime.work_market", &self.runtime.work_market.as_ref().map(|_| "<WorkMarket>"))
+            .field("runtime.executor_pool", &self.runtime.executor_pool.as_ref().map(|_| "<ExecutorPool>"))
             .finish()
     }
 }
@@ -589,6 +593,56 @@ async fn dispatch_tool(name: &str, args: Value, state: &AppState) -> Value {
                 "events": recent,
                 "total": events.len(),
             })
+        }
+
+        "execute_task" => {
+            let goal_id = args
+                .get("goal_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("unknown")
+                .to_owned();
+            let payload = args
+                .get("payload")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_owned();
+
+            let pool = match state.runtime.executor_pool.as_ref() {
+                Some(p) => Arc::clone(p),
+                None => return json!({
+                    "error": "executor pool not wired",
+                    "detail": "RuntimeHandle.executor_pool is None; start urace with --mcp to wire the pool"
+                }),
+            };
+
+            let request = urace_executor::ExecutionRequest {
+                executor_id: format!("mcp-{goal_id}"),
+                scope: "implementation".into(),
+                code: payload,
+                resource_limits: urace_executor::ResourceLimits::default(),
+                context_source: None,
+            };
+
+            let exec_result = pool.lock().unwrap_or_else(|e| e.into_inner()).submit(request);
+            match exec_result {
+                Ok(result) => json!({
+                    "schema_version": "1.0",
+                    "status": "submitted",
+                    "goal_id": goal_id,
+                    "executor_id": result.executor_id,
+                    "success": result.success,
+                    "output": result.output,
+                }),
+                Err(e) => {
+                    warn!(goal_id = %goal_id, error = %e, "execute_task failed");
+                    json!({
+                        "schema_version": "1.0",
+                        "status": "error",
+                        "goal_id": goal_id,
+                        "error": e.to_string(),
+                    })
+                }
+            }
         }
 
         // ── GitHub tools — forwarded to sources-lib MCP ───────────────────────

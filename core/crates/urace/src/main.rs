@@ -335,6 +335,7 @@ async fn handle_run(
                 credit_ledger: Some(Arc::clone(&ctx.credit_ledger)),
                 audit: Some(Arc::clone(&ctx.audit)),
                 work_market: Some(Arc::clone(&ctx.work_market)),
+                executor_pool: Some(Arc::clone(&ctx.executor_pool)),
             },
             ..Default::default()
         });

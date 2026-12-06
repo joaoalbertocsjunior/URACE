@@ -25,8 +25,12 @@ urace-goals    = { path = "../urace-goals" }
 urace-ledger   = { path = "../urace-ledger" }
 urace-work     = { path = "../urace-work" }
 urace-audit    = { path = "../urace-audit" }
+urace-executor = { path = "../urace-executor" }
 uuid           = { workspace = true }
 chrono         = "0.4"
 
 [dev-dependencies]
-tower = "0.5"
+tower          = "0.5"
+tokio          = { workspace = true, features = ["rt-multi-thread", "macros"] }
+tempfile       = { workspace = true }
+axum           = { version = "0.7", features = ["macros"] }

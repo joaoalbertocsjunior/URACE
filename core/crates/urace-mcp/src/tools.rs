@@ -319,6 +319,27 @@ impl ToolRegistry {
                         "additionalProperties": false,
                     }),
                 ),
+                // ── Executor tool ─────────────────────────────────────────────
+                McpTool::mutating(
+                    "execute_task",
+                    "Submit a task payload for sandboxed execution via the runtime executor pool. \
+                     Requires §62z authority confirmation (scope: implementation).",
+                    json!({
+                        "type": "object",
+                        "properties": {
+                            "goal_id": {
+                                "type": "string",
+                                "description": "Goal ID this execution is associated with."
+                            },
+                            "payload": {
+                                "type": "string",
+                                "description": "Code or instruction string to execute in the sandbox."
+                            }
+                        },
+                        "required": ["goal_id", "payload"],
+                        "additionalProperties": false,
+                    }),
+                ),
             ],
         }
     }
@@ -354,6 +375,7 @@ pub fn is_qualifying_mcp_tool(tool_name: &str) -> bool {
         tool_name,
         "sync_source"
             | "post_work_task"
+            | "execute_task"
             | "github_create_issue"
             | "github_close_issue"
             | "github_create_pr"
@@ -369,7 +391,8 @@ pub fn authority_scope_for_tool(tool_name: &str) -> Option<&'static str> {
     match tool_name {
         "post_work_task" => Some("financial"),
         "sync_source" | "github_trigger_workflow" => Some("runtime"),
-        "github_create_issue"
+        "execute_task"
+        | "github_create_issue"
         | "github_close_issue"
         | "github_create_pr"
         | "github_update_file"
@@ -384,9 +407,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn registry_has_nineteen_tools() {
+    fn registry_has_twenty_tools() {
         let reg = ToolRegistry::new();
-        assert_eq!(reg.all().len(), 19);
+        assert_eq!(reg.all().len(), 20);
     }
 
     #[test]
@@ -413,6 +436,7 @@ mod tests {
         for name in &[
             "sync_source",
             "post_work_task",
+            "execute_task",
             "github_create_issue",
             "github_close_issue",
             "github_create_pr",
@@ -443,5 +467,15 @@ mod tests {
     #[test]
     fn authority_scope_runtime_for_sync_source() {
         assert_eq!(authority_scope_for_tool("sync_source"), Some("runtime"));
+    }
+
+    #[test]
+    fn authority_scope_implementation_for_execute_task() {
+        assert_eq!(authority_scope_for_tool("execute_task"), Some("implementation"));
+    }
+
+    #[test]
+    fn execute_task_is_qualifying() {
+        assert!(is_qualifying_mcp_tool("execute_task"));
     }
 }
