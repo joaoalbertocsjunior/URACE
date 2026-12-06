@@ -101,6 +101,18 @@ pub(super) async fn run_one_cycle(ctx: &Arc<LoopContext>) -> Result<String> {
             status.last_accepted_contribution_id = Some(last.contribution_id.clone());
         }
 
+        // Write live P2P peer list to state/p2p_peers.json for the CLI.
+        if let Some(ref svc) = ctx.p2p_service {
+            let guard = svc.lock().await;
+            let peer_count = guard.status().peer_count;
+            status.p2p_peer_count = peer_count;
+            let peers_path = ctx.root.join("state").join("p2p_peers.json");
+            let peers_json = serde_json::json!({ "peer_count": peer_count, "port": ctx.config.network.port });
+            if let Ok(s) = serde_json::to_string_pretty(&peers_json) {
+                let _ = std::fs::write(&peers_path, s);
+            }
+        }
+
         if let Err(e) = save_status(&status, &ctx.root) {
             warn!(error = %e, "failed to persist loop status");
         }

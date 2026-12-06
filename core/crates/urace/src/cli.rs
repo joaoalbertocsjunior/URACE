@@ -207,6 +207,13 @@ pub enum Commands {
         cmd: ExecutorCommands,
     },
 
+    // ── Network ───────────────────────────────────────────────────────────────
+    /// P2P network management (bootstrap / peers / status)
+    Network {
+        #[command(subcommand)]
+        cmd: NetworkCommands,
+    },
+
     // ── Onboarding ────────────────────────────────────────────────────────────
     /// Run pre-flight health checks and print actionable fixes
     Doctor,
@@ -374,6 +381,21 @@ pub enum WorkCommands {
         /// Work item ID
         id: String,
     },
+}
+
+// ── network ───────────────────────────────────────────────────────────────────
+
+#[derive(Subcommand)]
+pub enum NetworkCommands {
+    /// Add a bootstrap peer and probe reachability
+    Bootstrap {
+        /// Peer address in peer_id@host:port format
+        addr: String,
+    },
+    /// List currently visible P2P peers
+    Peers,
+    /// Show P2P network status
+    Status,
 }
 
 // ── settle ────────────────────────────────────────────────────────────────────

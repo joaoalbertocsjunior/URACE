@@ -101,6 +101,9 @@ pub struct LoopStatus {
     /// True when the last cycle produced a real AI plan (not stub).
     #[serde(default)]
     pub last_cycle_had_real_plan: bool,
+    /// Number of P2P peers currently visible in the routing table.
+    #[serde(default)]
+    pub p2p_peer_count: usize,
 }
 
 /// Persistent path for the loop status file.
