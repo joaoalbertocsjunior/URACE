@@ -1,7 +1,7 @@
 # Sprint 95 — Best-default config wizard: `urace init` interactive setup
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 

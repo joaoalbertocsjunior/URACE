@@ -1404,17 +1404,130 @@ async fn handle_init(config_path: Option<&std::path::Path>, args: &InitArgs) -> 
         return Ok(());
     }
 
-    let mut cfg = config::RuntimeConfig::default();
-    if let Some(ref url) = args.openhands_url {
-        cfg.executor.openhands_base_url = Some(url.clone());
-    }
+    // Build config from flags or interactive wizard.
+    let cfg = if args.non_interactive {
+        build_config_from_flags(args)
+    } else {
+        #[cfg(feature = "interactive-init")]
+        {
+            run_interactive_wizard(args)?
+        }
+        #[cfg(not(feature = "interactive-init"))]
+        {
+            // Interactive wizard not compiled in — fall back to flags.
+            println!("note: interactive wizard requires --features interactive-init; using flag defaults");
+            build_config_from_flags(args)
+        }
+    };
 
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     config::save(&cfg, &path)?;
-    println!("Config written to {}", path.display());
+
+    // Validate and surface any warnings.
+    let issues = config::validate(&cfg);
+    for issue in &issues {
+        if issue.hard {
+            println!("  [!!] {}", issue.message);
+        } else {
+            println!("  [warn] {}", issue.message);
+        }
+    }
+    println!("Config written to {}  [ok]", path.display());
     Ok(())
+}
+
+fn build_config_from_flags(args: &InitArgs) -> config::RuntimeConfig {
+    let mut cfg = if args.safe {
+        config::RuntimeConfig::safe_mode()
+    } else {
+        config::RuntimeConfig::optimized()
+    };
+    let executor_url = args.executor_url.as_ref().or(args.openhands_url.as_ref());
+    if let Some(url) = executor_url {
+        cfg.executor.openhands_base_url = Some(url.clone());
+    }
+    cfg
+}
+
+#[cfg(feature = "interactive-init")]
+fn run_interactive_wizard(args: &InitArgs) -> Result<config::RuntimeConfig> {
+    use dialoguer::{Confirm, Input, Select};
+
+    println!("urace init — interactive setup (5 questions)\n");
+
+    // Q1: API key
+    let has_key = std::env::var("ANTHROPIC_API_KEY")
+        .map(|k| !k.trim().is_empty())
+        .unwrap_or(false);
+    if has_key {
+        let key_preview = std::env::var("ANTHROPIC_API_KEY").unwrap_or_default();
+        let short: String = key_preview.chars().take(12).collect();
+        let use_it = Confirm::new()
+            .with_prompt(format!("ANTHROPIC_API_KEY detected: {short}…  Use it? [Y/n]"))
+            .default(true)
+            .interact()?;
+        if !use_it {
+            println!("  note: set ANTHROPIC_API_KEY before running `urace run`");
+        }
+    } else {
+        println!("  note: ANTHROPIC_API_KEY not set — planning will use stub mode.");
+        println!("        Set the env var before running `urace run`.");
+    }
+
+    // Q2: Executor URL
+    let executor_url_default = args.executor_url.as_ref().or(args.openhands_url.as_ref())
+        .cloned()
+        .unwrap_or_default();
+    let executor_url_input: String = Input::new()
+        .with_prompt("OpenHands executor URL (leave blank to skip)")
+        .default(executor_url_default)
+        .allow_empty(true)
+        .interact_text()?;
+    let executor_url = if executor_url_input.trim().is_empty() {
+        None
+    } else {
+        Some(executor_url_input.trim().to_string())
+    };
+
+    // Q3: Settlement rail
+    let rails = &["none", "managed_lightning", "evm"];
+    let rail_idx = Select::new()
+        .with_prompt("Settlement rail")
+        .items(rails)
+        .default(1)
+        .interact()?;
+    let _rail = rails[rail_idx];
+
+    // Q4: Safe mode
+    let safe = Confirm::new()
+        .with_prompt("Safe mode (Balanced autonomy, $1/day budget)? [y/N]")
+        .default(false)
+        .interact()?;
+
+    // Build config
+    let mut cfg = if safe {
+        config::RuntimeConfig::safe_mode()
+    } else {
+        config::RuntimeConfig::optimized()
+    };
+    if let Some(url) = executor_url {
+        cfg.executor.openhands_base_url = Some(url);
+    }
+
+    // Q5: Confirm
+    let preview = serde_json::to_string_pretty(&cfg).unwrap_or_default();
+    println!("\nConfig preview:\n{preview}\n");
+    let confirm = Confirm::new()
+        .with_prompt("Write this config?")
+        .default(true)
+        .interact()?;
+    if !confirm {
+        anyhow::bail!("init cancelled by operator");
+    }
+
+    Ok(cfg)
 }
 
 // ── network ───────────────────────────────────────────────────────────────────

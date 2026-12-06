@@ -252,6 +252,18 @@ pub struct InitArgs {
     /// Overwrite if config already exists.
     #[arg(long)]
     pub force: bool,
+    /// Skip interactive prompts (for CI / scripts).
+    #[arg(long)]
+    pub non_interactive: bool,
+    /// Anthropic API key to embed as a hint in the config comment (not stored in file).
+    #[arg(long)]
+    pub api_key: Option<String>,
+    /// Enable safe mode preset (Balanced autonomy, $1/day budget ceiling).
+    #[arg(long)]
+    pub safe: bool,
+    /// Executor URL (alias for --openhands-url, used in non-interactive mode).
+    #[arg(long)]
+    pub executor_url: Option<String>,
 }
 
 // ── run ───────────────────────────────────────────────────────────────────────
