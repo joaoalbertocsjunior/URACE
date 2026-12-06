@@ -333,6 +333,34 @@ pub fn install_seccomp_filter_pre_exec() -> Result<(), String> {
     Ok(())
 }
 
+// ── Sandbox active assertion ──────────────────────────────────────────────────
+
+/// Assert that a previous sandbox install succeeded (or skip if not required).
+///
+/// Pass the return value of `install_seccomp_filter` and `require = cfg!(target_os = "linux")`.
+/// Returns `Err` only when `require` is true and `result` is `Err`.
+pub fn assert_sandbox_active(result: Result<(), String>, require: bool) -> Result<(), String> {
+    if require { result } else { Ok(()) }
+}
+
+/// Check that seccomp is accessible via `prctl(PR_GET_SECCOMP)` without installing a filter.
+/// Returns `Ok(())` on any non-error response (including mode 0 = no filter yet).
+/// Returns `Err` only when the kernel does not support seccomp at all.
+#[cfg(target_os = "linux")]
+pub fn check_seccomp_supported() -> Result<(), String> {
+    let r = unsafe { libc::prctl(libc::PR_GET_SECCOMP, 0, 0, 0, 0) };
+    if r < 0 {
+        Err(format!("seccomp unavailable: prctl(PR_GET_SECCOMP) returned {r}"))
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn check_seccomp_supported() -> Result<(), String> {
+    Ok(())
+}
+
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]

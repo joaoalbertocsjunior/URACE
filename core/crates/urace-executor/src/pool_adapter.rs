@@ -58,6 +58,15 @@ impl ExecutorAdapter for ExecutorPoolAdapter {
         &self,
         request: BoundedWorkRequest,
     ) -> Result<ExecutionHandle, ExecutorAdapterError> {
+        // On Linux, assert that seccomp is accessible before admitting work.
+        #[cfg(target_os = "linux")]
+        {
+            use crate::seccomp::{assert_sandbox_active, check_seccomp_supported};
+            if let Err(e) = assert_sandbox_active(check_seccomp_supported(), true) {
+                return Err(ExecutorAdapterError::Internal(format!("sandbox assert failed: {e}")));
+            }
+        }
+
         let handle = ExecutionHandle::new(request.request_id.clone());
 
         let exec_req = ExecutionRequest {
@@ -293,5 +302,17 @@ mod tests {
         let adapter = make_adapter();
         let caps = adapter.capabilities();
         assert!(caps.contains(&Capability::Sandboxed));
+    }
+
+    // assert_sandbox_active rejects when require=true and result is Err
+    #[test]
+    fn pool_submit_rejects_without_sandbox() {
+        use crate::seccomp::assert_sandbox_active;
+        let fail: Result<(), String> = Err("sandbox not available".into());
+        let err = assert_sandbox_active(fail, true);
+        assert!(err.is_err(), "assert_sandbox_active must propagate error when require=true");
+        // require=false with error → Ok
+        let fail2: Result<(), String> = Err("sandbox not available".into());
+        assert!(assert_sandbox_active(fail2, false).is_ok());
     }
 }

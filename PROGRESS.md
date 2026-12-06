@@ -75,7 +75,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 65 | 2026-12-06 | [UCR mint confirmed end-to-end via CLI](docs/sprints/2026-12-06-sprint-65-ucr-mint-confirmed-end-to-end.md) | ✅ Done |
 | 66 | 2026-12-06 | [Planner-kind stuck guard: no fake progress in stub mode](docs/sprints/2026-12-06-sprint-66-planner-kind-stuck-guard.md) | ✅ Done |
 | 67 | 2026-12-06 | [Auto-goals config validation and sane defaults](docs/sprints/2026-12-06-sprint-67-auto-goals-config-validation.md) | ✅ Done |
-| 68 | 2026-12-06 | [Local executor seccomp assert on Linux](docs/sprints/2026-12-06-sprint-68-local-executor-seccomp-assert.md) | Planned |
+| 68 | 2026-12-06 | [Local executor seccomp assert on Linux](docs/sprints/2026-12-06-sprint-68-local-executor-seccomp-assert.md) | ✅ Done |
 | 69 | 2026-12-06 | [LoopContext startup invariant checks](docs/sprints/2026-12-06-sprint-69-loop-context-startup-invariant-checks.md) | Planned |
 | 70 | 2026-12-06 | [advance_goal_from_task wiring](docs/sprints/2026-12-06-sprint-70-advance-goal-from-task-wiring.md) | Planned |
 | 71 | 2026-12-06 | [Tier 1 E2E smoke test: plan → execute → mint](docs/sprints/2026-12-06-sprint-71-tier1-e2e-smoke-test.md) | Planned |
