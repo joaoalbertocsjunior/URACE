@@ -20,7 +20,13 @@ pub(super) async fn run_one_cycle(ctx: &Arc<LoopContext>) -> Result<String> {
     // are picked up on this cycle rather than the next.
     process_task_inbox(ctx).await;
 
-    let outcome = poll_sources(ctx).await;
+    let raw_outcome = poll_sources(ctx).await;
+    // Refine outcome: distinguish real-AI cycle from stub-only cycle.
+    let outcome = if raw_outcome == "sources_polled" {
+        if ctx.planner_kind != "stub" { "planned".to_string() } else { "sources_polled_no_plan".to_string() }
+    } else {
+        raw_outcome
+    };
 
     // GC: remove tasks that have exceeded the configured age before planning.
     expire_stale_tasks(ctx).await;
@@ -39,7 +45,10 @@ pub(super) async fn run_one_cycle(ctx: &Arc<LoopContext>) -> Result<String> {
     run_auto_plan(ctx).await;
     // Fallback: if auto_goals is enabled and the queue is still empty after planning,
     // derive a work item directly from the highest-priority active goal.
-    derive_work_from_goals(ctx).await;
+    // Skip in stub mode — no AI planning occurred, so no work should be derived.
+    if ctx.planner_kind != "stub" {
+        derive_work_from_goals(ctx).await;
+    }
 
     // Dispatch work in a separate task (non-blocking invariant)
     let ctx_clone = Arc::clone(ctx);
@@ -82,6 +91,7 @@ pub(super) async fn run_one_cycle(ctx: &Arc<LoopContext>) -> Result<String> {
         }
 
         // Observability: wire live UCR balance, stub suppression counter, and last accepted contribution.
+        status.last_cycle_had_real_plan = ctx.planner_kind != "stub";
         status.total_ucr_issued = ctx.credit_ledger.balance("daemon").unwrap_or(0);
         status.stub_mint_suppressed_total = ctx.stub_mint_suppressed_total
             .load(std::sync::atomic::Ordering::Relaxed);

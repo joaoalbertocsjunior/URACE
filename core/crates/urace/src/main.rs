@@ -283,6 +283,7 @@ async fn handle_status(root: &std::path::Path, args: StatusArgs, json_mode: bool
         status.last_cycle_outcome.as_deref().unwrap_or("n/a")
     );
     println!("  UCR issued    : {}", status.total_ucr_issued);
+    println!("  plan mode     : {}", if status.last_cycle_had_real_plan { "real (AI)" } else { "stub (no API key)" });
     println!("  APS score     : {:.3}", status.aps_score);
     println!("  goals pending : {goals_pending}");
     println!("  goals active  : {goals_active}");

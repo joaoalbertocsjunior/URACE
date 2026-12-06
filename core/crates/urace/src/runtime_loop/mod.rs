@@ -98,6 +98,9 @@ pub struct LoopStatus {
     /// Cumulative mint suppressions due to stub planner since daemon start.
     #[serde(default)]
     pub stub_mint_suppressed_total: u64,
+    /// True when the last cycle produced a real AI plan (not stub).
+    #[serde(default)]
+    pub last_cycle_had_real_plan: bool,
 }
 
 /// Persistent path for the loop status file.
@@ -1005,7 +1008,7 @@ mod tests {
             state.set_source("s1", serde_json::json!({"kind": "directory"}));
         }
         let outcome = run_one_cycle(&ctx).await.unwrap();
-        assert_eq!(outcome, "sources_polled");
+        assert_eq!(outcome, "sources_polled_no_plan");
     }
 
     #[tokio::test]
@@ -1485,10 +1488,13 @@ mod tests {
 
     #[tokio::test]
     async fn two_pending_goals_both_get_tasks() {
+        // In stub mode (no ANTHROPIC_API_KEY), derive_work_from_goals is skipped.
+        // Goals remain Pending — no fake progress in stub mode.
         let dir = TempDir::new().unwrap();
         let mut cfg = RuntimeConfig::default();
         cfg.auto_goals.enabled = true;
         let ctx = Arc::new(make_ctx_with_config(dir.path(), cfg));
+        assert_eq!(ctx.planner_kind, "stub", "test requires stub planner");
 
         for id in ["g-alpha", "g-beta"] {
             ctx.goal_store.create(urace_goals::Goal {
@@ -1506,13 +1512,16 @@ mod tests {
 
         run_one_cycle(&ctx).await.unwrap();
 
-        let in_progress = ctx.goal_store.list_in_progress();
-        let active_ids: Vec<_> = in_progress.iter()
-            .filter(|g| g.status == urace_goals::GoalStatus::Active)
+        // Stub mode: derive_work_from_goals is suppressed — goals must stay Pending.
+        let all = ctx.goal_store.active_goals(); // returns Pending | Active
+        let active_count = all.iter().filter(|g| g.status == urace_goals::GoalStatus::Active).count();
+        assert_eq!(active_count, 0, "stub mode must not advance goals to Active via derive_work");
+        let pending_ids: Vec<_> = all.iter()
+            .filter(|g| g.status == urace_goals::GoalStatus::Pending)
             .map(|g| g.goal_id.as_str())
             .collect();
-        assert!(active_ids.contains(&"g-alpha"), "g-alpha must be Active");
-        assert!(active_ids.contains(&"g-beta"), "g-beta must be Active");
+        assert!(pending_ids.contains(&"g-alpha"), "g-alpha must remain Pending in stub mode");
+        assert!(pending_ids.contains(&"g-beta"), "g-beta must remain Pending in stub mode");
     }
 
     #[tokio::test]
@@ -2447,5 +2456,44 @@ mod tests {
 
         assert_eq!(pending_after, 0,
             "task must be drained from work market after OpenHands dispatch");
+    }
+
+    // Sprint 66 — G25: stub mode must not derive fallback work.
+    #[tokio::test]
+    async fn stub_mode_no_derive_work() {
+        let dir = TempDir::new().unwrap();
+        let ctx = make_ctx(dir.path()); // no ANTHROPIC_API_KEY → stub planner
+        assert_eq!(ctx.planner_kind, "stub");
+
+        // Add a source and a Pending goal so derive_work_from_goals would normally fire.
+        {
+            let mut state = ctx.state.lock().await;
+            state.set_source("s1", serde_json::json!({"kind": "general"}));
+        }
+        ctx.goal_store.create(urace_goals::Goal {
+            goal_id: "stub-g1".into(),
+            title: "Stub guard goal".into(),
+            scope: "testing".into(),
+            status: urace_goals::GoalStatus::Pending,
+            created_at: "0".into(),
+            completed_at: None,
+            score_delta: None,
+            updated_at_secs: 0,
+            pass_count: 0,
+        }).unwrap();
+
+        run_one_cycle(&ctx).await.unwrap();
+
+        // In stub mode, derive_work_from_goals must not post any auto-goal- tasks.
+        let has_derived = ctx.work_market.has_pending_task("auto-goal-stub-g1");
+        assert!(!has_derived, "stub mode must not derive fallback work tasks");
+
+        let status = ctx.status.lock().await;
+        assert!(!status.last_cycle_had_real_plan, "stub mode must report no real plan");
+        assert_eq!(
+            status.last_cycle_outcome.as_deref(),
+            Some("sources_polled_no_plan"),
+            "stub mode outcome must be sources_polled_no_plan"
+        );
     }
 }
