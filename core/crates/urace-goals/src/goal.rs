@@ -489,6 +489,14 @@ impl GoalStore {
             .collect()
     }
 
+    pub fn goals_by_status(&self, status: GoalStatus) -> Vec<Goal> {
+        self.goals
+            .iter()
+            .filter(|g| g.status == status)
+            .map(|g| g.clone())
+            .collect()
+    }
+
     /// Return all goals currently in progress (Active status).
     ///
     /// Used by `check_stuck_goals` to find candidates that may have timed out.

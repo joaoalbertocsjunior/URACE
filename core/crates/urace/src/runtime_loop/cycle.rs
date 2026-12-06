@@ -670,10 +670,14 @@ async fn snapshot_metrics(ctx: &Arc<LoopContext>) -> CycleMetrics {
             .filter(|cb| cb.status().state == BreakerState::Open)
             .count()
     };
+    let completed_goals = ctx.goal_store.goals_by_status(urace_goals::GoalStatus::Completed).len();
+    let active_goals = ctx.goal_store.active_goals().len();
     CycleMetrics {
         sources_count,
         failed_syncs,
         pending_work,
+        completed_goals,
+        active_goals,
     }
 }
 
@@ -700,7 +704,18 @@ pub(super) fn goal_score_delta(
             let d = prev.pending_work as i64 - cur.pending_work as i64;
             if d > 0 { Some(d) } else { None }
         }
-        _ => None,
+        "testing" => {
+            let d = prev.active_goals as i64 - cur.active_goals as i64;
+            if d > 0 { Some(d) } else { None }
+        }
+        "runtime" | "rebootstrap" => {
+            let d = cur.completed_goals as i64 - prev.completed_goals as i64;
+            if d > 0 { Some(d) } else { None }
+        }
+        _ => {
+            let d = prev.pending_work as i64 - cur.pending_work as i64;
+            if d > 0 { Some(d) } else { None }
+        }
     }
 }
 

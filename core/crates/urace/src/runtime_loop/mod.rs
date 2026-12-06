@@ -64,6 +64,10 @@ pub struct CycleMetrics {
     pub failed_syncs: usize,
     /// Number of pending work tasks in the market.
     pub pending_work: usize,
+    /// Number of goals in Completed status this cycle.
+    pub completed_goals: usize,
+    /// Number of goals in Active status this cycle.
+    pub active_goals: usize,
 }
 
 /// A snapshot of the runtime loop status (read by `urace status`).
@@ -1024,8 +1028,8 @@ mod tests {
 
     #[test]
     fn goal_score_delta_improvement_detected() {
-        let prev = CycleMetrics { sources_count: 0, failed_syncs: 3, pending_work: 15 };
-        let cur = CycleMetrics { sources_count: 1, failed_syncs: 1, pending_work: 8 };
+        let prev = CycleMetrics { sources_count: 0, failed_syncs: 3, pending_work: 15, completed_goals: 0, active_goals: 5 };
+        let cur = CycleMetrics { sources_count: 1, failed_syncs: 1, pending_work: 8, completed_goals: 2, active_goals: 3 };
 
         // Failed syncs improved: 3 → 1 = delta 2
         assert_eq!(
@@ -1046,11 +1050,40 @@ mod tests {
 
     #[test]
     fn goal_score_delta_no_improvement_returns_none() {
-        let prev = CycleMetrics { sources_count: 2, failed_syncs: 0, pending_work: 5 };
-        let cur = CycleMetrics { sources_count: 2, failed_syncs: 0, pending_work: 6 };
+        let prev = CycleMetrics { sources_count: 2, failed_syncs: 0, pending_work: 5, completed_goals: 1, active_goals: 2 };
+        let cur = CycleMetrics { sources_count: 2, failed_syncs: 0, pending_work: 6, completed_goals: 1, active_goals: 2 };
 
         assert!(goal_score_delta("sources", "Resolve 0 failed source syncs", &prev, &cur).is_none());
         assert!(goal_score_delta("work_market", "Reduce backlog", &prev, &cur).is_none());
+    }
+
+    #[test]
+    fn goal_score_delta_testing_scope() {
+        let prev = CycleMetrics { sources_count: 0, failed_syncs: 0, pending_work: 0, completed_goals: 0, active_goals: 3 };
+        let cur  = CycleMetrics { sources_count: 0, failed_syncs: 0, pending_work: 0, completed_goals: 1, active_goals: 1 };
+        // active_goals went 3 → 1, delta = 2
+        assert_eq!(
+            goal_score_delta("testing", "testing scope goal", &prev, &cur),
+            Some(2),
+            "testing scope must return positive delta when active_goals decreases"
+        );
+        // No change — same active_goals
+        let no_change = CycleMetrics { sources_count: 0, failed_syncs: 0, pending_work: 0, completed_goals: 0, active_goals: 3 };
+        assert!(goal_score_delta("testing", "testing scope goal", &prev, &no_change).is_none());
+    }
+
+    #[test]
+    fn goal_score_delta_generic_scope() {
+        let prev = CycleMetrics { sources_count: 0, failed_syncs: 0, pending_work: 10, completed_goals: 0, active_goals: 0 };
+        let cur  = CycleMetrics { sources_count: 0, failed_syncs: 0, pending_work: 6, completed_goals: 0, active_goals: 0 };
+        // Unknown scope falls through to generic pending_work path
+        assert_eq!(
+            goal_score_delta("custom_operator_scope", "some goal", &prev, &cur),
+            Some(4)
+        );
+        // Increase in pending_work: no delta
+        let worse = CycleMetrics { sources_count: 0, failed_syncs: 0, pending_work: 12, completed_goals: 0, active_goals: 0 };
+        assert!(goal_score_delta("custom_operator_scope", "some goal", &prev, &worse).is_none());
     }
 
     #[tokio::test]
