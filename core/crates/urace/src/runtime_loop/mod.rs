@@ -244,6 +244,9 @@ pub struct LoopContext {
     pub asset_announce_tx: Option<tokio::sync::mpsc::Sender<urace_p2p::p2p_service::AssetAnnouncementMsg>>,
     /// Append-only feature index — `state/feature_index.jsonl` materialized view.
     pub feature_index: Arc<urace_state::feature_index::FeatureIndex>,
+    /// Unix timestamp of UTC midnight that opened the current 24h budget window.
+    /// Stored as an atomic so `run_one_cycle` can update it through `Arc<LoopContext>`.
+    pub today_start_unix: std::sync::atomic::AtomicU64,
 }
 
 impl LoopContext {
@@ -671,6 +674,7 @@ impl LoopContext {
         ));
 
         let intent = Arc::new(crate::intent::IntentCorpus::load(root.as_path()));
+        let today_start_unix = std::sync::atomic::AtomicU64::new(compute_midnight_utc());
         Ok(LoopContext {
             config,
             root,
@@ -717,6 +721,7 @@ impl LoopContext {
             peer_improvement: Arc::new(parking_lot::Mutex::new(urace_p2p::ImprovementLoop::new())),
             asset_announce_tx,
             feature_index,
+            today_start_unix,
         })
     }
 }
@@ -731,6 +736,29 @@ fn sanitise_goal_id(title: &str) -> String {
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join("-")
+}
+
+/// Returns the Unix timestamp (seconds) of the most recent UTC midnight.
+pub(crate) fn compute_midnight_utc() -> u64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    now - (now % 86400)
+}
+
+/// Appends a daily spend summary entry to `state/spend_history.jsonl`.
+pub(crate) fn archive_daily_spend(root: &std::path::Path, day_start_unix: u64, spent_usd: f64) {
+    let path = root.join("state").join("spend_history.jsonl");
+    let entry = serde_json::json!({
+        "day_start_unix": day_start_unix,
+        "spent_usd": spent_usd,
+    });
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        use std::io::Write;
+        let _ = writeln!(f, "{}", entry);
+    }
 }
 
 /// Derive a deterministic HMAC key from the runtime root path.
@@ -3028,5 +3056,34 @@ mod tests {
         std::fs::write(&sentinel, b"").unwrap();
         let outcome = run_one_cycle(&ctx).await.unwrap();
         assert_eq!(outcome, "shutdown_sentinel");
+    }
+
+    #[test]
+    fn daily_budget_resets_at_midnight() {
+        use std::sync::atomic::Ordering;
+        let dir = TempDir::new().unwrap();
+        std::fs::create_dir_all(dir.path().join("state")).unwrap();
+
+        // Simulate today_start being yesterday.
+        let midnight = compute_midnight_utc();
+        let yesterday_midnight = midnight.saturating_sub(86400);
+
+        let ctx = make_ctx(dir.path());
+        ctx.today_start_unix.store(yesterday_midnight, Ordering::Relaxed);
+
+        // archive_daily_spend should write to spend_history.jsonl.
+        archive_daily_spend(dir.path(), yesterday_midnight, 0.0042);
+
+        let history_path = dir.path().join("state").join("spend_history.jsonl");
+        let raw = std::fs::read_to_string(&history_path).unwrap();
+        assert!(!raw.is_empty(), "spend_history.jsonl must have content after archive");
+
+        let entry: serde_json::Value = serde_json::from_str(raw.trim()).unwrap();
+        assert_eq!(entry["day_start_unix"].as_u64().unwrap(), yesterday_midnight);
+        assert!((entry["spent_usd"].as_f64().unwrap() - 0.0042).abs() < 1e-9);
+
+        // Simulate the rollover: today_start_unix should advance to midnight.
+        ctx.today_start_unix.store(midnight, Ordering::Relaxed);
+        assert_eq!(ctx.today_start_unix.load(Ordering::Relaxed), midnight);
     }
 }

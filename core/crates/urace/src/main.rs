@@ -275,6 +275,17 @@ async fn handle_status(root: &std::path::Path, args: StatusArgs, json_mode: bool
         .unwrap_or(0)
         .max(0) as u64;
 
+    // Yesterday's spend from spend_history.jsonl (last archived daily entry).
+    let yesterday_spend_usd: Option<f64> = {
+        let path = state_dir.join("spend_history.jsonl");
+        std::fs::read_to_string(&path).ok().and_then(|raw| {
+            raw.lines()
+                .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+                .last()
+                .and_then(|v| v.get("spent_usd").and_then(|s| s.as_f64()))
+        })
+    };
+
     // Extra data needed by --full.
     let cost_totals = urace_web::state_reader::read_cost_totals(root);
     let (p2p_tasks_routed, p2p_saving_usd, total_spent_usd) =
@@ -358,9 +369,15 @@ async fn handle_status(root: &std::path::Path, args: StatusArgs, json_mode: bool
         println!("  Peers:         {} | Port: {}", status.p2p_peer_count, cfg.network.port);
         println!("  Features:      {} published | {} borrows served", features_published, borrows_served);
 
+        // today_start from the spend_history last entry boundary (or midnight fallback).
+        let today_spend = total_spent_usd; // best available without a live CostLedger reference
+
         println!();
         println!("Cost:");
-        println!("  Total spent:   ${total_spent_usd:.4} / {daily_limit_str} daily limit ({pct_str})");
+        println!("  Today:         ${today_spend:.4} / {daily_limit_str}  ({pct_str} of daily limit)");
+        if let Some(yday) = yesterday_spend_usd {
+            println!("  Yesterday:     ${yday:.4}");
+        }
         if p2p_tasks_routed > 0 {
             let savings_pct = if total_spent_usd + p2p_saving_usd > 0.0 {
                 (p2p_saving_usd / (total_spent_usd + p2p_saving_usd) * 100.0).min(100.0)

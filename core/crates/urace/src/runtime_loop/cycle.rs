@@ -25,6 +25,18 @@ pub(super) async fn run_one_cycle(ctx: &Arc<LoopContext>) -> Result<String> {
         return Ok("shutdown_sentinel".to_string());
     }
 
+    // Daily budget window rollover: archive yesterday's spend and reset the window.
+    {
+        use std::sync::atomic::Ordering;
+        let midnight = super::compute_midnight_utc();
+        let current = ctx.today_start_unix.load(Ordering::Relaxed);
+        if midnight > current {
+            let yesterday_spend = ctx.cost_ledger.total_cost_usd_since(current);
+            super::archive_daily_spend(&ctx.root, current, yesterday_spend);
+            ctx.today_start_unix.store(midnight, Ordering::Relaxed);
+        }
+    }
+
     // Process standalone task inbox before anything else so injected tasks
     // are picked up on this cycle rather than the next.
     process_task_inbox(ctx).await;

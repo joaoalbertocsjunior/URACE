@@ -39,7 +39,8 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
     // Global USD budget ceiling — checked before any per-task work.
     let global_ceiling = ctx.config.resources.max_total_usd;
     if global_ceiling > 0.0 {
-        let total_spent = ctx.cost_ledger.total_cost_usd().unwrap_or(0.0);
+        let today_start = ctx.today_start_unix.load(std::sync::atomic::Ordering::Relaxed);
+        let total_spent = ctx.cost_ledger.total_cost_usd_since(today_start);
         if total_spent >= global_ceiling {
             warn!(
                 spent = total_spent,

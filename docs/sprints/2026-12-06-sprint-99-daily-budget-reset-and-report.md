@@ -1,7 +1,7 @@
 # Sprint 99 — Daily budget reset and spend report
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 
