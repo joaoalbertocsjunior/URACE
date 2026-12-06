@@ -52,4 +52,10 @@ pub enum RuntimeEvent {
     AllGoalsMet {
         goal_count: usize,
     },
+    /// Emitted when cumulative spend reaches `resources.max_total_usd`. Dispatch is
+    /// skipped for this cycle; the loop itself keeps running (operator controls shutdown).
+    BudgetExhausted {
+        spent_usd: f64,
+        ceiling_usd: f64,
+    },
 }

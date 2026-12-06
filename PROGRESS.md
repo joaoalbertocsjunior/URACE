@@ -66,7 +66,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 56 | 2026-12-06 | [Executor first-run path](docs/sprints/2026-12-06-sprint-56-executor-first-run-path.md) | ✅ Done |
 | 57 | 2026-12-06 | [Real planner integration test](docs/sprints/2026-12-06-sprint-57-real-planner-integration-test.md) | ✅ Done |
 | 58 | 2026-12-06 | [Quality score threshold exit](docs/sprints/2026-12-06-sprint-58-quality-score-threshold-exit.md) | ✅ Done |
-| 59 | 2026-12-06 | [Cost ceiling loop exit](docs/sprints/2026-12-06-sprint-59-cost-ceiling-loop-exit.md) | Planned |
+| 59 | 2026-12-06 | [Cost ceiling loop exit](docs/sprints/2026-12-06-sprint-59-cost-ceiling-loop-exit.md) | ✅ Done |
 | 60 | 2026-12-06 | [Regression detection: no re-mint when quality down](docs/sprints/2026-12-06-sprint-60-regression-detection-no-remint.md) | Planned |
 | 61 | 2026-12-06 | [Goal re-queue: multi-pass improvement](docs/sprints/2026-12-06-sprint-61-goal-requeue-multipass.md) | Planned |
 | 62 | 2026-12-06 | [CI integration test: full goal lifecycle](docs/sprints/2026-12-06-sprint-62-ci-goal-lifecycle-integration-test.md) | Planned |

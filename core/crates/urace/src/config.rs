@@ -227,6 +227,7 @@ impl RuntimeConfig {
             },
             resources: ResourcesConfig {
                 effort: Effort::Medium,
+                max_total_usd: 0.0,
             },
             self_evolution_policy: SelfEvolutionPolicy {
                 mode: EvolutionMode::NecessaryOnly,
@@ -430,12 +431,17 @@ impl Default for AutoGoalsConfig {
 #[serde(default)]
 pub struct ResourcesConfig {
     pub effort: Effort,
+    /// Maximum total USD spend across all scopes. When reached, dispatch_work
+    /// skips the entire task loop and emits BudgetExhausted. 0.0 = no limit.
+    #[serde(default)]
+    pub max_total_usd: f64,
 }
 
 impl Default for ResourcesConfig {
     fn default() -> Self {
         ResourcesConfig {
             effort: Effort::Medium,
+            max_total_usd: 0.0,
         }
     }
 }

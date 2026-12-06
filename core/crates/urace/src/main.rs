@@ -397,6 +397,9 @@ async fn handle_run(
                     RuntimeEvent::AllGoalsMet { goal_count } => {
                         format!("[ALL GOALS MET] {goal_count} goal(s) above quality threshold")
                     }
+                    RuntimeEvent::BudgetExhausted { spent_usd, ceiling_usd } => {
+                        format!("[BUDGET EXHAUSTED] spent=${spent_usd:.4} ceiling=${ceiling_usd:.4} — dispatch paused")
+                    }
                 };
                 app.log_lines.insert(0, line);
                 app.log_lines.truncate(100);
@@ -1213,6 +1216,13 @@ async fn handle_doctor(
         }
     } else {
         println!("  [ok] goals.jsonl exists");
+    }
+
+    // 7. Budget ceiling
+    if cfg.resources.max_total_usd > 0.0 {
+        println!("  [ok] budget ceiling: ${:.4}", cfg.resources.max_total_usd);
+    } else {
+        println!("  [ok] budget ceiling: none (set resources.max_total_usd to cap spend)");
     }
 
     // Summary

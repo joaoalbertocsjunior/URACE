@@ -36,6 +36,24 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
         return Ok(());
     }
 
+    // Global USD budget ceiling — checked before any per-task work.
+    let global_ceiling = ctx.config.resources.max_total_usd;
+    if global_ceiling > 0.0 {
+        let total_spent = ctx.cost_ledger.total_cost_usd().unwrap_or(0.0);
+        if total_spent >= global_ceiling {
+            warn!(
+                spent = total_spent,
+                ceiling = global_ceiling,
+                "global USD budget ceiling reached — skipping all work dispatch this cycle"
+            );
+            let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::BudgetExhausted {
+                spent_usd: total_spent,
+                ceiling_usd: global_ceiling,
+            });
+            return Ok(());
+        }
+    }
+
     let sources = {
         let state = ctx.state.lock().await;
         state.sources.clone()
