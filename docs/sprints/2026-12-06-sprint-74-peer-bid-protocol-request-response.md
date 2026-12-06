@@ -1,7 +1,7 @@
 # Sprint 74 — Peer bid protocol: request/response wire types
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 
