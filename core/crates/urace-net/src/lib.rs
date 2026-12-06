@@ -13,5 +13,5 @@ pub mod tunnel;
 
 pub use ddns::{get_current_public_ip, DdnsError, DdnsUpdater};
 pub use nat::{check_nat, NatCheckResult, NatType, DEFAULT_STUN_SERVERS};
-pub use stun::{StunClient, StunError, STUN_MAGIC_COOKIE};
+pub use stun::{probe_external_addr, StunClient, StunError, STUN_MAGIC_COOKIE};
 pub use tunnel::{TunnelConfig, TunnelError, TunnelManager, TunnelState};

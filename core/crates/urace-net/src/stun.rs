@@ -179,6 +179,23 @@ fn ipv4_to_string(ip_int: u32) -> String {
     format!("{}.{}.{}.{}", octets[0], octets[1], octets[2], octets[3])
 }
 
+/// Convenience wrapper — probe external address from a STUN server and return a `SocketAddr`.
+///
+/// Uses the default Google STUN server when `stun_server` is empty.
+pub fn probe_external_addr(stun_server: &str) -> Result<std::net::SocketAddr, StunError> {
+    let server = if stun_server.is_empty() {
+        "stun.l.google.com:19302"
+    } else {
+        stun_server
+    };
+    let client = StunClient::new(server);
+    let (ip, port) = client.query_external_address()?;
+    let addr_str = format!("{ip}:{port}");
+    addr_str
+        .parse()
+        .map_err(|e: std::net::AddrParseError| StunError::InvalidResponse(e.to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

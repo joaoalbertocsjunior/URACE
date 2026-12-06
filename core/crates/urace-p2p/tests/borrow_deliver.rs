@@ -50,6 +50,7 @@ async fn start_b_service(cache: Arc<dyn CapabilityCache>) -> (P2PService, String
         relay_only: false,
         peer_id: peer_id.to_string(),
         max_peers: 10,
+        ..Default::default()
     })
     .with_asset_registry(cache);
     svc.start_async().await.expect("B start_async failed");
@@ -130,6 +131,7 @@ async fn borrow_deliver_via_executor() {
         relay_only: false,
         peer_id: b_peer_id.to_string(),
         max_peers: 10,
+        ..Default::default()
     })
     .with_asset_registry(Arc::clone(&cache) as Arc<dyn CapabilityCache>);
     // No executor attached — uses echo stub path.

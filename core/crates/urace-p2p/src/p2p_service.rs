@@ -53,6 +53,10 @@ pub struct P2PServiceConfig {
     pub peer_id: String,
     /// Maximum concurrent peers.
     pub max_peers: usize,
+    /// When true: probe STUN server on startup to discover external address.
+    pub advertise: bool,
+    /// STUN server address for external IP discovery.
+    pub stun_server: String,
 }
 
 impl Default for P2PServiceConfig {
@@ -63,6 +67,8 @@ impl Default for P2PServiceConfig {
             relay_only: false,
             peer_id: String::new(),
             max_peers: 50,
+            advertise: false,
+            stun_server: "stun.l.google.com:19302".to_owned(),
         }
     }
 }
@@ -121,6 +127,8 @@ pub struct P2PService {
     /// Cross-node ledger credit sink (Sprint 76).
     /// Receives `LedgerCredit` messages from remote borrowers and credits the local account.
     pub credit_sink: Option<Arc<dyn PeerCreditSink>>,
+    /// External address discovered via STUN after `start_async`. `None` until probed.
+    pub external_addr: Option<std::net::SocketAddr>,
 }
 
 // ── PeerCreditSink ────────────────────────────────────────────────────────────
@@ -160,6 +168,7 @@ impl P2PService {
             )),
             asset_registry: None,
             credit_sink: None,
+            external_addr: None,
         }
     }
 
@@ -226,6 +235,30 @@ impl P2PService {
                 .map_err(|e| P2PError::BootstrapFailed(e.to_string()))?,
         );
         tracing::info!(addr = %format!("0.0.0.0:{}", self.config.port), "P2P listening on UDP");
+
+        // STUN probe: discover external address when advertise = true.
+        if self.config.advertise {
+            let local_addr = transport.local_addr();
+            let stun_result = tokio::task::spawn_blocking({
+                let server = self.config.stun_server.clone();
+                move || urace_net::probe_external_addr(&server)
+            }).await;
+            let external = match stun_result {
+                Ok(Ok(addr)) => {
+                    tracing::info!(external_addr = %addr, "STUN: external address discovered");
+                    addr
+                }
+                Ok(Err(e)) => {
+                    tracing::warn!(error = %e, "STUN: probe failed — using local address");
+                    local_addr
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, "STUN: spawn_blocking failed — using local address");
+                    local_addr
+                }
+            };
+            self.external_addr = Some(external);
+        }
 
         // B4: send bootstrap pings
         let bootstrap_addrs: Vec<String> = self
@@ -491,6 +524,15 @@ pub fn config_from_value(config: &serde_json::Value) -> P2PServiceConfig {
             .get("max_peers")
             .and_then(|v| v.as_u64())
             .unwrap_or(50) as usize,
+        advertise: p2p
+            .get("advertise")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        stun_server: p2p
+            .get("stun_server")
+            .and_then(|v| v.as_str())
+            .unwrap_or("stun.l.google.com:19302")
+            .to_string(),
     }
 }
 

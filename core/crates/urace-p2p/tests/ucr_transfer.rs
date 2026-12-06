@@ -55,6 +55,7 @@ async fn ucr_transfer_borrower_pays_lender_earns() {
         relay_only: false,
         peer_id: "daemon".to_string(), // B's self-ID in its own credit ledger
         max_peers: 10,
+        ..Default::default()
     })
     .with_credit_sink(Arc::clone(&b_sink) as Arc<dyn PeerCreditSink>);
     b_svc.start_async().await.expect("B start_async failed");

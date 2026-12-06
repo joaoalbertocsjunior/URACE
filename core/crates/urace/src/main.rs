@@ -1283,6 +1283,30 @@ async fn handle_doctor(
         println!("  [ok] budget ceiling: none (set resources.max_total_usd to cap spend)");
     }
 
+    // 8. Network / STUN
+    {
+        let net = &cfg.network;
+        let mode_str = format!("{:?}", net.mode).to_lowercase();
+        let status_str = if net.enabled { "enabled" } else { "disabled" };
+        let peer_count = runtime_loop::load_status(root).unwrap_or_default().p2p_peer_count;
+        println!();
+        println!("  Network:");
+        println!("    Mode:    {mode_str}");
+        println!("    Port:    {}", net.port);
+        println!("    P2P:     {status_str} | peers: {peer_count}");
+        if net.advertise {
+            let external_ip = tokio::task::spawn_blocking({
+                let server = net.stun_server.clone();
+                move || urace_net::probe_external_addr(&server)
+                    .map(|a| a.to_string())
+                    .unwrap_or_else(|_| "unknown (STUN probe failed)".to_owned())
+            }).await.unwrap_or_else(|_| "unknown (STUN probe failed)".to_owned());
+            println!("    External IP: {external_ip}  [STUN]");
+        } else {
+            println!("    External IP: not probed (network.advertise = false)");
+        }
+    }
+
     // Summary
     println!();
     if issues == 0 {

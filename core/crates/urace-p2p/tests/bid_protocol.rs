@@ -21,6 +21,7 @@ async fn bid_protocol_real_udp() {
         relay_only: false,
         peer_id: b_peer_id.to_string(),
         max_peers: 10,
+        ..Default::default()
     });
     b_service.start_async().await.expect("B start_async failed");
 

@@ -89,6 +89,7 @@ async fn two_node_full_borrow_cycle() {
         relay_only: false,
         peer_id: b_peer_id.to_string(),
         max_peers: 10,
+        ..Default::default()
     })
     .with_asset_registry(Arc::clone(&b_cache) as Arc<dyn CapabilityCache>)
     .with_credit_sink(Arc::clone(&b_sink) as Arc<dyn PeerCreditSink>);

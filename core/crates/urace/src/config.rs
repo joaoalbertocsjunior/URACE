@@ -202,6 +202,7 @@ impl RuntimeConfig {
                 admission_quarantine_enabled: true,
                 relay_failure_threshold: 5,
                 direct_failure_threshold: 2,
+                stun_server: default_stun_server(),
             },
             executor: ExecutorConfig {
                 enabled: true,
@@ -315,6 +316,13 @@ pub struct NetworkConfig {
     pub admission_quarantine_enabled: bool,
     pub relay_failure_threshold: u32,
     pub direct_failure_threshold: u32,
+    /// STUN server for external IP discovery. Default: "stun.l.google.com:19302".
+    #[serde(default = "default_stun_server")]
+    pub stun_server: String,
+}
+
+fn default_stun_server() -> String {
+    "stun.l.google.com:19302".to_owned()
 }
 
 impl Default for NetworkConfig {
@@ -329,6 +337,7 @@ impl Default for NetworkConfig {
             admission_quarantine_enabled: true,
             relay_failure_threshold: 5,
             direct_failure_threshold: 2,
+            stun_server: default_stun_server(),
         }
     }
 }

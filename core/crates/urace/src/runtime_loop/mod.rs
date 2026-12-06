@@ -610,6 +610,8 @@ impl LoopContext {
                 relay_only: config.network.relay_only,
                 peer_id: derive_peer_id(&root),
                 max_peers: 50,
+                advertise: config.network.advertise,
+                stun_server: config.network.stun_server.clone(),
             };
             let adapter: Arc<dyn urace_executor::ExecutorAdapter> =
                 Arc::new(ExecutorPoolAdapter::new(Arc::clone(&executor_pool)));

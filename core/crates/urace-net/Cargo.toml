@@ -15,3 +15,6 @@ tracing.workspace    = true
 tokio.workspace      = true
 reqwest.workspace    = true
 urace-types          = { path = "../urace-types" }
+
+[features]
+live_stun_test = []

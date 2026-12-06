@@ -1,7 +1,7 @@
 # Sprint 87 — P2P NAT traversal: STUN probe on startup
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 

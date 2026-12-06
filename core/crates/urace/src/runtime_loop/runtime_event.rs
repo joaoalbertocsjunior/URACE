@@ -70,4 +70,9 @@ pub enum RuntimeEvent {
         task_id: String,
         asset_id: String,
     },
+    /// Emitted when a peer's circuit breaker opens (3 failures) or resets (60s elapsed).
+    PeerCircuitBreakerChanged {
+        peer_id: String,
+        open: bool,
+    },
 }
