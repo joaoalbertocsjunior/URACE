@@ -1,4 +1,4 @@
-//! Peer address book — maps peer_id → Vec<SocketAddr>.
+//! Peer address book — maps peer_id → `Vec<SocketAddr>`.
 //!
 //! Ported from `peer_address_book.py`. Maintains a DashMap of peer_id → endpoints
 //! with LRU eviction at MAX_PEERS capacity and MAX_ADDRS per peer.

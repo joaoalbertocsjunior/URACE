@@ -177,7 +177,7 @@ fn tasks_digest(tasks: &[Task]) -> Result<String, SequenceError> {
 
 // ── Planning context ──────────────────────────────────────────────────────────
 
-/// Optional overrides passed into [`plan`] and the [`Planner`] trait.
+/// Optional overrides passed into [`plan`] and the `Planner` trait.
 #[derive(Debug, Default, Clone)]
 pub struct PlanningContext {
     /// Per-task priority score overrides.

@@ -33,7 +33,7 @@ struct WindowEntry {
 ///
 /// A message is blocked if EITHER limit is exceeded.
 pub struct NetRateLimiter {
-    /// peer_id -> VecDeque<WindowEntry>
+    /// peer_id -> `VecDeque<WindowEntry>`
     windows: HashMap<String, VecDeque<WindowEntry>>,
     limit_per_sec: usize,
     bytes_per_sec: usize,

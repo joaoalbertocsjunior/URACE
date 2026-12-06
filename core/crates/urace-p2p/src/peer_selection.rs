@@ -36,7 +36,7 @@ pub struct PeerCandidate {
 /// Peer scoring parameters.
 #[derive(Debug, Clone)]
 pub struct ScoringParams {
-    /// Weight of reputation in [0,1] score. Latency weight = 1 - reputation_weight.
+    /// Weight of reputation in \[0,1\] score. Latency weight = 1 - reputation_weight.
     pub reputation_weight: f64,
     /// Maximum latency considered (ms). Higher latency → score 0 for latency component.
     pub max_latency_ms: f64,

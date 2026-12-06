@@ -3,9 +3,9 @@
 //! Ported from `runtime/urace/equity_auto_trade.py`.
 //!
 //! ## §62z / Authority boundary
-//! [`fill_listing`] transfers UCR (via `sell_equity` semantics): any call that
+//! `fill_listing` transfers UCR (via `sell_equity` semantics): any call that
 //! supplies a non-zero `price_units` MUST be gated through `urace-authority`
-//! before execution.  The helpers [`auto_buy`] and [`auto_sell`] are tagged with
+//! before execution.  The helpers `auto_buy` and `auto_sell` are tagged with
 //! `// §62z: spend/transfer — REQUIRES authority gate before wiring to runtime`
 //! comments at every execution point.  Until the authority gate is wired,
 //! callers must not invoke them in a live spend path.
@@ -612,7 +612,7 @@ pub struct AutoSkip {
     pub reason: String,
 }
 
-/// Summary returned by [`evaluate_auto_buy`].
+/// Summary returned by [`evaluate_auto_buy_listing`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AutoBuyReport {
     pub bought: Vec<AutoBuyFill>,
@@ -631,7 +631,7 @@ pub struct AutoSellListed {
     pub depletion_triggered: bool,
 }
 
-/// Summary returned by [`evaluate_auto_sell`].
+/// Summary returned by [`evaluate_auto_sell_position`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AutoSellReport {
     pub listed: Vec<AutoSellListed>,

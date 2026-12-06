@@ -80,6 +80,7 @@ pub use lifecycle_failure::{
     PauseReason,
 };
 pub use pool_adapter::ExecutorPoolAdapter;
+#[doc(hidden)]
 pub use native_bootstrap::NativeBootstrapExecutor;
 pub use openhands_adapter::{OpenHandsAdapter, OpenHandsConfig};
 
@@ -97,6 +98,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 use thiserror::Error;
 use urace_authority::authority::{resolve, Objective};
+#[cfg(any(test, feature = "test-utils"))]
 use urace_ledger::SubsetGrantLedger;
 
 /// Grant validator — called on `ContextSource::Subset` to verify an active grant exists.
@@ -117,8 +119,10 @@ pub trait GrantValidator: Send + Sync {
 }
 
 /// AlwaysAllow — permits every grant check. Use in tests only.
+#[cfg(any(test, feature = "test-utils"))]
 pub struct AlwaysAllow;
 
+#[cfg(any(test, feature = "test-utils"))]
 impl GrantValidator for AlwaysAllow {
     fn validate_grant(
         &self,
@@ -132,12 +136,14 @@ impl GrantValidator for AlwaysAllow {
 }
 
 /// LedgerGrantValidator — checks the `SubsetGrantLedger` for an active, matching grant.
+#[cfg(any(test, feature = "test-utils"))]
 pub struct LedgerGrantValidator {
     pub ledger: SubsetGrantLedger,
     /// Current protocol epoch used for expiry checks.
     pub current_epoch: u64,
 }
 
+#[cfg(any(test, feature = "test-utils"))]
 impl LedgerGrantValidator {
     pub fn new(ledger: SubsetGrantLedger, current_epoch: u64) -> Self {
         LedgerGrantValidator { ledger, current_epoch }
@@ -145,6 +151,7 @@ impl LedgerGrantValidator {
 
 }
 
+#[cfg(any(test, feature = "test-utils"))]
 impl GrantValidator for LedgerGrantValidator {
     fn validate_grant(
         &self,

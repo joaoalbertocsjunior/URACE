@@ -1,7 +1,7 @@
 # Sprint 104 — Crate public API cleanup: semver-safe exports
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 

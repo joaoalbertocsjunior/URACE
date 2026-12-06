@@ -149,9 +149,9 @@ pub enum InTotoVerificationError {
 /// Verifies in-toto / SLSA attestation blobs structurally.
 ///
 /// Supported predicateTypes:
-/// - "https://slsa.dev/provenance/v0.2"
-/// - "https://slsa.dev/provenance/v1"
-/// - "https://in-toto.io/Statement/v0.1"
+/// - `"https://slsa.dev/provenance/v0.2"`
+/// - `"https://slsa.dev/provenance/v1"`
+/// - `"https://in-toto.io/Statement/v0.1"`
 ///
 /// Required top-level fields: `_type`, `subject`, `predicateType`, `predicate`
 /// Required in `subject[0]`: `name`, `digest`

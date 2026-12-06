@@ -2,7 +2,7 @@
 //!
 //! # Design
 //! Zero hardcoded word lists in URACE's code.  Stopwords come entirely from
-//! the [`stop-words`] crate (which bundles lists for every language it
+//! the `stop-words` crate (which bundles lists for every language it
 //! supports) and language detection from [`whatlang`] (69 natural languages).
 //!
 //! The filtering layer is gated: if detection confidence falls below
@@ -72,7 +72,7 @@ impl Stopwords {
 
     /// Detect language from `text` using [`whatlang`] and return matching
     /// stopwords.  Falls back to [`all_languages()`](Self::all_languages) when:
-    /// - detection confidence is below [`RELIABLE_THRESHOLD`]
+    /// - detection confidence is below `RELIABLE_THRESHOLD` (0.65)
     /// - the detected language has no entry in the `stop-words` crate
     ///
     /// This gate prevents unreliable detections from producing bad fingerprints.

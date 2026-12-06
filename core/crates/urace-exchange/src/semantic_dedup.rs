@@ -29,7 +29,7 @@
 //! [`MetaLogicEvidence`] captures the executor's confidence that an implementation
 //! matches its declared capability.  Cross-language consensus (same meta-logic
 //! fingerprint verified in multiple programming languages) provides stronger proof.
-//! The resulting multiplier feeds into [`crate::qualification`] mint-amount
+//! The resulting multiplier feeds into the qualification mint-amount
 //! computation — better-proven features earn proportionally more tokens.
 
 use sha2::{Digest, Sha256};
@@ -107,7 +107,7 @@ impl MetaLogicEvidence {
 ///
 /// Implementors send a minimal prompt to a cheap LLM:
 /// "List 3–7 core technical concepts this feature implements.
-///  Reply with comma-separated lowercase words only. Feature: [capability]"
+///  Reply with comma-separated lowercase words only. Feature: \[capability\]"
 ///
 /// The returned CSV is parsed into `Vec<String>` of concept tags.
 ///

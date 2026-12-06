@@ -806,7 +806,7 @@ pub struct GovernanceArgs {
     ///             | show-budget | reset-budget-counter | set-intent | revoke-key
     /// Note: --ttl is reused as the limit value (micro-UCR) for set-budget-cap.
     /// Note: --budget-usd is the USD ceiling for set-budget-usd-cap.
-    /// Note: set-intent --path <file> writes state/intent.json; --path --acknowledge clears mismatch flag.
+    /// Note: set-intent --path `<file>` writes state/intent.json; --path --acknowledge clears mismatch flag.
     /// Note: revoke-key writes state/operator.key.revoked; signature verification is disabled until a new key is issued.
     #[arg(default_value = "list-protected-paths")]
     pub action: String,

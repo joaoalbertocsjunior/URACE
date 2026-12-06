@@ -1,6 +1,6 @@
 //! Multi-dimensional peer reputation categories.
 //!
-//! Ported from `reputation_categories.py`. Five categories, each in [0,1]:
+//! Ported from `reputation_categories.py`. Five categories, each in \[0,1\]:
 //! quality, delivery, service, validation, longevity. Consensus weight profiles
 //! combine them for different governance decisions.
 
