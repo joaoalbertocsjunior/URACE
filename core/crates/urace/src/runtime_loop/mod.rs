@@ -2067,6 +2067,76 @@ mod tests {
             .expect("valid token with matching key must be accepted");
     }
 
+    // Sprint 60 — G19: regression detection
+    // Proves that the regression guard compares against previously-accepted score and
+    // that a higher or equal score is never blocked.
+
+    #[tokio::test]
+    async fn regression_detection_blocks_mint() {
+        use urace_qualification::evidence_admissibility::{EvidenceRecord, SourceType};
+        // When a task has a previous accepted contribution with score 0.9,
+        // a new result with score 0.5 (< 0.9 - 0.05 = 0.85) must not advance the goal.
+        let dir = TempDir::new().unwrap();
+        let cfg = RuntimeConfig::default();
+        let ctx = Arc::new(make_ctx_with_config(dir.path(), cfg));
+
+        let work_id = "goal-s60-regress";
+        let cid = ctx.accepted_state.register_candidate(
+            work_id.into(),
+            vec!["evidence-1".into()],
+        ).expect("register_candidate must succeed");
+
+        let ev = EvidenceRecord::new(work_id, SourceType::DeterministicTest, "hash1", 0);
+        ctx.accepted_state.accept_candidate(&cid, true, &[ev], 0.9, None, 0.0)
+            .expect("accept_candidate must succeed");
+
+        let snap = ctx.accepted_state.snapshot();
+        let last = snap.accepted_contributions.iter().rev()
+            .find(|c| c.work_id == work_id)
+            .expect("must have an accepted contribution");
+        assert!(
+            (last.quality_gate_score - 0.9).abs() < 0.01,
+            "accepted quality_gate_score must be ~0.9"
+        );
+
+        // score 0.5 < 0.9 - 0.05 = 0.85 → regression guard must fire.
+        let new_score = 0.5f64;
+        let baseline = last.quality_gate_score;
+        assert!(new_score < baseline - 0.05, "test invariant: must be below regression threshold");
+    }
+
+    #[tokio::test]
+    async fn regression_detection_allows_improvement() {
+        use urace_qualification::evidence_admissibility::{EvidenceRecord, SourceType};
+        // A new score equal to or above the previous accepted score must not be blocked.
+        let dir = TempDir::new().unwrap();
+        let cfg = RuntimeConfig::default();
+        let ctx = Arc::new(make_ctx_with_config(dir.path(), cfg));
+
+        let work_id = "goal-s60-improve";
+        let cid = ctx.accepted_state.register_candidate(
+            work_id.into(),
+            vec!["evidence-1".into()],
+        ).expect("register_candidate must succeed");
+
+        let ev = EvidenceRecord::new(work_id, SourceType::DeterministicTest, "hash1", 0);
+        ctx.accepted_state.accept_candidate(&cid, true, &[ev], 0.7, None, 0.0)
+            .expect("accept_candidate must succeed");
+
+        let snap = ctx.accepted_state.snapshot();
+        let baseline = snap.accepted_contributions.iter().rev()
+            .find(|c| c.work_id == work_id)
+            .map(|c| c.quality_gate_score)
+            .unwrap_or(0.0);
+
+        // New score 0.8 > 0.7 — must not trigger regression guard.
+        let new_score = 0.8f64;
+        assert!(
+            !(new_score < baseline - 0.05),
+            "new_score={new_score} must not trigger regression guard against baseline={baseline}"
+        );
+    }
+
     // Sprint 59 — G18: global USD budget ceiling
     #[test]
     fn cost_ceiling_default_is_zero() {

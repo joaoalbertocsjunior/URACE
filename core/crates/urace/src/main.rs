@@ -400,6 +400,9 @@ async fn handle_run(
                     RuntimeEvent::BudgetExhausted { spent_usd, ceiling_usd } => {
                         format!("[BUDGET EXHAUSTED] spent=${spent_usd:.4} ceiling=${ceiling_usd:.4} — dispatch paused")
                     }
+                    RuntimeEvent::RegressionDetected { task_id, previous_score, current_score } => {
+                        format!("[REGRESSION] task={task_id} prev={previous_score:.3} current={current_score:.3} — acceptance skipped")
+                    }
                 };
                 app.log_lines.insert(0, line);
                 app.log_lines.truncate(100);

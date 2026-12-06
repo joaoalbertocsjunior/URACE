@@ -641,6 +641,41 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                     };
                     let quality_score = ctx.quality_scorer.score(&quality_input).unwrap_or(0.0);
 
+                    // Regression detection (OpenHands path): same guard as local path.
+                    let oh_baseline_score = ctx.accepted_state.snapshot()
+                        .accepted_contributions
+                        .iter()
+                        .rev()
+                        .find(|c| c.work_id == task.task_id)
+                        .map(|c| c.quality_gate_score)
+                        .unwrap_or(0.0);
+                    if succeeded && quality_score < oh_baseline_score - 0.05 {
+                        warn!(
+                            task_id = %task.task_id,
+                            quality_score,
+                            baseline_score = oh_baseline_score,
+                            "regression detected (OpenHands): quality below previous accepted score"
+                        );
+                        let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::RegressionDetected {
+                            task_id: task.task_id.clone(),
+                            previous_score: oh_baseline_score,
+                            current_score: quality_score,
+                        });
+                        let evt = AuditEvent::new(
+                            AuditKind::WorkFailed,
+                            "daemon",
+                            serde_json::json!({
+                                "work_id": task.task_id,
+                                "reason": "regression",
+                                "previous_score": oh_baseline_score,
+                                "current_score": quality_score,
+                            }),
+                        );
+                        let _ = ctx.audit.record(evt);
+                        ctx.work_market.complete_job();
+                        continue;
+                    }
+
                     let quality_threshold = ctx.config.auto_goals.quality_threshold;
                     if succeeded && quality_score >= quality_threshold {
                         if let Ok(cid) = ctx.accepted_state.register_candidate(
@@ -816,6 +851,43 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                     ctx.quality_scorer.score(&quality_input).unwrap_or(0.0)
                 };
                 debug!(task_id = %task.task_id, quality_score, "execution quality scored");
+
+                // Regression detection: if this task was previously accepted with a higher
+                // score, skip acceptance and mint rather than regressing quality.
+                let baseline_score = ctx.accepted_state.snapshot()
+                    .accepted_contributions
+                    .iter()
+                    .rev()
+                    .find(|c| c.work_id == task.task_id)
+                    .map(|c| c.quality_gate_score)
+                    .unwrap_or(0.0);
+                if result.success && quality_score < baseline_score - 0.05 {
+                    warn!(
+                        task_id = %task.task_id,
+                        quality_score,
+                        baseline_score,
+                        "regression detected: quality below previous accepted score — skipping acceptance"
+                    );
+                    let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::RegressionDetected {
+                        task_id: task.task_id.clone(),
+                        previous_score: baseline_score,
+                        current_score: quality_score,
+                    });
+                    let evt = AuditEvent::new(
+                        AuditKind::WorkFailed,
+                        "daemon",
+                        serde_json::json!({
+                            "work_id": task.task_id,
+                            "reason": "regression",
+                            "previous_score": baseline_score,
+                            "current_score": quality_score,
+                        }),
+                    );
+                    let _ = ctx.audit.record(evt);
+                    ctx.work_market.complete_job();
+                    continue;
+                }
+
                 let local_quality_threshold = ctx.config.auto_goals.quality_threshold;
                 if result.success && quality_score >= local_quality_threshold {
                     if let Ok(cid) = ctx.accepted_state.register_candidate(

@@ -67,7 +67,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 57 | 2026-12-06 | [Real planner integration test](docs/sprints/2026-12-06-sprint-57-real-planner-integration-test.md) | ✅ Done |
 | 58 | 2026-12-06 | [Quality score threshold exit](docs/sprints/2026-12-06-sprint-58-quality-score-threshold-exit.md) | ✅ Done |
 | 59 | 2026-12-06 | [Cost ceiling loop exit](docs/sprints/2026-12-06-sprint-59-cost-ceiling-loop-exit.md) | ✅ Done |
-| 60 | 2026-12-06 | [Regression detection: no re-mint when quality down](docs/sprints/2026-12-06-sprint-60-regression-detection-no-remint.md) | Planned |
+| 60 | 2026-12-06 | [Regression detection: no re-mint when quality down](docs/sprints/2026-12-06-sprint-60-regression-detection-no-remint.md) | ✅ Done |
 | 61 | 2026-12-06 | [Goal re-queue: multi-pass improvement](docs/sprints/2026-12-06-sprint-61-goal-requeue-multipass.md) | Planned |
 | 62 | 2026-12-06 | [CI integration test: full goal lifecycle](docs/sprints/2026-12-06-sprint-62-ci-goal-lifecycle-integration-test.md) | Planned |
 | 63 | 2026-12-06 | [goal_score_delta covers all scopes](docs/sprints/2026-12-06-sprint-63-goal-score-delta-all-scopes.md) | Planned |
@@ -223,7 +223,11 @@ GitHub Actions `release-gate.yml` workflow run: all 8 steps pass.
 
 ---
 
-## Cycle 1 — Sprints 42–50 (Archive)
+## Archive
+
+---
+
+## Cycle 1 — Sprints 42–50
 
 ### Phase A — Economic Correctness
 | 42 | Cross-peer UCR settlement | Credit remote peer wallet after P2P success; §62z-gated; both ledger sides settle |

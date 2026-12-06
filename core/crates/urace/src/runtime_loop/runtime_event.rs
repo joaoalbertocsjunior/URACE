@@ -58,4 +58,11 @@ pub enum RuntimeEvent {
         spent_usd: f64,
         ceiling_usd: f64,
     },
+    /// Emitted when a re-worked task scores below the previously accepted score by more
+    /// than the regression tolerance (0.05). Acceptance and mint are skipped.
+    RegressionDetected {
+        task_id: String,
+        previous_score: f64,
+        current_score: f64,
+    },
 }
