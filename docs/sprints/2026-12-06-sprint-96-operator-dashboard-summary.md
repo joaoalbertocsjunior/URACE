@@ -1,7 +1,7 @@
 # Sprint 96 — Operator dashboard summary: `urace status --full`
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 

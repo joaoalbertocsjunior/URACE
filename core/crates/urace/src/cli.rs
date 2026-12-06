@@ -303,6 +303,9 @@ pub struct StatusArgs {
     /// Show full detail including circuit breakers
     #[arg(long, short = 'v')]
     pub verbose: bool,
+    /// Show full operator dashboard summary (all subsystems)
+    #[arg(long)]
+    pub full: bool,
 }
 
 // ── config ────────────────────────────────────────────────────────────────────
