@@ -279,6 +279,8 @@ pub struct KademliaTable {
     /// Endpoint → peer_id claim map. Rejects attempts by a different peer_id
     /// to register at an already-known endpoint (endpoint spoofing prevention).
     endpoint_to_peer: HashMap<String, String>,
+    /// In-memory DHT value store: key → value (best-effort, not persisted).
+    dht_store: HashMap<String, String>,
 }
 
 impl KademliaTable {
@@ -292,7 +294,7 @@ impl KademliaTable {
         let buckets = (0..NODE_ID_BITS)
             .map(|_| KBucket::new(K_BUCKET_SIZE))
             .collect();
-        KademliaTable { own_id, buckets, min_collateral_ucr, endpoint_to_peer: HashMap::new() }
+        KademliaTable { own_id, buckets, min_collateral_ucr, endpoint_to_peer: HashMap::new(), dht_store: HashMap::new() }
     }
 
     pub fn add(&mut self, node: NodeInfo) {
@@ -511,6 +513,16 @@ impl KademliaTable {
         .await;
 
         Ok(collected)
+    }
+
+    /// Store a value in the local DHT under `key` (in-memory only, best-effort).
+    pub fn store(&mut self, key: &str, value: &str) {
+        self.dht_store.insert(key.to_owned(), value.to_owned());
+    }
+
+    /// Retrieve a previously stored DHT value for `key`; `None` if not found.
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.dht_store.get(key).map(|s| s.as_str())
     }
 
     /// M22: Returns the ratio of unique /24 subnets to total peers across all buckets.

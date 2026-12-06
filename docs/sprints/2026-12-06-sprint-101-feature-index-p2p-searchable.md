@@ -1,7 +1,7 @@
 # Sprint 101 — Feature index P2P searchable via DHT
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 

@@ -454,6 +454,16 @@ impl P2PService {
                     for ep in &endpoints {
                         let _ = gossip_transport.send(ep, &announce).await;
                     }
+                    // Also store in local DHT so borrowers can query without gossip.
+                    {
+                        let dht_key = format!("feature:{}", msg.capability_tag);
+                        let dht_value = serde_json::json!({
+                            "peer_id": msg.owner_peer_id,
+                            "feature_id": msg.feature_id,
+                        })
+                        .to_string();
+                        gossip_table.write().await.store(&dht_key, &dht_value);
+                    }
                     tracing::debug!(
                         capability = %msg.capability_tag,
                         peers = endpoints.len(),

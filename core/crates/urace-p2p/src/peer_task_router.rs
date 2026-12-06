@@ -182,6 +182,43 @@ impl PeerTaskRouter {
             }
         };
 
+        // DHT lookup: check if any peer has stored "feature:<task_type>" in the routing table.
+        {
+            let dht_key = format!("feature:{task_type}");
+            let dht_hit = {
+                let table = self.routing_table.read().await;
+                table.get(&dht_key).map(|v| v.to_owned())
+            };
+            if let Some(value) = dht_hit {
+                if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&value) {
+                    let peer_id = parsed.get("peer_id").and_then(|v| v.as_str()).unwrap_or("").to_owned();
+                    let endpoint_opt: Option<String> = {
+                        let table = self.routing_table.read().await;
+                        table.closest(&peer_id_to_node_id(&peer_id), 1)
+                            .into_iter()
+                            .find(|n| n.peer_id == peer_id)
+                            .map(|n| n.endpoint.clone())
+                    };
+                    if let Some(endpoint) = endpoint_opt {
+                        tracing::debug!(
+                            capability = %task_type,
+                            peer = %peer_id,
+                            "route_task: DHT hit — using stored feature entry"
+                        );
+                        let txid = new_txid();
+                        return TaskBid {
+                            peer_id,
+                            peer_addr: endpoint,
+                            task_id: task_id.to_owned(),
+                            bid_usd: local_cost_usd * 0.5,
+                            capability_attestation: "dht_lookup".to_owned(),
+                            transaction_id: txid,
+                        };
+                    }
+                }
+            }
+        }
+
         // If the remote asset cache has an entry for this task_type (capability), prefer
         // that peer by injecting it as the sole candidate without a Kademlia round-trip.
         if let Some(ref cache) = self.remote_asset_cache {
