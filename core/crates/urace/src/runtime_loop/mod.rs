@@ -2975,6 +2975,91 @@ mod tests {
         assert!(stale.is_empty(), "asset must be stale when max_age_secs is negative");
     }
 
+    // ── Sprint 107: remote gossip-cache dispatch wire ─────────────────────────
+
+    #[test]
+    fn remote_asset_cache_lookup_skips_executor() {
+        // Seeds a capability into P2PService.remote_asset_cache (gossip-populated map),
+        // then runs dispatch_work and asserts the executor is never called.
+        use work_dispatch::dispatch_work;
+        use urace_p2p::p2p_service::{P2PService, P2PServiceConfig};
+        use crate::config::CapabilityFlags;
+
+        let dir = TempDir::new().unwrap();
+        let dir_path = dir.path().to_path_buf();
+
+        let (tx, rx) = std::sync::mpsc::channel::<(usize, usize)>();
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+
+            let mut cfg = RuntimeConfig::default();
+            cfg.auto_goals.enabled = true;
+            cfg.auto_goals.quality_threshold = 0.0;
+            cfg.capability_flags = CapabilityFlags {
+                p2p_sell_enabled: true,
+                ..CapabilityFlags::default()
+            };
+            // No openhands URL — executor would error if called.
+            let mut ctx = LoopContext::new(cfg, dir_path, RuntimeState::default()).unwrap();
+            ctx.planner_kind = "claude";
+
+            // Wire a P2PService with remote_asset_cache seeded for "general" capability.
+            let p2p_cfg = P2PServiceConfig {
+                port: 0,
+                bootstrap_peers: vec![],
+                relay_only: false,
+                peer_id: "test-peer".to_string(),
+                max_peers: 4,
+                advertise: false,
+                stun_server: String::new(),
+            };
+            let svc = P2PService::new(p2p_cfg);
+            svc.remote_asset_cache.insert(
+                "general".to_string(),
+                ("feature-gossip-1".to_string(), "peer-remote-xyz".to_string()),
+            );
+            ctx.p2p_service = Some(Arc::new(tokio::sync::Mutex::new(svc)));
+            let ctx = Arc::new(ctx);
+
+            let result = rt.block_on(async {
+                {
+                    let mut state = ctx.state.lock().await;
+                    state.set_source("remote-src", serde_json::json!({"kind": "general"}));
+                }
+                let first_goal = ctx.goal_store.active_goals().into_iter().next().unwrap();
+                let _ = ctx.goal_store.mark_active(&first_goal.goal_id);
+                ctx.work_market.post_task(urace_work::WorkTask {
+                    task_id: format!("goal-{}", first_goal.goal_id),
+                    required_capabilities: vec!["general".into()],
+                    budget_ucr: 0,
+                    posted_at: utc_now(),
+                    poster_peer_id: "daemon".into(),
+                }, true).unwrap();
+
+                let pending_before = ctx.work_market.pending_task_count();
+                dispatch_work(&ctx).await.unwrap();
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+                let pending_after = ctx.work_market.pending_task_count();
+                let completed = ctx.goal_store
+                    .goals_by_status(urace_goals::GoalStatus::Completed)
+                    .len();
+                (pending_before, completed)
+            });
+
+            drop(ctx);
+            drop(rt);
+            let _ = tx.send(result);
+        });
+
+        let (pending_before, completed) = rx.recv().expect("thread must send results");
+        assert!(pending_before >= 1, "must have had pending work before dispatch");
+        assert!(completed >= 1, "goal must complete via remote gossip-cache hit");
+    }
+
     // ── Sprint 69: startup invariant checks ───────────────────────────────────
 
     #[test]

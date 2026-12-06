@@ -198,6 +198,16 @@ impl P2PService {
         self
     }
 
+    /// Look up a capability tag in the gossip-populated remote asset cache.
+    ///
+    /// Returns `(feature_id, owner_peer_id)` if a peer has announced a matching
+    /// asset via gossip. Returns `None` when no remote asset is cached for that tag.
+    pub fn remote_cache_snapshot(&self, capability: &str) -> Option<(String, String)> {
+        self.remote_asset_cache
+            .get(capability)
+            .map(|e| (e.0.clone(), e.1.clone()))
+    }
+
     /// Attach a credit sink for receiving cross-node `LedgerCredit` notifications.
     pub fn with_credit_sink(mut self, sink: Arc<dyn PeerCreditSink>) -> Self {
         self.credit_sink = Some(sink);

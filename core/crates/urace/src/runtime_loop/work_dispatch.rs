@@ -277,6 +277,37 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
             }
         }
 
+        // Step 0b: remote gossip-cache lookup — serve borrowed asset before P2P bid routing.
+        // Checks the DashMap populated by inbound AssetAnnouncement gossip messages.
+        // Uses try_lock to avoid blocking dispatch; skips gracefully if P2P service is busy.
+        if let Some(ref svc_mutex) = ctx.p2p_service {
+            if let Ok(svc) = svc_mutex.try_lock() {
+                if let Some((feature_id, owner_peer_id)) = svc.remote_cache_snapshot(&capability) {
+                    drop(svc);
+                    let savings = SavingsStack::cache_hit();
+                    append_savings_record(ctx, &savings).await;
+                    ctx.cost_ledger.record_call_with_baseline(
+                        "remote_asset_cache", "none", &task.task_id, "daemon",
+                        0, 0, 0, 0, 0.0, direct_usd, Some(&capability),
+                    );
+                    let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::CacheHit {
+                        task_id: task.task_id.clone(),
+                        asset_id: feature_id.clone(),
+                    });
+                    debug!(
+                        task_id = %task.task_id,
+                        capability = %capability,
+                        feature_id = %feature_id,
+                        owner_peer_id = %owner_peer_id,
+                        "remote gossip-cache hit — skipping executor"
+                    );
+                    advance_goal_from_task(ctx, &task.task_id, true).await;
+                    ctx.work_market.complete_job();
+                    continue;
+                }
+            }
+        }
+
         // F7: route via P2P when a router is available; otherwise execute locally.
         let use_p2p = if let Some(ref svc) = ctx.p2p_service {
             let guard = svc.lock().await;
