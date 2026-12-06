@@ -938,11 +938,16 @@ async fn handle_settle_status(root: &std::path::Path, json_mode: bool) -> Result
     // Read pending UCR balance from the credit ledger.
     let state_dir = root.join("state");
     let hmac_key = runtime_loop::derive_journal_key(root);
-    let pending_ucr = urace_ledger::CreditLedger::open(state_dir.join("credit_ledger.jsonl"), hmac_key)
-        .ok()
+    let credit_ledger_opt = urace_ledger::CreditLedger::open(state_dir.join("credit_ledger.jsonl"), hmac_key).ok();
+    let pending_ucr = credit_ledger_opt
+        .as_ref()
         .and_then(|l| l.balance("daemon").ok())
         .unwrap_or(0)
         .max(0) as u64;
+    let seq_ok = credit_ledger_opt
+        .as_ref()
+        .map(|l| l.verify_sequence_integrity())
+        .unwrap_or(true); // absent ledger is not tampered
 
     const UNIT: u64 = 100_000_000;
     let pending_unit = pending_ucr as f64 / UNIT as f64;
@@ -963,6 +968,9 @@ async fn handle_settle_status(root: &std::path::Path, json_mode: bool) -> Result
         return Ok(());
     }
 
+    if !seq_ok {
+        println!("[!!] WARNING: ledger sequence integrity check failed — journal may be tampered");
+    }
     println!("Rail:          {rail_name}");
     println!("Pending UCR:   {pending_ucr} ({pending_unit:.2} UNIT)");
     println!("Fingerprint:   {}", if fp_exists { "set" } else { "not set" });

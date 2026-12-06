@@ -150,6 +150,14 @@ impl CreditLedger {
             at: now,
         })
     }
+
+    /// Return `true` when the journal has no HMAC mismatches and all `seq` values
+    /// are strictly monotonic with no gaps.
+    ///
+    /// A `false` result means the ledger file may have been tampered with.
+    pub fn verify_sequence_integrity(&self) -> bool {
+        self.journal.verify_integrity().is_ok()
+    }
 }
 
 fn now_iso() -> String {

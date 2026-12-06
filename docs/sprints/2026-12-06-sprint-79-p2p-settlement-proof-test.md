@@ -1,7 +1,7 @@
 # Sprint 79 — P2P settlement proof: both wallets reflect correct balances
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 
