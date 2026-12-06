@@ -12,6 +12,7 @@
 
 use std::sync::Arc;
 use urace_p2p::p2p_service::{AssetAnnouncementMsg, P2PService, P2PServiceConfig};
+use urace_p2p::test_helpers::wait_for_peer_count;
 
 #[tokio::test]
 async fn gossip_asset_announcement() {
@@ -44,8 +45,8 @@ async fn gossip_asset_announcement() {
     .with_asset_announcer(rx);
     a_svc.start_async().await.expect("A start_async failed");
 
-    // Allow bootstrap ping + routing table population.
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    // Wait for A's routing table to include B (from bootstrap ping reply).
+    wait_for_peer_count(&a_svc, 1, 5).await.expect("A must discover B within 5s");
 
     // ── Send announcement from A ──────────────────────────────────────────────
     tx.send(AssetAnnouncementMsg {

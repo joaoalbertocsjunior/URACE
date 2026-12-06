@@ -33,7 +33,9 @@ petgraph.workspace    = true
 governor.workspace    = true
 
 [features]
-full_p2p_test = []
+p2p_integration_test = []
+full_p2p_test = ["p2p_integration_test"]
+real_p2p_test = ["p2p_integration_test"]
 
 [dev-dependencies]
 rand.workspace     = true

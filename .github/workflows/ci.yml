@@ -57,6 +57,10 @@ jobs:
         run: cargo test --manifest-path core/Cargo.toml --workspace
       - name: Run doc tests
         run: cargo test --manifest-path core/Cargo.toml --workspace --doc
+      - name: P2P integration tests
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo test --manifest-path core/Cargo.toml -p urace-p2p --features p2p_integration_test -- --test-threads=1
+        timeout-minutes: 5
 
   audit:
     name: Security audit

@@ -16,6 +16,9 @@
 //! M16 — Gossip integrity
 //! M71 — Gossip flood throttle (in peer_exchange)
 
+#[cfg(any(test, feature = "p2p_integration_test"))]
+pub mod test_helpers;
+
 pub mod attestation;
 pub mod net_utils;
 pub mod peer_admission;
