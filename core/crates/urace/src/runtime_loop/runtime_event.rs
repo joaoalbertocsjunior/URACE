@@ -75,4 +75,10 @@ pub enum RuntimeEvent {
         peer_id: String,
         open: bool,
     },
+    /// Emitted when a new asset is registered in the local `AssetRegistry` after task completion.
+    AssetRegistered {
+        feature_id: String,
+        capability_tag: String,
+        owner_peer_id: String,
+    },
 }

@@ -234,6 +234,9 @@ pub struct LoopContext {
     pub asset_registry: Option<Arc<urace_state::asset_registry::AssetRegistry>>,
     /// Per-peer quality improvement loop — records borrow outcomes for reputation scoring.
     pub peer_improvement: Arc<parking_lot::Mutex<urace_p2p::ImprovementLoop>>,
+    /// Sender half of the asset-announcement gossip channel.
+    /// `None` when network is disabled; set when P2P is enabled so work_dispatch can notify peers.
+    pub asset_announce_tx: Option<tokio::sync::mpsc::Sender<urace_p2p::p2p_service::AssetAnnouncementMsg>>,
 }
 
 impl LoopContext {
@@ -603,7 +606,7 @@ impl LoopContext {
         });
 
         // F6+F9: instantiate P2PService with real executor when network is enabled.
-        let p2p_service = if config.network.enabled {
+        let (p2p_service, asset_announce_tx) = if config.network.enabled {
             let p2p_cfg = P2PServiceConfig {
                 port: config.network.port,
                 bootstrap_peers: config.network.bootstrap_peers.clone(),
@@ -615,10 +618,13 @@ impl LoopContext {
             };
             let adapter: Arc<dyn urace_executor::ExecutorAdapter> =
                 Arc::new(ExecutorPoolAdapter::new(Arc::clone(&executor_pool)));
-            let svc = P2PService::new(p2p_cfg).with_executor(adapter);
-            Some(Arc::new(tokio::sync::Mutex::new(svc)))
+            let (announce_tx, announce_rx) = tokio::sync::mpsc::channel(64);
+            let svc = P2PService::new(p2p_cfg)
+                .with_executor(adapter)
+                .with_asset_announcer(announce_rx);
+            (Some(Arc::new(tokio::sync::Mutex::new(svc))), Some(announce_tx))
         } else {
-            None
+            (None, None)
         };
 
         let intent = Arc::new(crate::intent::IntentCorpus::load(root.as_path()));
@@ -666,6 +672,7 @@ impl LoopContext {
             event_bcast: tokio::sync::broadcast::channel(64).0,
             asset_registry,
             peer_improvement: Arc::new(parking_lot::Mutex::new(urace_p2p::ImprovementLoop::new())),
+            asset_announce_tx,
         })
     }
 }

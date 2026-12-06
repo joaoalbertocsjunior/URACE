@@ -98,6 +98,7 @@ pub use attestation::{
 };
 pub use pattern_registry::{PatternRegistry, TaskPatternRecord};
 pub use peer_improvement::{ImprovementLoop, ImprovementError, PeerImprovementRecord};
+pub use p2p_service::AssetAnnouncementMsg;
 pub use borrow_ledger::{record_borrow_cost, record_borrow_cost_to, BorrowLedgerError, BorrowRecord};
 pub use federation::{build_signed_proof, validate_signed_authority_proof};
 

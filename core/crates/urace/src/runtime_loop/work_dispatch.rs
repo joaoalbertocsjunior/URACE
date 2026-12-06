@@ -811,8 +811,20 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                                     "daemon",
                                     Some(&oh_result_hash),
                                     None,
-                                    vec![tag],
+                                    vec![tag.clone()],
                                 );
+                                let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::AssetRegistered {
+                                    feature_id: task.task_id.clone(),
+                                    capability_tag: tag.clone(),
+                                    owner_peer_id: "daemon".to_owned(),
+                                });
+                                if let Some(ref tx) = ctx.asset_announce_tx {
+                                    let _ = tx.try_send(urace_p2p::p2p_service::AssetAnnouncementMsg {
+                                        feature_id: task.task_id.clone(),
+                                        capability_tag: tag,
+                                        owner_peer_id: "daemon".to_owned(),
+                                    });
+                                }
                             }
                         }
                     }
@@ -1040,8 +1052,20 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                                 "daemon",
                                 Some(&local_result_hash),
                                 None,
-                                vec![tag],
+                                vec![tag.clone()],
                             );
+                            let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::AssetRegistered {
+                                feature_id: task.task_id.clone(),
+                                capability_tag: tag.clone(),
+                                owner_peer_id: "daemon".to_owned(),
+                            });
+                            if let Some(ref tx) = ctx.asset_announce_tx {
+                                let _ = tx.try_send(urace_p2p::p2p_service::AssetAnnouncementMsg {
+                                    feature_id: task.task_id.clone(),
+                                    capability_tag: tag,
+                                    owner_peer_id: "daemon".to_owned(),
+                                });
+                            }
                         }
                     }
                 }

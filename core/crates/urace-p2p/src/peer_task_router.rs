@@ -15,6 +15,7 @@ use crate::rate_limiter::{PeerRateLimiter, RateLimitResult};
 use crate::replay_guard::{ReplayGuard, ReplayResult};
 use crate::service_registry::ServiceRegistry;
 use crate::transport::{new_txid, KademliaMessage, RPC_TIMEOUT_SECS, UdpTransport};
+use dashmap::DashMap;
 use serde::{Deserialize, Serialize};
 use parking_lot::Mutex;
 use std::sync::Arc;
@@ -77,6 +78,9 @@ pub struct PeerTaskRouter {
     sybil_registry: Option<Arc<SybilRegistry>>,
     /// Optional peer improvement loop — used to prefer higher-reputation peers at equal price.
     improvement_loop: Option<Arc<parking_lot::Mutex<crate::peer_improvement::ImprovementLoop>>>,
+    /// Remote asset cache from gossip announcements: capability_tag → (feature_id, owner_peer_id).
+    /// When set, peers cached here are injected as candidates before Kademlia lookup.
+    remote_asset_cache: Option<Arc<DashMap<String, (String, String)>>>,
 }
 
 impl PeerTaskRouter {
@@ -94,6 +98,7 @@ impl PeerTaskRouter {
             replay_guard: Arc::new(Mutex::new(ReplayGuard::new())),
             sybil_registry: None,
             improvement_loop: None,
+            remote_asset_cache: None,
         }
     }
 
@@ -112,6 +117,12 @@ impl PeerTaskRouter {
     /// Attach a peer improvement loop to prefer higher-reputation peers at equal bid price.
     pub fn with_improvement_loop(mut self, lp: Arc<parking_lot::Mutex<crate::peer_improvement::ImprovementLoop>>) -> Self {
         self.improvement_loop = Some(lp);
+        self
+    }
+
+    /// Attach the gossip remote asset cache for capability-aware routing.
+    pub fn with_remote_asset_cache(mut self, cache: Arc<DashMap<String, (String, String)>>) -> Self {
+        self.remote_asset_cache = Some(cache);
         self
     }
 
@@ -170,6 +181,39 @@ impl PeerTaskRouter {
                 return self.self_bid(task_id, local_cost_usd, &txid);
             }
         };
+
+        // If the remote asset cache has an entry for this task_type (capability), prefer
+        // that peer by injecting it as the sole candidate without a Kademlia round-trip.
+        if let Some(ref cache) = self.remote_asset_cache {
+            if let Some(entry) = cache.get(task_type) {
+                let (feature_id, owner_peer_id) = entry.value().clone();
+                // Look up the owner's endpoint in the routing table.
+                let endpoint_opt: Option<String> = {
+                    let table = self.routing_table.read().await;
+                    table.closest(&peer_id_to_node_id(&owner_peer_id), 1)
+                        .into_iter()
+                        .find(|n| n.peer_id == owner_peer_id)
+                        .map(|n| n.endpoint.clone())
+                };
+                if let Some(endpoint) = endpoint_opt {
+                    tracing::debug!(
+                        capability = %task_type,
+                        feature_id = %feature_id,
+                        peer = %owner_peer_id,
+                        "route_task: gossip cache hit — using announced peer"
+                    );
+                    let txid = new_txid();
+                    return TaskBid {
+                        peer_id: owner_peer_id,
+                        peer_addr: endpoint,
+                        task_id: task_id.to_owned(),
+                        bid_usd: local_cost_usd * 0.5,
+                        capability_attestation: "gossip_cache".to_owned(),
+                        transaction_id: txid,
+                    };
+                }
+            }
+        }
 
         // Find K closest peers by XOR distance to task_id.
         let target_node_id = peer_id_to_node_id(task_id);

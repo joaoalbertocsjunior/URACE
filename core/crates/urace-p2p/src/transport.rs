@@ -109,6 +109,13 @@ pub enum KademliaMessage {
         /// Ed25519 / HMAC signature placeholder; empty string = unsigned.
         signature: String,
     },
+    /// Gossip: a peer announces it has registered a new asset/capability.
+    AssetAnnouncement {
+        node_id: String,
+        feature_id: String,
+        capability_tag: String,
+        owner_peer_id: String,
+    },
 }
 
 /// A node contact record for routing table exchange.
@@ -158,6 +165,7 @@ impl KademliaMessage {
             KademliaMessage::TaskBidRequest { transaction_id, .. } => transaction_id,
             KademliaMessage::TaskBidResponse { transaction_id, .. } => transaction_id,
             KademliaMessage::LedgerCredit { .. } => "",
+            KademliaMessage::AssetAnnouncement { .. } => "",
         }
     }
 }

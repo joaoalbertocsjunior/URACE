@@ -10,6 +10,7 @@ use crate::net_rate_limit::{NetRateLimiter, NetRateResult, NET_RATE_MESSAGES_PER
 use crate::peer_discovery::AdmissionGate;
 use crate::peer_task_router::PeerTaskRouter;
 use crate::transport::{new_txid, InboundMessage, KademliaMessage, NodeContact, UdpTransport};
+use dashmap::DashMap;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use parking_lot::{Mutex, RwLock};
@@ -20,6 +21,17 @@ use thiserror::Error;
 use urace_authority::{AuthorityConfig, BudgetWindow, Objective};
 use urace_authority::resolve_with_config;
 use urace_types::{AuthorityOutcome, ExecutorAdapter};
+
+// ── Gossip payload ─────────────────────────────────────────────────────────────
+
+/// Sent via mpsc from the runtime loop to P2PService when a new asset is registered.
+/// P2PService fans it out as `KademliaMessage::AssetAnnouncement` to connected peers.
+#[derive(Debug, Clone)]
+pub struct AssetAnnouncementMsg {
+    pub feature_id: String,
+    pub capability_tag: String,
+    pub owner_peer_id: String,
+}
 
 // ── Errors ────────────────────────────────────────────────────────────────────
 
@@ -129,6 +141,12 @@ pub struct P2PService {
     pub credit_sink: Option<Arc<dyn PeerCreditSink>>,
     /// External address discovered via STUN after `start_async`. `None` until probed.
     pub external_addr: Option<std::net::SocketAddr>,
+    /// Remote asset cache: capability_tag → (feature_id, owner_peer_id).
+    /// Populated by inbound `AssetAnnouncement` gossip messages.
+    pub remote_asset_cache: Arc<DashMap<String, (String, String)>>,
+    /// Receiver for asset registration events from the runtime loop.
+    /// When set, `start_async` spawns a gossip task that fans announcements to peers.
+    asset_announce_rx: Option<tokio::sync::Mutex<tokio::sync::mpsc::Receiver<AssetAnnouncementMsg>>>,
 }
 
 // ── PeerCreditSink ────────────────────────────────────────────────────────────
@@ -169,7 +187,15 @@ impl P2PService {
             asset_registry: None,
             credit_sink: None,
             external_addr: None,
+            remote_asset_cache: Arc::new(DashMap::new()),
+            asset_announce_rx: None,
         }
+    }
+
+    /// Attach a receiver for asset announcement events from the runtime loop.
+    pub fn with_asset_announcer(mut self, rx: tokio::sync::mpsc::Receiver<AssetAnnouncementMsg>) -> Self {
+        self.asset_announce_rx = Some(tokio::sync::Mutex::new(rx));
+        self
     }
 
     /// Attach a credit sink for receiving cross-node `LedgerCredit` notifications.
@@ -308,9 +334,10 @@ impl P2PService {
         let authority_config = Arc::new(AuthorityConfig::default());
         let rate_limiter2 = Arc::clone(&rate_limiter);
         let authority_config2 = Arc::clone(&authority_config);
+        let remote_cache2 = Arc::clone(&self.remote_asset_cache);
         tokio::spawn(async move {
             while let Some(msg) = rx.recv().await {
-                handle_inbound(msg, &table2, &transport2, &local_id, executor2.clone(), asset_registry2.clone(), credit_sink2.clone(), Arc::clone(&rate_limiter2), Arc::clone(&authority_config2)).await;
+                handle_inbound(msg, &table2, &transport2, &local_id, executor2.clone(), asset_registry2.clone(), credit_sink2.clone(), Arc::clone(&rate_limiter2), Arc::clone(&authority_config2), Arc::clone(&remote_cache2)).await;
             }
         });
 
@@ -401,6 +428,37 @@ impl P2PService {
                         scheduler.mark_refreshed(bucket_idx, now_secs);
                         tracing::debug!(bucket = bucket_idx, "DHT bucket refresh sent");
                     }
+                }
+            });
+        }
+
+        // Gossip task: drain AssetAnnouncementMsg events and fan out to all known peers.
+        if let Some(rx_mutex) = self.asset_announce_rx.take() {
+            let gossip_table = Arc::clone(&async_table);
+            let gossip_transport = Arc::clone(&transport);
+            let gossip_local_id = self.config.peer_id.clone();
+            tokio::spawn(async move {
+                let mut rx = rx_mutex.into_inner();
+                while let Some(msg) = rx.recv().await {
+                    let endpoints: Vec<String> = {
+                        let t = gossip_table.read().await;
+                        // Use a large k to retrieve all known peers.
+                        t.closest(&[0u8; 32], usize::MAX).into_iter().map(|n| n.endpoint.clone()).collect()
+                    };
+                    let announce = KademliaMessage::AssetAnnouncement {
+                        node_id: gossip_local_id.clone(),
+                        feature_id: msg.feature_id.clone(),
+                        capability_tag: msg.capability_tag.clone(),
+                        owner_peer_id: msg.owner_peer_id.clone(),
+                    };
+                    for ep in &endpoints {
+                        let _ = gossip_transport.send(ep, &announce).await;
+                    }
+                    tracing::debug!(
+                        capability = %msg.capability_tag,
+                        peers = endpoints.len(),
+                        "gossip: AssetAnnouncement broadcast"
+                    );
                 }
             });
         }
@@ -555,6 +613,7 @@ async fn handle_inbound(
     credit_sink: Option<Arc<dyn PeerCreditSink>>,
     rate_limiter: Arc<Mutex<NetRateLimiter>>,
     authority_config: Arc<AuthorityConfig>,
+    remote_asset_cache: Arc<DashMap<String, (String, String)>>,
 ) {
     let from_addr = msg.from.to_string();
     // Rate-limit check: drop messages that exceed per-peer budget.
@@ -691,6 +750,16 @@ async fn handle_inbound(
                 sink.credit_peer(local_id, amount_ucr, &work_ref, Some(&task_id));
             }
             tracing::debug!(from = %from_peer_id, amount = %amount_ucr, task = %task_id, "LedgerCredit received");
+        }
+        KademliaMessage::AssetAnnouncement { node_id, feature_id, capability_tag, owner_peer_id } => {
+            table.write().await.add(NodeInfo::new(&node_id, &from_addr));
+            remote_asset_cache.insert(capability_tag.clone(), (feature_id.clone(), owner_peer_id.clone()));
+            tracing::debug!(
+                from = %node_id,
+                capability = %capability_tag,
+                owner = %owner_peer_id,
+                "gossip: AssetAnnouncement cached"
+            );
         }
         _ => {}
     }

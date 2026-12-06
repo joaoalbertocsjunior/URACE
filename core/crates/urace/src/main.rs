@@ -431,6 +431,9 @@ async fn handle_run(
                             format!("[CIRCUIT RESET] peer={peer_id} — dispatch resumed")
                         }
                     }
+                    RuntimeEvent::AssetRegistered { feature_id, capability_tag, owner_peer_id } => {
+                        format!("[ASSET] feature={feature_id} cap={capability_tag} owner={owner_peer_id} — gossip queued")
+                    }
                 };
                 app.log_lines.insert(0, line);
                 app.log_lines.truncate(100);
