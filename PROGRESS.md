@@ -113,7 +113,122 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 103 | 2026-12-06 | [Operator error messages: actionable, non-technical](docs/sprints/2026-12-06-sprint-103-operator-error-messages.md) | Planned |
 | 104 | 2026-12-06 | [Crate public API cleanup: semver-safe exports](docs/sprints/2026-12-06-sprint-104-crate-public-api-cleanup.md) | Planned |
 | 105 | 2026-12-06 | [CHANGELOG and semantic versioning](docs/sprints/2026-12-06-sprint-105-changelog-and-semver.md) | Planned |
-| 106 | 2026-12-06 | [OSS release CI gate: all tiers pass](docs/sprints/2026-12-06-sprint-106-oss-release-ci-gate.md) | Planned |
+| 106 | 2026-12-06 | [OSS release CI gate: all tiers pass](docs/sprints/2026-12-06-sprint-106-oss-release-ci-gate.md) | ✅ Done |
+| 107 | 2026-12-06 | [Wire gossip-cache lookup in work_dispatch before P2P bid routing](docs/sprints/2026-12-06-sprint-107-gossip-cache-dispatch-wire.md) | 🔲 Planned |
+| 108 | 2026-12-06 | [Full value chain smoke test: plan→requeue→accept→register→cache-hit](docs/sprints/2026-12-06-sprint-108-full-value-chain-smoke-test.md) | 🔲 Planned |
+| 109 | 2026-12-06 | [Two-node gossip borrow cycle: Node A registers → Node B dispatches from cache](docs/sprints/2026-12-06-sprint-109-two-node-gossip-borrow-cycle.md) | 🔲 Planned |
+| 110 | 2026-12-06 | [Settlement live test: env-gated real Lightning API proof](docs/sprints/2026-12-06-sprint-110-settlement-live-test-env-gated.md) | 🔲 Planned |
+| 111 | 2026-12-06 | [Real executor runbook: scripts/real_executor_test.sh](docs/sprints/2026-12-06-sprint-111-real-executor-runbook-script.md) | 🔲 Planned |
+| 112 | 2026-12-06 | [Demo script and demo repo: scripts/demo.sh + examples/demo-repo/](docs/sprints/2026-12-06-sprint-112-demo-script-and-demo-repo.md) | 🔲 Planned |
+| 113 | 2026-12-06 | [Cycle 7 CI gate: full_value_chain_smoke in release-gate + docs](docs/sprints/2026-12-06-sprint-113-cycle4-ci-gate-and-docs.md) | 🔲 Planned |
+| 114 | 2026-12-06 | [Loop stability: 1000-cycle memory and handle audit](docs/sprints/2026-12-06-sprint-114-loop-stability-1000-cycle.md) | 🔲 Planned |
+| 115 | 2026-12-06 | [urace status: surface cache hits, savings %, improvement loop stats](docs/sprints/2026-12-06-sprint-115-status-summary-surface-savings.md) | 🔲 Planned |
+| 116 | 2026-12-06 | [QUICKSTART.md and README operator-first rewrite](docs/sprints/2026-12-06-sprint-116-quickstart-and-readme.md) | 🔲 Planned |
+| 117 | 2026-12-06 | [Performance baseline: cycle latency floor in CI](docs/sprints/2026-12-06-sprint-117-performance-baseline-cycle-latency.md) | 🔲 Planned |
+| 118 | 2026-12-06 | [Interactive init wizard completeness audit](docs/sprints/2026-12-06-sprint-118-interactive-init-wizard-completeness.md) | 🔲 Planned |
+| 119 | 2026-12-06 | [urace telemetry --tail: surface loop events for operator debugging](docs/sprints/2026-12-06-sprint-119-telemetry-tail-command.md) | 🔲 Planned |
+| 120 | 2026-12-06 | [Cycle 8 MVP release criteria: all tiers green, three gaps documented closed](docs/sprints/2026-12-06-sprint-120-cycle5-mvp-release-criteria.md) | 🔲 Planned |
+
+---
+
+## Cycle 7 — Proof Gaps (Sprints 107–113)
+
+**Arc:** The three hard gaps identified in the Sprint 106 strategic reassessment — cross-node gossip-cache dispatch, full value chain proof, settlement proof — are closed. Each sprint produces a falsifiable test or runnable script. No new infrastructure; only wire-ups and proofs of what already exists.
+
+**What the reassessment found (Sprint 106 baseline):**
+- `remote_asset_cache` (populated by gossip) is never queried in `work_dispatch.rs`. Cross-node borrowing is structurally unreachable at dispatch time despite gossip working correctly.
+- No single test covers the complete chain: plan → execute → requeue → accept → register → second dispatch → cache hit.
+- Settlement `simulate_settle()` is not a proof; real Lightning API proof is env-gated and missing.
+- No demo artifact or real executor runbook.
+
+**What is explicitly NOT being built in this cycle:**
+- DHT-backed sybil registry (requires live network)
+- NAT traversal / STUN (Sprint 87 scope — deferred to Post-MVP)
+- P2P market clearing price (Sprint 89 scope — requires live peers)
+- EVM/Polygon live settlement (stub sufficient for MVP)
+- TUI improvements
+- Peer reputation scoring refinements
+- Cross-node distributed sybil resistance
+
+### Gap closure map
+
+| Gap | Root cause | Sprint |
+|-----|-----------|--------|
+| G66: Gossip cache unreachable in dispatch | `remote_asset_cache` never queried in `work_dispatch.rs` | 107 |
+| G67: No end-to-end value chain proof | plan→requeue→accept→register→cache-hit not in one test | 108 |
+| G68: Cross-node gossip borrow not tested | gossip announce → remote dispatch not covered | 109 |
+| G69: Settlement proof is mock-only | Real Lightning API never called under test | 110 |
+| G70: No real executor runbook | MockOpenHandsServer only; no human-runnable proof script | 111 |
+| G71: No demo artifact | No one-command demo of the value proposition | 112 |
+| G72: New gates not in CI | full_value_chain_smoke, two_node_gossip_borrow not gated | 113 |
+
+### Cycle 7 completion criteria
+
+```sh
+cargo test -p urace --features test-utils,openhands -- full_value_chain_smoke
+cargo test -p urace --features test-utils,openhands,full_p2p_test -- two_node_gossip_borrow_cycle
+bash scripts/demo.sh   # no API key needed; shows cache-hit savings
+```
+
+All pass. `release-gate.yml` updated.
+
+---
+
+## Cycle 8 — MVP Hardening (Sprints 114–120)
+
+**Arc:** Make URACE safe and clear to put in front of a first-time user. Loop stability proven over 1000 cycles. `urace status` surfaces the value proposition numbers. `urace init` leaves zero doctor issues. QUICKSTART and README lead with value, not architecture. Telemetry command gives operators a debug surface without TUI.
+
+**What is explicitly NOT being built in this cycle:**
+- Multi-peer attestation refinements (threshold logic already complete)
+- Advanced goal templates (operator-defined, Sprint 97 scope)
+- Audit log CLI reader beyond existing `urace audit` (Sprint 98 scope)
+- EVM live settlement
+- Full operator dashboard (Sprint 96 scope)
+- P2P DHT feature search (requires live network)
+
+### Gap closure map
+
+| Gap | Root cause | Sprint |
+|-----|-----------|--------|
+| G73: No 1000-cycle stability proof | safe_mode test only 100 cycles | 114 |
+| G74: Savings/cache metrics not in `urace status` | P2PRoutingCounters not surfaced in CLI | 115 |
+| G75: No QUICKSTART or operator-first README | Docs lead with architecture, not value | 116 |
+| G76: No cycle latency CI floor | Regressions in timing invisible to CI | 117 |
+| G77: Interactive init not default; doctor issues post-init | `interactive-init` feature-gated, wizard incomplete | 118 |
+| G78: No telemetry tail command | Operators must read raw JSONL to debug first run | 119 |
+| G79: MVP criteria not formally stated | No single document confirms all gaps closed | 120 |
+
+### Cycle 8 completion criteria
+
+```sh
+cargo test -p urace --features test-utils -- stability_1000_cycles
+cargo test -p urace --features test-utils -- cycle_latency_under_ceiling
+urace init --non-interactive && urace doctor  # → 0 issues
+urace run --cycles 3 && urace telemetry --tail 10
+bash scripts/demo.sh  # cache hits shown on second run
+```
+
+All pass. PROGRESS.md marks both Cycles 7 and 8 complete.
+
+---
+
+## Post-MVP / Deferred
+
+These items were scoped, discussed, or partially built but are explicitly deferred until after the MVP milestone (Cycle 8 complete). They represent genuine rabbit holes for MVP.
+
+| Sprint | Title | Why deferred |
+|--------|-------|-------------|
+| 87 | NAT traversal / STUN | No live network; zero peers to discover |
+| 89 | P2P market clearing price | Requires live peers to have meaning; pricing model works for MVP without it |
+| 97 | Operator-defined goal templates | Nice-to-have; stub planner + demo-repo goals are sufficient for demo |
+| 98 | Audit log CLI reader | Telemetry command (Sprint 119) covers the same operator need more directly |
+| 101 | Feature index DHT-searchable | Requires live network; local asset registry covers single-node and gossip path covers two-node |
+| — | DHT-backed sybil registry | Structural fix for cross-node sybil resistance; requires production network data |
+| — | EVM/Polygon live settlement | Stub is sufficient; no live L2 required for MVP |
+| — | Cross-node distributed sybil | Same: requires live network; collateral gating is the in-place deterrent |
+| — | TUI improvements | Not blocking any MVP claim; operators can use `urace status` and `urace telemetry` |
+| — | Peer reputation scoring refinements | Requires statistical peer population; not meaningful pre-network |
+| — | Multi-attestation threshold tuning | 2-of-3 logic complete; tuning requires production attestation data |
 
 ---
 
