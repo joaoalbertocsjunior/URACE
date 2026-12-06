@@ -60,10 +60,38 @@ urace settle status
 # shows p2p_tasks_routed, savings_usd_total
 ```
 
+## Result
+
+Build passes. 68 benchmarking tests pass, 76 cost tests pass. Full workspace: all suites green.
+
+## Changes delivered
+
+### `urace-cost/src/cost_tracker.rs`
+- Added `p2p_tasks_routed: AtomicU64`, `p2p_tasks_local: AtomicU64`, `p2p_saving_usd: Mutex<f64>` to `CostLedger`.
+- `record_p2p_routing_decision(P2pBorrowParams) -> CostRecord`: increments routed counter, accumulates savings, delegates to `record_p2p_borrow`.
+- `record_p2p_local_fallback()`: increments local counter.
+- `p2p_total_saving_usd() -> f64`: returns accumulated savings.
+
+### `urace-web/src/state_reader.rs`
+- Added `p2p_tasks_routed: u64` and `p2p_total_saving_usd: f64` to `CostTotals`.
+- `read_cost_totals()`: populates P2P fields from journal entries where `model == "p2p_borrow"`.
+
+### `urace/src/runtime_loop/work_dispatch.rs`
+- P2P bid-win path: replaced `record_p2p_borrow` call with `record_p2p_routing_decision` (closes G14).
+- `RoutingDecision::ExecuteLocally`: added `record_p2p_local_fallback()` call.
+
+### `urace-benchmarking/Cargo.toml`
+- Added `real_p2p_test` feature flag.
+- Added `tokio` and `urace-p2p` dev-dependencies.
+
+### `urace-benchmarking/tests/real_p2p_savings.rs` (new)
+- `p2p_savings_measurement_smoke`: always-on test — 10 tasks at 50% bid, asserts ≥30% savings.
+- `real_p2p_savings_via_udp` (feature-gated): starts two real UDP P2PService nodes, routes 5 tasks from A to B, asserts ≥1 Borrow decision and ≥30% savings.
+
 ## Status
 
-- [ ] Phase A: routing metrics in CostTotals
-- [ ] Phase B: wire in work_dispatch.rs
-- [ ] Phase C: real two-node UDP benchmark test
-- [ ] CI flag added to Cargo.toml features
-- [ ] `cargo test` clean
+- [x] Phase A: routing metrics in CostTotals
+- [x] Phase B: wire in work_dispatch.rs
+- [x] Phase C: real two-node UDP benchmark test
+- [x] CI flag added to Cargo.toml features
+- [x] `cargo test` clean

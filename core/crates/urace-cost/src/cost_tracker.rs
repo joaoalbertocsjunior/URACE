@@ -69,6 +69,12 @@ pub struct CostLedger {
     adapter: Arc<dyn CostAdapter>,
     /// Optional persistent journal for `CostComparison` events (E1).
     journal: Mutex<Option<Journal>>,
+    /// Count of tasks dispatched via P2P routing.
+    pub p2p_tasks_routed: std::sync::atomic::AtomicU64,
+    /// Count of tasks that fell back to local execution (P2P unavailable or no bid).
+    pub p2p_tasks_local: std::sync::atomic::AtomicU64,
+    /// Cumulative USD savings from P2P routing (local_cost - winning_bid).
+    p2p_saving_usd: Mutex<f64>,
 }
 
 impl CostLedger {
@@ -78,6 +84,9 @@ impl CostLedger {
             records: Mutex::new(Vec::new()),
             adapter: Arc::new(DefaultCostAdapter::new()),
             journal: Mutex::new(None),
+            p2p_tasks_routed: std::sync::atomic::AtomicU64::new(0),
+            p2p_tasks_local: std::sync::atomic::AtomicU64::new(0),
+            p2p_saving_usd: Mutex::new(0.0),
         }
     }
 
@@ -87,6 +96,9 @@ impl CostLedger {
             records: Mutex::new(Vec::new()),
             adapter,
             journal: Mutex::new(None),
+            p2p_tasks_routed: std::sync::atomic::AtomicU64::new(0),
+            p2p_tasks_local: std::sync::atomic::AtomicU64::new(0),
+            p2p_saving_usd: Mutex::new(0.0),
         }
     }
 
@@ -267,6 +279,28 @@ impl CostLedger {
             }
         }
         rec
+    }
+
+    /// Record a P2P routing decision: a peer bid won over local execution.
+    ///
+    /// Increments `p2p_tasks_routed` and accumulates savings into `p2p_saving_usd`.
+    /// Also calls `record_p2p_borrow` so the full journal entry is written.
+    /// Returns the same `CostRecord` as `record_p2p_borrow`.
+    pub fn record_p2p_routing_decision(&self, params: P2pBorrowParams) -> CostRecord {
+        let saving = (params.direct_usd - params.bid_usd).max(0.0);
+        self.p2p_tasks_routed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        *self.p2p_saving_usd.lock() += saving;
+        self.record_p2p_borrow(params)
+    }
+
+    /// Record a local-fallback routing decision (P2P unavailable or no competing bid).
+    pub fn record_p2p_local_fallback(&self) {
+        self.p2p_tasks_local.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Total USD saved by routing tasks via P2P instead of executing locally.
+    pub fn p2p_total_saving_usd(&self) -> f64 {
+        *self.p2p_saving_usd.lock()
     }
 
     /// Return a snapshot of all stored records.

@@ -62,8 +62,8 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 52 | 2026-12-06 | [MCP executor bridge](docs/sprints/2026-12-06-sprint-52-mcp-executor-bridge.md) | ✅ Done |
 | 53 | 2026-12-06 | [RuntimeEvent expansion](docs/sprints/2026-12-06-sprint-53-runtime-event-expansion.md) | ✅ Done |
 | 54 | 2026-12-06 | [Settlement default path](docs/sprints/2026-12-06-sprint-54-settlement-default-path.md) | ✅ Done |
-| 55 | 2026-12-06 | [Empirical cost savings](docs/sprints/2026-12-06-sprint-55-empirical-cost-savings.md) | 🔄 Active |
-| 56 | 2026-12-06 | [Executor first-run path](docs/sprints/2026-12-06-sprint-56-executor-first-run-path.md) | ⬜ |
+| 55 | 2026-12-06 | [Empirical cost savings](docs/sprints/2026-12-06-sprint-55-empirical-cost-savings.md) | ✅ Done |
+| 56 | 2026-12-06 | [Executor first-run path](docs/sprints/2026-12-06-sprint-56-executor-first-run-path.md) | 🔄 Active |
 
 ---
 
@@ -80,8 +80,8 @@ No sprint adds infrastructure that depends on other missing infrastructure.
 | G11-MCP: MCP bridge is read-only | RuntimeHandle has no executor handle | 52 | ✅ |
 | G12: Operational blindness | RuntimeEvent has only 2 variants | 53 | ✅ |
 | G13: No default settlement path | All rails require external infra; silent no-op | 54 | ✅ |
-| G14: Cost savings are formula-only | 50% claim never measured on real P2P routing | 55 | 🔄 |
-| G15: Executor default is a silent mock | No CLI configure, no doctor check | 56 | ⬜ |
+| G14: Cost savings are formula-only | 50% claim never measured on real P2P routing | 55 | ✅ |
+| G15: Executor default is a silent mock | No CLI configure, no doctor check | 56 | 🔄 |
 
 ### Cycle completion criteria
 

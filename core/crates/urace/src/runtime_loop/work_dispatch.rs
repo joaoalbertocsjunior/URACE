@@ -266,7 +266,10 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                         }
                         Some(peer)
                     }
-                    RoutingDecision::ExecuteLocally => None,
+                    RoutingDecision::ExecuteLocally => {
+                        ctx.cost_ledger.record_p2p_local_fallback();
+                        None
+                    }
                 }
             } else {
                 None
@@ -314,8 +317,8 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                             }
                             // P2P succeeded — reset consecutive failure counter for this peer.
                             ctx.p2p_failure_counts.lock().await.remove(&peer.peer_id);
-                            // G1: record with known bid_usd as actual cost — not pricing-table lookup.
-                            let rec = ctx.cost_ledger.record_p2p_borrow(
+                            // G1 + G14: record with known bid_usd; also increments P2P routing counters.
+                            let rec = ctx.cost_ledger.record_p2p_routing_decision(
                                 urace_cost::P2pBorrowParams {
                                     peer_id: peer.peer_id.clone(),
                                     task_id: task.task_id.clone(),

@@ -22,6 +22,10 @@ pub struct CostTotals {
     /// True when every journal entry's `seq` field is strictly monotonically
     /// increasing from 0.  False signals journal tampering or corruption.
     pub seq_monotonic: bool,
+    /// Tasks routed to a P2P peer (model == "p2p_borrow" entries).
+    pub p2p_tasks_routed: u64,
+    /// USD saved by P2P routing (sum of `direct_usd - actual_usd` for p2p_borrow entries).
+    pub p2p_total_saving_usd: f64,
 }
 
 /// Aggregated totals from `state/credit.jsonl` (CREDIT/DEBIT entries).
@@ -57,6 +61,8 @@ pub fn read_cost_totals(root: &Path) -> CostTotals {
     let mut last_at: Option<String> = None;
     let mut seq_ok = true;
     let mut prev_seq: Option<i64> = None;
+    let mut p2p_tasks_routed = 0u64;
+    let mut p2p_total_saving_usd = 0.0_f64;
 
     for entry in &entries {
         if let Some(ts) = entry.get("written_at").and_then(|v| v.as_str()) {
@@ -78,11 +84,19 @@ pub fn read_cost_totals(root: &Path) -> CostTotals {
         }
         if let Some(payload) = entry.get("payload") {
             record_count += 1;
+            let is_p2p = payload.get("model").and_then(|v| v.as_str()) == Some("p2p_borrow");
             if let Some(v) = payload.get("actual_usd").and_then(|v| v.as_f64()) {
                 total_actual += v;
             }
             if let Some(v) = payload.get("direct_usd").and_then(|v| v.as_f64()) {
                 total_direct += v;
+                if is_p2p {
+                    let actual = payload.get("actual_usd").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    p2p_total_saving_usd += (v - actual).max(0.0);
+                }
+            }
+            if is_p2p {
+                p2p_tasks_routed += 1;
             }
             if let Some(v) = payload.get("net_savings_pct").and_then(|v| v.as_f64()) {
                 savings_sum += v;
@@ -102,6 +116,8 @@ pub fn read_cost_totals(root: &Path) -> CostTotals {
         record_count,
         last_at,
         seq_monotonic: seq_ok,
+        p2p_tasks_routed,
+        p2p_total_saving_usd,
     }
 }
 
