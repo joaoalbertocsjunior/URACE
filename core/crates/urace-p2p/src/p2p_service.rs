@@ -19,8 +19,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 use urace_authority::{AuthorityConfig, BudgetWindow, Objective};
 use urace_authority::resolve_with_config;
-use urace_types::{AuthorityOutcome, BoundedWorkRequestBuilder, ExecutorAdapter};
-use secrecy::SecretString;
+use urace_types::{AuthorityOutcome, ExecutorAdapter};
 
 // ── Errors ────────────────────────────────────────────────────────────────────
 
@@ -116,6 +115,9 @@ pub struct P2PService {
     pub rate_limiter: Arc<Mutex<NetRateLimiter>>,
     /// Cross-node sybil registry — tracks collateral records for all admitted peers.
     pub sybil_registry: Arc<Mutex<SybilRegistry>>,
+    /// Asset cache for serve-side capability lookup (Sprint 75).
+    /// When `Some`, inbound TaskExecutionRequests check here before executing.
+    pub asset_registry: Option<Arc<dyn crate::task_execution_rpc::CapabilityCache>>,
 }
 
 impl P2PService {
@@ -142,7 +144,17 @@ impl P2PService {
             sybil_registry: Arc::new(Mutex::new(
                 SybilRegistry::new(MIN_COLLATERAL_UCR),
             )),
+            asset_registry: None,
         }
+    }
+
+    /// Attach a capability cache for serve-side asset lookup.
+    pub fn with_asset_registry(
+        mut self,
+        cache: Arc<dyn crate::task_execution_rpc::CapabilityCache>,
+    ) -> Self {
+        self.asset_registry = Some(cache);
+        self
     }
 
     /// Attach an `ExecutorAdapter` for real inbound task execution.
@@ -236,13 +248,14 @@ impl P2PService {
         let transport2 = Arc::clone(&transport);
         let local_id = self.config.peer_id.clone();
         let executor2 = self.executor.clone();
+        let asset_registry2 = self.asset_registry.clone();
         let rate_limiter = Arc::clone(&self.rate_limiter);
         let authority_config = Arc::new(AuthorityConfig::default());
         let rate_limiter2 = Arc::clone(&rate_limiter);
         let authority_config2 = Arc::clone(&authority_config);
         tokio::spawn(async move {
             while let Some(msg) = rx.recv().await {
-                handle_inbound(msg, &table2, &transport2, &local_id, executor2.clone(), Arc::clone(&rate_limiter2), Arc::clone(&authority_config2)).await;
+                handle_inbound(msg, &table2, &transport2, &local_id, executor2.clone(), asset_registry2.clone(), Arc::clone(&rate_limiter2), Arc::clone(&authority_config2)).await;
             }
         });
 
@@ -474,6 +487,7 @@ async fn handle_inbound(
     transport: &Arc<UdpTransport>,
     local_id: &str,
     executor: Option<Arc<dyn ExecutorAdapter>>,
+    asset_registry: Option<Arc<dyn crate::task_execution_rpc::CapabilityCache>>,
     rate_limiter: Arc<Mutex<NetRateLimiter>>,
     authority_config: Arc<AuthorityConfig>,
 ) {
@@ -567,47 +581,16 @@ async fn handle_inbound(
                         return;
                     }
                 }
-                // F9: execute via ExecutorAdapter when available; fall back to echo stub.
-                let (success, output, error) = if let Some(ref adapter) = executor {
-                    // TODO: wire full authority token from the P2P authority pipeline.
-                    let bwr = BoundedWorkRequestBuilder::new(
-                        "p2p_local_execution",
-                        SecretString::new("internal".to_string()),
-                        rust_decimal::Decimal::new(1, 0),
-                        30,
-                        req.task_id.clone(),
-                        req.code.clone(),
-                    )
-                    .build();
-                    match bwr {
-                        Ok(bwr) => match adapter.submit(bwr) {
-                            Ok(handle) => match adapter.collect(&handle) {
-                                Ok(result) => {
-                                    let ok = matches!(result.status, urace_types::ExecutionStatus::Completed);
-                                    (ok, result.output, None)
-                                }
-                                Err(e) => (false, None, Some(e.to_string())),
-                            },
-                            Err(e) => (false, None, Some(e.to_string())),
-                        },
-                        Err(e) => (false, None, Some(e.to_string())),
-                    }
-                } else {
-                    // Graceful degradation: echo stub (credential-safe, no real execution).
-                    let preview: String = req.code.chars().take(200).collect();
-                    (true, Some(format!("stub: {}", preview)), None)
-                };
-
-                let remote_result = crate::task_execution_rpc::RemoteExecutionResult {
-                    task_id: req.task_id,
-                    success,
-                    output,
-                    error,
-                    duration_ms: 0,
-                    sandbox_hash: Some(if executor.is_some() { "real".into() } else { "stub".into() }),
-                    transaction_id: req.transaction_id,
-                    tokens_used: None,
-                };
+                // Serve via capability cache or executor (Sprint 75).
+                let executor_ref: Option<&dyn ExecutorAdapter> =
+                    executor.as_ref().map(|a| a.as_ref() as &dyn ExecutorAdapter);
+                let cache_ref: Option<&dyn crate::task_execution_rpc::CapabilityCache> =
+                    asset_registry.as_deref();
+                let remote_result = crate::task_execution_rpc::serve_request(
+                    crate::task_execution_rpc::ServeParams { req: &req },
+                    cache_ref,
+                    executor_ref,
+                );
                 let reply = crate::task_execution_rpc::build_task_result_response(
                     local_id,
                     &remote_result,

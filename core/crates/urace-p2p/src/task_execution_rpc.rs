@@ -200,6 +200,105 @@ pub fn build_task_result_response(
     }
 }
 
+// ── CapabilityCache trait ─────────────────────────────────────────────────────
+
+/// Abstraction over a capability-based asset cache for `serve_request`.
+///
+/// Defined as a trait so `urace-p2p` avoids a circular dependency on `urace-state`.
+/// The concrete implementation (`AssetRegistry`) lives in `urace-state` and is
+/// wired by the `urace` binary crate (which depends on both).
+pub trait CapabilityCache: Send + Sync {
+    /// Return a cached fingerprint for the given capability, if one exists and is fresh.
+    fn lookup_fresh(&self, capability: &str) -> Option<String>;
+}
+
+// ── Responder: serve_request ──────────────────────────────────────────────────
+
+/// Parameters passed to `serve_request` on the responder side.
+pub struct ServeParams<'a> {
+    pub req: &'a RemoteExecutionRequest,
+}
+
+/// Serve an inbound task-execution request.
+///
+/// Resolution order:
+/// 1. Check `cache` for a fresh result matching `req.scope`.
+/// 2. If cached: return success with the cached fingerprint as output.
+/// 3. If not cached: execute via `executor` adapter when available; else echo stub.
+///
+/// Always sets `sandbox_hash` from a SHA-256 of the output.
+pub fn serve_request(
+    params: ServeParams<'_>,
+    cache: Option<&dyn CapabilityCache>,
+    executor: Option<&dyn urace_types::ExecutorAdapter>,
+) -> RemoteExecutionResult {
+    use sha2::{Digest, Sha256};
+
+    let req = params.req;
+
+    // Step 1: local asset cache lookup.
+    if let Some(c) = cache {
+        if let Some(fingerprint) = c.lookup_fresh(&req.scope) {
+            let sandbox_hash = format!("{:x}", Sha256::digest(fingerprint.as_bytes()));
+            return RemoteExecutionResult {
+                task_id: req.task_id.clone(),
+                success: true,
+                output: Some(fingerprint),
+                error: None,
+                duration_ms: 0,
+                sandbox_hash: Some(sandbox_hash),
+                transaction_id: req.transaction_id.clone(),
+                tokens_used: Some(0),
+            };
+        }
+    }
+
+    // Step 2: execute via adapter or fall back to echo stub.
+    let (success, output, error) = if let Some(adapter) = executor {
+        use urace_types::{BoundedWorkRequestBuilder, ExecutionStatus};
+        use secrecy::SecretString;
+        let bwr = BoundedWorkRequestBuilder::new(
+            "p2p_serve",
+            SecretString::new("internal".to_string()),
+            rust_decimal::Decimal::new(1, 0),
+            req.timeout_secs,
+            req.task_id.clone(),
+            req.code.clone(),
+        )
+        .build();
+        match bwr {
+            Ok(bwr) => match adapter.submit(bwr) {
+                Ok(handle) => match adapter.collect(&handle) {
+                    Ok(result) => {
+                        let ok = matches!(result.status, ExecutionStatus::Completed);
+                        (ok, result.output, None)
+                    }
+                    Err(e) => (false, None, Some(e.to_string())),
+                },
+                Err(e) => (false, None, Some(e.to_string())),
+            },
+            Err(e) => (false, None, Some(e.to_string())),
+        }
+    } else {
+        let preview: String = req.code.chars().take(200).collect();
+        (true, Some(format!("stub: {preview}")), None)
+    };
+
+    let sandbox_hash = output
+        .as_deref()
+        .map(|o| format!("{:x}", Sha256::digest(o.as_bytes())));
+    RemoteExecutionResult {
+        task_id: req.task_id.clone(),
+        success,
+        output,
+        error,
+        duration_ms: 0,
+        sandbox_hash,
+        transaction_id: req.transaction_id.clone(),
+        tokens_used: None,
+    }
+}
+
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]

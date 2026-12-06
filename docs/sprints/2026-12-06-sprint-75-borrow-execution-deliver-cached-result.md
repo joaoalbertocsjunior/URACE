@@ -1,7 +1,7 @@
 # Sprint 75 — Borrow execution: deliver cached result to borrower
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 
