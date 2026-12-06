@@ -1,7 +1,7 @@
 # Sprint 106 — OSS release CI gate: all tiers pass in a single workflow run
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 

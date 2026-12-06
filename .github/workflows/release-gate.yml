@@ -1,0 +1,78 @@
+name: URACE Release Gate
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  release-gate:
+    name: All tier gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('core/Cargo.lock') }}
+
+      - name: Unit tests
+        run: cargo test --workspace
+        working-directory: core
+        timeout-minutes: 15
+
+      - name: Tier 1 — Goal lifecycle E2E
+        run: cargo test -p urace -- goal_lifecycle
+        working-directory: core
+        timeout-minutes: 5
+
+      - name: Tier 1 — Full E2E smoke (stub mode)
+        run: cargo test -p urace -- tier1_e2e_smoke
+        working-directory: core
+        timeout-minutes: 5
+
+      - name: Tier 2 — P2P integration tests
+        run: cargo test -p urace-p2p --features p2p_integration_test -- --test-threads=1
+        working-directory: core
+        timeout-minutes: 5
+
+      - name: Tier 3 — 24h safe-run simulation
+        run: cargo test -p urace -- safe_mode_100_cycle_simulation
+        working-directory: core
+        timeout-minutes: 5
+
+      - name: Tier 4 — Onboarding script
+        run: bash scripts/onboarding_test.sh
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY_TEST }}
+        timeout-minutes: 10
+
+      - name: Documentation (zero warnings)
+        run: cargo doc --no-deps 2>&1 | tee /tmp/doc.log; grep -c "^warning" /tmp/doc.log && exit 1 || true
+        working-directory: core
+
+      - name: Package readiness (publish pre-check)
+        run: cargo package --list --allow-dirty -p urace
+        working-directory: core
+
+      - name: Build release binary
+        run: cargo build --release -p urace
+        working-directory: core
+
+      - name: Verify --version
+        run: core/target/release/urace --version | grep -q "urace"
+
+      - name: Upload binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: urace-linux-${{ github.sha }}
+          path: core/target/release/urace
+          if-no-files-found: error

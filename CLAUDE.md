@@ -103,3 +103,20 @@ URACE achieves up to ~50% cost savings under P2P cache-optimal conditions (60–
 | Non-Linux sandbox silent skip | `lib.rs` | `assert_sandbox_active(result, require_seccomp)` added; use `require_seccomp: cfg!(target_os = "linux")` at ledger admission |
 | Journal integrity unverified at read | `state_reader.rs` | `seq_monotonic` field on `CostTotals`/`CreditTotals`; gap in seq numbers signals tampering |
 | G-11: MCP tools without per-tool §62z scope | `urace-mcp/src/server.rs` | `authority_scope_for_tool()` in `tools.rs` maps each mutating tool to its correct scope (`financial`, `runtime`, `implementation`, `documentation`); `server.rs` uses it instead of a hardcoded `"implementation"` fallback |
+
+---
+
+## Release gates (Sprints 71, 90, 100, 102)
+
+A green `.github/workflows/release-gate.yml` run is the URACE OSS release criterion.
+
+| Tier | Command | Timeout |
+|------|---------|---------|
+| Unit | `cargo test --workspace` | 15 min |
+| Tier 1 | `cargo test -p urace -- goal_lifecycle` | 5 min |
+| Tier 1 | `cargo test -p urace -- tier1_e2e_smoke` | 5 min |
+| Tier 2 | `cargo test -p urace-p2p --features p2p_integration_test -- --test-threads=1` | 5 min |
+| Tier 3 | `cargo test -p urace -- safe_mode_100_cycle_simulation` | 5 min |
+| Tier 4 | `bash scripts/onboarding_test.sh` | 10 min |
+| Docs | `cargo doc --no-deps` (zero warnings) | — |
+| Package | `cargo package --list --allow-dirty -p urace` | — |
