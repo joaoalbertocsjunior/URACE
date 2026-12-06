@@ -278,6 +278,10 @@ pub struct RunArgs {
     #[arg(long, default_value = "0")]
     pub max_cycles: u64,
 
+    /// Alias for --max-cycles (shorthand used by onboarding scripts)
+    #[arg(long)]
+    pub cycles: Option<u64>,
+
     /// Allow execution (default: true)
     #[arg(long, default_value = "true")]
     pub allow_execution: bool,

@@ -64,6 +64,12 @@ jobs:
       - name: Tier 3 safe-run smoke test
         run: cargo test --manifest-path core/Cargo.toml -p urace -- safe_mode_100_cycle_simulation
         timeout-minutes: 5
+      - name: Onboarding test
+        if: matrix.os == 'ubuntu-latest'
+        run: bash scripts/onboarding_test.sh
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY_TEST }}
+        timeout-minutes: 10
 
   audit:
     name: Security audit

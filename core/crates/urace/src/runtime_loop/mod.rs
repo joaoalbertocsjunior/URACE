@@ -810,6 +810,9 @@ pub async fn run_loop(
         EXIT_REVALIDATE, EXIT_ONE_RETRY,
     );
 
+    let max_cycles = ctx.config.runtime_workflow.max_cycles;
+    let mut cycles_run: u64 = 0;
+
     loop {
         let mut event_rx = ctx.event_rx.lock().await;
         tokio::select! {
@@ -826,7 +829,12 @@ pub async fn run_loop(
                 match run_one_cycle(&ctx).instrument(run_span).await {
                     Ok(outcome) => {
                         debug!(outcome = %outcome, "cycle complete");
+                        cycles_run += 1;
                         if outcome == "shutdown_sentinel" {
+                            break;
+                        }
+                        if max_cycles > 0 && cycles_run >= max_cycles {
+                            info!(cycles_run, "max_cycles reached — stopping loop");
                             break;
                         }
                     }

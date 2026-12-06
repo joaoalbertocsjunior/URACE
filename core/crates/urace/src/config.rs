@@ -255,6 +255,7 @@ impl RuntimeConfig {
                 enabled: true,
                 auto_deploy: true,
                 interval_seconds: 10800, // 3 hours
+                max_cycles: 0,
             },
             mcp: McpConfig {
                 enabled: false,
@@ -539,6 +540,9 @@ pub struct RuntimeWorkflowConfig {
     pub auto_deploy: bool,
     /// Seconds between improvement cycles. Must be [60, 86400].
     pub interval_seconds: u32,
+    /// Exit after this many cycles (0 = run forever). Wired from `--max-cycles` / `--cycles`.
+    #[serde(default)]
+    pub max_cycles: u64,
 }
 
 impl Default for RuntimeWorkflowConfig {
@@ -547,6 +551,7 @@ impl Default for RuntimeWorkflowConfig {
             enabled: false,
             auto_deploy: true,
             interval_seconds: 10800,
+            max_cycles: 0,
         }
     }
 }

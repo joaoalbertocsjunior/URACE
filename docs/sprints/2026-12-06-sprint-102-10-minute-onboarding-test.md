@@ -1,7 +1,7 @@
 # Sprint 102 — 10-minute onboarding: verified end-to-end new-install script
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 

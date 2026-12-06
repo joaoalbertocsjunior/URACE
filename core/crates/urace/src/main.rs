@@ -428,6 +428,11 @@ async fn handle_run(
     args: RunArgs,
 ) -> Result<()> {
     // Apply CLI overrides before passing cfg into LoopContext.
+    // --cycles N overrides --max-cycles (both map to runtime_workflow.max_cycles).
+    let max_cycles = args.cycles.unwrap_or(args.max_cycles);
+    if max_cycles > 0 {
+        cfg.runtime_workflow.max_cycles = max_cycles;
+    }
     if let Some(ref url) = args.openhands_url {
         cfg.executor.openhands_base_url = Some(url.clone());
     }
@@ -628,22 +633,7 @@ async fn handle_run(
         let _ = shutdown_tx.send(true);
     });
 
-    if args.max_cycles == 0 {
-        // Run forever
-        runtime_loop::run_loop(ctx, shutdown_rx).await?;
-    } else {
-        // Run for N cycles then stop
-        for _ in 0..args.max_cycles {
-            // Drive one cycle by signalling then waiting
-            let ctx_cycle = Arc::clone(&ctx);
-            // The loop internals handle per-cycle; we can't easily drive it
-            // cycle-by-cycle from outside the select! loop.  Delegate to run_loop
-            // with a time-bounded shutdown instead.
-            let _ = ctx_cycle; // keep borrow
-        }
-        // Fall through to run_loop which respects shutdown
-        runtime_loop::run_loop(ctx, shutdown_rx).await?;
-    }
+    runtime_loop::run_loop(ctx, shutdown_rx).await?;
 
     Ok(())
 }
