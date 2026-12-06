@@ -1,7 +1,7 @@
 # Sprint 84 — P2P evidence admissibility in two-node context
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 
