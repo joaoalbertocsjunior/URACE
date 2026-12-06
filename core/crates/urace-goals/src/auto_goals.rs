@@ -62,6 +62,7 @@ impl AutoGoalEngine {
                 completed_at: None,
                 score_delta: None,
                 updated_at_secs: current_unix_secs(),
+                pass_count: 0,
             });
         }
 
@@ -100,6 +101,7 @@ impl AutoGoalEngine {
                 completed_at: None,
                 score_delta: None,
                 updated_at_secs: current_unix_secs(),
+                pass_count: 0,
             });
         }
 
@@ -113,6 +115,7 @@ impl AutoGoalEngine {
                 completed_at: None,
                 score_delta: None,
                 updated_at_secs: current_unix_secs(),
+                pass_count: 0,
             });
         }
 
@@ -129,6 +132,7 @@ impl AutoGoalEngine {
                 completed_at: None,
                 score_delta: None,
                 updated_at_secs: current_unix_secs(),
+                pass_count: 0,
             });
         }
 

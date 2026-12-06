@@ -62,6 +62,10 @@ pub struct Goal {
     /// Used by stuck-goal recovery to detect goals that have not progressed.
     #[serde(default)]
     pub updated_at_secs: u64,
+    /// Number of times this goal has been dispatched and re-queued after quality failure.
+    /// Compared against `AutoGoalsConfig::max_passes` to prevent infinite re-queue loops.
+    #[serde(default)]
+    pub pass_count: u32,
 }
 
 /// Returned by `GoalStore::complete` and surfaced by `GoalStore::pending_mint_signals`.
@@ -126,6 +130,16 @@ impl GoalStore {
                         if let Some(goal_id) = entry.payload.get("goal_id").and_then(|v| v.as_str()) {
                             if let Some(mut g) = goals.get_mut(goal_id) {
                                 g.status = GoalStatus::Pending;
+                            }
+                        }
+                    }
+                    "GOAL_PASS_COUNT" => {
+                        if let (Some(goal_id), Some(count)) = (
+                            entry.payload.get("goal_id").and_then(|v| v.as_str()),
+                            entry.payload.get("pass_count").and_then(|v| v.as_u64()),
+                        ) {
+                            if let Some(mut g) = goals.get_mut(goal_id) {
+                                g.pass_count = count as u32;
                             }
                         }
                     }
@@ -486,6 +500,44 @@ impl GoalStore {
             .collect()
     }
 
+    /// Increment `pass_count` for a goal and journal the new count.
+    /// Returns the updated count. Does not change goal status.
+    pub fn increment_pass_count(&self, goal_id: &str) -> Result<u32, GoalError> {
+        let mut goal = self
+            .goals
+            .get_mut(goal_id)
+            .ok_or_else(|| GoalError::NotFound { goal_id: goal_id.to_owned() })?;
+        goal.pass_count += 1;
+        let count = goal.pass_count;
+        self.journal.append(
+            "GOAL_PASS_COUNT",
+            json!({ "goal_id": goal_id, "pass_count": count }),
+        )?;
+        Ok(count)
+    }
+
+    /// Cancel a goal that has reached `max_passes`. Journals a `GOAL_CANCELLED` entry
+    /// with `reason: "max_passes_reached"` and transitions status to `Cancelled`.
+    pub fn cancel_max_passes(&self, goal_id: &str) -> Result<(), GoalError> {
+        let mut goal = self
+            .goals
+            .get_mut(goal_id)
+            .ok_or_else(|| GoalError::NotFound { goal_id: goal_id.to_owned() })?;
+        if matches!(goal.status, GoalStatus::Completed | GoalStatus::Cancelled) {
+            return Err(GoalError::InvalidTransition {
+                goal_id: goal_id.to_owned(),
+                status: goal.status.clone(),
+            });
+        }
+        goal.status = GoalStatus::Cancelled;
+        goal.updated_at_secs = current_unix_secs();
+        self.journal.append(
+            "GOAL_CANCELLED",
+            json!({ "goal_id": goal_id, "reason": "max_passes_reached", "pass_count": goal.pass_count }),
+        )?;
+        Ok(())
+    }
+
     /// Reset a timed-out Active goal back to Pending (dormant).
     ///
     /// This clears execution state so the daemon loop will re-assign the goal.
@@ -533,7 +585,46 @@ mod tests {
             completed_at: None,
             score_delta: None,
             updated_at_secs: 0,
+            pass_count: 0,
         }
+    }
+
+    #[test]
+    fn goal_requeue_increments_pass_count() {
+        let dir = tempdir().unwrap();
+        let store = GoalStore::open(dir.path().join("goals.jsonl"), KEY).unwrap();
+        store.create(goal("g-pass")).unwrap();
+
+        let count1 = store.increment_pass_count("g-pass").unwrap();
+        assert_eq!(count1, 1);
+        let count2 = store.increment_pass_count("g-pass").unwrap();
+        assert_eq!(count2, 2);
+
+        // Status must still be Pending — increment_pass_count does not change status.
+        let goals = store.active_goals();
+        let g = goals.iter().find(|g| g.goal_id == "g-pass").unwrap();
+        assert_eq!(g.status, GoalStatus::Pending);
+        assert_eq!(g.pass_count, 2);
+    }
+
+    #[test]
+    fn max_passes_cancels_goal() {
+        let dir = tempdir().unwrap();
+        let store = GoalStore::open(dir.path().join("goals.jsonl"), KEY).unwrap();
+        store.create(goal("g-cancel")).unwrap();
+
+        store.increment_pass_count("g-cancel").unwrap();
+        store.cancel_max_passes("g-cancel").unwrap();
+
+        // Goal must be Cancelled and not appear in active_goals().
+        let active = store.active_goals();
+        assert!(
+            active.iter().all(|g| g.goal_id != "g-cancel"),
+            "cancelled goal must not appear in active_goals()"
+        );
+        // Double-cancel must return InvalidTransition.
+        let err = store.cancel_max_passes("g-cancel");
+        assert!(err.is_err(), "cancel on already-Cancelled goal must return Err");
     }
 
     #[test]

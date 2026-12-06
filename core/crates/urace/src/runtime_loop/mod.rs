@@ -278,6 +278,7 @@ impl LoopContext {
                     completed_at: None,
                     score_delta:  Some(priority),
                     updated_at_secs: 0,
+                pass_count: 0,
                 };
                 let _ = goal_store.create(goal); // ignore duplicate-id errors on restart
             }
@@ -1192,6 +1193,7 @@ mod tests {
             completed_at: None,
             score_delta: Some(5),
             updated_at_secs: 0,
+                pass_count: 0,
         }).unwrap();
         assert_eq!(ctx.work_market.pending_task_count(), 0, "queue must start empty");
         run_one_cycle(&ctx).await.unwrap();
@@ -1304,6 +1306,7 @@ mod tests {
             completed_at: None,
             score_delta: Some(3),
             updated_at_secs: 0,
+                pass_count: 0,
         }).unwrap();
         // Verify advance_goal_from_task recognises both prefixes.
         // "auto-goal-retire-me" → strips "auto-goal-" → goal_id "retire-me"
@@ -1355,6 +1358,7 @@ mod tests {
             completed_at: None,
             score_delta: None,
             updated_at_secs: 0,
+                pass_count: 0,
         };
         ctx.goal_store.create(g).unwrap();
         check_stuck_goals(&ctx);
@@ -1382,6 +1386,7 @@ mod tests {
             completed_at: None,
             score_delta: None,
             updated_at_secs: now,
+            pass_count: 0,
         };
         ctx.goal_store.create(g).unwrap();
         check_stuck_goals(&ctx);
@@ -1409,6 +1414,7 @@ mod tests {
             completed_at: None,
             score_delta: None,
             updated_at_secs: now,
+            pass_count: 0,
         };
         ctx.goal_store.create(g).unwrap();
         run_one_cycle(&ctx).await.unwrap();
@@ -1461,6 +1467,7 @@ mod tests {
                 completed_at: None,
                 score_delta: None,
                 updated_at_secs: 0,
+                pass_count: 0,
             }).unwrap();
         }
 
@@ -1492,6 +1499,7 @@ mod tests {
             completed_at: None,
             score_delta: None,
             updated_at_secs: 0,
+                pass_count: 0,
         }).unwrap();
 
         run_one_cycle(&ctx).await.unwrap();
@@ -1525,6 +1533,7 @@ mod tests {
             completed_at: None,
             score_delta: None,
             updated_at_secs: 0,
+                pass_count: 0,
         }).unwrap();
 
         run_one_cycle(&ctx).await.unwrap();
@@ -1580,6 +1589,7 @@ mod tests {
                 completed_at: None,
                 score_delta: None,
                 updated_at_secs: 0,
+                pass_count: 0,
             }).unwrap();
         }
 
@@ -1612,6 +1622,7 @@ mod tests {
                 completed_at: None,
                 score_delta: None,
                 updated_at_secs: 0,
+                pass_count: 0,
             }).unwrap();
         }
 
@@ -1909,6 +1920,7 @@ mod tests {
             completed_at: None,
             score_delta: Some(1),
             updated_at_secs: 0,
+                pass_count: 0,
         }).unwrap();
 
         // Run one cycle — planning should post at least one task.
@@ -2194,6 +2206,7 @@ mod tests {
             completed_at: None,
             score_delta: None,
             updated_at_secs: 0,
+                pass_count: 0,
         }).unwrap();
 
         // Simulate what requeue_goal_below_threshold does.
@@ -2227,6 +2240,7 @@ mod tests {
             completed_at: None,
             score_delta: None,
             updated_at_secs: 0,
+                pass_count: 0,
         }).unwrap();
 
         // Calling reset_to_dormant is the mechanism; prove goal never completes.
@@ -2265,6 +2279,7 @@ mod tests {
             completed_at: None,
             score_delta: Some(5),
             updated_at_secs: 0,
+                pass_count: 0,
         }).unwrap();
 
         // Call with real_work=false (simulates stub-planner dispatch).
@@ -2282,6 +2297,39 @@ mod tests {
         assert_eq!(
             after_balance, initial_balance,
             "credit balance must not increase when real_work=false"
+        );
+    }
+
+    // Sprint 61 — G20: multi-pass re-queue with max_passes cancellation
+    #[test]
+    fn max_passes_integration() {
+        let dir = TempDir::new().unwrap();
+        let mut cfg = RuntimeConfig::default();
+        cfg.auto_goals.max_passes = 2;
+        let ctx = Arc::new(make_ctx_with_config(dir.path(), cfg));
+
+        ctx.goal_store.create(urace_goals::Goal {
+            goal_id: "mp-g1".into(),
+            title: "Multi-pass goal".into(),
+            scope: "testing".into(),
+            status: urace_goals::GoalStatus::Pending,
+            created_at: "0".into(),
+            completed_at: None,
+            score_delta: None,
+            updated_at_secs: 0,
+            pass_count: 0,
+        }).unwrap();
+
+        let p1 = ctx.goal_store.increment_pass_count("mp-g1").unwrap();
+        assert_eq!(p1, 1);
+        let p2 = ctx.goal_store.increment_pass_count("mp-g1").unwrap();
+        assert_eq!(p2, 2);
+        ctx.goal_store.cancel_max_passes("mp-g1").unwrap();
+        // After cancellation, goal should no longer appear in in-progress list.
+        let in_progress = ctx.goal_store.list_in_progress();
+        assert!(
+            in_progress.iter().all(|g| g.goal_id != "mp-g1"),
+            "cancelled goal must not appear in in-progress list"
         );
     }
 }

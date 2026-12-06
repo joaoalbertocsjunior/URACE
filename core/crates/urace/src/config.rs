@@ -223,6 +223,7 @@ impl RuntimeConfig {
                 max_task_age_cycles: default_max_task_age_cycles(),
                 stuck_goal_timeout_secs: default_stuck_goal_timeout_secs(),
                 max_concurrent_tasks: default_max_concurrent_tasks(),
+                max_passes: default_max_passes(),
                 quality_threshold: default_quality_threshold(),
             },
             resources: ResourcesConfig {
@@ -402,6 +403,9 @@ pub struct AutoGoalsConfig {
     /// Prevents unbounded fan-out when the Pending backlog is large.
     #[serde(default = "default_max_concurrent_tasks")]
     pub max_concurrent_tasks: u64,
+    /// Maximum re-queue passes before a goal is cancelled. 0 = no limit. Default: 5.
+    #[serde(default = "default_max_passes")]
+    pub max_passes: u32,
     /// Minimum quality score [0.0, 1.0] required before a goal result is accepted.
     /// Results below this threshold re-queue the goal for another improvement pass.
     /// Default: 0.6 (matches DEFAULT_QUALITY_FLOOR in urace-qualification).
@@ -412,6 +416,7 @@ pub struct AutoGoalsConfig {
 fn default_max_task_age_cycles() -> u64 { 100 }
 fn default_stuck_goal_timeout_secs() -> u64 { 300 }
 fn default_max_concurrent_tasks() -> u64 { 8 }
+fn default_max_passes() -> u32 { 5 }
 fn default_quality_threshold() -> f64 { 0.6 }
 
 impl Default for AutoGoalsConfig {
@@ -422,6 +427,7 @@ impl Default for AutoGoalsConfig {
             max_task_age_cycles: default_max_task_age_cycles(),
             stuck_goal_timeout_secs: default_stuck_goal_timeout_secs(),
             max_concurrent_tasks: default_max_concurrent_tasks(),
+            max_passes: default_max_passes(),
             quality_threshold: default_quality_threshold(),
         }
     }

@@ -980,10 +980,44 @@ async fn requeue_goal_below_threshold(
     let goal_id_opt = task_id.strip_prefix("auto-goal-")
         .or_else(|| task_id.strip_prefix("goal-"));
     if let Some(goal_id) = goal_id_opt {
+        // Increment pass count; cancel goal if max_passes is configured and reached.
+        let pass_count = match ctx.goal_store.increment_pass_count(goal_id) {
+            Ok(n) => n,
+            Err(e) => {
+                debug!(error = %e, goal_id = %goal_id, "increment_pass_count failed — skipping requeue");
+                return;
+            }
+        };
+        let max_passes = ctx.config.auto_goals.max_passes;
+        if max_passes > 0 && pass_count >= max_passes {
+            warn!(
+                goal_id = %goal_id,
+                pass_count,
+                max_passes,
+                "max passes reached — cancelling goal"
+            );
+            if let Err(e) = ctx.goal_store.cancel_max_passes(goal_id) {
+                debug!(error = %e, goal_id = %goal_id, "cancel_max_passes failed");
+            }
+            let evt = AuditEvent::new(
+                AuditKind::WorkFailed,
+                "daemon",
+                serde_json::json!({
+                    "goal_id": goal_id,
+                    "task_id": task_id,
+                    "reason": "max_passes_reached",
+                    "pass_count": pass_count,
+                }),
+            );
+            let _ = ctx.audit.record(evt);
+            return;
+        }
+
         warn!(
             goal_id = %goal_id,
             quality_score,
             threshold,
+            pass_count,
             "quality below threshold — re-queuing goal for another improvement pass"
         );
         if let Err(e) = ctx.goal_store.reset_to_dormant(goal_id) {
@@ -998,6 +1032,7 @@ async fn requeue_goal_below_threshold(
                 "reason": "below_quality_threshold",
                 "quality_score": quality_score,
                 "threshold": threshold,
+                "pass_count": pass_count,
             }),
         );
         if let Err(e) = ctx.audit.record(evt) {
