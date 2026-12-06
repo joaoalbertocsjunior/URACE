@@ -156,6 +156,54 @@ pub fn handle_work_accepted_notification(
     Ok(DeliveryAck::ok(request_id))
 }
 
+// ── SellSideRpc ───────────────────────────────────────────────────────────────
+
+/// Sell-side pricing and bid-response logic for P2P task execution.
+pub struct SellSideRpc {
+    /// Fraction of direct cost to charge (0.5 = 50% discount from baseline).
+    pub discount_pct: f64,
+}
+
+impl SellSideRpc {
+    pub fn new(discount_pct: f64) -> Self {
+        SellSideRpc { discount_pct }
+    }
+
+    /// Compute bid price for `estimated_tokens` using the compiled pricing table.
+    ///
+    /// Price is `direct_cost * (1.0 - discount_pct)` — always cheaper than direct call.
+    pub fn compute_bid(&self, task_type: &str, estimated_tokens: u64) -> f64 {
+        let _ = task_type; // reserved for future per-scope pricing
+        let direct = urace_cost::DirectCallBaseline::new()
+            .estimate_direct_cost("claude-sonnet-4-6", estimated_tokens, 0);
+        (direct * (1.0 - self.discount_pct)).max(0.0)
+    }
+
+    /// Construct a `TaskBid` in response to an inbound bid request.
+    ///
+    /// Returns `None` when sell is disabled or the token count is zero
+    /// (zero-token requests cannot be priced).
+    pub fn handle_bid_request(
+        &self,
+        req: &urace_p2p::peer_task_router::TaskBidRequest,
+        our_peer_id: &str,
+        sell_enabled: bool,
+    ) -> Option<urace_p2p::peer_task_router::TaskBid> {
+        if !sell_enabled || req.estimated_tokens == 0 {
+            return None;
+        }
+        let bid_usd = self.compute_bid(&req.task_type, req.estimated_tokens);
+        Some(urace_p2p::peer_task_router::TaskBid {
+            peer_id: our_peer_id.to_owned(),
+            peer_addr: String::new(),
+            task_id: req.task_id.clone(),
+            bid_usd,
+            capability_attestation: "subprocess".to_owned(),
+            transaction_id: req.transaction_id.clone(),
+        })
+    }
+}
+
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]

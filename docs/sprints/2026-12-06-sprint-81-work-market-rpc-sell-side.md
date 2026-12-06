@@ -1,7 +1,7 @@
 # Sprint 81 — Work market RPC sell side: Node B accepts and prices tasks
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 

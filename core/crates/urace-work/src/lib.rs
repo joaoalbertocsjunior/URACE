@@ -30,6 +30,7 @@ pub mod purchase_settlement;
 pub mod receipt;
 pub mod task_rate;
 pub mod work_market;
+pub mod work_market_rpc;
 pub mod work_policy;
 
 pub use commit_reveal::{
