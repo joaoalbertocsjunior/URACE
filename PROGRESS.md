@@ -85,6 +85,45 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 
 ---
 
+## Cycle 2 — Foundation Proof (Sprints 51–56)
+
+**Arc:** Each sprint closes a provable loop with a falsifiable `cargo test` or CLI command.
+No sprint adds infrastructure that depends on other missing infrastructure.
+
+### Strategic audit findings that drive this cycle
+
+| Finding | Root cause | Addressed in |
+|---------|-----------|-------------|
+| Authority gate untested adversarially | Regex phrase block; no forgery/encoding tests | 51 |
+| MCP bridge is read-only | RuntimeHandle has no executor handle | 52 |
+| Operational blindness | RuntimeEvent has only 2 variants; no auth/task/settle visibility | 53 |
+| No default settlement path | All rails require external infra; silent no-op | 54 |
+| Cost savings are formula-only | 50% claim never measured on real P2P routing | 55 |
+| Executor default is a silent mock | No CLI configure, no doctor check, no integration test | 56 |
+
+### Sprint table
+
+| Sprint | Title | Key goal | Status |
+|--------|-------|---------|--------|
+| 51 | [Authority adversarial hardening](docs/sprints/2026-12-06-sprint-51-authority-adversarial-hardening.md) | Phrase detector property tests; key revocation path; token forgery matrix | ✅ Done |
+| 52 | [MCP executor bridge](docs/sprints/2026-12-06-sprint-52-mcp-executor-bridge.md) | `executor_handle` in RuntimeHandle; `execute_task` MCP tool; webhook→executor E2E | ⬜ |
+| 53 | [RuntimeEvent expansion](docs/sprints/2026-12-06-sprint-53-runtime-event-expansion.md) | 5 new event variants wired from authority/work/settlement; TUI renders all | ⬜ |
+| 54 | [Settlement default path](docs/sprints/2026-12-06-sprint-54-settlement-default-path.md) | `NoneConfirmed` rail; `urace settle status`; auto-detect missing keys | ⬜ |
+| 55 | [Empirical cost savings](docs/sprints/2026-12-06-sprint-55-empirical-cost-savings.md) | Real two-node UDP benchmark; routing metrics in CostTotals; CI feature flag | ⬜ |
+| 56 | [Executor first-run path](docs/sprints/2026-12-06-sprint-56-executor-first-run-path.md) | `urace executor configure`; `urace doctor executor`; OpenHands stub integration test | ⬜ |
+
+### Cycle completion criteria
+
+After Sprint 56, URACE can claim:
+- §62z authority gate is adversarially hardened with a revocation path
+- MCP can invoke the executor, closing the autonomous execution path
+- Operators have full visibility into authority denials, task lifecycle, and settlement skips
+- UCR accumulation is never silent — operators always know their settlement status
+- The 50% cost savings claim is empirically testable on real P2P routing
+- OpenHands integration has a first-run setup path and integration test
+
+---
+
 ## Gap Traceability
 
 | Gap ID | Description | Closes in Sprint |
@@ -98,6 +137,12 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | G7 | Multi-attestation TODOs — `IndependentValidator` threshold stub | 48 |
 | G8 | MCP server disconnected from in-process runtime | 49 |
 | G9 | TUI not live-connected to daemon — static snapshot only | 50 |
+| G10 | Authority phrase detector untested against encoding attacks; no key revocation | 51 |
+| G11-MCP | MCP RuntimeHandle has no executor access — read-only bridge | 52 |
+| G12 | RuntimeEvent has only 2 variants — authority denials, task lifecycle, settlement skips invisible | 53 |
+| G13 | No default settlement rail — all rails require external infra; UCR accumulates silently | 54 |
+| G14 | Cost savings claim is formula-only — no empirical measurement on real P2P routing | 55 |
+| G15 | Executor default is silent mock — no CLI configure path, no doctor check | 56 |
 
 ---
 

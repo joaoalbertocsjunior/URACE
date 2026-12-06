@@ -230,10 +230,16 @@ impl LoopContext {
 
         let operator_pubkey: Option<[u8; 32]> = {
             let key_path = state_dir.join("operator.key");
-            std::fs::read_to_string(&key_path).ok()
-                .and_then(|s| hex::decode(s.trim()).ok())
-                .and_then(|b| b.try_into().ok())
-                .map(|seed: [u8; 32]| urace_crypto::Keypair::from_seed(&seed).public_key_bytes())
+            let revoked_path = state_dir.join("operator.key.revoked");
+            if revoked_path.exists() {
+                tracing::warn!("operator key revoked (state/operator.key.revoked present) — signature verification disabled until a new key is issued");
+                None
+            } else {
+                std::fs::read_to_string(&key_path).ok()
+                    .and_then(|s| hex::decode(s.trim()).ok())
+                    .and_then(|b| b.try_into().ok())
+                    .map(|seed: [u8; 32]| urace_crypto::Keypair::from_seed(&seed).public_key_bytes())
+            }
         };
 
         let work_market = Arc::new(WorkMarket::new(WorkPolicy {
@@ -1964,5 +1970,90 @@ mod tests {
             matches!(err, urace_ledger::CreditError::PeerCapExceeded { .. }),
             "expected PeerCapExceeded, got {:?}", err
         );
+    }
+
+    // ── Adversarial token forgery matrix (Sprint 51) ──────────────────────────
+
+    fn make_signed_token(
+        kp: &urace_crypto::Keypair,
+        path: &str,
+        now: u64,
+        ttl: u64,
+    ) -> urace_authority::HumanOverrideToken {
+        let token_id = "tok-adv".to_string();
+        let issued = now;
+        let expires = now + ttl;
+        let msg = format!("{}|{}|{}|{}", token_id, path, issued, expires);
+        let sig = kp.sign(msg.as_bytes());
+        urace_authority::HumanOverrideToken {
+            token_id,
+            path: path.into(),
+            issued_at_secs: issued,
+            expires_at_secs: expires,
+            signature_hex: hex::encode(sig),
+        }
+    }
+
+    #[test]
+    fn governance_adversarial_wrong_key_rejected() {
+        use urace_authority::GovernanceGuard;
+        use rand::SeedableRng;
+        let mut rng_a = rand::rngs::StdRng::seed_from_u64(10);
+        let mut rng_b = rand::rngs::StdRng::seed_from_u64(20);
+        let kp_a = urace_crypto::Keypair::generate(&mut rng_a);
+        let kp_b = urace_crypto::Keypair::generate(&mut rng_b);
+        let token = make_signed_token(&kp_a, "intent", 1000, 300);
+        // Token signed by key A, but we verify against key B → must fail.
+        let pubkey_b = kp_b.public_key_bytes();
+        assert!(GovernanceGuard::check_path("intent", Some(&token), 1001, Some(&pubkey_b)).is_err());
+    }
+
+    #[test]
+    fn governance_adversarial_scope_tampered_rejected() {
+        use urace_authority::GovernanceGuard;
+        use rand::SeedableRng;
+        let mut rng = rand::rngs::StdRng::seed_from_u64(30);
+        let kp = urace_crypto::Keypair::generate(&mut rng);
+        let pubkey = kp.public_key_bytes();
+        let mut token = make_signed_token(&kp, "intent", 1000, 300);
+        // Tamper: change scope after signing → signature covers original scope.
+        token.path = "authority".into();
+        assert!(GovernanceGuard::check_path("authority", Some(&token), 1001, Some(&pubkey)).is_err());
+    }
+
+    #[test]
+    fn governance_adversarial_expired_token_rejected() {
+        use urace_authority::GovernanceGuard;
+        use rand::SeedableRng;
+        let mut rng = rand::rngs::StdRng::seed_from_u64(40);
+        let kp = urace_crypto::Keypair::generate(&mut rng);
+        let pubkey = kp.public_key_bytes();
+        let token = make_signed_token(&kp, "intent", 1000, 300); // expires at 1300
+        // present token at t=2000 (after expiry)
+        assert!(GovernanceGuard::check_path("intent", Some(&token), 2000, Some(&pubkey)).is_err());
+    }
+
+    #[test]
+    fn governance_adversarial_replayed_token_different_path_rejected() {
+        use urace_authority::GovernanceGuard;
+        use rand::SeedableRng;
+        let mut rng = rand::rngs::StdRng::seed_from_u64(50);
+        let kp = urace_crypto::Keypair::generate(&mut rng);
+        let pubkey = kp.public_key_bytes();
+        // Token issued for "intent", presented for "authority" — must fail.
+        let token = make_signed_token(&kp, "intent", 1000, 300);
+        assert!(GovernanceGuard::check_path("authority", Some(&token), 1001, Some(&pubkey)).is_err());
+    }
+
+    #[test]
+    fn governance_adversarial_valid_token_accepted() {
+        use urace_authority::GovernanceGuard;
+        use rand::SeedableRng;
+        let mut rng = rand::rngs::StdRng::seed_from_u64(60);
+        let kp = urace_crypto::Keypair::generate(&mut rng);
+        let pubkey = kp.public_key_bytes();
+        let token = make_signed_token(&kp, "intent", 1000, 300);
+        GovernanceGuard::check_path("intent", Some(&token), 1001, Some(&pubkey))
+            .expect("valid token with matching key must be accepted");
     }
 }

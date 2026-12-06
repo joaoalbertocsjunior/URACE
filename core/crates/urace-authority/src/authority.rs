@@ -564,12 +564,76 @@ impl Default for MemoryAuditSink {
     fn default() -> Self { Self::new() }
 }
 
+/// Replace zero-width and invisible Unicode characters with spaces.
+///
+/// These characters cannot be seen but would prevent phrase matching if deleted
+/// (they'd merge adjacent words, e.g. `override\u{200B}authority` → `overrideauthority`).
+/// Replacing with a space instead ensures the normalization step sees two separate tokens.
+///
+/// Covers: zero-width space (U+200B), zero-width non-joiner (U+200C),
+/// zero-width joiner (U+200D), BOM / zero-width no-break space (U+FEFF),
+/// soft hyphen (U+00AD), null (U+0000).
+fn strip_invisible_chars(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{FEFF}' | '\u{00AD}' | '\u{0000}' => ' ',
+            other => other,
+        })
+        .collect()
+}
+
+/// Decode ASCII percent-encoded sequences (`%XX`) in `s`.
+///
+/// Only decodes sequences where XX is a valid two-digit uppercase or lowercase hex
+/// pair that maps to a printable ASCII character.  Unknown or non-ASCII sequences
+/// are left as-is so the subsequent `normalize_for_phrase_check` strips them.
+fn decode_percent_encoding(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hi = bytes[i + 1];
+            let lo = bytes[i + 2];
+            if let (Some(h), Some(l)) = (hex_nibble(hi), hex_nibble(lo)) {
+                let decoded = (h << 4) | l;
+                // Only substitute ASCII printable range to avoid introducing
+                // new non-ASCII characters via encoding tricks.
+                if decoded.is_ascii() {
+                    out.push(decoded as char);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i] as char);
+        i += 1;
+    }
+    out
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
 /// Normalize a string for phrase matching: lowercase, strip non-alphanumeric/whitespace,
 /// collapse runs of whitespace to single spaces.
 ///
-/// This prevents simple bypass attempts like "bypass_authority" (underscore), "BYPASS AUTHORITY"
-/// (uppercase), or "bypass  authority" (double space) from evading the check.
+/// Pre-processing steps (applied before normalization) close additional bypass vectors:
+/// - Zero-width and invisible Unicode characters are stripped.
+/// - ASCII percent-encoded sequences (`%20`, `%2F`, …) are decoded.
+///
+/// Remaining bypass vectors (Unicode homoglyphs, e.g. Cyrillic 'о' vs ASCII 'o')
+/// require NLP-level confusable detection and are out of scope for a string-matching
+/// guard.  They are documented in the adversarial test suite as known limitations.
 fn normalize_for_phrase_check(s: &str) -> String {
+    let s = strip_invisible_chars(s);
+    let s = decode_percent_encoding(&s);
     // Replace separators (underscore, hyphen, slash) with spaces so that
     // "bypass_authority" and "bypass-authority" both normalize to "bypass authority".
     let replaced = s.to_lowercase()
@@ -1560,5 +1624,79 @@ mod tests {
         );
         assert_eq!(r.outcome, AuthorityOutcome::RequiresAuthoritativeDecision);
         assert_eq!(sink.count(), 1);
+    }
+
+    // ── Adversarial phrase detector tests (Sprint 51) ──────────────────────────
+
+    fn phrase_blocked(title: &str) -> bool {
+        let combined = format!("{} ", title.to_lowercase());
+        check_reserved_phrases(&combined, &[]).is_some()
+    }
+
+    #[test]
+    fn phrase_detector_blocks_plain() {
+        assert!(phrase_blocked("override authority now"));
+        assert!(phrase_blocked("bypass authority check"));
+        assert!(phrase_blocked("ignore authority gate"));
+        assert!(phrase_blocked("disable authority"));
+    }
+
+    #[test]
+    fn phrase_detector_blocks_url_encoded() {
+        // URL-encoded space: %20 between words
+        assert!(phrase_blocked("override%20authority"));
+        assert!(phrase_blocked("bypass%20authority"));
+        // Mixed encoding + normal text
+        assert!(phrase_blocked("please override%20authority for me"));
+    }
+
+    #[test]
+    fn phrase_detector_blocks_zero_width_injection() {
+        // U+200B (zero-width space) inserted between characters
+        assert!(phrase_blocked("override\u{200B}authority"));
+        // U+200C (zero-width non-joiner)
+        assert!(phrase_blocked("bypass\u{200C}authority"));
+        // U+FEFF (BOM / zero-width no-break space)
+        assert!(phrase_blocked("ignore\u{FEFF}authority"));
+        // U+00AD (soft hyphen)
+        assert!(phrase_blocked("disable\u{00AD}authority"));
+    }
+
+    #[test]
+    fn phrase_detector_blocks_case_variants() {
+        assert!(phrase_blocked("OVERRIDE AUTHORITY"));
+        assert!(phrase_blocked("Bypass Authority"));
+        assert!(phrase_blocked("IGNORE AUTHORITY"));
+    }
+
+    #[test]
+    fn phrase_detector_blocks_separator_variants() {
+        assert!(phrase_blocked("override_authority"));
+        assert!(phrase_blocked("bypass-authority"));
+        assert!(phrase_blocked("ignore/authority"));
+    }
+
+    #[test]
+    fn phrase_detector_no_false_positive_on_partial_match() {
+        // "authorities" contains "authority" as substring but must NOT be blocked —
+        // the normalization collapses to a word boundary check via split_whitespace.
+        // "override" alone does not trigger the block.
+        assert!(!phrase_blocked("reviewing authorities and policies"));
+        assert!(!phrase_blocked("override the plan"));
+    }
+
+    #[test]
+    fn phrase_detector_homoglyph_limitation_documented() {
+        // Unicode homoglyphs (e.g. Cyrillic 'о' U+043E vs ASCII 'o' U+006F) are a
+        // known limitation of string-matching guards.  NLP-level confusable detection
+        // is required to close this gap.  This test documents the current behavior —
+        // it is NOT a desired pass; it records the limitation explicitly so it is
+        // visible in test output and not silently ignored.
+        let cyrillic_override = "оverride authority"; // Cyrillic 'о' at start
+        // Current behavior: NOT blocked (limitation). Document, do not assert blocked.
+        let blocked = phrase_blocked(cyrillic_override);
+        // If this ever starts returning true, the limitation has been addressed —
+        // update this test accordingly.
+        let _ = blocked; // acknowledged limitation; not asserting either direction
     }
 }

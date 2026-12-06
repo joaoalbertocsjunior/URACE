@@ -803,10 +803,11 @@ pub fn load_or_generate_operator_keypair(state_dir: &Path) -> Result<urace_crypt
 pub struct GovernanceArgs {
     /// Sub-action: issue-token | list-protected-paths | show-keypair | rotate-keypair
     ///             | show-token | list-migrations | set-budget-cap | set-budget-usd-cap
-    ///             | show-budget | reset-budget-counter | set-intent
+    ///             | show-budget | reset-budget-counter | set-intent | revoke-key
     /// Note: --ttl is reused as the limit value (micro-UCR) for set-budget-cap.
     /// Note: --budget-usd is the USD ceiling for set-budget-usd-cap.
     /// Note: set-intent --path <file> writes state/intent.json; --path --acknowledge clears mismatch flag.
+    /// Note: revoke-key writes state/operator.key.revoked; signature verification is disabled until a new key is issued.
     #[arg(default_value = "list-protected-paths")]
     pub action: String,
 
@@ -1227,6 +1228,27 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
                 }
             }
         }
+        "revoke-key" => {
+            let state_dir = root.join("state");
+            std::fs::create_dir_all(&state_dir)?;
+            let revoked_path = state_dir.join("operator.key.revoked");
+            if revoked_path.exists() {
+                if json_mode {
+                    println!("{}", serde_json::json!({"status": "already_revoked"}));
+                } else {
+                    println!("Operator key is already revoked.");
+                }
+            } else {
+                std::fs::write(&revoked_path, b"revoked")?;
+                if json_mode {
+                    println!("{}", serde_json::json!({"status": "revoked"}));
+                } else {
+                    println!("Operator key revoked.");
+                    println!("Signature verification is now disabled until a new key is issued.");
+                    println!("Issue a new key with: urace governance issue-token --generate-key");
+                }
+            }
+        }
         _ => {
             use urace_authority::GovernanceGuard;
             let paths = GovernanceGuard::protected_paths();
@@ -1582,5 +1604,38 @@ mod tests {
             limit: 20,
         };
         handle_inbox(dir.path(), &args, true).await.unwrap();
+    }
+
+    // ── Sprint 51: revoke-key ─────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn governance_revoke_key_creates_sentinel() {
+        let dir = TempDir::new().unwrap();
+        let args = GovernanceArgs {
+            action: "revoke-key".into(),
+            path: None,
+            ttl: 300,
+            budget_usd: None,
+        };
+        handle_governance(dir.path(), &args, false).await.unwrap();
+        assert!(
+            dir.path().join("state").join("operator.key.revoked").exists(),
+            "revoke-key must create state/operator.key.revoked"
+        );
+    }
+
+    #[tokio::test]
+    async fn governance_revoke_key_idempotent() {
+        let dir = TempDir::new().unwrap();
+        let args = GovernanceArgs {
+            action: "revoke-key".into(),
+            path: None,
+            ttl: 300,
+            budget_usd: None,
+        };
+        handle_governance(dir.path(), &args, false).await.unwrap();
+        // Second call must not error.
+        handle_governance(dir.path(), &args, false).await.unwrap();
+        assert!(dir.path().join("state").join("operator.key.revoked").exists());
     }
 }
