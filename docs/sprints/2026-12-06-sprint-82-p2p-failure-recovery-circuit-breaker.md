@@ -1,7 +1,7 @@
 # Sprint 82 — P2P failure recovery: circuit breaker per peer
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 

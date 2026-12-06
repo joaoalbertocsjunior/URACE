@@ -317,6 +317,13 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
         };
 
         if let Some(peer) = use_p2p {
+            // Check per-peer circuit breaker before dispatching.
+            if is_peer_circuit_open(ctx, &peer.peer_id).await {
+                debug!(peer_id = %peer.peer_id, "peer circuit breaker open — routing locally");
+                ctx.work_market.complete_job();
+                continue;
+            }
+
             // F7+F8: remote execution via TaskExecutionRpc.
             if let Some(ref svc) = ctx.p2p_service {
                 let guard = svc.lock().await;
@@ -612,6 +619,23 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                                 }
                                 Err(LifecycleFailureError::BackoffExceeded { .. }) => {
                                     warn!(error = %e, task_id = %task.task_id, "P2P dispatch exceeded retries — falling through to local");
+                                    // Record into per-peer circuit breaker.
+                                    let opened = {
+                                        let mut breakers = ctx.p2p_circuit_breakers.lock().await;
+                                        let entry = breakers.entry(peer.peer_id.clone())
+                                            .or_insert((0, std::time::Instant::now()));
+                                        entry.0 += 1;
+                                        entry.1 = std::time::Instant::now();
+                                        entry.0 >= 3
+                                    };
+                                    if opened {
+                                        let _ = ctx.event_bcast.send(
+                                            super::runtime_event::RuntimeEvent::PeerCircuitBreakerChanged {
+                                                peer_id: peer.peer_id.clone(),
+                                                open: true,
+                                            }
+                                        );
+                                    }
                                 }
                                 _ => {}
                             }
@@ -1050,6 +1074,22 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
     }
 
     Ok(())
+}
+
+async fn is_peer_circuit_open(ctx: &LoopContext, peer_id: &str) -> bool {
+    const FAILURE_THRESHOLD: u32 = 3;
+    const RESET_SECS: u64 = 60;
+    let mut breakers = ctx.p2p_circuit_breakers.lock().await;
+    if let Some(entry) = breakers.get_mut(peer_id) {
+        if entry.0 >= FAILURE_THRESHOLD {
+            if entry.1.elapsed().as_secs() >= RESET_SECS {
+                entry.0 = 0;
+                return false;
+            }
+            return true;
+        }
+    }
+    false
 }
 
 /// Re-queue a goal whose execution succeeded but quality score fell below threshold.

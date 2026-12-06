@@ -424,6 +424,13 @@ async fn handle_run(
                     RuntimeEvent::CacheHit { task_id, asset_id } => {
                         format!("[CACHE HIT] task={task_id} asset={asset_id} — executor skipped")
                     }
+                    RuntimeEvent::PeerCircuitBreakerChanged { peer_id, open } => {
+                        if open {
+                            format!("[CIRCUIT OPEN] peer={peer_id} — dispatch suspended for 60s")
+                        } else {
+                            format!("[CIRCUIT RESET] peer={peer_id} — dispatch resumed")
+                        }
+                    }
                 };
                 app.log_lines.insert(0, line);
                 app.log_lines.truncate(100);
