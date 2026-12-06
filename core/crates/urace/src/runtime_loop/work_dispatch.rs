@@ -928,6 +928,14 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                 // results do not qualify (fake-work mint gate — Phase 1.1 + Sprint 58).
                 if result.success && quality_score >= local_quality_threshold {
                     let real_work = ctx.planner_kind != "stub";
+                    // Guard: if the goal is still Pending, activate it before attempting complete.
+                    // derive_work_from_goals posts tasks before activating goals; mark_active here
+                    // prevents InvalidTransition in advance_goal_from_task.
+                    if let Some(gid) = task.task_id.strip_prefix("auto-goal-")
+                        .or_else(|| task.task_id.strip_prefix("goal-"))
+                    {
+                        let _ = ctx.goal_store.mark_active(gid);
+                    }
                     let collect_span = tracing::info_span!(
                         "urace.lifecycle.collect",
                         "urace.lifecycle_id" = tracing::field::Empty,

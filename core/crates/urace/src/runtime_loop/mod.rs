@@ -851,6 +851,9 @@ pub(crate) async fn advance_goal_from_task(ctx: &Arc<LoopContext>, task_id: &str
         }
         match ctx.goal_store.complete_with_executor(goal_id, 1, "daemon") {
             Ok(signal) => handle_mint_signal(ctx, signal, goal_id).await,
+            Err(urace_goals::GoalError::InvalidTransition { .. }) => {
+                warn!(goal_id = %goal_id, "advance_goal_from_task: InvalidTransition — goal not in Active state");
+            }
             Err(e) => debug!(error = %e, goal_id = %goal_id, "goal completion skipped"),
         }
     }
@@ -2486,6 +2489,61 @@ mod tests {
             status.last_cycle_outcome.as_deref(),
             Some("sources_polled_no_plan"),
             "stub mode outcome must be sources_polled_no_plan"
+        );
+    }
+
+    // ── Sprint 70: advance_goal_from_task wiring ─────────────────────────────
+
+    #[tokio::test]
+    async fn advance_goal_real_work() {
+        let dir = TempDir::new().unwrap();
+        let ctx = Arc::new(make_ctx(dir.path()));
+        ctx.goal_store.create(urace_goals::Goal {
+            goal_id: "g1".into(),
+            title: "test".into(),
+            scope: "testing".into(),
+            status: urace_goals::GoalStatus::Pending,
+            created_at: "0".into(),
+            completed_at: None,
+            score_delta: Some(1),
+            updated_at_secs: 0,
+            pass_count: 0,
+        }).unwrap();
+        ctx.goal_store.mark_active("g1").unwrap();
+        advance_goal_from_task(&ctx, "goal-g1", true).await;
+        let completed = ctx.goal_store.goals_by_status(urace_goals::GoalStatus::Completed);
+        assert!(
+            completed.iter().any(|g| g.goal_id == "g1"),
+            "real_work=true must complete the goal; completed: {:?}",
+            completed.iter().map(|g| &g.goal_id).collect::<Vec<_>>()
+        );
+    }
+
+    #[tokio::test]
+    async fn advance_goal_stub_suppressed() {
+        let dir = TempDir::new().unwrap();
+        let ctx = Arc::new(make_ctx(dir.path()));
+        ctx.goal_store.create(urace_goals::Goal {
+            goal_id: "g2".into(),
+            title: "test".into(),
+            scope: "testing".into(),
+            status: urace_goals::GoalStatus::Pending,
+            created_at: "0".into(),
+            completed_at: None,
+            score_delta: Some(1),
+            updated_at_secs: 0,
+            pass_count: 0,
+        }).unwrap();
+        ctx.goal_store.mark_active("g2").unwrap();
+        let before = ctx.stub_mint_suppressed_total.load(std::sync::atomic::Ordering::Relaxed);
+        advance_goal_from_task(&ctx, "goal-g2", false).await;
+        let after = ctx.stub_mint_suppressed_total.load(std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(after, before + 1, "stub suppression must increment counter");
+        // Goal must NOT be completed when real_work=false.
+        let completed2 = ctx.goal_store.goals_by_status(urace_goals::GoalStatus::Completed);
+        assert!(
+            !completed2.iter().any(|g| g.goal_id == "g2"),
+            "real_work=false must not complete the goal"
         );
     }
 
