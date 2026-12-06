@@ -61,6 +61,9 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: cargo test --manifest-path core/Cargo.toml -p urace-p2p --features p2p_integration_test -- --test-threads=1
         timeout-minutes: 5
+      - name: Tier 3 safe-run smoke test
+        run: cargo test --manifest-path core/Cargo.toml -p urace -- safe_mode_100_cycle_simulation
+        timeout-minutes: 5
 
   audit:
     name: Security audit
