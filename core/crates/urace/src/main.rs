@@ -59,11 +59,14 @@ async fn main() -> Result<()> {
         .map(PathBuf::from)
         .unwrap_or(boot.root.clone());
 
-    // Print any config validation errors (non-fatal)
-    if !boot.validation_errors.is_empty() {
-        for e in &boot.validation_errors {
-            eprintln!("config warning: {e}");
-        }
+    // Print config validation issues; hard errors block all commands except `config validate`.
+    let has_hard_errors = boot.validation_errors.iter().any(|e| e.hard);
+    for e in &boot.validation_errors {
+        let prefix = if e.hard { "config error" } else { "config warning" };
+        eprintln!("{prefix}: {e}");
+    }
+    if has_hard_errors && !matches!(cli.command, Commands::Config(_)) {
+        anyhow::bail!("startup blocked: fix the config errors above and retry");
     }
 
     match cli.command {
@@ -583,21 +586,21 @@ async fn handle_config(
         }
 
         ConfigCommands::Validate => {
-            let errors = config::validate(&cfg);
+            let issues = config::validate(&cfg);
             if json_mode {
-                println!(
-                    "{}",
-                    serde_json::json!({"errors": errors.iter().map(|e| {
-                    serde_json::json!({"path": e.path, "error": e.message})
-                }).collect::<Vec<_>>()})
-                );
-            } else if errors.is_empty() {
+                println!("{}", serde_json::json!({"issues": issues.iter().map(|e| {
+                    serde_json::json!({"path": e.path, "message": e.message, "hard": e.hard})
+                }).collect::<Vec<_>>()}));
+            } else if issues.is_empty() {
                 println!("config OK");
             } else {
-                for e in &errors {
-                    eprintln!("error: {e}");
+                for e in &issues {
+                    let tag = if e.hard { "[ERROR]" } else { "[WARN]" };
+                    eprintln!("{tag} {e}");
                 }
-                std::process::exit(1);
+                if issues.iter().any(|e| e.hard) {
+                    std::process::exit(1);
+                }
             }
         }
 

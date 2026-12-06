@@ -544,6 +544,17 @@ impl Default for McpConfig {
 pub struct ValidationError {
     pub path: String,
     pub message: String,
+    /// Hard errors block startup; warnings are printed but do not stop the daemon.
+    pub hard: bool,
+}
+
+impl ValidationError {
+    fn warn(path: &str, message: impl Into<String>) -> Self {
+        Self { path: path.into(), message: message.into(), hard: false }
+    }
+    fn error(path: &str, message: impl Into<String>) -> Self {
+        Self { path: path.into(), message: message.into(), hard: true }
+    }
 }
 
 impl std::fmt::Display for ValidationError {
@@ -558,49 +569,43 @@ impl std::fmt::Display for ValidationError {
 pub fn validate(cfg: &RuntimeConfig) -> Vec<ValidationError> {
     let mut errors = Vec::new();
 
-    // config_version must be >= 1
     if cfg.config_version < 1 {
-        errors.push(ValidationError {
-            path: "config_version".into(),
-            message: "must be >= 1".into(),
-        });
+        errors.push(ValidationError::warn("config_version", "must be >= 1"));
     }
-
-    // network.port must be in [1, 65535]
     if cfg.network.port == 0 {
-        errors.push(ValidationError {
-            path: "network.port".into(),
-            message: "must be in [1, 65535]".into(),
-        });
+        errors.push(ValidationError::warn("network.port", "must be in [1, 65535]"));
     }
-
-    // executor thresholds
     if !(0.0..=1.0).contains(&cfg.executor.freeform_confidence_threshold) {
-        errors.push(ValidationError {
-            path: "executor.freeform_confidence_threshold".into(),
-            message: "must be in [0.0, 1.0]".into(),
-        });
+        errors.push(ValidationError::warn("executor.freeform_confidence_threshold", "must be in [0.0, 1.0]"));
     }
     if !(0.0..=1.0).contains(&cfg.executor.agora_quorum_threshold) {
-        errors.push(ValidationError {
-            path: "executor.agora_quorum_threshold".into(),
-            message: "must be in [0.0, 1.0]".into(),
-        });
+        errors.push(ValidationError::warn("executor.agora_quorum_threshold", "must be in [0.0, 1.0]"));
     }
     if cfg.executor.agora_proposal_ttl_hours < 1 {
-        errors.push(ValidationError {
-            path: "executor.agora_proposal_ttl_hours".into(),
-            message: "must be >= 1".into(),
-        });
+        errors.push(ValidationError::warn("executor.agora_proposal_ttl_hours", "must be >= 1"));
     }
-
-    // runtime_workflow.interval_seconds: [60, 86400]
     let iv = cfg.runtime_workflow.interval_seconds;
     if !(60..=86400).contains(&iv) {
-        errors.push(ValidationError {
-            path: "runtime_workflow.interval_seconds".into(),
-            message: format!("must be in [60, 86400], got {iv}"),
-        });
+        errors.push(ValidationError::warn("runtime_workflow.interval_seconds",
+            format!("must be in [60, 86400], got {iv}")));
+    }
+
+    // auto_goals — hard errors block startup
+    if !(0.0..=1.0).contains(&cfg.auto_goals.quality_threshold) {
+        errors.push(ValidationError::error("auto_goals.quality_threshold",
+            format!("must be in [0.0, 1.0], got {}", cfg.auto_goals.quality_threshold)));
+    }
+    if cfg.auto_goals.max_concurrent_tasks == 0 {
+        errors.push(ValidationError::error("auto_goals.max_concurrent_tasks",
+            "must be >= 1; value 0 prevents all work dispatch"));
+    }
+    if cfg.auto_goals.stuck_goal_timeout_secs > 0 && cfg.auto_goals.stuck_goal_timeout_secs < 60 {
+        errors.push(ValidationError::error("auto_goals.stuck_goal_timeout_secs",
+            format!("must be 0 (disabled) or >= 60, got {}", cfg.auto_goals.stuck_goal_timeout_secs)));
+    }
+    if cfg.resources.max_total_usd < 0.0 {
+        errors.push(ValidationError::error("resources.max_total_usd",
+            format!("must be >= 0.0, got {}", cfg.resources.max_total_usd)));
     }
 
     errors
@@ -825,5 +830,41 @@ mod tests {
         let yaml = serde_yaml::to_string(&cfg).unwrap();
         let loaded: RuntimeConfig = serde_yaml::from_str(&yaml).unwrap();
         assert!(loaded.executor.openhands_base_url.is_none());
+    }
+
+    #[test]
+    fn config_validate_errors() {
+        let mut cfg = RuntimeConfig::default();
+
+        // Default config must be valid.
+        let issues = super::validate(&cfg);
+        assert!(issues.iter().filter(|e| e.hard).count() == 0, "default config must have no hard errors");
+
+        // quality_threshold out of range → hard error.
+        cfg.auto_goals.quality_threshold = 2.0;
+        let issues = super::validate(&cfg);
+        let hard: Vec<_> = issues.iter().filter(|e| e.hard).collect();
+        assert!(hard.iter().any(|e| e.path == "auto_goals.quality_threshold"),
+            "quality_threshold 2.0 must produce a hard error");
+
+        // max_concurrent_tasks = 0 → hard error.
+        cfg.auto_goals.quality_threshold = 0.5;
+        cfg.auto_goals.max_concurrent_tasks = 0;
+        let issues = super::validate(&cfg);
+        assert!(issues.iter().any(|e| e.hard && e.path == "auto_goals.max_concurrent_tasks"),
+            "max_concurrent_tasks 0 must produce a hard error");
+
+        // stuck_goal_timeout_secs = 1 → hard error.
+        cfg.auto_goals.max_concurrent_tasks = 1;
+        cfg.auto_goals.stuck_goal_timeout_secs = 1;
+        let issues = super::validate(&cfg);
+        assert!(issues.iter().any(|e| e.hard && e.path == "auto_goals.stuck_goal_timeout_secs"),
+            "stuck_goal_timeout_secs 1 must produce a hard error");
+
+        // stuck_goal_timeout_secs = 0 (disabled) → no error.
+        cfg.auto_goals.stuck_goal_timeout_secs = 0;
+        let issues = super::validate(&cfg);
+        assert!(!issues.iter().any(|e| e.path == "auto_goals.stuck_goal_timeout_secs"),
+            "stuck_goal_timeout_secs 0 (disabled) must not produce an error");
     }
 }
