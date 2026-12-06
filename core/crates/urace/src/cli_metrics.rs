@@ -80,7 +80,7 @@ pub async fn handle_vitals(root: &Path, _args: &VitalsArgs, json_mode: bool) -> 
 #[derive(Debug, clap::Args)]
 #[command(about = "Browse the audit log (<root>/audit.jsonl)")]
 pub struct AuditArgs {
-    /// Sub-action: decisions | evidence (omit = show all)
+    /// Sub-action: tail | filter | verify (omit = show all)
     pub action: Option<String>,
 
     /// Only show records at or after this ISO timestamp
@@ -90,13 +90,57 @@ pub struct AuditArgs {
     /// Maximum records to display
     #[arg(long, default_value = "20")]
     pub limit: usize,
+
+    /// Alias for --limit used by `audit tail` (--last N)
+    #[arg(long)]
+    pub last: Option<usize>,
+
+    /// Filter by AuditKind string (used by `audit filter`)
+    #[arg(long)]
+    pub kind: Option<String>,
 }
 
 pub async fn handle_audit(root: &Path, args: &AuditArgs, json_mode: bool) -> Result<()> {
-    // Prefer <root>/audit.jsonl; fall back to <root>/state/audit.jsonl.
+    let action = args.action.as_deref().unwrap_or("tail");
+
+    // verify — HMAC integrity check via AuditLedger.
+    if action == "verify" {
+        let hmac_key = crate::runtime_loop::derive_journal_key(root);
+        let audit_path = root.join("state").join("audit.jsonl");
+        match urace_audit::AuditLedger::open(&audit_path, hmac_key) {
+            Ok(ledger) => {
+                match ledger.verify_chain_raw() {
+                    Ok(n) => {
+                        if json_mode {
+                            println!("{}", serde_json::json!({"status": "ok", "entries": n}));
+                        } else {
+                            println!("Audit log integrity: OK ({n} entries)");
+                        }
+                    }
+                    Err(e) => {
+                        if json_mode {
+                            println!("{}", serde_json::json!({"status": "tampered", "detail": e.to_string()}));
+                        } else {
+                            println!("Audit log integrity: TAMPERED — {e}");
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                if json_mode {
+                    println!("{}", serde_json::json!({"status": "error", "detail": e.to_string()}));
+                } else {
+                    println!("Audit log integrity: ERROR — {e}");
+                }
+            }
+        }
+        return Ok(());
+    }
+
+    // Prefer <root>/state/audit.jsonl; fall back to <root>/audit.jsonl.
     let candidates = [
-        root.join("audit.jsonl"),
         root.join("state").join("audit.jsonl"),
+        root.join("audit.jsonl"),
     ];
     let audit_path = candidates.iter().find(|p| p.exists());
 
@@ -115,15 +159,29 @@ pub async fn handle_audit(root: &Path, args: &AuditArgs, json_mode: bool) -> Res
         .filter_map(|line| serde_json::from_str(line).ok())
         .collect();
 
-    // Filter by action sub-type.
-    if let Some(action) = &args.action {
+    // `filter` action: filter by --kind flag.
+    let kind_filter = args.kind.as_deref().or_else(|| {
+        if action == "filter" { None } else { None }
+    });
+    if let Some(kf) = kind_filter {
+        records.retain(|r| {
+            r.get("kind")
+                .and_then(|v| v.as_str())
+                .map(|k| k.eq_ignore_ascii_case(kf))
+                .unwrap_or(false)
+        });
+    }
+
+    // Legacy action-based filter (decisions / evidence substrings).
+    if action != "tail" && action != "filter" {
+        let filter = action;
         records.retain(|r| {
             let kind = r
                 .get("kind")
                 .or_else(|| r.get("operation"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            kind.to_ascii_lowercase().contains(action.as_str())
+            kind.to_ascii_lowercase().contains(filter)
         });
     }
 
@@ -137,19 +195,34 @@ pub async fn handle_audit(root: &Path, args: &AuditArgs, json_mode: bool) -> Res
         });
     }
 
-    // Most recent last (audit log is append-ordered); take the last N.
+    // --last overrides --limit for `tail`.
+    let n = args.last.unwrap_or(args.limit);
     let total = records.len();
-    let start = total.saturating_sub(args.limit);
+    let start = total.saturating_sub(n);
     let page = &records[start..];
 
     if json_mode {
         println!("{}", serde_json::json!({"records": page, "total": total}));
+    } else if page.is_empty() {
+        println!("No audit entries found.");
     } else {
         for r in page {
             let kind = r.get("kind").and_then(|v| v.as_str()).unwrap_or("?");
-            let op = r.get("operation").and_then(|v| v.as_str()).unwrap_or("?");
+            let actor = r.get("actor").and_then(|v| v.as_str()).unwrap_or("?");
             let at = r.get("at").and_then(|v| v.as_str()).unwrap_or("?");
-            println!("  {kind} | {op} | {at}");
+            let payload = r.get("payload").cloned().unwrap_or_default();
+            let summary = payload.as_object()
+                .map(|m| m.iter()
+                    .take(3)
+                    .map(|(k, v)| format!("{k}={v}"))
+                    .collect::<Vec<_>>()
+                    .join(" "))
+                .unwrap_or_default();
+            if summary.is_empty() {
+                println!("  [{at}] {kind} ({actor})");
+            } else {
+                println!("  [{at}] {kind} ({actor}) → {summary}");
+            }
         }
     }
     Ok(())
@@ -819,6 +892,8 @@ mod tests {
             action: None,
             since: None,
             limit: 20,
+            last: None,
+            kind: None,
         };
         handle_audit(dir.path(), &args, false).await.unwrap();
     }
@@ -836,6 +911,8 @@ mod tests {
             action: None,
             since: None,
             limit: 20,
+            last: None,
+            kind: None,
         };
         handle_audit(dir.path(), &args, true).await.unwrap();
     }
@@ -1095,5 +1172,30 @@ mod tests {
         };
         handle_goals(dir.path(), &args, true).await.unwrap();
         handle_goals(dir.path(), &args, false).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn audit_cli_tail() {
+        let dir = TempDir::new().unwrap();
+        let state_dir = dir.path().join("state");
+        std::fs::create_dir_all(&state_dir).unwrap();
+        let audit_path = state_dir.join("audit.jsonl");
+        std::fs::write(
+            &audit_path,
+            concat!(
+                "{\"kind\":\"MintTriggered\",\"actor\":\"daemon\",\"at\":\"2026-12-06T10:00:00Z\",\"payload\":{\"goal_id\":\"g1\",\"amount\":100}}\n",
+                "{\"kind\":\"GoalCreated\",\"actor\":\"operator\",\"at\":\"2026-12-06T11:00:00Z\",\"payload\":{\"title\":\"Reduce latency\"}}\n",
+                "{\"kind\":\"WorkBid\",\"actor\":\"peer-1\",\"at\":\"2026-12-06T12:00:00Z\",\"payload\":{}}\n",
+            ),
+        )
+        .unwrap();
+
+        // tail — last 2 entries
+        let args = AuditArgs { action: Some("tail".into()), since: None, limit: 2, last: Some(2), kind: None };
+        handle_audit(dir.path(), &args, false).await.unwrap();
+
+        // filter — only MintTriggered
+        let args = AuditArgs { action: Some("filter".into()), since: None, limit: 50, last: None, kind: Some("MintTriggered".into()) };
+        handle_audit(dir.path(), &args, true).await.unwrap();
     }
 }

@@ -1,7 +1,7 @@
 # Sprint 98 — Audit log CLI reader: `urace audit tail`
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 
