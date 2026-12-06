@@ -92,7 +92,7 @@ impl SettlementConfig {
     /// `evm_contract_address` is not — both must be present together for EVM settlement.
     pub fn validate(&self) -> Result<(), SettlementConfigError> {
         const VALID_RAILS: &[&str] =
-            &["managed_lightning", "evm", "mesh_llm_passthrough", "none"];
+            &["managed_lightning", "evm", "mesh_llm_passthrough", "none", "none-confirmed"];
         if !VALID_RAILS.contains(&self.rail.as_str()) {
             return Err(SettlementConfigError::InvalidRail(self.rail.clone()));
         }
@@ -201,9 +201,9 @@ impl SettlementManager {
                 };
             }
         }
-        // No credentials found — fall back to internal accounting.
+        // No credentials found — explicit none-confirmed (operator gets info! logs, not silent).
         SettlementManager {
-            rail: SettlementRail::None,
+            rail: SettlementRail::NoneConfirmed,
             evm: None,
             mesh_llm: None,
             managed_lightning: None,
@@ -308,6 +308,12 @@ impl SettlementManager {
                     managed_lightning: None,
                 }
             }
+            "none-confirmed" => SettlementManager {
+                rail: SettlementRail::NoneConfirmed,
+                evm: None,
+                mesh_llm: None,
+                managed_lightning: None,
+            },
             _ => {
                 // "none" or unknown — internal UCR accounting only.
                 SettlementManager {
@@ -344,13 +350,28 @@ impl SettlementManager {
             return evm.submit_transfer(recipient, amount_ucr, None);
         }
 
-        // None: internal accounting only — no on-chain settlement.
-        // Warn operators so they know tokens are accumulating but cannot be transferred.
+        // NoneConfirmed: operator explicitly acknowledged no rail — info! so they see UCR build up.
+        if self.rail == SettlementRail::NoneConfirmed {
+            if amount_ucr > 0 {
+                tracing::info!(
+                    amount_ucr,
+                    "settlement rail is none-confirmed — {amount_ucr} UCR recorded internally; \
+                     set STRIKE_API_KEY / VOLTAGE_API_KEY to enable Lightning settlement"
+                );
+            }
+            return SettlementResult {
+                status: "none_confirmed".into(),
+                tx_hash: None,
+                error: Some("no settlement rail configured; amount recorded internally".into()),
+                rail: SettlementRail::NoneConfirmed,
+            };
+        }
+
+        // None: implicit no-op (legacy path, debug-level only).
         if amount_ucr > 0 {
-            tracing::warn!(
+            tracing::debug!(
                 amount_ucr,
-                "settlement rail is None — {amount_ucr} UCR recorded internally only; \
-                 set STRIKE_API_KEY / VOLTAGE_API_KEY or configure evm_rpc_url to enable real transfers"
+                "settlement rail is None — {amount_ucr} UCR recorded internally only"
             );
         }
         SettlementResult {
@@ -379,6 +400,7 @@ impl SettlementManager {
                 }
             }
             SettlementRail::None => "none",
+            SettlementRail::NoneConfirmed => "none-confirmed",
         };
 
         // Estimate gas for EVM rail.
@@ -401,7 +423,8 @@ impl SettlementManager {
             amount_ucr,
             estimated_fee_ucr: fee_ucr,
             estimated_gas,
-            rail_configured: self.rail != SettlementRail::None,
+            rail_configured: self.rail != SettlementRail::None
+                && self.rail != SettlementRail::NoneConfirmed,
             description: format!(
                 "dry-run: would settle {amount_ucr} UCR via '{rail_name}' rail \
                  (est. fee = {fee_ucr} UCR, gas = {gas})",
@@ -473,6 +496,7 @@ impl PaymentSettler for SettlementManager {
             SettlementRail::Evm => "evm",
             SettlementRail::Lightning => "lightning",
             SettlementRail::None => "none",
+            SettlementRail::NoneConfirmed => "none-confirmed",
         }
     }
 }
@@ -728,18 +752,54 @@ mod tests {
         assert_eq!(result.rail, SettlementRail::Lightning);
     }
 
-    /// `auto_detect()` without env keys → rail is None, settle falls through to internal_only.
+    /// `auto_detect()` without env keys → rail is NoneConfirmed, settle returns none_confirmed.
     #[test]
-    fn auto_detect_no_env_falls_back_to_internal() {
+    fn auto_detect_no_env_falls_back_to_none_confirmed() {
         // Scrub all Lightning env vars so auto_detect cannot find credentials.
         std::env::remove_var("STRIKE_API_KEY");
         std::env::remove_var("VOLTAGE_API_KEY");
         std::env::remove_var("LIGHTNING_API_KEY");
 
         let manager = SettlementManager::auto_detect();
-        assert_eq!(manager.rail, SettlementRail::None);
+        assert_eq!(manager.rail, SettlementRail::NoneConfirmed);
         let result = manager.settle(100, "peer-x", "work-1");
-        assert_eq!(result.status, "internal_only");
+        assert_eq!(result.status, "none_confirmed");
+    }
+
+    #[test]
+    fn none_confirmed_rail_logs_info_and_returns_none_confirmed_status() {
+        let manager = SettlementManager {
+            rail: SettlementRail::NoneConfirmed,
+            evm: None,
+            mesh_llm: None,
+            managed_lightning: None,
+        };
+        assert_eq!(manager.payment_type(), "none-confirmed");
+        let result = manager.settle(500, "peer-x", "work-1");
+        assert_eq!(result.status, "none_confirmed");
+        assert_eq!(result.rail, SettlementRail::NoneConfirmed);
+        assert!(result.tx_hash.is_none());
+    }
+
+    #[test]
+    fn none_confirmed_from_config() {
+        let config = cfg(&[("settlement_rail", serde_json::Value::String("none-confirmed".into()))]);
+        let manager = SettlementManager::from_config(&config);
+        assert_eq!(manager.rail, SettlementRail::NoneConfirmed);
+        assert_eq!(manager.payment_type(), "none-confirmed");
+    }
+
+    #[test]
+    fn simulate_settle_none_confirmed_not_rail_configured() {
+        let manager = SettlementManager {
+            rail: SettlementRail::NoneConfirmed,
+            evm: None,
+            mesh_llm: None,
+            managed_lightning: None,
+        };
+        let sim = manager.simulate_settle(1000);
+        assert_eq!(sim.rail, "none-confirmed");
+        assert!(!sim.rail_configured);
     }
 
     /// `auto_detect()` with a Strike key wired → rail is Lightning.

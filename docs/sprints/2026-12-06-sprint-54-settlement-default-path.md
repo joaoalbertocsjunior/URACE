@@ -62,9 +62,39 @@ urace settle status
 # prints pending balance + next step instructions
 ```
 
+## Result
+
+Build passes. 55 settlement tests pass (4 new `none_confirmed` tests). Full workspace: all suites green.
+
+## Changes delivered
+
+### `urace-settlement/src/lib.rs`
+Added `SettlementRail::NoneConfirmed` variant with `#[serde(rename = "none-confirmed")]`.
+
+### `urace-settlement/src/settlement_manager.rs`
+- `validate()`: added `"none-confirmed"` to valid rails.
+- `auto_detect()`: now returns `SettlementRail::NoneConfirmed` (not `None`) when no credentials found.
+- `from_config()`: maps `"none-confirmed"` → `SettlementRail::NoneConfirmed`.
+- `settle()`: `NoneConfirmed` path logs at `info!` and returns `status: "none_confirmed"`. `None` path demoted from `warn!` to `debug!`.
+- `simulate_settle()`: `NoneConfirmed` mapped to `"none-confirmed"` name; `rail_configured = false`.
+- `payment_type()`: returns `"none-confirmed"` for `NoneConfirmed`.
+- 3 new tests: `none_confirmed_rail_logs_info_and_returns_none_confirmed_status`, `none_confirmed_from_config`, `simulate_settle_none_confirmed_not_rail_configured`.
+- Updated `auto_detect_no_env_falls_back_to_none_confirmed` test.
+
+### `urace/src/cli.rs`
+Added `SettleSubcmd::Status` variant and `Option<SettleSubcmd>` field to `SettleArgs`.
+
+### `urace/src/main.rs`
+- `handle_settle()`: dispatches to `handle_settle_status()` when `cmd = Some(Status)`.
+- `handle_settle_status()`: new function — reads credit ledger balance via `CreditLedger::open`, prints rail name, pending UCR, fingerprint status, and next-step guide when rail is None/NoneConfirmed.
+
+### `urace/src/runtime_loop/mod.rs`
+- After `SettlementManager::auto_detect()`, emits `warn!` when rail is `NoneConfirmed`: "no Lightning API key found — settlement rail set to none-confirmed".
+- First-run gate updated to skip the ack requirement for `NoneConfirmed` (same as `None`).
+
 ## Status
 
-- [ ] Phase A: NoneConfirmed rail
-- [ ] Phase B: urace settle status
-- [ ] Phase C: auto-detect on startup
-- [ ] `cargo test` clean
+- [x] Phase A: NoneConfirmed rail
+- [x] Phase B: urace settle status
+- [x] Phase C: auto-detect on startup
+- [x] `cargo test` clean

@@ -4,7 +4,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 
 ---
 
-## Completed Sprints
+## Sprints
 
 | Sprint | Date | Title | Status |
 |--------|------|-------|--------|
@@ -49,39 +49,21 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 39 | 2026-12-05 | [parking_lot sweep — gossip net-types + strum](docs/sprints/2026-12-05-sprint-39-parking-lot-gossip-strum.md) | ✅ Done |
 | 40 | 2026-12-05 | [parking_lot sweep — p2p_service, hsm, acceptance_reward](docs/sprints/2026-12-05-sprint-40-parking-lot-sweep.md) | ✅ Done |
 | 41 | 2026-12-05 | [parking_lot sweep — evm.rs + runtime_loop result_cache/paused](docs/sprints/2026-12-05-sprint-41-parking-lot-evm-runtime.md) | ✅ Done |
-
----
-
-## Active + Upcoming Sprints
-
-### Phase A — Economic Correctness
-
-| Sprint | Title | Key goal | Status |
-|--------|-------|---------|--------|
-| 42 | [Cross-peer UCR settlement](docs/sprints/2026-12-05-sprint-42-cross-peer-ucr-settlement.md) | Credit remote peer wallet after P2P success; §62z-gated; both ledger sides settle | ✅ Done |
-| 43 | [Canonical JSON + base64 OSS](docs/sprints/2026-12-05-sprint-43-canonical-json-base64.md) | `serde_json_canonicalizer` replaces hand-rolled BTreeMap walk; `base64` crate replaces hand-rolled decode | ✅ Done |
-
-### Phase B — Structural Decomposition
-
-| Sprint | Title | Key goal | Status |
-|--------|-------|---------|--------|
-| 44 | [Loop decompose: dispatch + settlement trigger](docs/sprints/2026-12-05-sprint-44-loop-decompose-dispatch.md) | Extract `dispatch_work` (~740 lines) → `work_dispatch.rs`; `handle_mint_signal` → `settlement_trigger.rs` | ✅ Done |
-| 45 | [Loop decompose: P2P routing + cycle orchestration](docs/sprints/2026-12-05-sprint-45-loop-decompose-cycle.md) | Extract P2P routing → `p2p_routing.rs`; `run_cycle` → `cycle.rs`; `LoopContext::new` → `loop_context.rs` | ✅ Done |
-| 46 | [backon retry sweep](docs/sprints/2026-12-05-sprint-46-backon-retry-sweep.md) | Replace manual backoff loops with `backon::ExponentialBuilder` throughout | ✅ Done |
-
-### Phase C — Proof of Claim
-
-| Sprint | Title | Key goal | Status |
-|--------|-------|---------|--------|
-| 47 | [Cross-process P2P integration test](docs/sprints/2026-12-06-sprint-47-p2p-two-node-e2e.md) | Two-node E2E: discover, route, execute, assert both ledgers settle correctly | ✅ Done |
-| 48 | [Multi-attestation completion](docs/sprints/2026-12-06-sprint-48-multi-attestation.md) | `IndependentValidator` threshold logic; remove TODO markers; 2-of-3 E2E test | ✅ Done |
-
-### Phase D — Operational Completeness
-
-| Sprint | Title | Key goal | Status |
-|--------|-------|---------|--------|
-| 49 | [MCP in-process runtime bridge](docs/sprints/2026-12-06-sprint-49-mcp-runtime-bridge.md) | `RuntimeHandle` → MCP tools call live `LoopContext` instead of files only | ✅ Done |
-| 50 | [TUI live event subscription](docs/sprints/2026-12-06-sprint-50-tui-live-events.md) | `BroadcastSender<RuntimeEvent>` in loop; TUI renders live work queue + ledger | ✅ Done |
+| 42 | 2026-12-05 | [Cross-peer UCR settlement](docs/sprints/2026-12-05-sprint-42-cross-peer-ucr-settlement.md) | ✅ Done |
+| 43 | 2026-12-05 | [Canonical JSON + base64 OSS](docs/sprints/2026-12-05-sprint-43-canonical-json-base64.md) | ✅ Done |
+| 44 | 2026-12-05 | [Loop decompose: dispatch + settlement trigger](docs/sprints/2026-12-05-sprint-44-loop-decompose-dispatch.md) | ✅ Done |
+| 45 | 2026-12-05 | [Loop decompose: P2P routing + cycle orchestration](docs/sprints/2026-12-05-sprint-45-loop-decompose-cycle.md) | ✅ Done |
+| 46 | 2026-12-05 | [backon retry sweep](docs/sprints/2026-12-05-sprint-46-backon-retry-sweep.md) | ✅ Done |
+| 47 | 2026-12-06 | [Cross-process P2P integration test](docs/sprints/2026-12-06-sprint-47-p2p-two-node-e2e.md) | ✅ Done |
+| 48 | 2026-12-06 | [Multi-attestation completion](docs/sprints/2026-12-06-sprint-48-multi-attestation.md) | ✅ Done |
+| 49 | 2026-12-06 | [MCP in-process runtime bridge](docs/sprints/2026-12-06-sprint-49-mcp-runtime-bridge.md) | ✅ Done |
+| 50 | 2026-12-06 | [TUI live event subscription](docs/sprints/2026-12-06-sprint-50-tui-live-events.md) | ✅ Done |
+| 51 | 2026-12-06 | [Authority adversarial hardening](docs/sprints/2026-12-06-sprint-51-authority-adversarial-hardening.md) | ✅ Done |
+| 52 | 2026-12-06 | [MCP executor bridge](docs/sprints/2026-12-06-sprint-52-mcp-executor-bridge.md) | ✅ Done |
+| 53 | 2026-12-06 | [RuntimeEvent expansion](docs/sprints/2026-12-06-sprint-53-runtime-event-expansion.md) | ✅ Done |
+| 54 | 2026-12-06 | [Settlement default path](docs/sprints/2026-12-06-sprint-54-settlement-default-path.md) | ✅ Done |
+| 55 | 2026-12-06 | [Empirical cost savings](docs/sprints/2026-12-06-sprint-55-empirical-cost-savings.md) | 🔄 Active |
+| 56 | 2026-12-06 | [Executor first-run path](docs/sprints/2026-12-06-sprint-56-executor-first-run-path.md) | ⬜ |
 
 ---
 
@@ -90,27 +72,16 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 **Arc:** Each sprint closes a provable loop with a falsifiable `cargo test` or CLI command.
 No sprint adds infrastructure that depends on other missing infrastructure.
 
-### Strategic audit findings that drive this cycle
+### Gap closure status
 
-| Finding | Root cause | Addressed in |
-|---------|-----------|-------------|
-| Authority gate untested adversarially | Regex phrase block; no forgery/encoding tests | 51 |
-| MCP bridge is read-only | RuntimeHandle has no executor handle | 52 |
-| Operational blindness | RuntimeEvent has only 2 variants; no auth/task/settle visibility | 53 |
-| No default settlement path | All rails require external infra; silent no-op | 54 |
-| Cost savings are formula-only | 50% claim never measured on real P2P routing | 55 |
-| Executor default is a silent mock | No CLI configure, no doctor check, no integration test | 56 |
-
-### Sprint table
-
-| Sprint | Title | Key goal | Status |
-|--------|-------|---------|--------|
-| 51 | [Authority adversarial hardening](docs/sprints/2026-12-06-sprint-51-authority-adversarial-hardening.md) | Phrase detector property tests; key revocation path; token forgery matrix | ✅ Done |
-| 52 | [MCP executor bridge](docs/sprints/2026-12-06-sprint-52-mcp-executor-bridge.md) | `executor_handle` in RuntimeHandle; `execute_task` MCP tool; webhook→executor E2E | ✅ Done |
-| 53 | [RuntimeEvent expansion](docs/sprints/2026-12-06-sprint-53-runtime-event-expansion.md) | 5 new event variants wired from authority/work/settlement; TUI renders all | ✅ Done |
-| 54 | [Settlement default path](docs/sprints/2026-12-06-sprint-54-settlement-default-path.md) | `NoneConfirmed` rail; `urace settle status`; auto-detect missing keys | ⬜ |
-| 55 | [Empirical cost savings](docs/sprints/2026-12-06-sprint-55-empirical-cost-savings.md) | Real two-node UDP benchmark; routing metrics in CostTotals; CI feature flag | ⬜ |
-| 56 | [Executor first-run path](docs/sprints/2026-12-06-sprint-56-executor-first-run-path.md) | `urace executor configure`; `urace doctor executor`; OpenHands stub integration test | ⬜ |
+| Gap | Root cause | Sprint | Status |
+|-----|-----------|--------|--------|
+| G10: Authority gate untested adversarially | Regex phrase block; no forgery/encoding tests | 51 | ✅ |
+| G11-MCP: MCP bridge is read-only | RuntimeHandle has no executor handle | 52 | ✅ |
+| G12: Operational blindness | RuntimeEvent has only 2 variants | 53 | ✅ |
+| G13: No default settlement path | All rails require external infra; silent no-op | 54 | ✅ |
+| G14: Cost savings are formula-only | 50% claim never measured on real P2P routing | 55 | 🔄 |
+| G15: Executor default is a silent mock | No CLI configure, no doctor check | 56 | ⬜ |
 
 ### Cycle completion criteria
 
@@ -159,3 +130,24 @@ After Sprint 56, URACE can claim:
 | G-07: Non-Linux sandbox silent skip | `lib.rs` | `assert_sandbox_active` |
 | G-08: Journal integrity unverified | `state_reader.rs` | seq_monotonic gap detection |
 | G-09–G-11: MCP per-tool §62z scope | `urace-mcp/src/tools.rs` | `authority_scope_for_tool()` |
+
+---
+
+## Cycle 1 — Sprints 42–50 (Archive)
+
+### Phase A — Economic Correctness
+| 42 | Cross-peer UCR settlement | Credit remote peer wallet after P2P success; §62z-gated; both ledger sides settle |
+| 43 | Canonical JSON + base64 OSS | `serde_json_canonicalizer` + `base64` crate replaces hand-rolled implementations |
+
+### Phase B — Structural Decomposition
+| 44 | Loop decompose: dispatch + settlement trigger | Extract `dispatch_work` → `work_dispatch.rs`; `handle_mint_signal` → `settlement_trigger.rs` |
+| 45 | Loop decompose: P2P routing + cycle orchestration | Extract P2P routing → `p2p_routing.rs`; `run_cycle` → `cycle.rs`; `LoopContext::new` → `loop_context.rs` |
+| 46 | backon retry sweep | Replace manual backoff loops with `backon::ExponentialBuilder` throughout |
+
+### Phase C — Proof of Claim
+| 47 | Cross-process P2P integration test | Two-node E2E: discover, route, execute, assert both ledgers settle correctly |
+| 48 | Multi-attestation completion | `IndependentValidator` threshold logic; remove TODO markers; 2-of-3 E2E test |
+
+### Phase D — Operational Completeness
+| 49 | MCP in-process runtime bridge | `RuntimeHandle` → MCP tools call live `LoopContext` instead of files only |
+| 50 | TUI live event subscription | `BroadcastSender<RuntimeEvent>` in loop; TUI renders live work queue + ledger |

@@ -46,6 +46,10 @@ pub enum SettlementRail {
     Evm,
     Lightning,
     None,
+    /// Explicit no-op rail: operator acknowledged that no settlement rail is configured.
+    /// Distinct from `None` — logged at `info!` so operators see UCR accumulation clearly.
+    #[serde(rename = "none-confirmed")]
+    NoneConfirmed,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

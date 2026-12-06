@@ -356,6 +356,10 @@ pub enum WorkCommands {
 
 #[derive(Args)]
 pub struct SettleArgs {
+    /// Show settlement status (rail, pending balance, next steps).
+    #[command(subcommand)]
+    pub cmd: Option<SettleSubcmd>,
+
     /// Simulate only — do not submit any real transaction.
     ///
     /// Prints estimated gas, fee, and rail status without touching the network.
@@ -365,6 +369,12 @@ pub struct SettleArgs {
     /// Amount to settle in UCR smallest units (default: 100 UCR = 10_000_000_000 units).
     #[arg(long, default_value_t = 100)]
     pub amount: u64,
+}
+
+#[derive(Subcommand)]
+pub enum SettleSubcmd {
+    /// Show current rail, pending UCR balance, and next steps.
+    Status,
 }
 
 // ── tui ───────────────────────────────────────────────────────────────────────

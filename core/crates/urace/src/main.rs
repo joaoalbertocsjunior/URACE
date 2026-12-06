@@ -34,8 +34,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::cli::{
-    Cli, Commands, ConfigArgs, ConfigCommands, InitArgs, RunArgs, SettleArgs, SourceCommands,
-    StatusArgs, TuiArgs, WebArgs, WorkCommands,
+    Cli, Commands, ConfigArgs, ConfigCommands, InitArgs, RunArgs, SettleArgs, SettleSubcmd,
+    SourceCommands, StatusArgs, TuiArgs, WebArgs, WorkCommands,
 };
 use crate::state::RuntimeState;
 use urace_mcp::{McpServer, McpServerConfig, RuntimeHandle};
@@ -819,16 +819,20 @@ async fn handle_web(root: &std::path::Path, args: WebArgs) -> Result<()> {
 // ── settle ────────────────────────────────────────────────────────────────────
 
 async fn handle_settle(
-    _root: &std::path::Path,
+    root: &std::path::Path,
     args: SettleArgs,
     cfg: config::RuntimeConfig,
     json_mode: bool,
 ) -> Result<()> {
     use urace_settlement::settlement_manager::{SettlementConfig, SettlementManager};
+    use urace_settlement::SettlementRail;
     use std::collections::HashMap;
 
+    if matches!(args.cmd, Some(SettleSubcmd::Status)) {
+        return handle_settle_status(root, json_mode).await;
+    }
+
     // Build a settlement config from the runtime config's settlement section.
-    // For now we map from the existing RuntimeConfig fields.
     let settlement_config = SettlementConfig::default();
     let manager = SettlementManager::from_config(&HashMap::new());
 
@@ -883,6 +887,62 @@ async fn handle_settle(
 
     // Suppress unused variable warnings for cfg (we don't yet map it to settlement config).
     let _ = cfg;
+
+    Ok(())
+}
+
+// ── settle status ─────────────────────────────────────────────────────────────
+
+async fn handle_settle_status(root: &std::path::Path, json_mode: bool) -> Result<()> {
+    use urace_settlement::settlement_manager::{SettlementConfig, SettlementManager};
+    use urace_settlement::SettlementRail;
+
+    let manager = SettlementManager::auto_detect();
+    let rail_name = match manager.rail {
+        SettlementRail::Evm => "evm",
+        SettlementRail::Lightning => "managed_lightning",
+        SettlementRail::None => "none",
+        SettlementRail::NoneConfirmed => "none-confirmed",
+    };
+
+    // Read pending UCR balance from the credit ledger.
+    let state_dir = root.join("state");
+    let hmac_key = runtime_loop::derive_journal_key(root);
+    let pending_ucr = urace_ledger::CreditLedger::open(state_dir.join("credit_ledger.jsonl"), hmac_key)
+        .ok()
+        .and_then(|l| l.balance("daemon").ok())
+        .unwrap_or(0)
+        .max(0) as u64;
+
+    const UNIT: u64 = 100_000_000;
+    let pending_unit = pending_ucr as f64 / UNIT as f64;
+
+    let fingerprint_path = state_dir.join("settlement_config.fingerprint");
+    let fp_exists = fingerprint_path.exists();
+
+    if json_mode {
+        println!(
+            "{}",
+            serde_json::json!({
+                "rail": rail_name,
+                "pending_ucr": pending_ucr,
+                "pending_unit": pending_unit,
+                "fingerprint_set": fp_exists,
+            })
+        );
+        return Ok(());
+    }
+
+    println!("Rail:          {rail_name}");
+    println!("Pending UCR:   {pending_ucr} ({pending_unit:.2} UNIT)");
+    println!("Fingerprint:   {}", if fp_exists { "set" } else { "not set" });
+
+    if matches!(manager.rail, SettlementRail::None | SettlementRail::NoneConfirmed) {
+        println!();
+        println!("Next step:     Set STRIKE_API_KEY or VOLTAGE_API_KEY and restart to enable");
+        println!("               Lightning settlement, or configure evm_rpc_url for EVM.");
+        println!("               UCR accumulates internally until a rail is configured.");
+    }
 
     Ok(())
 }

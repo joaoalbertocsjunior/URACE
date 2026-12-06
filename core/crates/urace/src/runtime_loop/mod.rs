@@ -386,9 +386,16 @@ impl LoopContext {
         }
 
         // G3: auto-detect settlement rail from environment (STRIKE_API_KEY / VOLTAGE_API_KEY).
-        // Falls back to internal UCR accounting when no credentials are found.
+        // Falls back to none-confirmed when no credentials are found — operators see info! logs.
         let settlement_manager = Arc::new(SettlementManager::auto_detect());
-        info!(rail = ?settlement_manager.rail, "settlement rail auto-detected");
+        if settlement_manager.rail == SettlementRail::NoneConfirmed {
+            warn!(
+                "no Lightning API key found — settlement rail set to none-confirmed; \
+                 UCR will accumulate internally. Set STRIKE_API_KEY or VOLTAGE_API_KEY to enable settlement."
+            );
+        } else {
+            info!(rail = ?settlement_manager.rail, "settlement rail auto-detected");
+        }
 
         // D: settlement config integrity guard — detect unauthorized rail/address/key
         // changes across restarts. First run saves the baseline; subsequent runs compare.
@@ -404,7 +411,10 @@ impl LoopContext {
                 // explicitly confirm the settlement config is correct before the daemon
                 // fingerprints it. This prevents silent misconfiguration of a hostile rail
                 // on the very first startup.
-                if is_first_settlement_run && settlement_manager.rail != SettlementRail::None {
+                if is_first_settlement_run
+                    && settlement_manager.rail != SettlementRail::None
+                    && settlement_manager.rail != SettlementRail::NoneConfirmed
+                {
                     let ack = std::env::var("URACE_ACKNOWLEDGE_INITIAL_SETTLEMENT")
                         .map(|v| v.trim() == "1" || v.trim().eq_ignore_ascii_case("true"))
                         .unwrap_or(false);
