@@ -90,4 +90,6 @@ pub enum RuntimeEvent {
         winner_peer_id: Option<String>,
         direct_cost_usd: f64,
     },
+    /// Emitted when the shutdown sentinel file is detected; signals clean exit.
+    Shutdown,
 }

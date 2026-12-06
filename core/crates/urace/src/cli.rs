@@ -223,6 +223,9 @@ pub enum Commands {
 
     /// Write a starter config to ~/.urace/config.yaml (or --config path)
     Init(InitArgs),
+
+    /// Signal the running daemon to stop cleanly (writes state/shutdown sentinel)
+    Stop,
 }
 
 // ── executor ──────────────────────────────────────────────────────────────────

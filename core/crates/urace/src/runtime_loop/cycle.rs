@@ -16,6 +16,15 @@ use super::settlement_trigger::handle_mint_signal;
 use super::p2p_routing::process_task_inbox;
 
 pub(super) async fn run_one_cycle(ctx: &Arc<LoopContext>) -> Result<String> {
+    // Shutdown sentinel: if `state/shutdown` exists, signal the loop to exit cleanly.
+    let sentinel = ctx.root.join("state").join("shutdown");
+    if sentinel.exists() {
+        info!("shutdown sentinel file found — stopping loop");
+        let _ = ctx.event_bcast.send(super::RuntimeEvent::Shutdown);
+        let _ = ctx.event_tx.send(super::LoopEvent::Shutdown).await;
+        return Ok("shutdown_sentinel".to_string());
+    }
+
     // Process standalone task inbox before anything else so injected tasks
     // are picked up on this cycle rather than the next.
     process_task_inbox(ctx).await;

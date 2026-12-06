@@ -218,6 +218,13 @@ async fn main() -> Result<()> {
         Commands::Init(args) => {
             handle_init(config_path.as_deref(), &args).await?;
         }
+        Commands::Stop => {
+            let sentinel = root.join("state").join("shutdown");
+            std::fs::create_dir_all(root.join("state"))?;
+            std::fs::write(&sentinel, b"")?;
+            println!("Shutdown sentinel written to {}.", sentinel.display());
+            println!("The daemon will stop on its next cycle.");
+        }
     }
 
     Ok(())
@@ -447,6 +454,7 @@ async fn handle_run(
                             None => format!("[BID] task={task_id} no qualifying bids (direct=${direct_cost_usd:.4}) — local"),
                         }
                     }
+                    RuntimeEvent::Shutdown => "[SHUTDOWN] daemon stopping (sentinel detected)".to_string(),
                 };
                 app.log_lines.insert(0, line);
                 app.log_lines.truncate(100);
@@ -1340,6 +1348,35 @@ async fn handle_doctor(
         } else {
             println!("    External IP: not probed (network.advertise = false)");
         }
+    }
+
+    // 9. Watchdog / heartbeat
+    {
+        let hb_path = runtime_loop::heartbeat_path(root);
+        println!();
+        println!("  Watchdog:");
+        if hb_path.exists() {
+            let age_secs = hb_path.metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(u64::MAX);
+            let status = if age_secs < 3600 * 4 { "[ok]" } else { "[!!]" };
+            println!("    Heartbeat: {age_secs}s ago  {status}");
+            if age_secs >= 3600 * 4 {
+                println!("    [!!] heartbeat is stale — daemon may be stuck");
+                issues += 1;
+            }
+        } else {
+            println!("    Heartbeat: no heartbeat file found  [!!]");
+            println!("    (normal before first run)");
+        }
+        let sentinel = root.join("state").join("shutdown");
+        if sentinel.exists() {
+            println!("    Shutdown sentinel present — daemon will stop on next cycle");
+        }
+        println!("    Stop daemon: urace stop  (writes state/shutdown sentinel)");
     }
 
     // Summary

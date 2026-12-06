@@ -1,7 +1,7 @@
 # Sprint 94 — 24h run watchdog: health file and stuck-loop detection
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 

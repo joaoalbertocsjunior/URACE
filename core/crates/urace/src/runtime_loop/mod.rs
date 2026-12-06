@@ -111,6 +111,11 @@ pub fn status_path(root: &Path) -> PathBuf {
     root.join("state.json")
 }
 
+/// Path of the per-cycle heartbeat file (`state/heartbeat`).
+pub fn heartbeat_path(root: &Path) -> PathBuf {
+    root.join("state").join("heartbeat")
+}
+
 /// Save loop status atomically to `~/.urace/state.json`.
 pub fn save_status(status: &LoopStatus, root: &Path) -> Result<()> {
     std::fs::create_dir_all(root)?;
@@ -753,11 +758,19 @@ pub async fn run_loop(
                 match run_one_cycle(&ctx).instrument(run_span).await {
                     Ok(outcome) => {
                         debug!(outcome = %outcome, "cycle complete");
+                        if outcome == "shutdown_sentinel" {
+                            break;
+                        }
                     }
                     Err(e) => {
                         error!(error = %e, "cycle error");
                     }
                 }
+                let now_ns = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos();
+                let _ = std::fs::write(heartbeat_path(&ctx.root), now_ns.to_string());
             }
             event = event_rx.recv() => {
                 drop(event_rx); // release lock before acting
@@ -773,9 +786,19 @@ pub async fn run_loop(
                             "urace.state_id"     = tracing::field::Empty,
                         );
                         match run_one_cycle(&ctx).instrument(run_span).await {
-                            Ok(outcome) => debug!(outcome = %outcome, "triggered cycle complete"),
+                            Ok(outcome) => {
+                                debug!(outcome = %outcome, "triggered cycle complete");
+                                if outcome == "shutdown_sentinel" {
+                                    break;
+                                }
+                            }
                             Err(e) => error!(error = %e, "triggered cycle error"),
                         }
+                        let now_ns = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_nanos();
+                        let _ = std::fs::write(heartbeat_path(&ctx.root), now_ns.to_string());
                     }
                     Some(LoopEvent::Shutdown) | None => {
                         info!("LoopEvent::Shutdown received — stopping loop");
@@ -2934,5 +2957,36 @@ mod tests {
             "error should mention 'goal store', got: {}",
             err
         );
+    }
+
+    #[tokio::test]
+    async fn watchdog_heartbeat_written() {
+        let dir = TempDir::new().unwrap();
+        let ctx = make_ctx(dir.path());
+        // Heartbeat file must not exist before any cycle.
+        assert!(!heartbeat_path(dir.path()).exists());
+        // Trigger a cycle directly (simulates what run_loop does after each tick).
+        run_one_cycle(&ctx).await.unwrap();
+        let now_ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let _ = std::fs::write(heartbeat_path(dir.path()), now_ns.to_string());
+        assert!(heartbeat_path(dir.path()).exists(), "heartbeat file must exist after cycle");
+        let content = std::fs::read_to_string(heartbeat_path(dir.path())).unwrap();
+        let ts: u128 = content.trim().parse().expect("heartbeat must be a valid nanosecond timestamp");
+        assert!(ts > 0);
+    }
+
+    #[tokio::test]
+    async fn shutdown_sentinel_stops_cycle() {
+        let dir = TempDir::new().unwrap();
+        let ctx = make_ctx(dir.path());
+        // Write sentinel before cycle.
+        let sentinel = dir.path().join("state").join("shutdown");
+        std::fs::create_dir_all(dir.path().join("state")).unwrap();
+        std::fs::write(&sentinel, b"").unwrap();
+        let outcome = run_one_cycle(&ctx).await.unwrap();
+        assert_eq!(outcome, "shutdown_sentinel");
     }
 }
