@@ -318,9 +318,16 @@ async fn handle_run(
     mut cfg: config::RuntimeConfig,
     args: RunArgs,
 ) -> Result<()> {
-    // Apply CLI override before passing cfg into LoopContext.
+    // Apply CLI overrides before passing cfg into LoopContext.
     if let Some(ref url) = args.openhands_url {
         cfg.executor.openhands_base_url = Some(url.clone());
+    }
+    if args.safe {
+        cfg = config::RuntimeConfig::safe_mode();
+        if let Some(ref url) = args.openhands_url {
+            cfg.executor.openhands_base_url = Some(url.clone());
+        }
+        tracing::info!("safe mode enabled: Balanced autonomy, $1/day budget ceiling, no auto-deploy");
     }
 
     let state_dir = root.join(&args.state_dir);
@@ -1290,6 +1297,25 @@ async fn handle_doctor(
         println!("  [ok] budget ceiling: ${:.4}", cfg.resources.max_total_usd);
     } else {
         println!("  [ok] budget ceiling: none (set resources.max_total_usd to cap spend)");
+    }
+
+    // 8. Autonomy / safe mode
+    {
+        let autonomy_label = if cfg.safe_mode { "Balanced  [safe mode]" } else { "Full" };
+        let daily_budget = if cfg.resources.max_total_usd > 0.0 {
+            format!("${:.2}", cfg.resources.max_total_usd)
+        } else {
+            "unlimited".to_string()
+        };
+        let auto_deploy_label = if cfg.runtime_workflow.auto_deploy { "enabled" } else { "disabled" };
+        println!();
+        println!("  Autonomy:");
+        println!("    Mode:         {autonomy_label}");
+        println!("    Daily budget: {daily_budget}");
+        println!("    Auto-deploy:  {auto_deploy_label}");
+        if cfg.safe_mode {
+            println!("  [ok] safe mode active — 24h unattended operation within budget");
+        }
     }
 
     // 8. Network / STUN

@@ -275,6 +275,10 @@ pub struct RunArgs {
     /// Launch the TUI dashboard subscribed to live runtime events.
     #[arg(long)]
     pub tui: bool,
+
+    /// Run in safe mode: Balanced autonomy, $1/day budget ceiling, no auto-deploy.
+    #[arg(long)]
+    pub safe: bool,
 }
 
 // ── status ────────────────────────────────────────────────────────────────────

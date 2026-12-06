@@ -127,6 +127,11 @@ pub struct RuntimeConfig {
     /// before any template-derived goal is persisted.
     #[serde(default)]
     pub goal_templates: Vec<GoalTemplate>,
+
+    /// When `true`, the runtime runs with Balanced autonomy, a $1/day budget ceiling,
+    /// and auto-deploy disabled. Set via `urace run --safe`.
+    #[serde(default)]
+    pub safe_mode: bool,
 }
 
 impl Default for RuntimeConfig {
@@ -144,6 +149,7 @@ impl Default for RuntimeConfig {
             runtime_workflow: RuntimeWorkflowConfig::default(),
             mcp: McpConfig::default(),
             goal_templates: vec![],
+            safe_mode: false,
         }
     }
 }
@@ -256,7 +262,24 @@ impl RuntimeConfig {
                 bind_addr: "127.0.0.1".to_string(),
             },
             goal_templates: vec![],
+            safe_mode: false,
         }
+    }
+
+    /// Return a safe preset for 24-hour unattended runs.
+    ///
+    /// Identical to `optimized()` except:
+    /// - `safe_mode = true` (triggers Balanced autonomy in `LoopContext::new`)
+    /// - `resources.max_total_usd = 1.0` ($1 daily spending ceiling)
+    /// - `runtime_workflow.auto_deploy = false`
+    /// - `mcp.enabled = false`
+    pub fn safe_mode() -> Self {
+        let mut cfg = Self::optimized();
+        cfg.safe_mode = true;
+        cfg.resources.max_total_usd = 1.0;
+        cfg.runtime_workflow.auto_deploy = false;
+        cfg.mcp.enabled = false;
+        cfg
     }
 
     /// Enable P2P networking on `port` with the given `bootstrap_peers`.
@@ -875,5 +898,18 @@ mod tests {
         let issues = super::validate(&cfg);
         assert!(!issues.iter().any(|e| e.path == "auto_goals.stuck_goal_timeout_secs"),
             "stuck_goal_timeout_secs 0 (disabled) must not produce an error");
+    }
+
+    #[test]
+    fn safe_mode_config_preset() {
+        let cfg = super::RuntimeConfig::safe_mode();
+        assert!(cfg.safe_mode, "safe_mode flag must be set");
+        assert!((cfg.resources.max_total_usd - 1.0).abs() < 1e-9, "daily budget must be $1.00");
+        assert!(!cfg.runtime_workflow.auto_deploy, "auto_deploy must be disabled");
+        assert!(!cfg.mcp.enabled, "MCP must be disabled in safe mode");
+        // Validate passes (safe_mode preset must be internally consistent).
+        let issues = super::validate(&cfg);
+        let hard: Vec<_> = issues.iter().filter(|e| e.hard).collect();
+        assert!(hard.is_empty(), "safe_mode preset must pass validation; hard errors: {hard:?}");
     }
 }

@@ -349,9 +349,13 @@ impl LoopContext {
         // Warn if the compiled-in pricing table is >90 days old.
         urace_cost::cost_model::warn_if_pricing_stale(90);
 
-        // Authority config — Full autonomy by default; operator may override via
-        // config map (not yet surfaced through RuntimeConfig, so we use the default).
-        let authority_config = AuthorityConfig::default();
+        // Authority config — Full autonomy by default; Balanced when safe_mode is set.
+        let authority_config = if config.safe_mode {
+            use urace_authority::Autonomy;
+            AuthorityConfig { autonomy: Autonomy::Balanced, ..Default::default() }
+        } else {
+            AuthorityConfig::default()
+        };
 
         // D1: self-evolution policy — NECESSARY_ONLY unblocks runtime/rebootstrap
         // scopes when the launcher validation path supplies necessity_evidence.
