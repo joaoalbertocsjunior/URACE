@@ -197,6 +197,13 @@ pub enum Commands {
     /// Trigger or simulate a settlement cycle
     Settle(SettleArgs),
 
+    // ── Executor ──────────────────────────────────────────────────────────────
+    /// Executor configuration and status
+    Executor {
+        #[command(subcommand)]
+        cmd: ExecutorCommands,
+    },
+
     // ── Onboarding ────────────────────────────────────────────────────────────
     /// Run pre-flight health checks and print actionable fixes
     Doctor,
@@ -206,6 +213,20 @@ pub enum Commands {
 
     /// Write a starter config to ~/.urace/config.yaml (or --config path)
     Init(InitArgs),
+}
+
+// ── executor ──────────────────────────────────────────────────────────────────
+
+#[derive(Subcommand)]
+pub enum ExecutorCommands {
+    /// Configure the executor (write config and health-check the URL).
+    Configure {
+        /// OpenHands server URL to configure (e.g. http://localhost:3000).
+        #[arg(long)]
+        openhands_url: String,
+    },
+    /// Show current executor mode and status.
+    Status,
 }
 
 // ── init ──────────────────────────────────────────────────────────────────────

@@ -60,9 +60,30 @@ cargo test -p urace-executor -- openhands_stub
 # stub server accepts request; adapter returns AcceptedResult
 ```
 
+## Result
+
+Build passes. Full workspace: all suites green. `cargo test -p urace-executor --features openhands -- openhands_stub` passes.
+
+## Changes delivered
+
+### `urace/src/cli.rs`
+Added `Commands::Executor { cmd: ExecutorCommands }` and `ExecutorCommands::Configure { openhands_url }` / `ExecutorCommands::Status`.
+
+### `urace/src/main.rs`
+- `handle_executor()`: dispatches Configure (health-check GET /health + write config) and Status (show mode).
+- `handle_doctor()`: executor section updated — shows `[ok]` for reachable OpenHands, `[!!]` for unreachable or mock mode; mock mode increments `issues`.
+
+### `urace-executor/Cargo.toml`
+Added `axum` and `tokio` to dev-dependencies.
+
+### `urace-executor/tests/openhands_stub.rs` (new)
+Feature-gated `#[cfg(feature = "openhands")]` test:
+- `start_stub_server()`: spins an axum server implementing `/health`, `/api/conversations`, `/api/conversations/{id}/events`, `/api/conversations/{id}`.
+- `openhands_stub_submit_returns_completed`: configures `OpenHandsAdapter` with stub URL, submits a task, asserts `ExecutionStatus::Completed`.
+
 ## Status
 
-- [ ] Phase A: urace executor configure command
-- [ ] Phase B: urace doctor executor check
-- [ ] Phase C: OpenHands stub integration test
-- [ ] `cargo test` clean
+- [x] Phase A: urace executor configure command
+- [x] Phase B: urace doctor executor check
+- [x] Phase C: OpenHands stub integration test
+- [x] `cargo test` clean

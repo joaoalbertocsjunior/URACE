@@ -34,8 +34,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::cli::{
-    Cli, Commands, ConfigArgs, ConfigCommands, InitArgs, RunArgs, SettleArgs, SettleSubcmd,
-    SourceCommands, StatusArgs, TuiArgs, WebArgs, WorkCommands,
+    Cli, Commands, ConfigArgs, ConfigCommands, ExecutorCommands, InitArgs, RunArgs, SettleArgs,
+    SettleSubcmd, SourceCommands, StatusArgs, TuiArgs, WebArgs, WorkCommands,
 };
 use crate::state::RuntimeState;
 use urace_mcp::{McpServer, McpServerConfig, RuntimeHandle};
@@ -190,6 +190,10 @@ async fn main() -> Result<()> {
 
         Commands::Settle(args) => {
             handle_settle(&root, args, boot.config, cli.json).await?;
+        }
+
+        Commands::Executor { cmd } => {
+            handle_executor(&root, cmd, config_path.as_deref(), boot.config).await?;
         }
 
         Commands::Doctor => {
@@ -1062,6 +1066,64 @@ async fn handle_setup(
 
 // ── doctor ────────────────────────────────────────────────────────────────────
 
+// ── executor ──────────────────────────────────────────────────────────────────
+
+async fn handle_executor(
+    _root: &std::path::Path,
+    cmd: ExecutorCommands,
+    config_path: Option<&std::path::Path>,
+    mut cfg: config::RuntimeConfig,
+) -> Result<()> {
+    match cmd {
+        ExecutorCommands::Configure { openhands_url } => {
+            // Health-check the URL (async GET /health).
+            let health_url = format!("{}/health", openhands_url.trim_end_matches('/'));
+            let reachable = reqwest::get(&health_url).await
+                .map(|r| r.status().is_success())
+                .unwrap_or(false);
+            println!("URL:       {openhands_url}");
+            println!("Health:    {}", if reachable { "OK" } else { "UNREACHABLE" });
+
+            // Write the URL to config.
+            cfg.executor.openhands_base_url = Some(openhands_url.clone());
+            let resolved = config_path
+                .map(|p| p.to_path_buf())
+                .unwrap_or_else(config::default_config_path);
+            if let Ok(json) = serde_json::to_string_pretty(&cfg) {
+                if let Some(parent) = resolved.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                if let Err(e) = std::fs::write(&resolved, json) {
+                    eprintln!("warning: failed to write config to {}: {e}", resolved.display());
+                } else {
+                    println!("Config:    written to {}", resolved.display());
+                }
+            }
+            println!("Next step: restart `urace run` to apply.");
+        }
+        ExecutorCommands::Status => {
+            match cfg.executor.openhands_base_url {
+                Some(ref url) => {
+                    let health_url = format!("{}/health", url.trim_end_matches('/'));
+                    let reachable = reqwest::get(&health_url).await
+                        .map(|r| r.status().is_success())
+                        .unwrap_or(false);
+                    println!("Mode:      OpenHands @ {url} [{}]",
+                        if reachable { "reachable" } else { "unreachable" });
+                }
+                None => {
+                    println!("Mode:      mock (NativeBootstrapExecutor)");
+                    println!("Warning:   mock executor cannot perform real code changes");
+                    println!("Next step: urace executor configure --openhands-url <url>");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+// ── doctor ────────────────────────────────────────────────────────────────────
+
 async fn handle_doctor(
     root: &std::path::Path,
     config_path: Option<&std::path::Path>,
@@ -1105,11 +1167,26 @@ async fn handle_doctor(
         println!("  [ok] AI provider: {label}");
     }
 
-    // 4. OpenHands (optional)
-    if let Some(ref url) = cfg.executor.openhands_base_url {
-        println!("  [ok] openhands_base_url: {url}");
-    } else {
-        println!("  [--] OpenHands not configured (optional) — use --openhands-url to enable");
+    // 4. Executor mode
+    match cfg.executor.openhands_base_url {
+        Some(ref url) => {
+            let health_url = format!("{}/health", url.trim_end_matches('/'));
+            let reachable = reqwest::get(&health_url).await
+                .map(|r| r.status().is_success())
+                .unwrap_or(false);
+            if reachable {
+                println!("  [ok] executor: OpenHands @ {url} [reachable]");
+            } else {
+                println!("  [!!] executor: OpenHands @ {url} [unreachable]");
+                println!("       fix: start the OpenHands server or run: urace executor configure");
+                issues += 1;
+            }
+        }
+        None => {
+            println!("  [!!] executor: mock (NativeBootstrapExecutor) — cannot perform real code changes");
+            println!("       fix: urace executor configure --openhands-url http://localhost:3000");
+            issues += 1;
+        }
     }
 
     // 5. Settlement fingerprint vs. state.json

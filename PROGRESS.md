@@ -63,7 +63,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 53 | 2026-12-06 | [RuntimeEvent expansion](docs/sprints/2026-12-06-sprint-53-runtime-event-expansion.md) | ✅ Done |
 | 54 | 2026-12-06 | [Settlement default path](docs/sprints/2026-12-06-sprint-54-settlement-default-path.md) | ✅ Done |
 | 55 | 2026-12-06 | [Empirical cost savings](docs/sprints/2026-12-06-sprint-55-empirical-cost-savings.md) | ✅ Done |
-| 56 | 2026-12-06 | [Executor first-run path](docs/sprints/2026-12-06-sprint-56-executor-first-run-path.md) | 🔄 Active |
+| 56 | 2026-12-06 | [Executor first-run path](docs/sprints/2026-12-06-sprint-56-executor-first-run-path.md) | ✅ Done |
 
 ---
 
@@ -81,7 +81,7 @@ No sprint adds infrastructure that depends on other missing infrastructure.
 | G12: Operational blindness | RuntimeEvent has only 2 variants | 53 | ✅ |
 | G13: No default settlement path | All rails require external infra; silent no-op | 54 | ✅ |
 | G14: Cost savings are formula-only | 50% claim never measured on real P2P routing | 55 | ✅ |
-| G15: Executor default is a silent mock | No CLI configure, no doctor check | 56 | 🔄 |
+| G15: Executor default is a silent mock | No CLI configure, no doctor check | 56 | ✅ |
 
 ### Cycle completion criteria
 
@@ -92,44 +92,6 @@ After Sprint 56, URACE can claim:
 - UCR accumulation is never silent — operators always know their settlement status
 - The 50% cost savings claim is empirically testable on real P2P routing
 - OpenHands integration has a first-run setup path and integration test
-
----
-
-## Gap Traceability
-
-| Gap ID | Description | Closes in Sprint |
-|--------|-------------|-----------------|
-| G1 | Cross-peer UCR settlement missing — only local debit, no remote credit | 42 |
-| G2 | No cross-process P2P integration test | 47 |
-| G3 | Hand-rolled JSON canonicalization (RFC 8785 non-compliant) | 43 |
-| G4 | Hand-rolled base64 decode in `remote_assets.rs` | 43 |
-| G5 | `runtime_loop.rs` god file — 3,641 lines, 8+ concerns | 44–45 |
-| G6 | Custom retry/backoff — manual exponential backoff throughout | 46 |
-| G7 | Multi-attestation TODOs — `IndependentValidator` threshold stub | 48 |
-| G8 | MCP server disconnected from in-process runtime | 49 |
-| G9 | TUI not live-connected to daemon — static snapshot only | 50 |
-| G10 | Authority phrase detector untested against encoding attacks; no key revocation | 51 |
-| G11-MCP | MCP RuntimeHandle has no executor access — read-only bridge | 52 |
-| G12 | RuntimeEvent has only 2 variants — authority denials, task lifecycle, settlement skips invisible | 53 |
-| G13 | No default settlement rail — all rails require external infra; UCR accumulates silently | 54 |
-| G14 | Cost savings claim is formula-only — no empirical measurement on real P2P routing | 55 |
-| G15 | Executor default is silent mock — no CLI configure path, no doctor check | 56 |
-
----
-
-## Closed Security Gaps
-
-| Gap | Location | Closed |
-|-----|----------|--------|
-| G-01: Sybil admission | `sybil_gate.rs` | Collateral-gated admission |
-| G-02: Peer cap circumvention | `credit_ledger.rs` | Collateral staking |
-| G-03: Cartel timing evasion | `cartel_guard.rs` | RegistrationTimeLock 300s |
-| G-04: Settlement rail substitution | `settlement_manager.rs`, `authority.rs` | §62z financial gate + fingerprint |
-| G-05: EVM nonce=0 footgun | `evm.rs`, `chain_anchor.rs` | Explicit nonce/chain_id params |
-| G-06: Fake savings baseline | `cost_tracker.rs` | Pricing-table baseline |
-| G-07: Non-Linux sandbox silent skip | `lib.rs` | `assert_sandbox_active` |
-| G-08: Journal integrity unverified | `state_reader.rs` | seq_monotonic gap detection |
-| G-09–G-11: MCP per-tool §62z scope | `urace-mcp/src/tools.rs` | `authority_scope_for_tool()` |
 
 ---
 

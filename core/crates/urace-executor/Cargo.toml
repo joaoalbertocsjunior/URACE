@@ -34,6 +34,8 @@ axum                  = { workspace = true, optional = true }
 tempfile = "3"
 secrecy.workspace = true
 reqwest.workspace = true
+axum = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 seccompiler = "0.3"
