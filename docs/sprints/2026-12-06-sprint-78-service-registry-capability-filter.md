@@ -1,7 +1,7 @@
 # Sprint 78 — Service registry capability filter in PeerTaskRouter
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 

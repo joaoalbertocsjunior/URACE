@@ -85,6 +85,9 @@ pub struct NodeInfo {
     /// by routing tables that enforce `MIN_COLLATERAL_UCR`).
     #[serde(default)]
     pub collateral_locked_ucr: u128,
+    /// Advertised capability flags. `None` = unknown (treat as capable for backwards compatibility).
+    #[serde(default)]
+    pub capabilities: Option<crate::p2p_capabilities::PeerCapabilities>,
 }
 
 fn serialize_node_id<S>(node_id: &[u8; 32], s: S) -> Result<S::Ok, S::Error>
@@ -120,6 +123,7 @@ impl NodeInfo {
             endpoint: endpoint.into(),
             last_seen_secs,
             collateral_locked_ucr: 0,
+            capabilities: None,
         }
     }
 
@@ -336,6 +340,24 @@ impl KademliaTable {
     /// Find the `k` closest nodes to `target_id` by XOR distance.
     pub fn closest(&self, target_id: &[u8; 32], k: usize) -> Vec<&NodeInfo> {
         let mut all: Vec<&NodeInfo> = self.buckets.iter().flat_map(|b| b.nodes().iter()).collect();
+        all.sort_by_key(|n| xor_distance(&n.node_id, target_id));
+        all.into_iter().take(k).collect()
+    }
+
+    /// Find the `k` closest nodes that satisfy `cap_filter`.
+    ///
+    /// Nodes with `capabilities = None` are included (unknown = assumed capable for
+    /// backwards compatibility with pre-Sprint-78 peers).
+    pub fn closest_with_capability<F>(&self, target_id: &[u8; 32], k: usize, cap_filter: F) -> Vec<&NodeInfo>
+    where
+        F: Fn(&crate::p2p_capabilities::PeerCapabilities) -> bool,
+    {
+        let mut all: Vec<&NodeInfo> = self
+            .buckets
+            .iter()
+            .flat_map(|b| b.nodes().iter())
+            .filter(|n| n.capabilities.as_ref().map_or(true, &cap_filter))
+            .collect();
         all.sort_by_key(|n| xor_distance(&n.node_id, target_id));
         all.into_iter().take(k).collect()
     }
