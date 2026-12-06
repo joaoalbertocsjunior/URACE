@@ -7,6 +7,9 @@ license.workspace    = true
 authors.workspace    = true
 repository.workspace = true
 
+[features]
+live_planner_test = []
+
 [dev-dependencies]
 tempfile = "3"
 

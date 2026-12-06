@@ -2066,4 +2066,49 @@ mod tests {
         GovernanceGuard::check_path("intent", Some(&token), 1001, Some(&pubkey))
             .expect("valid token with matching key must be accepted");
     }
+
+    // Sprint 57 — G16: stub planner gate
+    // Proves that advance_goal_from_task with real_work=false increments
+    // stub_mint_suppressed_total and never completes a goal. This is the fake-work
+    // mint gate: stub-planner completions must not earn UCR.
+    #[tokio::test]
+    async fn stub_planner_does_not_mint() {
+        let dir = TempDir::new().unwrap();
+        let cfg = RuntimeConfig::default();
+        // Default config has no ANTHROPIC_API_KEY, so planner_kind == "stub".
+        let ctx = Arc::new(make_ctx_with_config(dir.path(), cfg));
+        assert_eq!(ctx.planner_kind, "stub", "test requires stub planner (no ANTHROPIC_API_KEY)");
+
+        let initial_balance = ctx.credit_ledger.balance("daemon").unwrap_or(0);
+        let initial_suppressed = ctx.stub_mint_suppressed_total.load(std::sync::atomic::Ordering::Relaxed);
+
+        // Create a goal so advance_goal_from_task has something to advance.
+        ctx.goal_store.create(urace_goals::Goal {
+            goal_id: "s57-no-mint".into(),
+            title: "Must not mint via stub".into(),
+            scope: "testing".into(),
+            status: urace_goals::GoalStatus::Active,
+            created_at: "0".into(),
+            completed_at: None,
+            score_delta: Some(5),
+            updated_at_secs: 0,
+        }).unwrap();
+
+        // Call with real_work=false (simulates stub-planner dispatch).
+        advance_goal_from_task(&ctx, "goal-s57-no-mint", false).await;
+
+        // Suppression counter must have incremented.
+        let after_suppressed = ctx.stub_mint_suppressed_total.load(std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(
+            after_suppressed, initial_suppressed + 1,
+            "stub_mint_suppressed_total must increment on real_work=false"
+        );
+
+        // Credit balance must not have increased.
+        let after_balance = ctx.credit_ledger.balance("daemon").unwrap_or(0);
+        assert_eq!(
+            after_balance, initial_balance,
+            "credit balance must not increase when real_work=false"
+        );
+    }
 }

@@ -64,34 +64,162 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 54 | 2026-12-06 | [Settlement default path](docs/sprints/2026-12-06-sprint-54-settlement-default-path.md) | ✅ Done |
 | 55 | 2026-12-06 | [Empirical cost savings](docs/sprints/2026-12-06-sprint-55-empirical-cost-savings.md) | ✅ Done |
 | 56 | 2026-12-06 | [Executor first-run path](docs/sprints/2026-12-06-sprint-56-executor-first-run-path.md) | ✅ Done |
+| 57 | 2026-12-06 | [Real planner integration test](docs/sprints/2026-12-06-sprint-57-real-planner-integration-test.md) | ✅ Done |
+| 58 | 2026-12-06 | [Quality score threshold exit](docs/sprints/2026-12-06-sprint-58-quality-score-threshold-exit.md) | Planned |
+| 59 | 2026-12-06 | [Cost ceiling loop exit](docs/sprints/2026-12-06-sprint-59-cost-ceiling-loop-exit.md) | Planned |
+| 60 | 2026-12-06 | [Regression detection: no re-mint when quality down](docs/sprints/2026-12-06-sprint-60-regression-detection-no-remint.md) | Planned |
+| 61 | 2026-12-06 | [Goal re-queue: multi-pass improvement](docs/sprints/2026-12-06-sprint-61-goal-requeue-multipass.md) | Planned |
+| 62 | 2026-12-06 | [CI integration test: full goal lifecycle](docs/sprints/2026-12-06-sprint-62-ci-goal-lifecycle-integration-test.md) | Planned |
+| 63 | 2026-12-06 | [goal_score_delta covers all scopes](docs/sprints/2026-12-06-sprint-63-goal-score-delta-all-scopes.md) | Planned |
+| 64 | 2026-12-06 | [OpenHands real execution integration test](docs/sprints/2026-12-06-sprint-64-openhands-real-execution-integration.md) | Planned |
+| 65 | 2026-12-06 | [UCR mint confirmed end-to-end via CLI](docs/sprints/2026-12-06-sprint-65-ucr-mint-confirmed-end-to-end.md) | Planned |
+| 66 | 2026-12-06 | [Planner-kind stuck guard: no fake progress in stub mode](docs/sprints/2026-12-06-sprint-66-planner-kind-stuck-guard.md) | Planned |
+| 67 | 2026-12-06 | [Auto-goals config validation and sane defaults](docs/sprints/2026-12-06-sprint-67-auto-goals-config-validation.md) | Planned |
+| 68 | 2026-12-06 | [Local executor seccomp assert on Linux](docs/sprints/2026-12-06-sprint-68-local-executor-seccomp-assert.md) | Planned |
+| 69 | 2026-12-06 | [LoopContext startup invariant checks](docs/sprints/2026-12-06-sprint-69-loop-context-startup-invariant-checks.md) | Planned |
+| 70 | 2026-12-06 | [advance_goal_from_task wiring](docs/sprints/2026-12-06-sprint-70-advance-goal-from-task-wiring.md) | Planned |
+| 71 | 2026-12-06 | [Tier 1 E2E smoke test: plan → execute → mint](docs/sprints/2026-12-06-sprint-71-tier1-e2e-smoke-test.md) | Planned |
+| 72 | 2026-12-06 | [Feature capability tagging on published results](docs/sprints/2026-12-06-sprint-72-feature-capability-tagging.md) | Planned |
+| 73 | 2026-12-06 | [Asset registry integrated into routing: search before executor](docs/sprints/2026-12-06-sprint-73-asset-registry-routing-search.md) | Planned |
+| 74 | 2026-12-06 | [Peer bid protocol: request/response wire types](docs/sprints/2026-12-06-sprint-74-peer-bid-protocol-request-response.md) | Planned |
+| 75 | 2026-12-06 | [Borrow execution: deliver cached result to borrower](docs/sprints/2026-12-06-sprint-75-borrow-execution-deliver-cached-result.md) | Planned |
+| 76 | 2026-12-06 | [UCR transfer: borrower pays, lender earns](docs/sprints/2026-12-06-sprint-76-ucr-transfer-borrower-pays-lender-earns.md) | Planned |
+| 77 | 2026-12-06 | [Two-node in-process integration test](docs/sprints/2026-12-06-sprint-77-two-node-inprocess-integration-test.md) | Planned |
+| 78 | 2026-12-06 | [Service registry capability filter in PeerTaskRouter](docs/sprints/2026-12-06-sprint-78-service-registry-capability-filter.md) | Planned |
+| 79 | 2026-12-06 | [P2P settlement proof: both wallets correct](docs/sprints/2026-12-06-sprint-79-p2p-settlement-proof-test.md) | Planned |
+| 80 | 2026-12-06 | [Peer discovery bootstrap CLI](docs/sprints/2026-12-06-sprint-80-peer-discovery-bootstrap-cli.md) | Planned |
+| 81 | 2026-12-06 | [Work market RPC sell side](docs/sprints/2026-12-06-sprint-81-work-market-rpc-sell-side.md) | Planned |
+| 82 | 2026-12-06 | [P2P failure recovery: circuit breaker per peer](docs/sprints/2026-12-06-sprint-82-p2p-failure-recovery-circuit-breaker.md) | Planned |
+| 83 | 2026-12-06 | [Borrow accounting: AssetRegistry earn on each borrow](docs/sprints/2026-12-06-sprint-83-borrow-accounting-asset-earn.md) | Planned |
+| 84 | 2026-12-06 | [P2P evidence admissibility two-node](docs/sprints/2026-12-06-sprint-84-p2p-evidence-admissibility-two-node.md) | Planned |
+| 85 | 2026-12-06 | [P2P sybil collateral enforcement in routing](docs/sprints/2026-12-06-sprint-85-p2p-sybil-collateral-enforcement.md) | Planned |
+| 86 | 2026-12-06 | [Peer reputation score delta from borrow outcomes](docs/sprints/2026-12-06-sprint-86-peer-reputation-score-delta.md) | Planned |
+| 87 | 2026-12-06 | [P2P NAT traversal: STUN probe on startup](docs/sprints/2026-12-06-sprint-87-p2p-nat-traversal-stun.md) | Planned |
+| 88 | 2026-12-06 | [P2P gossip: asset announcement broadcast](docs/sprints/2026-12-06-sprint-88-p2p-gossip-asset-announcement.md) | Planned |
+| 89 | 2026-12-06 | [P2P market clearing price: competitive bid selection](docs/sprints/2026-12-06-sprint-89-p2p-market-clearing-price.md) | Planned |
+| 90 | 2026-12-06 | [Tier 2 E2E smoke test: two nodes, full borrow cycle](docs/sprints/2026-12-06-sprint-90-tier2-e2e-smoke-test.md) | Planned |
+| 91 | 2026-12-06 | [P2P network integration CI gate](docs/sprints/2026-12-06-sprint-91-p2p-network-integration-ci-gate.md) | Planned |
+| 92 | 2026-12-06 | [Safe autonomous mode: Balanced autonomy as default](docs/sprints/2026-12-06-sprint-92-safe-autonomous-mode-config.md) | Planned |
+| 93 | 2026-12-06 | [Feature index ledger: JSONL index of published features](docs/sprints/2026-12-06-sprint-93-feature-index-ledger.md) | Planned |
+| 94 | 2026-12-06 | [24h run watchdog: health file and stuck-loop detection](docs/sprints/2026-12-06-sprint-94-24h-run-watchdog.md) | Planned |
+| 95 | 2026-12-06 | [Best-default config wizard: `urace init` interactive setup](docs/sprints/2026-12-06-sprint-95-best-default-config-wizard.md) | Planned |
+| 96 | 2026-12-06 | [Operator dashboard summary: `urace status --full`](docs/sprints/2026-12-06-sprint-96-operator-dashboard-summary.md) | Planned |
+| 97 | 2026-12-06 | [Operator-defined goal templates](docs/sprints/2026-12-06-sprint-97-goal-templates-operator-defined.md) | Planned |
+| 98 | 2026-12-06 | [Audit log CLI reader: `urace audit tail`](docs/sprints/2026-12-06-sprint-98-audit-log-cli-reader.md) | Planned |
+| 99 | 2026-12-06 | [Daily budget reset and spend report](docs/sprints/2026-12-06-sprint-99-daily-budget-reset-and-report.md) | Planned |
+| 100 | 2026-12-06 | [Tier 3 smoke test: 24h safe-mode run simulation](docs/sprints/2026-12-06-sprint-100-tier3-24h-safe-run-smoke.md) | Planned |
+| 101 | 2026-12-06 | [Feature index P2P searchable via DHT](docs/sprints/2026-12-06-sprint-101-feature-index-p2p-searchable.md) | Planned |
+| 102 | 2026-12-06 | [10-minute onboarding: verified end-to-end new-install script](docs/sprints/2026-12-06-sprint-102-10-minute-onboarding-test.md) | Planned |
+| 103 | 2026-12-06 | [Operator error messages: actionable, non-technical](docs/sprints/2026-12-06-sprint-103-operator-error-messages.md) | Planned |
+| 104 | 2026-12-06 | [Crate public API cleanup: semver-safe exports](docs/sprints/2026-12-06-sprint-104-crate-public-api-cleanup.md) | Planned |
+| 105 | 2026-12-06 | [CHANGELOG and semantic versioning](docs/sprints/2026-12-06-sprint-105-changelog-and-semver.md) | Planned |
+| 106 | 2026-12-06 | [OSS release CI gate: all tiers pass](docs/sprints/2026-12-06-sprint-106-oss-release-ci-gate.md) | Planned |
 
 ---
 
-## Cycle 2 — Foundation Proof (Sprints 51–56)
+## Cycle 3 — Tier 1: Prove single-node loop (Sprints 57–71)
 
-**Arc:** Each sprint closes a provable loop with a falsifiable `cargo test` or CLI command.
-No sprint adds infrastructure that depends on other missing infrastructure.
+**Arc:** Get a real goal completing end-to-end with actual Claude API call + real executor + quality score + UCR mint. Then make it recursive (re-queue until quality threshold).
 
-### Gap closure status
+### Gap closure map
 
-| Gap | Root cause | Sprint | Status |
-|-----|-----------|--------|--------|
-| G10: Authority gate untested adversarially | Regex phrase block; no forgery/encoding tests | 51 | ✅ |
-| G11-MCP: MCP bridge is read-only | RuntimeHandle has no executor handle | 52 | ✅ |
-| G12: Operational blindness | RuntimeEvent has only 2 variants | 53 | ✅ |
-| G13: No default settlement path | All rails require external infra; silent no-op | 54 | ✅ |
-| G14: Cost savings are formula-only | 50% claim never measured on real P2P routing | 55 | ✅ |
-| G15: Executor default is a silent mock | No CLI configure, no doctor check | 56 | ✅ |
+| Gap | Root cause | Sprint |
+|-----|-----------|--------|
+| G16: Real planner never integration-tested | No HTTP stub for Anthropic API | 57 |
+| G17: Quality threshold hardcoded, no re-queue | 0.5 constant in work_dispatch.rs | 58 |
+| G18: No global cost ceiling | ResourcesConfig has no max_total_usd | 59 |
+| G19: Regression allows re-mint on quality drop | No baseline score comparison | 60 |
+| G20: No pass counter on goals | Goal struct missing pass_count | 61 |
+| G21: No end-to-end CI test for goal lifecycle | LoopContext has no test builder | 62 |
+| G22: testing/runtime scopes never complete | goal_score_delta falls through | 63 |
+| G23: OpenHands dispatch path not integration-tested | No LoopContext injection | 64 |
+| G24: UCR balance not visible via CLI | settle status ignores credit ledger | 65 |
+| G25: Stub mode posts fake work | derive_work_from_goals runs in stub | 66 |
+| G26: Config fields not validated at startup | No validate() on RuntimeConfig | 67 |
+| G27: Seccomp assert not in dispatch path | pool_adapter.rs has no sandbox assert | 68 |
+| G28: Startup failures swallowed silently | GoalStore open uses unwrap_or_else | 69 |
+| G29: advance_goal_from_task has no unit test | Inline in mod.rs, no test | 70 |
+| G30: No single test for plan→execute→mint | Components tested in isolation only | 71 |
 
-### Cycle completion criteria
+### Tier 1 completion criterion
+`cargo test -p urace --features test-utils,openhands -- tier1_e2e_smoke` passes.
 
-After Sprint 56, URACE can claim:
-- §62z authority gate is adversarially hardened with a revocation path
-- MCP can invoke the executor, closing the autonomous execution path
-- Operators have full visibility into authority denials, task lifecycle, and settlement skips
-- UCR accumulation is never silent — operators always know their settlement status
-- The 50% cost savings claim is empirically testable on real P2P routing
-- OpenHands integration has a first-run setup path and integration test
+---
+
+## Cycle 4 — Tier 2: Prove P2P buy/sell (Sprints 72–91)
+
+**Arc:** Two nodes, Node A publishes a result, Node B discovers it, borrows it cheaper than direct executor, payment clears, both ledgers settle.
+
+### Gap closure map
+
+| Gap | Root cause | Sprint |
+|-----|-----------|--------|
+| G31: AssetRegistry has no capability_tags | Asset struct missing field | 72 |
+| G32: No pre-dispatch asset cache lookup | Routing skips local registry | 73 |
+| G33: Bid request/response not tested over real UDP | Synthetic bids only | 74 |
+| G34: Serve side is a stub | TaskExecutionRpc::serve_request missing | 75 |
+| G35: Cross-node ledger credit never sent | LedgerCredit message missing | 76 |
+| G36: No full two-node test with real protocol | Each component tested in isolation | 77 |
+| G37: Capability filter missing in routing | route_task ignores PeerCapabilities | 78 |
+| G38: Ledger replay not tested after borrow | No journal replay proof test | 79 |
+| G39: No network bootstrap CLI | urace network subcommand missing | 80 |
+| G40: Sell-side pricing logic missing | work_market_rpc.rs stub | 81 |
+| G41: Dead peers retry every cycle | No per-peer circuit breaker | 82 |
+| G42: AssetRegistry earn not called on borrow | serve_request doesn't update registry | 83 |
+| G43: Evidence pipeline not tested two-node | No test with real sandbox_hash | 84 |
+| G44: Sybil collateral not checked at routing time | route_task ignores SybilRegistry | 85 |
+| G45: Peer reputation not used in routing | ImprovementLoop disconnected from router | 86 |
+| G46: External IP never discovered | No STUN probe on startup | 87 |
+| G47: Asset announcements local only | No gossip for new registrations | 88 |
+| G48: Multi-bid selection not tested | Only single-bid scenarios tested | 89 |
+| G49: No combined two-node smoke test | Components proven in isolation only | 90 |
+| G50: P2P tests flaky on port conflicts | No shared wait_for_peer_count helper | 91 |
+
+### Tier 2 completion criterion
+`cargo test -p urace --features test-utils,openhands,full_p2p_test -- tier2_two_node_full_borrow_cycle` passes.
+
+---
+
+## Cycle 5 — Tier 3: Autonomous safe mode + feature index (Sprints 92–101)
+
+**Arc:** Safe unsupervised 24h run, feature index ledger, best-default config that works out of box.
+
+### Gap closure map
+
+| Gap | Root cause | Sprint |
+|-----|-----------|--------|
+| G51: No safe-mode preset | RuntimeConfig::safe_mode() missing | 92 |
+| G52: No feature index JSONL | AssetRegistry journal not human-readable | 93 |
+| G53: No heartbeat file | Loop writes no health indicator | 94 |
+| G54: urace init is non-interactive | handle_init has no wizard | 95 |
+| G55: No operator dashboard summary | urace status shows minimal fields | 96 |
+| G56: goal_templates never seeded | config.goal_templates ignored in cold-start | 97 |
+| G57: No audit log CLI reader | No urace audit subcommand | 98 |
+| G58: max_total_usd is lifetime not daily | No daily budget window | 99 |
+| G59: No multi-cycle stress test | Components tested in isolation only | 100 |
+| G60: Feature index not network-searchable | DHT store/lookup missing | 101 |
+
+### Tier 3 completion criterion
+`cargo test -p urace --features test-utils -- safe_mode_100_cycle_simulation` passes.
+
+---
+
+## Cycle 6 — Tier 4: OSS release readiness (Sprints 102–106)
+
+**Arc:** 10-minute onboarding, operator dashboard readable by non-experts, clean public API, CHANGELOG, release CI gate.
+
+### Gap closure map
+
+| Gap | Root cause | Sprint |
+|-----|-----------|--------|
+| G61: No onboarding verification script | Manual testing only | 102 |
+| G62: Error messages non-actionable | No actionable_error() helper | 103 |
+| G63: Test-only types in public API | AlwaysAllow etc. publicly exported | 104 |
+| G64: No CHANGELOG | Never created | 105 |
+| G65: No single release CI gate | Gates scattered across sprints | 106 |
+
+### Tier 4 completion criterion
+GitHub Actions `release-gate.yml` workflow run: all 8 steps pass.
 
 ---
 
@@ -113,3 +241,44 @@ After Sprint 56, URACE can claim:
 ### Phase D — Operational Completeness
 | 49 | MCP in-process runtime bridge | `RuntimeHandle` → MCP tools call live `LoopContext` instead of files only |
 | 50 | TUI live event subscription | `BroadcastSender<RuntimeEvent>` in loop; TUI renders live work queue + ledger |
+
+---
+
+## Cycle 2 — Foundation Proof (Sprints 51–56)
+
+**Arc:** Each sprint closes a provable loop with a falsifiable `cargo test` or CLI command.
+No sprint adds infrastructure that depends on other missing infrastructure.
+
+### Gap closure status
+
+| Gap | Root cause | Sprint | Status |
+|-----|-----------|--------|--------|
+| G10: Authority gate untested adversarially | Regex phrase block; no forgery/encoding tests | 51 | ✅ |
+| G11-MCP: MCP bridge is read-only | RuntimeHandle has no executor handle | 52 | ✅ |
+| G12: Operational blindness | RuntimeEvent has only 2 variants | 53 | ✅ |
+| G13: No default settlement path | All rails require external infra; silent no-op | 54 | ✅ |
+| G14: Cost savings are formula-only | 50% claim never measured on real P2P routing | 55 | ✅ |
+| G15: Executor default is a silent mock | No CLI configure, no doctor check | 56 | ✅ |
+
+### Cycle completion criteria — ✅ COMPLETE
+
+After Sprint 56, URACE can claim:
+- §62z authority gate is adversarially hardened with a revocation path
+- MCP can invoke the executor, closing the autonomous execution path
+- Operators have full visibility into authority denials, task lifecycle, and settlement skips
+- UCR accumulation is never silent — operators always know their settlement status
+- The 50% cost savings claim is empirically testable on real P2P routing
+- OpenHands integration has a first-run setup path and integration test
+
+### Sprint archive
+
+| Sprint | Title | Key deliverable |
+|--------|-------|-----------------|
+| 51 | Authority adversarial hardening | Forgery/encoding tests; revocation path; `phrase_blocked_with_base64_encoding` test |
+| 52 | MCP executor bridge | `RuntimeHandle` wired to live executor; `mcp_execute_task` tool calls OpenHands |
+| 53 | RuntimeEvent expansion | `TaskDispatched`, `TaskCompleted`, `AuthorityDenied`, `SettlementSkipped` variants |
+| 54 | Settlement default path | `NoneConfirmed` rail accumulates internally; `urace settle status` reports rail |
+| 55 | Empirical cost savings | `real_p2p_savings` benchmark; `P2PRoutingCounters` on `LoopContext`; CI floor 30% |
+| 56 | Executor first-run path | `NativeBootstrapExecutor` doctor check; `urace configure executor` wizard |
+
+---
