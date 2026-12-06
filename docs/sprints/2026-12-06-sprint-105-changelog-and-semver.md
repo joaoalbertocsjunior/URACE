@@ -1,7 +1,7 @@
 # Sprint 105 — CHANGELOG and semantic versioning
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 

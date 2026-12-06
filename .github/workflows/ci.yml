@@ -64,6 +64,8 @@ jobs:
       - name: Tier 3 safe-run smoke test
         run: cargo test --manifest-path core/Cargo.toml -p urace -- safe_mode_100_cycle_simulation
         timeout-minutes: 5
+      - name: Cargo package list (publish readiness)
+        run: cargo package --list --allow-dirty --manifest-path core/Cargo.toml -p urace
       - name: Onboarding test
         if: matrix.os == 'ubuntu-latest'
         run: bash scripts/onboarding_test.sh

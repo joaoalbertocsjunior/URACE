@@ -49,7 +49,7 @@ repository  = "https://github.com/urace/urace"
 
 [workspace.dependencies]
 # Sources
-sources        = { git = "https://github.com/joaoalbertocsjunior/sources" }
+sources        = { git = "https://github.com/joaoalbertocsjunior/sources", version = "0.1" }
 
 # Serialization
 serde          = { version = "1", features = ["derive"] }

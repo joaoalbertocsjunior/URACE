@@ -25,35 +25,35 @@ tracing-opentelemetry.workspace = true
 tokio.workspace       = true
 clap.workspace        = true
 anyhow.workspace      = true
-urace-crypto          = { path = "../urace-crypto" }
-urace-types           = { path = "../urace-types" }
-urace-ledger          = { path = "../urace-ledger" }
+urace-crypto          = { path = "../urace-crypto", version = "0.1.0" }
+urace-types           = { path = "../urace-types", version = "0.1.0" }
+urace-ledger          = { path = "../urace-ledger", version = "0.1.0" }
 sources.workspace     = true
-urace-authority       = { path = "../urace-authority" }
-urace-p2p             = { path = "../urace-p2p" }
-urace-net             = { path = "../urace-net" }
-urace-executor        = { path = "../urace-executor", features = ["openhands"] }
-urace-settlement      = { path = "../urace-settlement" }
-urace-identity        = { path = "../urace-identity" }
-urace-cost            = { path = "../urace-cost" }
-urace-work            = { path = "../urace-work" }
-urace-goals           = { path = "../urace-goals" }
-urace-audit           = { path = "../urace-audit" }
-urace-qualification   = { path = "../urace-qualification" }
-urace-tui             = { path = "../urace-tui" }
-urace-mcp             = { path = "../urace-mcp" }
+urace-authority       = { path = "../urace-authority", version = "0.1.0" }
+urace-p2p             = { path = "../urace-p2p", version = "0.1.0" }
+urace-net             = { path = "../urace-net", version = "0.1.0" }
+urace-executor        = { path = "../urace-executor", version = "0.1.0", features = ["openhands"] }
+urace-settlement      = { path = "../urace-settlement", version = "0.1.0" }
+urace-identity        = { path = "../urace-identity", version = "0.1.0" }
+urace-cost            = { path = "../urace-cost", version = "0.1.0" }
+urace-work            = { path = "../urace-work", version = "0.1.0" }
+urace-goals           = { path = "../urace-goals", version = "0.1.0" }
+urace-audit           = { path = "../urace-audit", version = "0.1.0" }
+urace-qualification   = { path = "../urace-qualification", version = "0.1.0" }
+urace-tui             = { path = "../urace-tui", version = "0.1.0" }
+urace-mcp             = { path = "../urace-mcp", version = "0.1.0" }
 sha2.workspace        = true
 uuid.workspace        = true
 time.workspace        = true
 reqwest.workspace     = true
 crossterm             = "0.28"
 ratatui               = "0.29"
-urace-web             = { path = "../urace-web" }
+urace-web             = { path = "../urace-web", version = "0.1.0" }
 
-urace-product         = { path = "../urace-product" }
-urace-upgrade         = { path = "../urace-upgrade" }
-urace-state           = { path = "../urace-state" }
-urace-governance      = { path = "../urace-governance" }
+urace-product         = { path = "../urace-product", version = "0.1.0" }
+urace-upgrade         = { path = "../urace-upgrade", version = "0.1.0" }
+urace-state           = { path = "../urace-state", version = "0.1.0" }
+urace-governance      = { path = "../urace-governance", version = "0.1.0" }
 rust_decimal.workspace = true
 secrecy.workspace      = true
 rand                   = "0.8"
