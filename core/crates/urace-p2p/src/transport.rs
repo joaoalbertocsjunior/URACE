@@ -96,6 +96,19 @@ pub enum KademliaMessage {
         /// `Some(bid_json)` when the peer accepts; `None` when it declines.
         value: Option<serde_json::Value>,
     },
+    /// Cross-node ledger credit notification: Node A informs Node B it has been paid.
+    ///
+    /// B's inbound handler credits B's local self-account with `amount_ucr`.
+    /// `signature` is reserved for future Ed25519 authentication; currently accepted
+    /// without verification (trust established by prior TaskBidResponse handshake).
+    LedgerCredit {
+        from_peer_id: String,
+        amount_ucr: i64,
+        work_ref: String,
+        task_id: String,
+        /// Ed25519 / HMAC signature placeholder; empty string = unsigned.
+        signature: String,
+    },
 }
 
 /// A node contact record for routing table exchange.
@@ -144,6 +157,7 @@ impl KademliaMessage {
             KademliaMessage::FindValueResponse { transaction_id, .. } => transaction_id,
             KademliaMessage::TaskBidRequest { transaction_id, .. } => transaction_id,
             KademliaMessage::TaskBidResponse { transaction_id, .. } => transaction_id,
+            KademliaMessage::LedgerCredit { .. } => "",
         }
     }
 }

@@ -118,6 +118,20 @@ pub struct P2PService {
     /// Asset cache for serve-side capability lookup (Sprint 75).
     /// When `Some`, inbound TaskExecutionRequests check here before executing.
     pub asset_registry: Option<Arc<dyn crate::task_execution_rpc::CapabilityCache>>,
+    /// Cross-node ledger credit sink (Sprint 76).
+    /// Receives `LedgerCredit` messages from remote borrowers and credits the local account.
+    pub credit_sink: Option<Arc<dyn PeerCreditSink>>,
+}
+
+// ── PeerCreditSink ────────────────────────────────────────────────────────────
+
+/// Abstraction over a credit ledger for receiving cross-node P2P earnings.
+///
+/// Defined as a trait to decouple `urace-p2p` from `urace-ledger` (avoid circular dep).
+/// The concrete implementation wires to `CreditLedger` in the `urace` binary crate.
+pub trait PeerCreditSink: Send + Sync {
+    /// Credit `peer_id`'s account with `amount_ucr`.
+    fn credit_peer(&self, peer_id: &str, amount_ucr: i64, work_ref: &str, task_id: Option<&str>);
 }
 
 impl P2PService {
@@ -145,7 +159,14 @@ impl P2PService {
                 SybilRegistry::new(MIN_COLLATERAL_UCR),
             )),
             asset_registry: None,
+            credit_sink: None,
         }
+    }
+
+    /// Attach a credit sink for receiving cross-node `LedgerCredit` notifications.
+    pub fn with_credit_sink(mut self, sink: Arc<dyn PeerCreditSink>) -> Self {
+        self.credit_sink = Some(sink);
+        self
     }
 
     /// Attach a capability cache for serve-side asset lookup.
@@ -249,13 +270,14 @@ impl P2PService {
         let local_id = self.config.peer_id.clone();
         let executor2 = self.executor.clone();
         let asset_registry2 = self.asset_registry.clone();
+        let credit_sink2 = self.credit_sink.clone();
         let rate_limiter = Arc::clone(&self.rate_limiter);
         let authority_config = Arc::new(AuthorityConfig::default());
         let rate_limiter2 = Arc::clone(&rate_limiter);
         let authority_config2 = Arc::clone(&authority_config);
         tokio::spawn(async move {
             while let Some(msg) = rx.recv().await {
-                handle_inbound(msg, &table2, &transport2, &local_id, executor2.clone(), asset_registry2.clone(), Arc::clone(&rate_limiter2), Arc::clone(&authority_config2)).await;
+                handle_inbound(msg, &table2, &transport2, &local_id, executor2.clone(), asset_registry2.clone(), credit_sink2.clone(), Arc::clone(&rate_limiter2), Arc::clone(&authority_config2)).await;
             }
         });
 
@@ -488,6 +510,7 @@ async fn handle_inbound(
     local_id: &str,
     executor: Option<Arc<dyn ExecutorAdapter>>,
     asset_registry: Option<Arc<dyn crate::task_execution_rpc::CapabilityCache>>,
+    credit_sink: Option<Arc<dyn PeerCreditSink>>,
     rate_limiter: Arc<Mutex<NetRateLimiter>>,
     authority_config: Arc<AuthorityConfig>,
 ) {
@@ -619,6 +642,13 @@ async fn handle_inbound(
                 };
                 let _ = transport.send(&from_addr, &reply).await;
             }
+        }
+        KademliaMessage::LedgerCredit { from_peer_id, amount_ucr, work_ref, task_id, .. } => {
+            // Credit our own self-account: the sender is informing us we were paid.
+            if let Some(ref sink) = credit_sink {
+                sink.credit_peer(local_id, amount_ucr, &work_ref, Some(&task_id));
+            }
+            tracing::debug!(from = %from_peer_id, amount = %amount_ucr, task = %task_id, "LedgerCredit received");
         }
         _ => {}
     }

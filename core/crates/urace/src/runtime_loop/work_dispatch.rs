@@ -481,6 +481,21 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                                     }
                                 }
                             }
+                            // F9: notify peer of its earnings via LedgerCredit message.
+                            if peer.bid_usd > 0.0 {
+                                let bid_ucr = (peer.bid_usd / urace_cost::UCR_TO_USD_DEFAULT
+                                    * urace_ledger::credit_ledger::UNIT as f64) as i64;
+                                if bid_ucr > 0 {
+                                    let credit_msg = urace_p2p::transport::KademliaMessage::LedgerCredit {
+                                        from_peer_id: "daemon".to_owned(),
+                                        amount_ucr: bid_ucr,
+                                        work_ref: "p2p_earn".to_owned(),
+                                        task_id: task.task_id.clone(),
+                                        signature: String::new(),
+                                    };
+                                    let _ = transport.send(&peer.peer_addr, &credit_msg).await;
+                                }
+                            }
                             // E2: negative savings alert.
                             if let Some(actual) = rec.cost_usd {
                                 if actual > direct_usd && direct_usd > 0.0 {
