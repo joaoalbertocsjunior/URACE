@@ -1,7 +1,7 @@
 # Sprint 90 — Tier 2 end-to-end smoke test: two nodes, full borrow cycle
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 

@@ -63,6 +63,9 @@ regex.workspace        = true
 strum.workspace        = true
 strum_macros.workspace = true
 
+[features]
+full_p2p_test = []
+
 [dev-dependencies]
 tempfile          = "3"
 rust_decimal.workspace = true
