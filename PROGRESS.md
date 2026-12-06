@@ -80,7 +80,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 
 | Sprint | Title | Key goal | Status |
 |--------|-------|---------|--------|
-| 49 | MCP in-process runtime bridge | `RuntimeHandle` → MCP tools call live `LoopContext` instead of files only | ⬜ Pending |
+| 49 | [MCP in-process runtime bridge](docs/sprints/2026-12-06-sprint-49-mcp-runtime-bridge.md) | `RuntimeHandle` → MCP tools call live `LoopContext` instead of files only | ✅ Done |
 | 50 | TUI live event subscription | `BroadcastSender<RuntimeEvent>` in loop; TUI renders live work queue + ledger | ⬜ Pending |
 
 ---

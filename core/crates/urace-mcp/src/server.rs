@@ -31,6 +31,19 @@ use crate::{
     tools::{authority_scope_for_tool, ToolRegistry},
 };
 
+// ── RuntimeHandle ─────────────────────────────────────────────────────────────
+
+/// Lightweight bridge to the live runtime — exposes the four stores that MCP
+/// tools need without taking a full `LoopContext` dependency (which would create
+/// a circular crate dependency through `urace`).
+#[derive(Clone, Default)]
+pub struct RuntimeHandle {
+    pub goal_store: Option<Arc<urace_goals::GoalStore>>,
+    pub credit_ledger: Option<Arc<urace_ledger::CreditLedger>>,
+    pub audit: Option<Arc<urace_audit::AuditLedger>>,
+    pub work_market: Option<Arc<urace_work::WorkMarket>>,
+}
+
 // ── Server configuration ──────────────────────────────────────────────────────
 
 /// Configuration for the MCP server.
@@ -45,7 +58,10 @@ pub struct McpServerConfig {
     /// Retained constraints from the authority boundary.
     pub constraints: Vec<String>,
     /// Optional goal store for webhook-driven goal creation. None = webhooks return 503.
+    /// Superseded by `runtime.goal_store` when both are set; kept for backward compat.
     pub goal_store: Option<Arc<urace_goals::GoalStore>>,
+    /// Live runtime handle — when set, MCP tools query in-process stores instead of stubs.
+    pub runtime: RuntimeHandle,
 }
 
 impl std::fmt::Debug for McpServerConfig {
@@ -56,6 +72,10 @@ impl std::fmt::Debug for McpServerConfig {
             .field("self_evolution_policy", &self.self_evolution_policy)
             .field("constraints", &self.constraints)
             .field("goal_store", &self.goal_store.as_ref().map(|_| "<GoalStore>"))
+            .field("runtime.goal_store", &self.runtime.goal_store.as_ref().map(|_| "<GoalStore>"))
+            .field("runtime.credit_ledger", &self.runtime.credit_ledger.as_ref().map(|_| "<CreditLedger>"))
+            .field("runtime.audit", &self.runtime.audit.as_ref().map(|_| "<AuditLedger>"))
+            .field("runtime.work_market", &self.runtime.work_market.as_ref().map(|_| "<WorkMarket>"))
             .finish()
     }
 }
@@ -68,6 +88,7 @@ impl Default for McpServerConfig {
             self_evolution_policy: None,
             constraints: vec![],
             goal_store: None,
+            runtime: RuntimeHandle::default(),
         }
     }
 }
@@ -79,6 +100,7 @@ struct AppState {
     registry: Arc<ToolRegistry>,
     config: Arc<McpServerConfig>,
     goal_store: Option<Arc<urace_goals::GoalStore>>,
+    runtime: RuntimeHandle,
 }
 
 // ── McpServer ─────────────────────────────────────────────────────────────────
@@ -99,10 +121,18 @@ impl McpServer {
 
     /// Build the axum `Router`.  Useful for testing without binding a port.
     pub fn router(&self) -> Router {
+        // Merge: runtime.goal_store takes priority over the legacy goal_store field.
+        let merged_goal_store = self.config.runtime.goal_store.clone()
+            .or_else(|| self.config.goal_store.clone());
+        let mut runtime = self.config.runtime.clone();
+        if runtime.goal_store.is_none() {
+            runtime.goal_store = self.config.goal_store.clone();
+        }
         let state = AppState {
             registry: Arc::new(self.registry.clone()),
             config: Arc::new(self.config.clone()),
-            goal_store: self.config.goal_store.clone(),
+            goal_store: merged_goal_store,
+            runtime,
         };
 
         Router::new()
@@ -469,43 +499,67 @@ async fn dispatch_tool(name: &str, args: Value, state: &AppState) -> Value {
             }
         }
 
-        "get_work_queue" => serde_json::to_value(GetWorkQueueResponse {
-            schema_version: "1.0".into(),
-            tasks: vec![],
-            total: 0,
-        })
-        .unwrap_or_else(|_| json!({
-            "schema_version": "1.0",
-            "tasks": [],
-            "total": 0,
-            "note": "pending full work-market integration"
-        })),
+        "get_work_queue" => {
+            let tasks: Vec<_> = state.runtime.work_market
+                .as_ref()
+                .map(|wm| wm.list_active()
+                    .into_iter()
+                    .map(|t| crate::api_interface::WorkTaskInfo {
+                        id: t.task_id,
+                        description: t.required_capabilities.join(", "),
+                        status: "pending".into(),
+                        started_at: Some(t.posted_at),
+                    })
+                    .collect())
+                .unwrap_or_default();
+            let total = tasks.len();
+            serde_json::to_value(GetWorkQueueResponse {
+                schema_version: "1.0".into(),
+                tasks,
+                total,
+            })
+            .unwrap_or_else(|_| json!({"schema_version": "1.0", "tasks": [], "total": 0}))
+        }
 
-        "get_settlement_status" => serde_json::to_value(GetSettlementStatusResponse {
-            schema_version: "1.0".into(),
-            settlements: vec![],
-            total: 0,
-        })
-        .unwrap_or_else(|_| json!({
-            "schema_version": "1.0",
-            "settlements": [],
-            "total": 0,
-            "note": "pending EVM settlement integration"
-        })),
+        "get_settlement_status" => {
+            let (settlements, total) = if let Some(cl) = state.runtime.credit_ledger.as_ref() {
+                let balance = cl.balance("daemon").unwrap_or(0);
+                let info = crate::api_interface::SettlementInfo {
+                    id: "daemon".into(),
+                    amount: balance.to_string(),
+                    status: if balance > 0 { "has_balance" } else { "zero" }.into(),
+                    settled_at: chrono::Utc::now().to_rfc3339(),
+                };
+                (vec![info], 1)
+            } else {
+                (vec![], 0)
+            };
+            serde_json::to_value(GetSettlementStatusResponse {
+                schema_version: "1.0".into(),
+                settlements,
+                total,
+            })
+            .unwrap_or_else(|_| json!({"schema_version": "1.0", "settlements": [], "total": 0}))
+        }
 
         "get_status" => {
             json!({
                 "schema_version": "1.0",
                 "status": "running",
-                "note": "connect to daemon state file for live data"
+                "live": state.runtime.goal_store.is_some(),
             })
         }
 
         "get_goals" => {
+            let goals = state.runtime.goal_store
+                .as_ref()
+                .map(|gs| gs.active_goals())
+                .unwrap_or_default();
+            let total = goals.len();
             json!({
                 "schema_version": "1.0",
-                "goals": [],
-                "note": "goal store not wired to MCP server; read state/goals.jsonl directly"
+                "goals": goals,
+                "total": total,
             })
         }
 
@@ -523,10 +577,17 @@ async fn dispatch_tool(name: &str, args: Value, state: &AppState) -> Value {
         }
 
         "get_audit_events" => {
+            let events = state.runtime.audit
+                .as_ref()
+                .and_then(|al| al.all_events().ok())
+                .unwrap_or_default();
+            // Cap at 100 most-recent events to bound response size.
+            let start = events.len().saturating_sub(100);
+            let recent = &events[start..];
             json!({
                 "schema_version": "1.0",
-                "events": [],
-                "note": "audit ledger not wired to MCP server; read state/audit.jsonl directly"
+                "events": recent,
+                "total": events.len(),
             })
         }
 

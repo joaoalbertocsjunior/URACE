@@ -14,7 +14,7 @@ pub mod server;
 pub mod tools;
 
 #[cfg(feature = "mcp")]
-pub use server::{McpServer, McpServerConfig};
+pub use server::{McpServer, McpServerConfig, RuntimeHandle};
 #[cfg(feature = "mcp")]
 pub use tools::{McpTool, ToolRegistry};
 

@@ -38,7 +38,7 @@ use crate::cli::{
     StatusArgs, TuiArgs, WebArgs, WorkCommands,
 };
 use crate::state::RuntimeState;
-use urace_mcp::{McpServer, McpServerConfig};
+use urace_mcp::{McpServer, McpServerConfig, RuntimeHandle};
 #[allow(unused_imports)]
 use urace_tui::{App, Panel, SettlementEntry, SourceEntry, WorkTask as TuiWorkTask};
 
@@ -330,7 +330,12 @@ async fn handle_run(
             .unwrap_or_else(|_| "127.0.0.1:7399".parse().unwrap());
         let mcp_server = McpServer::new(McpServerConfig {
             bind_addr: mcp_addr,
-            goal_store: Some(Arc::clone(&ctx.goal_store)),
+            runtime: RuntimeHandle {
+                goal_store: Some(Arc::clone(&ctx.goal_store)),
+                credit_ledger: Some(Arc::clone(&ctx.credit_ledger)),
+                audit: Some(Arc::clone(&ctx.audit)),
+                work_market: Some(Arc::clone(&ctx.work_market)),
+            },
             ..Default::default()
         });
         tokio::spawn(async move {
