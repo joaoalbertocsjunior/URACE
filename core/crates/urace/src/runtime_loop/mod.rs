@@ -2547,6 +2547,101 @@ mod tests {
         );
     }
 
+    // ── Sprint 71: Tier 1 E2E smoke test ─────────────────────────────────────
+    //
+    // Exercises the full execute → quality-score → UCR mint chain.
+    // Planning via mocked HTTP is covered by urace-work::goal_lifecycle.
+    // The blocking reqwest client inside ClaudeAutoPlanner cannot run inside
+    // rt.block_on; we therefore seed goals + post tasks manually here (identical
+    // to the existing Sprint 64 openhands dispatch pattern) and call dispatch_work
+    // directly.
+
+    #[test]
+    fn tier1_e2e_smoke() {
+        use urace_executor::mock_openhands_server::{MockOpenHandsServer, MockScenario};
+        use work_dispatch::dispatch_work;
+
+        let dir = TempDir::new().unwrap();
+        let dir_path = dir.path().to_path_buf();
+
+        let (tx, rx) = std::sync::mpsc::channel::<(i64, usize)>();
+        std::thread::spawn(move || {
+            // Single runtime: server tasks must remain alive while dispatch_work runs.
+            // If the server is started in a separate runtime that is dropped before
+            // dispatch, axum background tasks are aborted and the adapter gets ECONNREFUSED.
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+
+            // Start mock server inside rt — tasks stay alive for the duration of this thread.
+            let srv = rt.block_on(MockOpenHandsServer::start(MockScenario {
+                tokens_used: 50,
+                never_finish: false,
+                output: "--- diff +fn smoke() {}".to_owned(),
+            }));
+            let base_url = srv.base_url().to_string();
+
+            // LoopContext::new creates a reqwest::blocking::Client; must be called outside
+            // any tokio context (block_on is not active here).
+            let mut cfg = RuntimeConfig::default();
+            cfg.executor.openhands_base_url = Some(base_url);
+            cfg.auto_goals.enabled = true;
+            cfg.auto_goals.quality_threshold = 0.0;
+
+            let mut ctx = LoopContext::new(cfg, dir_path, RuntimeState::default()).unwrap();
+            // Override planner_kind so advance_goal_from_task treats work as real.
+            ctx.planner_kind = "claude";
+            let ctx = Arc::new(ctx);
+
+            // Cold-start seeds goals; ensure at least one is active.
+            let active_before = ctx.goal_store.active_goals().len();
+            assert!(active_before >= 1, "cold-start must seed at least one goal");
+
+            let result = rt.block_on(async {
+                // dispatch_work returns early if sources is empty.
+                {
+                    let mut state = ctx.state.lock().await;
+                    state.set_source("smoke-src", serde_json::json!({"kind": "general"}));
+                }
+
+                // Post a task for the first seeded goal so dispatch has work.
+                let first_goal = ctx.goal_store.active_goals().into_iter().next().unwrap();
+                let task_id = format!("goal-{}", first_goal.goal_id);
+                // Goal is already Active from cold-start seeding.
+                let _ = ctx.goal_store.mark_active(&first_goal.goal_id);
+                ctx.work_market.post_task(urace_work::WorkTask {
+                    task_id: task_id.clone(),
+                    required_capabilities: vec!["general".into()],
+                    budget_ucr: 0,
+                    posted_at: utc_now(),
+                    poster_peer_id: "daemon".into(),
+                }, true).unwrap();
+
+                dispatch_work(&ctx).await.unwrap();
+
+                // Yield so spawned async tasks (advance_goal_from_task) can settle.
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+
+                let balance = ctx.credit_ledger.balance("daemon").unwrap_or(0);
+                let completed = ctx.goal_store.goals_by_status(urace_goals::GoalStatus::Completed).len();
+                let active = ctx.goal_store.active_goals().len();
+                eprintln!("[tier1_e2e_smoke] balance={balance} completed={completed} active={active} pending={}", ctx.work_market.pending_task_count());
+                (balance, completed)
+            });
+
+            drop(srv);
+            drop(ctx);
+            drop(rt);
+            let _ = tx.send(result);
+        });
+
+        let (balance, completed) = rx.recv().expect("OS thread must send results");
+
+        assert!(completed >= 1, "at least one goal must be completed after E2E smoke run");
+        assert!(balance > 0, "UCR balance must be positive after real work (got {balance})");
+    }
+
     // ── Sprint 69: startup invariant checks ───────────────────────────────────
 
     #[test]

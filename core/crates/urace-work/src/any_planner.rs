@@ -76,6 +76,11 @@ impl AnyPlanner {
         AnyPlanner { claude, codex }
     }
 
+    /// Construct with an explicit Claude provider (useful for testing with a mock URL).
+    pub fn with_claude(claude: ClaudeAutoPlanner) -> Self {
+        AnyPlanner { claude: Some(claude), codex: None }
+    }
+
     /// Generate a plan using the most suitable available provider.
     ///
     /// Selection logic:
