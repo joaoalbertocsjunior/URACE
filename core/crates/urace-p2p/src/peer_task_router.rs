@@ -9,7 +9,8 @@
 //! 3. After `RPC_TIMEOUT_SECS`, the cheapest accepted bid wins.
 //! 4. If no bids arrive, the router returns a self-bid.
 
-use crate::kademlia::{peer_id_to_node_id, KademliaTable, K_BUCKET_SIZE};
+use crate::kademlia::{peer_id_to_node_id, KademliaTable, K_BUCKET_SIZE, MIN_COLLATERAL_UCR};
+use crate::sybil_registry::SybilRegistry;
 use crate::rate_limiter::{PeerRateLimiter, RateLimitResult};
 use crate::replay_guard::{ReplayGuard, ReplayResult};
 use crate::service_registry::ServiceRegistry;
@@ -72,6 +73,8 @@ pub struct PeerTaskRouter {
     pub service_registry: Option<ServiceRegistry>,
     /// Replay guard — prevents the same task_id from being routed twice within the window.
     replay_guard: Arc<Mutex<ReplayGuard>>,
+    /// Optional sybil registry — when set, filters candidates to peers with MIN_COLLATERAL_UCR.
+    sybil_registry: Option<Arc<SybilRegistry>>,
 }
 
 impl PeerTaskRouter {
@@ -87,12 +90,19 @@ impl PeerTaskRouter {
             rate_limiter: PeerRateLimiter::new(),
             service_registry: None,
             replay_guard: Arc::new(Mutex::new(ReplayGuard::new())),
+            sybil_registry: None,
         }
     }
 
     /// Attach a service registry to filter candidates to active services.
     pub fn with_service_registry(mut self, registry: ServiceRegistry) -> Self {
         self.service_registry = Some(registry);
+        self
+    }
+
+    /// Attach a sybil registry to enforce MIN_COLLATERAL_UCR at routing time.
+    pub fn with_sybil_registry(mut self, registry: Arc<SybilRegistry>) -> Self {
+        self.sybil_registry = Some(registry);
         self
     }
 
@@ -176,6 +186,16 @@ impl PeerTaskRouter {
                 .collect()
         } else {
             all_candidates
+        };
+
+        // Filter by collateral — peers without minimum staked collateral are excluded.
+        let candidates: Vec<(String, String)> = if let Some(ref sybil) = self.sybil_registry {
+            candidates
+                .into_iter()
+                .filter(|(peer_id, _)| sybil.collateral_for(peer_id) >= MIN_COLLATERAL_UCR)
+                .collect()
+        } else {
+            candidates
         };
 
         if candidates.is_empty() {

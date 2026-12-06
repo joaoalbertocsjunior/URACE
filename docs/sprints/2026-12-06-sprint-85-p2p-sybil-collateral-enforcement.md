@@ -1,7 +1,7 @@
 # Sprint 85 — P2P sybil collateral enforcement in routing
 
 **Date:** 2026-12-06
-**Status:** Planned
+**Status:** ✅ Done
 
 ## Goal
 

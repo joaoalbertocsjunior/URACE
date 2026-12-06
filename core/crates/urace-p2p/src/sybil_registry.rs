@@ -67,6 +67,14 @@ impl SybilRegistry {
         self.records.remove(peer_id);
     }
 
+    /// Returns the staked collateral for `peer_id`, or 0 for unknown peers.
+    pub fn collateral_for(&self, peer_id: &str) -> u128 {
+        self.records
+            .get(peer_id)
+            .map(|r| r.collateral_ucr)
+            .unwrap_or(0)
+    }
+
     /// Returns true iff `peer_id` is registered with sufficient collateral.
     pub fn is_admitted(&self, peer_id: &str) -> bool {
         self.records
