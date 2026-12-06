@@ -616,7 +616,27 @@ async fn handle_inbound(
                 table.write().await.add(NodeInfo::new(&node_id, &from_addr));
             }
         }
-        // TaskBidRequest / TaskBidResponse handled by PeerTaskRouter directly.
+        KademliaMessage::TaskBidRequest { node_id, task_id, value: _, transaction_id } => {
+            table.write().await.add(NodeInfo::new(&node_id, &from_addr));
+            // Respond with a low-cost bid so the requester can evaluate P2P routing.
+            let bid = crate::peer_task_router::TaskBid {
+                peer_id: local_id.to_owned(),
+                task_id: task_id.clone(),
+                bid_usd: 0.0001,
+                capability_attestation: "subprocess".to_owned(),
+                transaction_id: transaction_id.clone(),
+                peer_addr: String::new(),
+            };
+            if let Ok(bid_value) = serde_json::to_value(&bid) {
+                let reply = KademliaMessage::TaskBidResponse {
+                    node_id: local_id.to_owned(),
+                    task_id,
+                    transaction_id,
+                    value: Some(bid_value),
+                };
+                let _ = transport.send(&from_addr, &reply).await;
+            }
+        }
         _ => {}
     }
 }
