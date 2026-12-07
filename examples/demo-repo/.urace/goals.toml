@@ -1,0 +1,6 @@
+[[goals]]
+id                = "demo-goal-1"
+title             = "Address TODO comments in demo-lib"
+description       = "Replace TODO comments in demo-lib/src/lib.rs with real implementations."
+capability        = "code"
+quality_threshold = 0.5

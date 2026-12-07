@@ -24,6 +24,7 @@
 !/docs/
 !/exchange/
 !/scripts/
+!/examples/
 
 # core (Rust workspace) — whitelist source, block build artifacts
 /core/*
