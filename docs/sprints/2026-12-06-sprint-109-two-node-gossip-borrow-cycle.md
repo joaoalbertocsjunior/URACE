@@ -1,7 +1,7 @@
 # Sprint 109 — Two-node gossip borrow cycle: Node A registers → Node B dispatches from cache
 
 **Date:** 2026-12-06
-**Status:** 🔲 Planned
+**Status:** ✅ Done
 
 ## Goal
 

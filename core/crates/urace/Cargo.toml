@@ -80,6 +80,7 @@ urace-artifacts   = { path = "../urace-artifacts" }
 urace-economics   = { path = "../urace-economics" }
 urace-qualification = { path = "../urace-qualification" }
 urace-executor    = { path = "../urace-executor", features = ["openhands", "test-utils"] }
+urace-p2p         = { path = "../urace-p2p", features = ["p2p_integration_test"] }
 urace-types       = { path = "../urace-types" }
 urace-cost        = { path = "../urace-cost" }
 axum.workspace    = true

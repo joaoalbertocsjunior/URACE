@@ -3245,6 +3245,186 @@ mod tests {
         assert!(cache_hit_or_goal2, "cycle 3 must result in cache hit or completed goal via cache path");
     }
 
+    // ── Sprint 109: two-node gossip borrow cycle ──────────────────────────────
+
+    #[cfg(feature = "full_p2p_test")]
+    #[test]
+    fn two_node_gossip_borrow_cycle() {
+        // Proves the cross-node P2P borrow path end-to-end:
+        //   Node A announces an asset via gossip channel →
+        //   Node B's P2P service receives gossip, populates remote_asset_cache →
+        //   Node B dispatch (Step 0b) finds capability → skips executor → goal completes.
+        //
+        // The OpenHands executor is intentionally bypassed: Node A directly seeds
+        // asset_registry + fires asset_announce_tx, testing only the gossip-to-dispatch chain.
+        // reqwest::blocking::Client (inside OpenHandsAdapter) cannot be dropped inside an
+        // async context, so both LoopContexts are dropped in synchronous code after block_on.
+        use urace_p2p::p2p_service::{AssetAnnouncementMsg, P2PService, P2PServiceConfig};
+        use work_dispatch::dispatch_work;
+        use crate::config::CapabilityFlags;
+
+        let (tx, rx) = std::sync::mpsc::channel::<(bool, bool)>();
+
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+
+            let dir_a = TempDir::new().unwrap();
+            let dir_b = TempDir::new().unwrap();
+
+            // Cap "noop" capability at 0 on both nodes to block auto-posted sync tasks.
+            for dir in [dir_a.path(), dir_b.path()] {
+                let state_dir = dir.join("state");
+                std::fs::create_dir_all(&state_dir).unwrap();
+                std::fs::write(state_dir.join("budget_caps.json"), r#"{"noop":0}"#).unwrap();
+            }
+
+            // Build LoopContexts synchronously (no OpenHandsAdapter on either node —
+            // avoids reqwest::blocking::Client drop-in-async issue).
+            let mut cfg_a = RuntimeConfig::default();
+            cfg_a.auto_goals.enabled = true;
+            cfg_a.auto_goals.quality_threshold = 0.0; // accept any output on Node A
+            cfg_a.capability_flags = CapabilityFlags {
+                p2p_sell_enabled: true,
+                ..CapabilityFlags::default()
+            };
+            let mut ctx_a = LoopContext::new(
+                cfg_a, dir_a.path().to_path_buf(), RuntimeState::default()
+            ).unwrap();
+            ctx_a.planner_kind = "claude";
+
+            let mut cfg_b = RuntimeConfig::default();
+            cfg_b.auto_goals.enabled = true;
+            cfg_b.auto_goals.quality_threshold = 0.6;
+            cfg_b.capability_flags = CapabilityFlags {
+                p2p_sell_enabled: true,
+                ..CapabilityFlags::default()
+            };
+            let mut ctx_b = LoopContext::new(
+                cfg_b, dir_b.path().to_path_buf(), RuntimeState::default()
+            ).unwrap();
+            ctx_b.planner_kind = "claude";
+
+            // Wire channels before starting async (must happen before Arc::new).
+            let (a_announce_tx, a_announce_rx) =
+                tokio::sync::mpsc::channel::<AssetAnnouncementMsg>(8);
+            ctx_a.asset_announce_tx = Some(a_announce_tx.clone());
+
+            let result = rt.block_on(async {
+                // ── Node B P2P service ────────────────────────────────────────
+                let b_peer_id = "b-borrow-0000000000000000000000000000000000000000000000000000000001";
+                let mut b_svc = P2PService::new(P2PServiceConfig {
+                    port: 0,
+                    bootstrap_peers: vec![],
+                    relay_only: false,
+                    peer_id: b_peer_id.to_string(),
+                    max_peers: 10,
+                    advertise: false,
+                    stun_server: String::new(),
+                });
+                b_svc.start_async().await.expect("Node B start_async failed");
+                let b_port = b_svc.transport.as_ref().unwrap().local_addr().port();
+                let b_addr = format!("127.0.0.1:{b_port}");
+                let b_remote_cache = Arc::clone(&b_svc.remote_asset_cache);
+                let b_svc_arc = Arc::new(tokio::sync::Mutex::new(b_svc));
+
+                // ── Node A P2P service (bootstrapped to B) ────────────────────
+                let a_peer_id = "a-borrow-0000000000000000000000000000000000000000000000000000000002";
+                let mut a_svc = P2PService::new(P2PServiceConfig {
+                    port: 0,
+                    // Bootstrap pre-populates async_table so gossip task can reach B.
+                    bootstrap_peers: vec![format!("{b_peer_id}@{b_addr}")],
+                    relay_only: false,
+                    peer_id: a_peer_id.to_string(),
+                    max_peers: 10,
+                    advertise: false,
+                    stun_server: String::new(),
+                })
+                .with_asset_announcer(a_announce_rx);
+                a_svc.start_async().await.expect("Node A start_async failed");
+                let a_svc_arc = Arc::new(tokio::sync::Mutex::new(a_svc));
+
+                ctx_a.p2p_service = Some(Arc::clone(&a_svc_arc));
+                ctx_b.p2p_service = Some(Arc::clone(&b_svc_arc));
+                let ctx_a = Arc::new(ctx_a);
+                let ctx_b = Arc::new(ctx_b);
+
+                // ── Step 1: Node A — manually seed asset_registry + fire gossip ──
+                // Simulates what dispatch does after OpenHands acceptance without
+                // requiring a reqwest::blocking::Client to be dropped in async context.
+                if let Some(ref registry) = ctx_a.asset_registry {
+                    let _ = registry.register(
+                        "feature-gossip-a1", "daemon",
+                        Some("testhash"), None, vec!["code".to_string()],
+                    );
+                }
+                // Fire the gossip announcement directly — same as work_dispatch does.
+                let _ = a_announce_tx.send(AssetAnnouncementMsg {
+                    feature_id: "feature-gossip-a1".to_string(),
+                    capability_tag: "code".to_string(),
+                    owner_peer_id: a_peer_id.to_string(),
+                }).await;
+
+                // ── Step 2: wait for gossip to propagate to Node B ───────────
+                tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+                // ── Step 3: assert Node B remote cache has "code" ────────────
+                let b_has_cache = b_remote_cache.get("code").is_some();
+
+                // ── Step 4: Node B dispatch with "code" → Step 0b cache hit ──
+                {
+                    let mut state = ctx_b.state.lock().await;
+                    state.set_source("b-src", serde_json::json!({"kind": "noop"}));
+                }
+                let goal_b = ctx_b.goal_store.active_goals().into_iter().next().unwrap();
+                let _ = ctx_b.goal_store.mark_active(&goal_b.goal_id);
+                ctx_b.work_market.post_task(urace_work::WorkTask {
+                    task_id: format!("goal-{}", goal_b.goal_id),
+                    required_capabilities: vec!["code".into()],
+                    budget_ucr: 0,
+                    posted_at: utc_now(),
+                    poster_peer_id: "daemon".into(),
+                }, true).unwrap();
+
+                dispatch_work(&ctx_b).await.unwrap();
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+                let savings_path = ctx_b.root.join("state").join("savings_history.jsonl");
+                let b_cache_hit_savings = std::fs::read_to_string(&savings_path)
+                    .ok()
+                    .map(|s| s.contains("\"cache_hit\":true"))
+                    .unwrap_or(false);
+
+                let b_goal_completed = !ctx_b.goal_store
+                    .goals_by_status(urace_goals::GoalStatus::Completed)
+                    .is_empty();
+
+                // Return Arcs so they're dropped in synchronous code below, not inside block_on.
+                (b_has_cache, b_cache_hit_savings || b_goal_completed, ctx_a, ctx_b)
+            });
+
+            // Drop LoopContexts in synchronous code (outside tokio context) to avoid
+            // reqwest::blocking::Client drop-in-async panic.
+            let (b_has_cache, b_served, ctx_a_ret, ctx_b_ret) = result;
+            drop(ctx_a_ret);
+            drop(ctx_b_ret);
+            drop(rt);
+            let _ = tx.send((b_has_cache, b_served));
+        });
+
+        let (b_has_cache, b_served_from_cache) = rx.recv().expect("thread must send results");
+        assert!(
+            b_has_cache,
+            "Node B remote_asset_cache must contain 'code' after gossip from Node A"
+        );
+        assert!(
+            b_served_from_cache,
+            "Node B dispatch must serve from gossip cache (savings recorded or goal completed)"
+        );
+    }
+
     // ── Sprint 69: startup invariant checks ───────────────────────────────────
 
     #[test]
