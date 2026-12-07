@@ -120,7 +120,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 
 | 110 | 2026-12-06 | [Settlement live test: env-gated real Lightning API proof](docs/sprints/2026-12-06-sprint-110-settlement-live-test-env-gated.md) | ✅ Done |
 | 111 | 2026-12-06 | [Real executor runbook: scripts/real_executor_test.sh](docs/sprints/2026-12-06-sprint-111-real-executor-runbook-script.md) | ✅ Done |
-| 112 | 2026-12-06 | [Demo script and demo repo: scripts/demo.sh + examples/demo-repo/](docs/sprints/2026-12-06-sprint-112-demo-script-and-demo-repo.md) | 🔲 Planned |
+| 112 | 2026-12-06 | [Demo script and demo repo: scripts/demo.sh + examples/demo-repo/](docs/sprints/2026-12-06-sprint-112-demo-script-and-demo-repo.md) | ✅ Done |
 | 113 | 2026-12-06 | [Cycle 7 CI gate: full_value_chain_smoke in release-gate + docs](docs/sprints/2026-12-06-sprint-113-cycle4-ci-gate-and-docs.md) | 🔲 Planned |
 | 114 | 2026-12-06 | [Loop stability: 1000-cycle memory and handle audit](docs/sprints/2026-12-06-sprint-114-loop-stability-1000-cycle.md) | 🔲 Planned |
 | 115 | 2026-12-06 | [urace status: surface cache hits, savings %, improvement loop stats](docs/sprints/2026-12-06-sprint-115-status-summary-surface-savings.md) | 🔲 Planned |

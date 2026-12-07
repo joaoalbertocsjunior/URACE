@@ -316,6 +316,19 @@ async fn handle_status(root: &std::path::Path, args: StatusArgs, json_mode: bool
     let goals_completed = completed_goals.len();
     let goals_cancelled = goal_store.goals_by_status(urace_goals::GoalStatus::Cancelled).len();
     let last_completed = completed_goals.last().cloned();
+    let (savings_cache_hits, savings_total_calls) = {
+        let path = state_dir.join("savings_history.jsonl");
+        if let Ok(raw) = std::fs::read_to_string(&path) {
+            let total = raw.lines().count();
+            let hits = raw.lines()
+                .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+                .filter(|v| v.get("cache_hit").and_then(|c| c.as_bool()).unwrap_or(false))
+                .count();
+            (hits, total)
+        } else {
+            (0usize, 0usize)
+        }
+    };
 
     if json_mode {
         let mut v = serde_json::to_value(&status).unwrap();
@@ -330,6 +343,8 @@ async fn handle_status(root: &std::path::Path, args: StatusArgs, json_mode: bool
         v["total_spent_usd"] = serde_json::json!(total_spent_usd);
         v["features_published"] = serde_json::json!(features_published);
         v["borrows_served"] = serde_json::json!(borrows_served);
+        v["savings_cache_hits"] = serde_json::json!(savings_cache_hits);
+        v["savings_total_calls"] = serde_json::json!(savings_total_calls);
         println!("{}", serde_json::to_string_pretty(&v).unwrap());
         return;
     }
@@ -382,6 +397,9 @@ async fn handle_status(root: &std::path::Path, args: StatusArgs, json_mode: bool
         println!("Network (P2P):");
         println!("  Peers:         {} | Port: {}", status.p2p_peer_count, cfg.network.port);
         println!("  Features:      {} published | {} borrows served", features_published, borrows_served);
+        println!("  Cache hits:    {} / {} calls ({:.0}% free)",
+            savings_cache_hits, savings_total_calls,
+            if savings_total_calls > 0 { savings_cache_hits as f64 / savings_total_calls as f64 * 100.0 } else { 0.0 });
 
         // today_start from the spend_history last entry boundary (or midnight fallback).
         let today_spend = total_spent_usd; // best available without a live CostLedger reference
