@@ -8,7 +8,8 @@ authors.workspace    = true
 repository.workspace = true
 
 [features]
-lightning = ["dep:ldk-node", "dep:lightning-invoice"]
+lightning            = ["dep:ldk-node", "dep:lightning-invoice"]
+live_settlement_test = []
 
 [dependencies]
 serde.workspace          = true

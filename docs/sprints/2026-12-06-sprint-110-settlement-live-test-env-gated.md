@@ -1,7 +1,7 @@
 # Sprint 110 — Settlement live test: env-gated real Lightning API proof
 
 **Date:** 2026-12-06
-**Status:** 🔲 Planned
+**Status:** ✅ Done
 
 ## Goal
 
