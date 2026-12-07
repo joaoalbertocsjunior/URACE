@@ -39,6 +39,11 @@ jobs:
         working-directory: core
         timeout-minutes: 5
 
+      - name: Tier 1 — Full value chain smoke (quality gate + cache)
+        run: cargo test -p urace -- full_value_chain_smoke
+        working-directory: core
+        timeout-minutes: 5
+
       - name: Tier 2 — P2P integration tests
         run: cargo test -p urace-p2p --features p2p_integration_test -- --test-threads=1
         working-directory: core

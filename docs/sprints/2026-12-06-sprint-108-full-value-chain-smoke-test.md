@@ -1,7 +1,7 @@
 # Sprint 108 — Full value chain integration test: plan → requeue → accept → register → cache-hit
 
 **Date:** 2026-12-06
-**Status:** 🔲 Planned
+**Status:** ✅ Done
 
 ## Goal
 

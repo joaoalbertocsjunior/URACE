@@ -1,7 +1,7 @@
 # Sprint 107 — Wire gossip-cache lookup in work_dispatch before P2P bid routing
 
 **Date:** 2026-12-06
-**Status:** 🔲 Planned
+**Status:** ✅ Done
 
 ## Goal
 

@@ -114,8 +114,8 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 104 | 2026-12-06 | [Crate public API cleanup: semver-safe exports](docs/sprints/2026-12-06-sprint-104-crate-public-api-cleanup.md) | Planned |
 | 105 | 2026-12-06 | [CHANGELOG and semantic versioning](docs/sprints/2026-12-06-sprint-105-changelog-and-semver.md) | Planned |
 | 106 | 2026-12-06 | [OSS release CI gate: all tiers pass](docs/sprints/2026-12-06-sprint-106-oss-release-ci-gate.md) | ✅ Done |
-| 107 | 2026-12-06 | [Wire gossip-cache lookup in work_dispatch before P2P bid routing](docs/sprints/2026-12-06-sprint-107-gossip-cache-dispatch-wire.md) | 🔲 Planned |
-| 108 | 2026-12-06 | [Full value chain smoke test: plan→requeue→accept→register→cache-hit](docs/sprints/2026-12-06-sprint-108-full-value-chain-smoke-test.md) | 🔲 Planned |
+| 107 | 2026-12-06 | [Wire gossip-cache lookup in work_dispatch before P2P bid routing](docs/sprints/2026-12-06-sprint-107-gossip-cache-dispatch-wire.md) | ✅ Done |
+| 108 | 2026-12-06 | [Full value chain smoke test: plan→requeue→accept→register→cache-hit](docs/sprints/2026-12-06-sprint-108-full-value-chain-smoke-test.md) | ✅ Done |
 | 109 | 2026-12-06 | [Two-node gossip borrow cycle: Node A registers → Node B dispatches from cache](docs/sprints/2026-12-06-sprint-109-two-node-gossip-borrow-cycle.md) | 🔲 Planned |
 | 110 | 2026-12-06 | [Settlement live test: env-gated real Lightning API proof](docs/sprints/2026-12-06-sprint-110-settlement-live-test-env-gated.md) | 🔲 Planned |
 | 111 | 2026-12-06 | [Real executor runbook: scripts/real_executor_test.sh](docs/sprints/2026-12-06-sprint-111-real-executor-runbook-script.md) | 🔲 Planned |

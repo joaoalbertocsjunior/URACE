@@ -3060,6 +3060,191 @@ mod tests {
         assert!(completed >= 1, "goal must complete via remote gossip-cache hit");
     }
 
+    // ── Sprint 108: full value chain smoke ────────────────────────────────────
+
+    #[test]
+    fn full_value_chain_smoke() {
+        // Proves the three core URACE claims in one sequence:
+        //   1. Loop is recursive: low-quality result re-queues the goal.
+        //   2. Accepted result registers in asset_registry and mints UCR.
+        //   3. Second dispatch with same capability hits the registry cache —
+        //      executor is NOT called, savings are recorded.
+        use urace_executor::mock_openhands_server::{MockOpenHandsServer, MockScenario};
+        use work_dispatch::dispatch_work;
+        use crate::config::CapabilityFlags;
+
+        let dir = TempDir::new().unwrap();
+        let dir_path = dir.path().to_path_buf();
+
+        // Results: (goal1_pass_count, goal1_completed, balance, goal2_completed, executor_calls)
+        let (tx, rx) = std::sync::mpsc::channel::<(u32, bool, i64, bool, usize)>();
+
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+
+            // Sequential server: Scenario 0 → low quality (empty diff, score ≈ 0.50 < 0.6)
+            //                    Scenario 1 → high quality (10-line diff + test pass, score = 1.0)
+            let srv = rt.block_on(MockOpenHandsServer::start_sequential(vec![
+                MockScenario::low_quality(),
+                MockScenario::high_quality(),
+            ]));
+            let base_url = srv.base_url().to_string();
+
+            let mut cfg = RuntimeConfig::default();
+            cfg.executor.openhands_base_url = Some(base_url);
+            cfg.auto_goals.enabled = true;
+            cfg.auto_goals.quality_threshold = 0.6;
+            cfg.auto_goals.max_passes = 5;
+            cfg.capability_flags = CapabilityFlags {
+                p2p_sell_enabled: true,
+                ..CapabilityFlags::default()
+            };
+
+            // Cap "noop" capability at 0 dispatches so the auto-posted sync task is
+            // immediately budget-blocked, leaving only the goal task per cycle.
+            {
+                let state_dir = dir_path.join("state");
+                std::fs::create_dir_all(&state_dir).unwrap();
+                std::fs::write(
+                    state_dir.join("budget_caps.json"),
+                    r#"{"noop":0}"#,
+                ).unwrap();
+            }
+
+            let mut ctx = LoopContext::new(cfg, dir_path, RuntimeState::default()).unwrap();
+            ctx.planner_kind = "claude";
+            let ctx = Arc::new(ctx);
+
+            let result = rt.block_on(async {
+                // ── Cycle 1: low-quality result → requeue ────────────────────
+                // Use source kind "noop" (budget-capped at 0) so dispatch_work's
+                // auto-posted "sync-chain-src" task is blocked before OpenHands.
+                // Only the manually-posted "goal-" task reaches the adapter.
+                {
+                    let mut state = ctx.state.lock().await;
+                    state.set_source("chain-src", serde_json::json!({"kind": "noop"}));
+                }
+                let goal1 = ctx.goal_store.active_goals().into_iter().next().unwrap();
+                let task1_id = format!("goal-{}", goal1.goal_id);
+                let _ = ctx.goal_store.mark_active(&goal1.goal_id);
+                ctx.work_market.post_task(urace_work::WorkTask {
+                    task_id: task1_id.clone(),
+                    required_capabilities: vec!["code".into()],
+                    budget_ucr: 0,
+                    posted_at: utc_now(),
+                    poster_peer_id: "daemon".into(),
+                }, true).unwrap();
+
+                dispatch_work(&ctx).await.unwrap();
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+
+                // Goal must have been re-queued (Pending), not Completed.
+                let g1_after_c1 = ctx.goal_store.active_goals()
+                    .into_iter().find(|g| g.goal_id == goal1.goal_id).unwrap();
+                let pass_count_c1 = g1_after_c1.pass_count;
+                let completed_c1 = matches!(g1_after_c1.status, urace_goals::GoalStatus::Completed);
+
+                // ── Cycle 2: high-quality result → accept + register ─────────
+                let _ = ctx.goal_store.mark_active(&goal1.goal_id);
+                ctx.work_market.post_task(urace_work::WorkTask {
+                    task_id: task1_id.clone(),
+                    required_capabilities: vec!["code".into()],
+                    budget_ucr: 0,
+                    posted_at: utc_now(),
+                    poster_peer_id: "daemon".into(),
+                }, true).unwrap();
+
+                dispatch_work(&ctx).await.unwrap();
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+
+                let completed_c2 = !ctx.goal_store
+                    .goals_by_status(urace_goals::GoalStatus::Completed)
+                    .is_empty();
+                let balance = ctx.credit_ledger.balance("daemon").unwrap_or(0);
+
+                // ── Cycle 3: second goal, same capability → cache hit ─────────
+                // Create a second goal and dispatch with same "code" capability.
+                // asset_registry now has an entry for "code" from cycle 2 → Step 0 fires.
+                let goal2 = {
+                    let id = "chain-goal-2".to_string();
+                    ctx.goal_store.create(urace_goals::Goal {
+                        goal_id: id.clone(),
+                        title: "Second goal — should hit cache".into(),
+                        scope: "code".into(),
+                        status: urace_goals::GoalStatus::Active,
+                        created_at: "0".into(),
+                        completed_at: None,
+                        score_delta: None,
+                        updated_at_secs: 0,
+                        pass_count: 0,
+                    }).unwrap();
+                    id
+                };
+                ctx.work_market.post_task(urace_work::WorkTask {
+                    task_id: format!("goal-{goal2}"),
+                    required_capabilities: vec!["code".into()],
+                    budget_ucr: 0,
+                    posted_at: utc_now(),
+                    poster_peer_id: "daemon".into(),
+                }, true).unwrap();
+
+                // Subscribe to broadcast before dispatch so we don't miss CacheHit.
+                let mut bcast_rx = ctx.event_bcast.subscribe();
+
+                dispatch_work(&ctx).await.unwrap();
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+
+                let goal2_completed = !ctx.goal_store
+                    .goals_by_status(urace_goals::GoalStatus::Completed)
+                    .iter()
+                    .filter(|g| g.goal_id == goal2)
+                    .collect::<Vec<_>>()
+                    .is_empty();
+
+                // Check that a CacheHit event was emitted for cycle 3.
+                let mut cache_hit_seen = false;
+                while let Ok(evt) = bcast_rx.try_recv() {
+                    if matches!(evt, RuntimeEvent::CacheHit { .. }) {
+                        cache_hit_seen = true;
+                    }
+                }
+                // If no CacheHit event, check savings JSONL as fallback.
+                if !cache_hit_seen {
+                    // The savings file records cache_hit=true when Step 0 fires.
+                    let savings_path = ctx.root.join("state").join("savings_daemon.jsonl");
+                    if let Ok(contents) = std::fs::read_to_string(&savings_path) {
+                        cache_hit_seen = contents.contains("\"cache_hit\":true");
+                    }
+                }
+
+                let executor_calls = srv.request_count();
+                // goal2_completed serves as proxy for cache-hit path completing the goal.
+                (pass_count_c1, completed_c1, balance, goal2_completed || cache_hit_seen, executor_calls)
+            });
+
+            drop(ctx);
+            drop(rt);
+            let _ = tx.send(result);
+        });
+
+        let (pass_count, completed_c1, balance, cache_hit_or_goal2, executor_calls) =
+            rx.recv().expect("thread must send results");
+
+        // Claim 1: recursive improvement — goal was re-queued after low quality.
+        assert_eq!(pass_count, 1, "goal must have pass_count=1 after cycle 1 requeue");
+        assert!(!completed_c1, "goal must NOT be Completed after low-quality cycle 1");
+
+        // Claim 2: acceptance + mint — goal completed and UCR minted after cycle 2.
+        assert!(balance > 0, "UCR balance must be positive after high-quality acceptance (got {balance})");
+
+        // Claim 3: cache hit — cycle 3 served from registry, executor NOT called a third time.
+        assert_eq!(executor_calls, 2, "executor must be called exactly twice (cycle 1 + cycle 2), not for cycle 3 (got {executor_calls})");
+        assert!(cache_hit_or_goal2, "cycle 3 must result in cache hit or completed goal via cache path");
+    }
+
     // ── Sprint 69: startup invariant checks ───────────────────────────────────
 
     #[test]

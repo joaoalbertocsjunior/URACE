@@ -115,6 +115,7 @@ A green `.github/workflows/release-gate.yml` run is the URACE OSS release criter
 | Unit | `cargo test --workspace` | 15 min |
 | Tier 1 | `cargo test -p urace -- goal_lifecycle` | 5 min |
 | Tier 1 | `cargo test -p urace -- tier1_e2e_smoke` | 5 min |
+| Tier 1 | `cargo test -p urace -- full_value_chain_smoke` | 5 min |
 | Tier 2 | `cargo test -p urace-p2p --features p2p_integration_test -- --test-threads=1` | 5 min |
 | Tier 3 | `cargo test -p urace -- safe_mode_100_cycle_simulation` | 5 min |
 | Tier 4 | `bash scripts/onboarding_test.sh` | 10 min |
