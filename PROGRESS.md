@@ -122,7 +122,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 111 | 2026-12-06 | [Real executor runbook: scripts/real_executor_test.sh](docs/sprints/2026-12-06-sprint-111-real-executor-runbook-script.md) | ✅ Done |
 | 112 | 2026-12-06 | [Demo script and demo repo: scripts/demo.sh + examples/demo-repo/](docs/sprints/2026-12-06-sprint-112-demo-script-and-demo-repo.md) | ✅ Done |
 | 113 | 2026-12-06 | [Cycle 7 CI gate: full_value_chain_smoke in release-gate + docs](docs/sprints/2026-12-06-sprint-113-cycle4-ci-gate-and-docs.md) | ✅ Done |
-| 114 | 2026-12-06 | [Loop stability: 1000-cycle memory and handle audit](docs/sprints/2026-12-06-sprint-114-loop-stability-1000-cycle.md) | 🔲 Planned |
+| 114 | 2026-12-06 | [Loop stability: 1000-cycle memory and handle audit](docs/sprints/2026-12-06-sprint-114-loop-stability-1000-cycle.md) | ✅ Done |
 | 115 | 2026-12-06 | [urace status: surface cache hits, savings %, improvement loop stats](docs/sprints/2026-12-06-sprint-115-status-summary-surface-savings.md) | 🔲 Planned |
 | 116 | 2026-12-06 | [QUICKSTART.md and README operator-first rewrite](docs/sprints/2026-12-06-sprint-116-quickstart-and-readme.md) | 🔲 Planned |
 | 117 | 2026-12-06 | [Performance baseline: cycle latency floor in CI](docs/sprints/2026-12-06-sprint-117-performance-baseline-cycle-latency.md) | 🔲 Planned |

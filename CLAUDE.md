@@ -113,7 +113,7 @@ URACE achieves up to ~50% cost savings under P2P cache-optimal conditions (60–
 
 ---
 
-## Release gates (Sprints 71, 90, 100, 102, 109, 113)
+## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114)
 
 A green `.github/workflows/release-gate.yml` run is the URACE OSS release criterion.
 
@@ -126,6 +126,7 @@ A green `.github/workflows/release-gate.yml` run is the URACE OSS release criter
 | Tier 2 | `cargo test -p urace-p2p --features p2p_integration_test -- --test-threads=1` | 5 min |
 | Tier 2 | `cargo test -p urace --features full_p2p_test -- two_node_gossip_borrow_cycle` | 5 min |
 | Tier 3 | `cargo test -p urace -- safe_mode_100_cycle_simulation` | 5 min |
+| Tier 3 | `cargo test -p urace --test stability_1000_cycles` | 15 min |
 | Tier 4 | `bash scripts/onboarding_test.sh` | 10 min |
 | Docs | `cargo doc --no-deps` (zero warnings) | — |
 | Package | `cargo package --list --allow-dirty -p urace` | — |

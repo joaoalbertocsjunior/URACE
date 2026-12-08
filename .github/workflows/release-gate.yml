@@ -59,6 +59,11 @@ jobs:
         working-directory: core
         timeout-minutes: 5
 
+      - name: Tier 3 — 1000-cycle loop stability (memory + handle audit)
+        run: cargo test -p urace --test stability_1000_cycles
+        working-directory: core
+        timeout-minutes: 15
+
       - name: Tier 4 — Onboarding script
         run: bash scripts/onboarding_test.sh
         env:
