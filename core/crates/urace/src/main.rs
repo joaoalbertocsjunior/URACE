@@ -35,7 +35,7 @@ use std::sync::Arc;
 
 use crate::cli::{
     Cli, Commands, ConfigArgs, ConfigCommands, ExecutorCommands, InitArgs, RunArgs, SettleArgs,
-    SettleSubcmd, SourceCommands, StatusArgs, TuiArgs, WebArgs, WorkCommands,
+    SettleSubcmd, SourceCommands, StatusArgs, TelemetryArgs, TuiArgs, WebArgs, WorkCommands,
 };
 use crate::state::RuntimeState;
 use urace_mcp::{McpServer, McpServerConfig, RuntimeHandle};
@@ -232,6 +232,10 @@ async fn main() -> Result<()> {
         Commands::Init(args) => {
             handle_init(&root, config_path.as_deref(), &args).await?;
         }
+        Commands::Telemetry(args) => {
+            handle_telemetry(&root, &args).await?;
+        }
+
         Commands::Stop => {
             let sentinel = root.join("state").join("shutdown");
             std::fs::create_dir_all(root.join("state"))?;
@@ -1576,6 +1580,45 @@ async fn handle_doctor(
 }
 
 // ── init ──────────────────────────────────────────────────────────────────────
+
+// ── telemetry ─────────────────────────────────────────────────────────────────
+
+async fn handle_telemetry(root: &std::path::Path, args: &TelemetryArgs) -> Result<()> {
+    let path = root.join("state").join("telemetry.jsonl");
+    if !path.exists() {
+        println!("No telemetry data found at {}", path.display());
+        return Ok(());
+    }
+    let content = std::fs::read_to_string(&path)?;
+    let lines: Vec<&str> = content.lines().filter(|l| !l.trim().is_empty()).collect();
+    let tail = lines.iter().rev().take(args.tail).collect::<Vec<_>>();
+    let tail: Vec<&str> = tail.into_iter().rev().copied().collect();
+
+    if tail.is_empty() {
+        println!("No events recorded yet.");
+        return Ok(());
+    }
+
+    println!("{:<30}  {:<30}  {:<20}  {}", "timestamp", "event_type", "peer_id", "detail");
+    println!("{}", "─".repeat(110));
+
+    for line in &tail {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        let at = v.get("at").and_then(|x| x.as_str()).unwrap_or("-");
+        let event_type = v.get("event_type").and_then(|x| x.as_str()).unwrap_or("-");
+        let peer_id = v.get("peer_id").and_then(|x| x.as_str()).unwrap_or("-");
+        let payload = v.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+        let task_id = payload.get("task_id").and_then(|x| x.as_str()).unwrap_or("");
+        let detail = if task_id.is_empty() {
+            format!("{payload}")
+        } else {
+            format!("task_id={task_id}")
+        };
+        println!("{at:<30}  {event_type:<30}  {peer_id:<20}  {detail}");
+    }
+
+    Ok(())
+}
 
 async fn handle_init(root: &std::path::Path, config_path: Option<&std::path::Path>, args: &InitArgs) -> Result<()> {
     let path = config_path

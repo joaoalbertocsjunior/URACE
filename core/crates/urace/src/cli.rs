@@ -226,6 +226,9 @@ pub enum Commands {
 
     /// Signal the running daemon to stop cleanly (writes state/shutdown sentinel)
     Stop,
+
+    /// Print recent runtime events from state/telemetry.jsonl
+    Telemetry(TelemetryArgs),
 }
 
 // ── executor ──────────────────────────────────────────────────────────────────
@@ -298,6 +301,15 @@ pub struct RunArgs {
     /// Run in safe mode: Balanced autonomy, $1/day budget ceiling, no auto-deploy.
     #[arg(long)]
     pub safe: bool,
+}
+
+// ── telemetry ────────────────────────────────────────────────────────────────
+
+#[derive(Args)]
+pub struct TelemetryArgs {
+    /// Number of recent events to display (default: 20)
+    #[arg(long, default_value = "20")]
+    pub tail: usize,
 }
 
 // ── status ────────────────────────────────────────────────────────────────────
