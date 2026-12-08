@@ -128,7 +128,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 117 | 2026-12-06 | [Performance baseline: cycle latency floor in CI](docs/sprints/2026-12-06-sprint-117-performance-baseline-cycle-latency.md) | ✅ Done |
 | 118 | 2026-12-06 | [Interactive init wizard completeness audit](docs/sprints/2026-12-06-sprint-118-interactive-init-wizard-completeness.md) | ✅ Done |
 | 119 | 2026-12-07 | [urace telemetry --tail: surface loop events for operator debugging](docs/sprints/2026-12-07-sprint-119-telemetry-tail-command.md) | ✅ Done |
-| 120 | 2026-12-06 | [Cycle 8 MVP release criteria: all tiers green, three gaps documented closed](docs/sprints/2026-12-06-sprint-120-cycle5-mvp-release-criteria.md) | 🔲 Planned |
+| 120 | 2026-12-07 | [Cycle 8 MVP release criteria: all tiers green, gaps G73–G79 documented closed](docs/sprints/2026-12-07-sprint-120-cycle8-mvp-release-criteria.md) | ✅ Done |
 
 ---
 
@@ -175,7 +175,7 @@ All pass. `release-gate.yml` updated.
 
 ---
 
-## Cycle 8 — MVP Hardening (Sprints 114–120)
+## Cycle 8 — MVP Hardening (Sprints 114–120) ✅ Complete
 
 **Arc:** Make URACE safe and clear to put in front of a first-time user. Loop stability proven over 1000 cycles. `urace status` surfaces the value proposition numbers. `urace init` leaves zero doctor issues. QUICKSTART and README lead with value, not architecture. Telemetry command gives operators a debug surface without TUI.
 

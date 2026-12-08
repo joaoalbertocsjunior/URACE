@@ -110,10 +110,17 @@ URACE achieves up to ~50% cost savings under P2P cache-optimal conditions (60–
 | G70: No real executor runbook | `scripts/real_executor_test.sh` | Human-runnable proof script; see `docs/REAL_EXECUTOR.md` (Sprint 111) |
 | G71: No demo artifact | `scripts/demo.sh` | One-command demo: two runs showing cache-hit savings (Sprint 112) |
 | G72: New gates not in CI | `.github/workflows/release-gate.yml` | `full_value_chain_smoke` (Tier 1) + `two_node_gossip_borrow_cycle` (Tier 2) added (Sprints 108–109) |
+| G73: No 1000-cycle stability proof | `tests/stability_1000_cycles.rs` | 1000-cycle integration test: WorkMarket + CostLedger + GoalStore; Tier 3 CI gate (Sprint 114) |
+| G74: Savings/cache metrics not in `urace status` | `src/main.rs` | `--full` flag surfaces cache_hits, savings %, UCR mint count (Sprint 115) |
+| G75: No QUICKSTART or operator-first README | `docs/QUICKSTART.md` `README.md` | QUICKSTART 3-step guide; README value-proposition lead (Sprint 116) |
+| G76: No cycle latency CI floor | `runtime_loop/mod.rs` | `cycle_latency_under_ceiling` test: 10 cycles avg < 500 ms; Tier 3 CI gate (Sprint 117) |
+| G77: Interactive init not default; doctor issues post-init | `Cargo.toml` `src/main.rs` | `interactive-init` moved to default features; init runs doctor inline (Sprint 118) |
+| G78: No telemetry tail command | `src/cli.rs` `src/main.rs` | `urace telemetry --tail N` reads `state/telemetry.jsonl` tail-N events as human table (Sprint 119) |
+| G79: MVP criteria not formally stated | `PROGRESS.md` `CLAUDE.md` | Cycle 8 complete; all gaps G73–G79 documented closed (Sprint 120) |
 
 ---
 
-## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114, 117)
+## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114, 117, 119, 120)
 
 A green `.github/workflows/release-gate.yml` run is the URACE OSS release criterion.
 
