@@ -230,7 +230,7 @@ async fn main() -> Result<()> {
         }
 
         Commands::Init(args) => {
-            handle_init(config_path.as_deref(), &args).await?;
+            handle_init(&root, config_path.as_deref(), &args).await?;
         }
         Commands::Stop => {
             let sentinel = root.join("state").join("shutdown");
@@ -1568,7 +1568,7 @@ async fn handle_doctor(
     // Summary
     println!();
     if issues == 0 {
-        println!("  [ok] ready to run: urace run");
+        println!("  [ok] Setup complete. Run: urace run --safe");
     } else {
         println!("  [!!] {issues} issue(s) found — fix above before running");
     }
@@ -1577,7 +1577,7 @@ async fn handle_doctor(
 
 // ── init ──────────────────────────────────────────────────────────────────────
 
-async fn handle_init(config_path: Option<&std::path::Path>, args: &InitArgs) -> Result<()> {
+async fn handle_init(root: &std::path::Path, config_path: Option<&std::path::Path>, args: &InitArgs) -> Result<()> {
     let path = config_path
         .map(|p| p.to_path_buf())
         .unwrap_or_else(config::default_config_path);
@@ -1621,6 +1621,11 @@ async fn handle_init(config_path: Option<&std::path::Path>, args: &InitArgs) -> 
         }
     }
     println!("Config written to {}  [ok]", path.display());
+
+    // Run doctor inline so the operator sees their setup status immediately.
+    println!();
+    println!("── Setup check ──────────────────────────────────────────");
+    handle_doctor(root, Some(&path), &cfg).await?;
     Ok(())
 }
 

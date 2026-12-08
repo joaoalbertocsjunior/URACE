@@ -126,7 +126,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 115 | 2026-12-06 | [urace status: surface cache hits, savings %, improvement loop stats](docs/sprints/2026-12-06-sprint-115-status-summary-surface-savings.md) | ✅ Done |
 | 116 | 2026-12-06 | [QUICKSTART.md and README operator-first rewrite](docs/sprints/2026-12-06-sprint-116-quickstart-and-readme.md) | ✅ Done |
 | 117 | 2026-12-06 | [Performance baseline: cycle latency floor in CI](docs/sprints/2026-12-06-sprint-117-performance-baseline-cycle-latency.md) | ✅ Done |
-| 118 | 2026-12-06 | [Interactive init wizard completeness audit](docs/sprints/2026-12-06-sprint-118-interactive-init-wizard-completeness.md) | 🔲 Planned |
+| 118 | 2026-12-06 | [Interactive init wizard completeness audit](docs/sprints/2026-12-06-sprint-118-interactive-init-wizard-completeness.md) | ✅ Done |
 | 119 | 2026-12-06 | [urace telemetry --tail: surface loop events for operator debugging](docs/sprints/2026-12-06-sprint-119-telemetry-tail-command.md) | 🔲 Planned |
 | 120 | 2026-12-06 | [Cycle 8 MVP release criteria: all tiers green, three gaps documented closed](docs/sprints/2026-12-06-sprint-120-cycle5-mvp-release-criteria.md) | 🔲 Planned |
 
