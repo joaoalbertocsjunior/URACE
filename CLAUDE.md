@@ -103,10 +103,17 @@ URACE achieves up to ~50% cost savings under P2P cache-optimal conditions (60–
 | Non-Linux sandbox silent skip | `lib.rs` | `assert_sandbox_active(result, require_seccomp)` added; use `require_seccomp: cfg!(target_os = "linux")` at ledger admission |
 | Journal integrity unverified at read | `state_reader.rs` | `seq_monotonic` field on `CostTotals`/`CreditTotals`; gap in seq numbers signals tampering |
 | G-11: MCP tools without per-tool §62z scope | `urace-mcp/src/server.rs` | `authority_scope_for_tool()` in `tools.rs` maps each mutating tool to its correct scope (`financial`, `runtime`, `implementation`, `documentation`); `server.rs` uses it instead of a hardcoded `"implementation"` fallback |
+| G66: Gossip cache unreachable in dispatch | `work_dispatch.rs` | Step 0b remote gossip-cache lookup added before P2P bid routing (Sprint 107) |
+| G67: No end-to-end value chain proof | `runtime_loop/mod.rs` | `full_value_chain_smoke` test: plan→requeue→accept→register→cache-hit (Sprint 108) |
+| G68: Cross-node gossip borrow not tested | `runtime_loop/mod.rs` | `two_node_gossip_borrow_cycle` test: Node A gossips → Node B dispatch cache hit (Sprint 109) |
+| G69: Settlement proof is mock-only | `urace-settlement/tests/live_settlement.rs` | `live_lightning_settle_real_api` — env-gated Strike sandbox test; see `docs/SETTLEMENT_LIVE_TEST.md` (Sprint 110) |
+| G70: No real executor runbook | `scripts/real_executor_test.sh` | Human-runnable proof script; see `docs/REAL_EXECUTOR.md` (Sprint 111) |
+| G71: No demo artifact | `scripts/demo.sh` | One-command demo: two runs showing cache-hit savings (Sprint 112) |
+| G72: New gates not in CI | `.github/workflows/release-gate.yml` | `full_value_chain_smoke` (Tier 1) + `two_node_gossip_borrow_cycle` (Tier 2) added (Sprints 108–109) |
 
 ---
 
-## Release gates (Sprints 71, 90, 100, 102, 109)
+## Release gates (Sprints 71, 90, 100, 102, 109, 113)
 
 A green `.github/workflows/release-gate.yml` run is the URACE OSS release criterion.
 

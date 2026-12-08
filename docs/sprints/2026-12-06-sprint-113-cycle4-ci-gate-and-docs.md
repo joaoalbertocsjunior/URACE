@@ -1,7 +1,7 @@
 # Sprint 113 — Cycle 4 CI gate: full_value_chain_smoke in release-gate + docs update
 
 **Date:** 2026-12-06
-**Status:** 🔲 Planned
+**Status:** ✅ Done
 
 ## Goal
 
