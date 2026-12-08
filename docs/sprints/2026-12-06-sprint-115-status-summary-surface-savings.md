@@ -1,7 +1,7 @@
 # Sprint 115 — urace status: surface cache hits, savings %, and improvement loop stats
 
 **Date:** 2026-12-06
-**Status:** 🔲 Planned
+**Status:** ✅ Done
 
 ## Goal
 

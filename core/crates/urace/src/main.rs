@@ -316,6 +316,23 @@ async fn handle_status(root: &std::path::Path, args: StatusArgs, json_mode: bool
     let goals_completed = completed_goals.len();
     let goals_cancelled = goal_store.goals_by_status(urace_goals::GoalStatus::Cancelled).len();
     let last_completed = completed_goals.last().cloned();
+    // Goals requeued = any goal (across all statuses) that has been attempted more than once.
+    let goals_requeued = {
+        let all: Vec<_> = goal_store.active_goals().into_iter()
+            .chain(completed_goals.iter().cloned())
+            .chain(goal_store.goals_by_status(urace_goals::GoalStatus::Cancelled).into_iter())
+            .collect();
+        all.iter().filter(|g| g.pass_count > 0).count()
+    };
+    let ucr_mint_count = {
+        let path = state_dir.join("credit_journal.jsonl");
+        std::fs::read_to_string(&path).ok()
+            .map(|raw| raw.lines()
+                .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+                .filter(|v| v.get("kind").and_then(|k| k.as_str()) == Some("mint"))
+                .count())
+            .unwrap_or(0)
+    };
     let (savings_cache_hits, savings_total_calls) = {
         let path = state_dir.join("savings_history.jsonl");
         if let Ok(raw) = std::fs::read_to_string(&path) {
@@ -345,6 +362,8 @@ async fn handle_status(root: &std::path::Path, args: StatusArgs, json_mode: bool
         v["borrows_served"] = serde_json::json!(borrows_served);
         v["savings_cache_hits"] = serde_json::json!(savings_cache_hits);
         v["savings_total_calls"] = serde_json::json!(savings_total_calls);
+        v["goals_requeued"] = serde_json::json!(goals_requeued);
+        v["ucr_mint_count"] = serde_json::json!(ucr_mint_count);
         println!("{}", serde_json::to_string_pretty(&v).unwrap());
         return;
     }
@@ -377,6 +396,16 @@ async fn handle_status(root: &std::path::Path, args: StatusArgs, json_mode: bool
             status.last_cycle_at.as_deref().unwrap_or("never"));
         println!("  Outcome:       {}", status.last_cycle_outcome.as_deref().unwrap_or("n/a"));
         println!("  APS score:     {:.3}", status.aps_score);
+
+        println!();
+        let cache_pct = if savings_total_calls > 0 {
+            savings_cache_hits as f64 / savings_total_calls as f64 * 100.0
+        } else { 0.0 };
+        println!("Improvement loop:");
+        println!("  Goals completed:   {goals_completed}");
+        println!("  Goals requeued:    {goals_requeued}");
+        println!("  Cache hits:        {savings_cache_hits}  ({cache_pct:.0}%)");
+        println!("  UCR earned:        {} UCR  ({ucr_mint_count} mint events)", status.total_ucr_issued);
 
         println!();
         println!("Goals:");
