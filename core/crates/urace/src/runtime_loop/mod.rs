@@ -247,6 +247,9 @@ pub struct LoopContext {
     /// Unix timestamp of UTC midnight that opened the current 24h budget window.
     /// Stored as an atomic so `run_one_cycle` can update it through `Arc<LoopContext>`.
     pub today_start_unix: std::sync::atomic::AtomicU64,
+    /// Wall-clock duration of the most recently completed cycle, in milliseconds.
+    /// Updated atomically after each `run_one_cycle()` call in the production loop.
+    pub last_cycle_duration_ms: std::sync::atomic::AtomicU64,
 }
 
 impl LoopContext {
@@ -722,6 +725,7 @@ impl LoopContext {
             asset_announce_tx,
             feature_index,
             today_start_unix,
+            last_cycle_duration_ms: std::sync::atomic::AtomicU64::new(0),
         })
     }
 }
@@ -826,8 +830,13 @@ pub async fn run_loop(
                     "urace.executor_id"  = tracing::field::Empty,
                     "urace.state_id"     = tracing::field::Empty,
                 );
+                let _cycle_start = std::time::Instant::now();
                 match run_one_cycle(&ctx).instrument(run_span).await {
                     Ok(outcome) => {
+                        ctx.last_cycle_duration_ms.store(
+                            _cycle_start.elapsed().as_millis() as u64,
+                            std::sync::atomic::Ordering::Relaxed,
+                        );
                         debug!(outcome = %outcome, "cycle complete");
                         cycles_run += 1;
                         if outcome == "shutdown_sentinel" {
@@ -861,8 +870,13 @@ pub async fn run_loop(
                             "urace.executor_id"  = tracing::field::Empty,
                             "urace.state_id"     = tracing::field::Empty,
                         );
+                        let _triggered_start = std::time::Instant::now();
                         match run_one_cycle(&ctx).instrument(run_span).await {
                             Ok(outcome) => {
+                                ctx.last_cycle_duration_ms.store(
+                                    _triggered_start.elapsed().as_millis() as u64,
+                                    std::sync::atomic::Ordering::Relaxed,
+                                );
                                 debug!(outcome = %outcome, "triggered cycle complete");
                                 if outcome == "shutdown_sentinel" {
                                     break;
@@ -3543,5 +3557,32 @@ mod tests {
         // Simulate the rollover: today_start_unix should advance to midnight.
         ctx.today_start_unix.store(midnight, Ordering::Relaxed);
         assert_eq!(ctx.today_start_unix.load(Ordering::Relaxed), midnight);
+    }
+
+    // ── Sprint 117: cycle latency floor ──────────────────────────────────────
+
+    #[tokio::test]
+    async fn cycle_latency_under_ceiling() {
+        // Runs 10 cycles with stub planner + no executor and asserts average < 500 ms.
+        // Guards against regressions in P2P routing, journal I/O, or planner logic.
+        let dir = TempDir::new().unwrap();
+        std::fs::create_dir_all(dir.path().join("state")).unwrap();
+        let ctx = Arc::new(make_ctx(dir.path()));
+
+        const N: u32 = 10;
+        const CEILING_MS: u64 = 500;
+
+        let start = std::time::Instant::now();
+        for _ in 0..N {
+            run_one_cycle(&ctx).await.expect("cycle must not error");
+        }
+        let total_ms = start.elapsed().as_millis() as u64;
+        let avg_ms = total_ms / u64::from(N);
+
+        assert!(
+            avg_ms < CEILING_MS,
+            "average cycle duration {avg_ms} ms exceeds {CEILING_MS} ms ceiling \
+             (total for {N} cycles: {total_ms} ms)"
+        );
     }
 }

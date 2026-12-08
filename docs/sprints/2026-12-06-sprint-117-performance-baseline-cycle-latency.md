@@ -1,7 +1,7 @@
 # Sprint 117 — Performance baseline: cycle latency floor in CI
 
 **Date:** 2026-12-06
-**Status:** 🔲 Planned
+**Status:** ✅ Done
 
 ## Goal
 

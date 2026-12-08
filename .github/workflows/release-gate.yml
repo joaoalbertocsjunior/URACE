@@ -64,6 +64,11 @@ jobs:
         working-directory: core
         timeout-minutes: 15
 
+      - name: Tier 3 — Cycle latency floor (avg < 500 ms)
+        run: cargo test -p urace -- cycle_latency_under_ceiling
+        working-directory: core
+        timeout-minutes: 5
+
       - name: Tier 4 — Onboarding script
         run: bash scripts/onboarding_test.sh
         env:
