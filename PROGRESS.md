@@ -124,7 +124,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 113 | 2026-12-06 | [Cycle 7 CI gate: full_value_chain_smoke in release-gate + docs](docs/sprints/2026-12-06-sprint-113-cycle4-ci-gate-and-docs.md) | ✅ Done |
 | 114 | 2026-12-06 | [Loop stability: 1000-cycle memory and handle audit](docs/sprints/2026-12-06-sprint-114-loop-stability-1000-cycle.md) | ✅ Done |
 | 115 | 2026-12-06 | [urace status: surface cache hits, savings %, improvement loop stats](docs/sprints/2026-12-06-sprint-115-status-summary-surface-savings.md) | ✅ Done |
-| 116 | 2026-12-06 | [QUICKSTART.md and README operator-first rewrite](docs/sprints/2026-12-06-sprint-116-quickstart-and-readme.md) | 🔲 Planned |
+| 116 | 2026-12-06 | [QUICKSTART.md and README operator-first rewrite](docs/sprints/2026-12-06-sprint-116-quickstart-and-readme.md) | ✅ Done |
 | 117 | 2026-12-06 | [Performance baseline: cycle latency floor in CI](docs/sprints/2026-12-06-sprint-117-performance-baseline-cycle-latency.md) | 🔲 Planned |
 | 118 | 2026-12-06 | [Interactive init wizard completeness audit](docs/sprints/2026-12-06-sprint-118-interactive-init-wizard-completeness.md) | 🔲 Planned |
 | 119 | 2026-12-06 | [urace telemetry --tail: surface loop events for operator debugging](docs/sprints/2026-12-06-sprint-119-telemetry-tail-command.md) | 🔲 Planned |

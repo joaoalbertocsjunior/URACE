@@ -1,7 +1,7 @@
 # Sprint 116 — QUICKSTART.md and README operator-first rewrite
 
 **Date:** 2026-12-06
-**Status:** 🔲 Planned
+**Status:** ✅ Done
 
 ## Goal
 

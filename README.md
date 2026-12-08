@@ -1,18 +1,20 @@
 # URACE
 
-Governance-first P2P runtime for autonomous product improvement via AI executors.
+URACE is a P2P runtime for autonomous product improvement. AI agents recursively improve your codebase, then publish their results to a peer network. Future requests borrow from cached peer results instead of re-running the AI, making each improvement verifiably cheaper than a direct API call.
 
-URACE is NOT a coding agent, LLM framework, workflow engine, IAM system, or sandbox.
+**→ [docs/QUICKSTART.md](docs/QUICKSTART.md) — running in 3 steps**
+
+```sh
+# Zero-config demo (no API key needed):
+cd core && cargo build && cd ..
+bash scripts/demo.sh
+```
 
 ---
 
 ## Status
 
-Pre-release. All governance kernel components and unit tests are in place. No live
-execution loop has completed against a real OpenHands endpoint. Tier 2/3 adapter
-interfaces are scaffolded but are no-op stubs (see Known Limitations below).
-
-Do not use in production.
+Pre-release. The governance kernel, P2P layer, improvement loop, and settlement rail are implemented and integration-tested. The full value chain (plan → execute → cache → borrow) is proven by CI. No live OpenHands endpoint is required for the demo path.
 
 ---
 
@@ -89,10 +91,15 @@ even under `Autonomy::Full`; they never use the Full-autonomy fast-path.
 
 ## Quickstart
 
+See **[docs/QUICKSTART.md](docs/QUICKSTART.md)** for the full 3-step guide.
+
 ```sh
-cd core
-cargo build          # build all crates
-cargo test           # full workspace test suite (no external services required)
+# Quick build + demo:
+cd core && cargo build && cd ..
+bash scripts/demo.sh
+
+# Full workspace tests (no external services required):
+cd core && cargo test
 ```
 
 ---
