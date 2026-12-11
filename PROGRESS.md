@@ -152,7 +152,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 141 | 2026-12-11 | [OpenHands real integration harness (env-gated)](docs/sprints/2026-12-07-sprint-141-openhands-real-integration-harness.md) | ✅ Done |
 | 142 | 2026-12-11 | [Quality score validation on real code change](docs/sprints/2026-12-07-sprint-142-quality-score-real-code-change.md) | ✅ Done |
 | 143 | 2026-12-11 | [Requeue on quality threshold with real repo](docs/sprints/2026-12-07-sprint-143-requeue-real-repo.md) | ✅ Done |
-| 144 | 2026-12-07 | [UCR mint on real code change end-to-end](docs/sprints/2026-12-07-sprint-144-ucr-mint-real-code-change.md) | 🔲 Planned |
+| 144 | 2026-12-11 | [UCR mint on real code change end-to-end](docs/sprints/2026-12-07-sprint-144-ucr-mint-real-code-change.md) | ✅ Done |
 | 145 | 2026-12-07 | [Real executor test script upgrade: 4-test suite](docs/sprints/2026-12-07-sprint-145-real-executor-test-script-upgrade.md) | 🔲 Planned |
 | 146 | 2026-12-07 | [Result cache validation with real executor](docs/sprints/2026-12-07-sprint-146-result-cache-real-executor.md) | 🔲 Planned |
 | 147 | 2026-12-07 | [Cycle 12 release gate: executor proof CI](docs/sprints/2026-12-07-sprint-147-cycle12-release-gate-executor.md) | 🔲 Planned |

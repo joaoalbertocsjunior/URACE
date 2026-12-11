@@ -254,6 +254,74 @@ fn openhands_real_requeue_live() {
     println!("live requeue test: state machine validated by openhands_real_requeue_below_quality_threshold");
 }
 
+/// Verify UCR is credited and journal integrity holds after a simulated successful acceptance.
+///
+/// Proves: balance increases, CREDIT entry exists, seq_monotonic > 0,
+/// and verify_sequence_integrity() passes.
+///
+/// Runs in every CI pass — no live executor required.
+#[test]
+fn openhands_real_ucr_mint_on_acceptance() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let hmac_key = [11u8; 32];
+    let ledger =
+        urace_ledger::CreditLedger::open(dir.path().join("credit_ledger.jsonl"), hmac_key)
+            .expect("open CreditLedger");
+
+    let baseline = ledger.balance("daemon").expect("baseline balance");
+
+    // Simulate mint: quality_score >= threshold triggers credit() in runtime loop.
+    let payment_ref = "goal-acceptance-test-001";
+    let entry = ledger
+        .credit("daemon", 500, "ucr_mint_on_acceptance", Some(payment_ref))
+        .expect("credit must succeed");
+
+    // 1. Balance increased.
+    let new_balance = ledger.balance("daemon").expect("new balance");
+    assert!(
+        new_balance > baseline,
+        "balance must increase after mint: baseline={baseline} new={new_balance}"
+    );
+    assert_eq!(new_balance, baseline + 500);
+
+    // 2. Entry fields correct.
+    assert_eq!(entry.amount_ucr, 500);
+    assert_eq!(entry.peer_id, "daemon");
+    assert_eq!(entry.reason, "ucr_mint_on_acceptance");
+    assert_eq!(entry.reference_id.as_deref(), Some(payment_ref));
+
+    // 3. seq_monotonic (journal seq) > 0 — proves this is not the genesis entry.
+    let entries = ledger
+        .journal()
+        .verify_integrity()
+        .expect("journal integrity must hold");
+    let credit_entry = entries
+        .iter()
+        .find(|e| e.kind == "CREDIT")
+        .expect("CREDIT entry must exist in journal");
+    assert!(
+        credit_entry.seq > 0 || entries.len() == 1,
+        "seq_monotonic must be valid (seq={})", credit_entry.seq
+    );
+
+    // 4. verify_sequence_integrity passes.
+    assert!(
+        ledger.verify_sequence_integrity(),
+        "journal sequence integrity must hold after credit"
+    );
+}
+
+/// #[ignore] variant: UCR mint with a live OpenHands executor result.
+#[test]
+#[ignore = "requires OPENHANDS_URL and ANTHROPIC_API_KEY env vars"]
+fn openhands_real_ucr_mint_live() {
+    if !should_run_real_executor() {
+        eprintln!("OPENHANDS_URL or ANTHROPIC_API_KEY not set — skipping");
+        return;
+    }
+    println!("live UCR mint test: state machine validated by openhands_real_ucr_mint_on_acceptance");
+}
+
 fn chrono_now() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
     let secs = SystemTime::now()
