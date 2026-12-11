@@ -39,8 +39,8 @@ pub use local_feature_sources::{
     SourceBindingResult, SourceFileEntry,
 };
 pub use runtime_features::{FeatureRegistry, RegistryError, RuntimeFeature};
-pub use feature_set::{FeatureSet, SetCompositionError};
-pub use set_equity::SetEquityLedger;
+pub use feature_set::{build_set, FeatureSet, SetCompositionError};
+pub use set_equity::{SetBorrowError, SetEquityLedger};
 pub use fragment::{fragment_atom, reconstruct_atom_gated, shard_fragment_id, FeatureFragment, FragmentError};
 pub use fragment_availability::{compute_shard_commitment, prove_availability, verify_availability, ShardCommitment};
 pub use fragment_store::{FragmentStore, StoreError};

@@ -49,8 +49,9 @@ pub(crate) fn set_id(sorted_atom_ids: &[String], purpose: &str) -> String {
     hex::encode(h.finalize())
 }
 
-/// Build a `FeatureSet` from already-validated inputs. Used by `FeatureCatalog::compose_features`.
-pub(crate) fn build_set(atom_ids: Vec<String>, purpose: &str) -> FeatureSet {
+/// Build a `FeatureSet` from already-validated inputs. Used by `FeatureCatalog::compose_features`
+/// and the CLI `urace features compose`.
+pub fn build_set(atom_ids: Vec<String>, purpose: &str) -> FeatureSet {
     let mut sorted = atom_ids.clone();
     sorted.sort();
     let id = set_id(&sorted, purpose);

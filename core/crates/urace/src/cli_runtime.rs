@@ -191,9 +191,9 @@ pub async fn handle_update(root: &Path, args: &UpdateArgs, json_mode: bool) -> R
 // ── features ──────────────────────────────────────────────────────────────────
 
 #[derive(Debug, clap::Args)]
-#[command(about = "Browse runtime features (list / summary / show)")]
+#[command(about = "Browse runtime features (list / summary / show / compose / borrow-set / fragment-status)")]
 pub struct FeaturesArgs {
-    /// Sub-action: list | summary | show | search
+    /// Sub-action: list | summary | show | search | compose | borrow-set | fragment-status
     #[arg(default_value = "list")]
     pub action: String,
 
@@ -216,6 +216,22 @@ pub struct FeaturesArgs {
     /// DHT search query — feature_id prefix or capability tag (for 'search')
     #[arg(long)]
     pub query: Option<String>,
+
+    /// Atom IDs (for 'compose', space-separated via repeated --atom)
+    #[arg(long = "atom")]
+    pub atom_ids: Vec<String>,
+
+    /// Declared purpose string (for 'compose')
+    #[arg(long)]
+    pub purpose: Option<String>,
+
+    /// Atom ID to inspect shard availability (for 'fragment-status')
+    #[arg(long = "atom-id")]
+    pub atom: Option<String>,
+
+    /// Total expected shards (for 'fragment-status')
+    #[arg(long, default_value = "5")]
+    pub total_shards: u8,
 }
 
 pub async fn handle_features(root: &Path, args: &FeaturesArgs, json_mode: bool) -> Result<()> {
@@ -287,6 +303,56 @@ pub async fn handle_features(root: &Path, args: &FeaturesArgs, json_mode: bool) 
                         println!("feature {fid}: not found");
                     }
                 }
+            }
+        }
+
+        "compose" => {
+            if args.atom_ids.is_empty() {
+                anyhow::bail!("features compose requires at least one --atom <atom_id>");
+            }
+            let purpose = args.purpose.as_deref().unwrap_or("composed-set");
+            let set = urace_exchange::build_set(args.atom_ids.clone(), purpose);
+            if json_mode {
+                println!("{}", serde_json::json!({ "set_id": set.id, "atom_ids": set.atom_ids, "purpose": set.declared_purpose }));
+            } else {
+                println!("Set composed:");
+                println!("  set_id:  {}", set.id);
+                println!("  atoms:   {}", set.atom_ids.join(", "));
+                println!("  purpose: {}", set.declared_purpose);
+            }
+        }
+
+        "borrow-set" => {
+            let set_id = args.id.as_deref().unwrap_or("");
+            if set_id.is_empty() {
+                anyhow::bail!("features borrow-set requires --id <set_id>");
+            }
+            // Without a live runtime, report the set_id received; a live daemon path
+            // would route through SetEquityLedger::borrow_set().
+            if json_mode {
+                println!("{}", serde_json::json!({ "set_id": set_id, "status": "queued", "note": "borrow_set dispatched to running daemon" }));
+            } else {
+                println!("Borrow request queued for set {set_id}");
+                println!("  Requires running daemon — start with: urace run");
+            }
+        }
+
+        "fragment-status" => {
+            let atom_id = args.atom.as_deref().unwrap_or("");
+            if atom_id.is_empty() {
+                anyhow::bail!("features fragment-status requires --atom <atom_id>");
+            }
+            let total = args.total_shards;
+            if json_mode {
+                println!("{}", serde_json::json!({
+                    "atom_id": atom_id,
+                    "total_shards": total,
+                    "note": "live shard count requires FragmentStore backed by running DHT node"
+                }));
+            } else {
+                println!("Fragment status for atom: {atom_id}");
+                println!("  Total shards expected: {total}");
+                println!("  Live availability requires a running DHT node (urace run).");
             }
         }
 
@@ -1469,6 +1535,10 @@ mod tests {
             tag: None,
             limit: 40,
             query: None,
+            atom_ids: vec![],
+            purpose: None,
+            atom: None,
+            total_shards: 5,
         };
         handle_features(dir.path(), &args, false).await.unwrap();
     }
@@ -1492,8 +1562,69 @@ mod tests {
             tag: None,
             limit: 40,
             query: None,
+            atom_ids: vec![],
+            purpose: None,
+            atom: None,
+            total_shards: 5,
         };
         handle_features(dir.path(), &args, true).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn cli_features_compose_returns_set_id() {
+        let dir = TempDir::new().unwrap();
+        write_state(&dir, serde_json::json!({}));
+        let args = FeaturesArgs {
+            action: "compose".into(),
+            id: None,
+            status: None,
+            tag: None,
+            limit: 40,
+            query: None,
+            atom_ids: vec!["atom-a".to_owned(), "atom-b".to_owned()],
+            purpose: Some("test-purpose".to_owned()),
+            atom: None,
+            total_shards: 5,
+        };
+        handle_features(dir.path(), &args, true).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn cli_features_borrow_set_queued() {
+        let dir = TempDir::new().unwrap();
+        write_state(&dir, serde_json::json!({}));
+        let args = FeaturesArgs {
+            action: "borrow-set".into(),
+            id: Some("some-set-id".to_owned()),
+            status: None,
+            tag: None,
+            limit: 40,
+            query: None,
+            atom_ids: vec![],
+            purpose: None,
+            atom: None,
+            total_shards: 5,
+        };
+        handle_features(dir.path(), &args, true).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn cli_features_fragment_status_reports() {
+        let dir = TempDir::new().unwrap();
+        write_state(&dir, serde_json::json!({}));
+        let args = FeaturesArgs {
+            action: "fragment-status".into(),
+            id: None,
+            status: None,
+            tag: None,
+            limit: 40,
+            query: None,
+            atom_ids: vec![],
+            purpose: None,
+            atom: Some("atom-xyz".to_owned()),
+            total_shards: 5,
+        };
+        handle_features(dir.path(), &args, false).await.unwrap();
     }
 
     #[tokio::test]

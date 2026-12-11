@@ -53,6 +53,7 @@ urace-web             = { path = "../urace-web", version = "0.1.0" }
 urace-product         = { path = "../urace-product", version = "0.1.0" }
 urace-upgrade         = { path = "../urace-upgrade", version = "0.1.0" }
 urace-state           = { path = "../urace-state", version = "0.1.0" }
+urace-exchange        = { path = "../urace-exchange", version = "0.1.0" }
 urace-governance      = { path = "../urace-governance", version = "0.1.0" }
 rust_decimal.workspace = true
 secrecy.workspace      = true
