@@ -1,7 +1,7 @@
 # Sprint 168 — Availability proof protocol
 
 **Date:** 2026-12-11
-**Status:** 🔲 Planned
+**Status:** ✅ Done
 
 ## Goal
 
