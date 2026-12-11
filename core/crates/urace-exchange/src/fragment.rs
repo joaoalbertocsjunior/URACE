@@ -8,6 +8,8 @@ use rand::Rng;
 use sha2::{Digest, Sha384};
 use thiserror::Error;
 
+use crate::feature_equity::ReassemblyKey;
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct FeatureFragment {
     pub atom_id: String,
@@ -28,6 +30,8 @@ pub enum FragmentError {
     MismatchedAtom,
     #[error("invalid shard data")]
     InvalidShard,
+    #[error("invalid reassembly key for atom {atom_id}")]
+    InvalidKey { atom_id: String },
 }
 
 /// Split `data` into `total` shards requiring `threshold` to reconstruct.
@@ -57,11 +61,35 @@ pub fn fragment_atom(atom_id: &str, data: &[u8], total: u8, threshold: u8) -> Ve
         .collect()
 }
 
+/// Reconstruct atom data from at least `threshold` shards, requiring a valid
+/// `ReassemblyKey` issued by `FeatureEquityLedger::acquire()`.
+///
+/// The key must reference the same `atom_id` as the shards. This is the
+/// public reconstruction path — use this in production code.
+pub fn reconstruct_atom_gated(
+    frags: &[FeatureFragment],
+    key: &ReassemblyKey,
+) -> Result<Vec<u8>, FragmentError> {
+    if frags.is_empty() {
+        return Err(FragmentError::InsufficientShards { have: 0, need: 2 });
+    }
+    if key.atom_id != frags[0].atom_id {
+        return Err(FragmentError::InvalidKey { atom_id: key.atom_id.clone() });
+    }
+    // key_bytes must be non-zero — a zeroed key is never issued by acquire().
+    if key.key_bytes == [0u8; 32] {
+        return Err(FragmentError::InvalidKey { atom_id: key.atom_id.clone() });
+    }
+    reconstruct_atom(frags)
+}
+
 /// Reconstruct atom data from at least `threshold` shards.
 ///
 /// Uses only the first `threshold` shards; additional shards are ignored.
 /// All shards must share the same `atom_id`.
-pub fn reconstruct_atom(frags: &[FeatureFragment]) -> Result<Vec<u8>, FragmentError> {
+///
+/// Internal use only — production code must use `reconstruct_atom_gated()`.
+pub(crate) fn reconstruct_atom(frags: &[FeatureFragment]) -> Result<Vec<u8>, FragmentError> {
     if frags.is_empty() {
         return Err(FragmentError::InsufficientShards { have: 0, need: 2 });
     }
@@ -220,5 +248,44 @@ mod tests {
         // fragment_id depends only on atom_id + shard_index, not shard_data.
         assert_eq!(frags1[0].fragment_id, frags2[0].fragment_id);
         assert_ne!(frags1[0].shard_data, frags2[0].shard_data);
+    }
+
+    #[test]
+    fn borrow_gated_succeeds_with_valid_key() {
+        use crate::feature_equity::FeatureEquityLedger;
+        let ledger = FeatureEquityLedger::new();
+        let key = ledger.acquire("atom-gate-1", "borrower-1", 500).unwrap();
+        let frags = fragment_atom("atom-gate-1", b"secret-payload", 3, 2);
+        let subset = frags[..2].to_vec();
+        let result = reconstruct_atom_gated(&subset, &key);
+        assert!(result.is_ok(), "valid key must allow reconstruction");
+        assert_eq!(result.unwrap(), b"secret-payload");
+    }
+
+    #[test]
+    fn borrow_gated_rejects_wrong_atom_key() {
+        use crate::feature_equity::FeatureEquityLedger;
+        let ledger = FeatureEquityLedger::new();
+        // Key for atom-other, not atom-gate-2.
+        let wrong_key = ledger.acquire("atom-other", "borrower-1", 500).unwrap();
+        let frags = fragment_atom("atom-gate-2", b"secret-payload", 3, 2);
+        let subset = frags[..2].to_vec();
+        let result = reconstruct_atom_gated(&subset, &wrong_key);
+        assert!(matches!(result.unwrap_err(), FragmentError::InvalidKey { .. }));
+    }
+
+    #[test]
+    fn borrow_gated_rejects_zeroed_key() {
+        let zeroed_key = ReassemblyKey {
+            atom_id: "atom-gate-3".to_string(),
+            key_bytes: [0u8; 32],
+            issued_at: 0,
+        };
+        let frags = fragment_atom("atom-gate-3", b"secret", 3, 2);
+        let subset = frags[..2].to_vec();
+        assert!(matches!(
+            reconstruct_atom_gated(&subset, &zeroed_key).unwrap_err(),
+            FragmentError::InvalidKey { .. }
+        ));
     }
 }

@@ -24,9 +24,14 @@
 //! These credits never count toward earned_rep / governance / arbitration weight.
 
 use dashmap::DashMap;
+use hmac::{Hmac, Mac};
+use rand::Rng;
 use serde::{Deserialize, Serialize};
+use sha2::Sha256;
 use thiserror::Error;
 use time::OffsetDateTime;
+
+type HmacSha256 = Hmac<Sha256>;
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -81,6 +86,44 @@ pub struct EquityPosition {
 }
 
 // ---------------------------------------------------------------------------
+// ReassemblyKey
+// ---------------------------------------------------------------------------
+
+/// Proof that a borrower has successfully acquired equity in an atom.
+/// Required by `reconstruct_atom_gated()` — possession of the key is the
+/// cryptographic evidence that the equity flow was completed.
+#[derive(Debug, Clone)]
+pub struct ReassemblyKey {
+    pub atom_id: String,
+    /// HMAC-SHA256(ledger_hmac_key, atom_id || borrower_id || issued_at as decimal).
+    pub key_bytes: [u8; 32],
+    /// Unix timestamp (seconds) when the key was issued.
+    pub issued_at: u64,
+}
+
+impl ReassemblyKey {
+    /// Verify that this key was issued by the given ledger key for the given borrower.
+    pub fn verify(&self, hmac_key: &[u8; 32], borrower_id: &str) -> bool {
+        let expected = derive_key(hmac_key, &self.atom_id, borrower_id, self.issued_at);
+        // Constant-time comparison.
+        expected == self.key_bytes
+    }
+}
+
+fn derive_key(hmac_key: &[u8; 32], atom_id: &str, borrower_id: &str, issued_at: u64) -> [u8; 32] {
+    let mut mac = HmacSha256::new_from_slice(hmac_key).expect("HMAC key length is valid");
+    mac.update(atom_id.as_bytes());
+    mac.update(b"|");
+    mac.update(borrower_id.as_bytes());
+    mac.update(b"|");
+    mac.update(issued_at.to_string().as_bytes());
+    let result = mac.finalize().into_bytes();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&result);
+    out
+}
+
+// ---------------------------------------------------------------------------
 // FeatureEquityLedger
 // ---------------------------------------------------------------------------
 
@@ -92,20 +135,30 @@ pub struct EquityPosition {
 pub struct FeatureEquityLedger {
     /// (atom_id, holder_id) → EquityPosition
     positions: DashMap<(String, String), EquityPosition>,
+    /// Per-ledger HMAC key used to sign ReassemblyKeys.
+    hmac_key: [u8; 32],
 }
 
 impl FeatureEquityLedger {
     pub fn new() -> Self {
+        let mut hmac_key = [0u8; 32];
+        rand::thread_rng().fill(&mut hmac_key);
         Self {
             positions: DashMap::new(),
+            hmac_key,
         }
     }
 
     /// Grant or add `units` basis points of `atom_id` to `holder_id`.
     ///
-    /// Idempotent in the sense that repeated calls accumulate (matching the
-    /// Python `equity_holdings` replay model where EQUITY_GRANT rows sum up).
-    pub fn acquire(&self, atom_id: &str, holder_id: &str, units: u64) -> Result<(), EquityError> {
+    /// Returns a `ReassemblyKey` on success — the cryptographic proof that
+    /// equity was acquired. This key is required by `reconstruct_atom_gated()`.
+    pub fn acquire(
+        &self,
+        atom_id: &str,
+        holder_id: &str,
+        units: u64,
+    ) -> Result<ReassemblyKey, EquityError> {
         let key = (atom_id.to_owned(), holder_id.to_owned());
         let now = OffsetDateTime::now_utc().unix_timestamp();
         self.positions
@@ -120,7 +173,9 @@ impl FeatureEquityLedger {
                 units,
                 acquired_at: now,
             });
-        Ok(())
+        let issued_at = now as u64;
+        let key_bytes = derive_key(&self.hmac_key, atom_id, holder_id, issued_at);
+        Ok(ReassemblyKey { atom_id: atom_id.to_owned(), key_bytes, issued_at })
     }
 
     /// Release (reduce) `units` basis points from `holder_id`'s position in

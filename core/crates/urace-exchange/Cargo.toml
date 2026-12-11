@@ -19,6 +19,7 @@ tracing.workspace    = true
 sha2.workspace       = true
 hex.workspace        = true
 rand.workspace       = true
+hmac.workspace       = true
 regex-lite.workspace = true
 time.workspace       = true
 uuid.workspace       = true

@@ -28,7 +28,7 @@ pub use feature_catalog::{AtomDescriptor, CatalogError, FeatureAtom, FeatureCata
 pub use semantic_dedup::{
     MetaLogicEvidence, SemanticBackend, SemanticDedup, SemanticDupError, SemanticFingerprinter,
 };
-pub use feature_equity::{EquityError, EquityPosition, FeatureEquityLedger};
+pub use feature_equity::{EquityError, EquityPosition, FeatureEquityLedger, ReassemblyKey};
 pub use feature_matcher::{best_match, match_features, MatchScore};
 pub use feature_policy::{EffectivePolicy, FeaturePolicy, PolicyError};
 pub use local_feature_sources::{
@@ -36,5 +36,5 @@ pub use local_feature_sources::{
     SourceBindingResult, SourceFileEntry,
 };
 pub use runtime_features::{FeatureRegistry, RegistryError, RuntimeFeature};
-pub use fragment::{fragment_atom, reconstruct_atom, shard_fragment_id, FeatureFragment, FragmentError};
+pub use fragment::{fragment_atom, reconstruct_atom_gated, shard_fragment_id, FeatureFragment, FragmentError};
 pub use fragment_store::{FragmentStore, StoreError};
