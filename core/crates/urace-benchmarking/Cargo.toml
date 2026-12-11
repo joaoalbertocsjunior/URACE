@@ -17,6 +17,7 @@ hex.workspace        = true
 uuid.workspace       = true
 tracing.workspace    = true
 urace-qualification  = { path = "../urace-qualification" }
+urace-cost           = { path = "../urace-cost" }
 
 [features]
 real_p2p_test = []
@@ -24,5 +25,4 @@ real_p2p_test = []
 [dev-dependencies]
 tempfile = "3"
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
-urace-cost = { path = "../urace-cost" }
 urace-p2p = { path = "../urace-p2p" }

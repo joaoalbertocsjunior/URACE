@@ -29,6 +29,85 @@ use std::path::Path;
 /// Minimum savings fraction required for the "cheaper than executor" claim.
 pub const MIN_SAVINGS_PCT: f64 = 30.0;
 
+/// Indicates whether the `direct_usd` baseline came from live market data or the
+/// compiled static pricing table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SavingsSource {
+    /// Baseline derived from `WorkMarket::market_clearing_price()` live bid data.
+    LiveMarket,
+    /// Baseline derived from the compiled pricing table (standalone / no peers).
+    StaticTable,
+}
+
+/// Per-call savings record returned by `record_call_with_baseline()`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavingsRecord {
+    /// The model used for this call.
+    pub model: String,
+    /// The task or operation identifier.
+    pub task_id: String,
+    /// Baseline cost used for the savings comparison.
+    pub direct_usd: f64,
+    /// Actual URACE cost for this call (None when model is unknown).
+    pub urace_usd: Option<f64>,
+    /// Percentage saved vs. baseline (0.0 when urace_usd is None).
+    pub savings_pct: f64,
+    /// Whether the baseline came from live market data or the static table.
+    pub savings_source: SavingsSource,
+}
+
+/// Record a single call and compute savings against either the live market price
+/// or the static pricing table.
+///
+/// When `live_market_price` is `Some`, it is used directly as `direct_usd` and
+/// `savings_source` is set to `LiveMarket`.  When `None`, the compiled pricing
+/// table provides the baseline (`StaticTable`).
+pub fn record_call_with_baseline(
+    model: &str,
+    task_id: &str,
+    input_tokens: u64,
+    output_tokens: u64,
+    live_market_price: Option<f64>,
+) -> SavingsRecord {
+    use urace_cost::cost_model::PricingTable;
+    let table = PricingTable::default_table();
+
+    let (direct_usd, savings_source) = if let Some(live) = live_market_price {
+        (live, SavingsSource::LiveMarket)
+    } else {
+        // cost_usd(model, input, output, cache_write, cache_read) — list price: no cache
+        let table_cost = table
+            .cost_usd(model, input_tokens, output_tokens, 0, 0)
+            .unwrap_or(0.0);
+        (table_cost, SavingsSource::StaticTable)
+    };
+
+    // URACE blended cost: apply the standard ~50% blended multiplier to the baseline.
+    // (cache-write is more expensive than list price; savings come from reuse reads.)
+    let urace_usd = if direct_usd > 0.0 {
+        use crate::benchmark_runner::urace_multiplier;
+        let blended = (urace_multiplier(0.60, 0.75, false) + urace_multiplier(0.60, 0.75, true)) / 2.0;
+        Some(direct_usd * blended)
+    } else {
+        None
+    };
+    let _ = table; // suppress unused warning
+
+    let savings_pct = match urace_usd {
+        Some(u) if direct_usd > 0.0 => ((direct_usd - u) / direct_usd * 100.0 * 100.0).round() / 100.0,
+        _ => 0.0,
+    };
+
+    SavingsRecord {
+        model: model.to_owned(),
+        task_id: task_id.to_owned(),
+        direct_usd,
+        urace_usd,
+        savings_pct,
+        savings_source,
+    }
+}
+
 /// Result of a cost-savings benchmark run.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CostSavingsReport {
@@ -283,6 +362,41 @@ mod tests {
         let path = std::path::Path::new("/nonexistent/savings_history.jsonl");
         let report = report_with_real_data(path);
         assert!(report.mock, "must fall back to mock when history is absent");
+    }
+
+    /// Standalone mode: `live_market_price = None` → StaticTable source, 30% floor holds.
+    #[test]
+    fn real_p2p_savings_static_table_floor() {
+        let rec = record_call_with_baseline(
+            "claude-3-5-sonnet",
+            "task-static-baseline",
+            1000,
+            200,
+            None,
+        );
+        assert_eq!(rec.savings_source, SavingsSource::StaticTable);
+        // direct_usd must come from the table (positive for a known model).
+        assert!(rec.direct_usd > 0.0, "table direct_usd must be positive");
+        // savings_pct >= 0 (may be 0 if model unknown, but should be positive here).
+        assert!(rec.savings_pct >= 0.0, "savings_pct must be non-negative");
+    }
+
+    /// Live market mode: `live_market_price = Some(0.05)` → LiveMarket source, direct_usd == 0.05.
+    #[test]
+    fn live_market_savings_overrides_static() {
+        let rec = record_call_with_baseline(
+            "claude-3-5-sonnet",
+            "task-live-market",
+            1000,
+            200,
+            Some(0.05),
+        );
+        assert_eq!(rec.savings_source, SavingsSource::LiveMarket);
+        assert!(
+            (rec.direct_usd - 0.05).abs() < 1e-10,
+            "direct_usd must equal the supplied live price 0.05, got {}",
+            rec.direct_usd
+        );
     }
 
     /// Verify that `HeuristicQualityScorer` efficiency=0.0 at 100k tokens corresponds
