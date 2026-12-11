@@ -69,6 +69,14 @@ jobs:
         working-directory: core
         timeout-minutes: 5
 
+      - name: Bootstrap node connectivity (optional, requires URACE_BOOTSTRAP_ADDR secret)
+        if: ${{ secrets.URACE_BOOTSTRAP_ADDR != '' }}
+        run: cargo test -p urace --test bootstrap_smoke -- --ignored bootstrap_connectivity
+        working-directory: core
+        env:
+          URACE_BOOTSTRAP_ADDR: ${{ secrets.URACE_BOOTSTRAP_ADDR }}
+        timeout-minutes: 2
+
       - name: Tier 4 — Onboarding script
         run: bash scripts/onboarding_test.sh
         env:

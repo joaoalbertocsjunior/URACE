@@ -1,7 +1,7 @@
 # Sprint 123 — Bootstrap node setup script and documentation
 
 **Date:** 2026-12-07
-**Status:** 🔲 Planned
+**Status:** ✅ Done
 
 ## Goal
 

@@ -131,7 +131,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 120 | 2026-12-07 | [Cycle 8 MVP release criteria: all tiers green, gaps G73–G79 documented closed](docs/sprints/2026-12-07-sprint-120-cycle8-mvp-release-criteria.md) | ✅ Done |
 | 121 | 2026-12-07 | [STUN/NAT wiring: surface NatCheckResult in P2P startup and urace status](docs/sprints/2026-12-07-sprint-121-stun-nat-wiring-p2p-startup.md) | ✅ Done |
 | 122 | 2026-12-07 | [DNS seed bootstrap peer fallback](docs/sprints/2026-12-07-sprint-122-dns-seed-bootstrap-peers.md) | ✅ Done |
-| 123 | 2026-12-07 | [Bootstrap node setup docs and testnet config](docs/sprints/2026-12-07-sprint-123-bootstrap-node-setup-docs.md) | 🔲 Planned |
+| 123 | 2026-12-07 | [Bootstrap node setup docs and testnet config](docs/sprints/2026-12-07-sprint-123-bootstrap-node-setup-docs.md) | ✅ Done |
 | 124 | 2026-12-07 | [urace status --network: live peer count and NAT type](docs/sprints/2026-12-07-sprint-124-urace-status-network.md) | 🔲 Planned |
 | 125 | 2026-12-07 | [Peer health monitor and auto-reconnect](docs/sprints/2026-12-07-sprint-125-peer-health-monitor-reconnect.md) | 🔲 Planned |
 | 126 | 2026-12-07 | [Two-node live discovery integration test](docs/sprints/2026-12-07-sprint-126-two-node-live-discovery-test.md) | 🔲 Planned |
