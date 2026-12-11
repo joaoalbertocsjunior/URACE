@@ -322,6 +322,9 @@ pub struct StatusArgs {
     /// Show full operator dashboard summary (all subsystems)
     #[arg(long)]
     pub full: bool,
+    /// Show P2P network state: peers, NAT type, DHT size, remote cache
+    #[arg(long)]
+    pub network: bool,
 }
 
 // ── config ────────────────────────────────────────────────────────────────────

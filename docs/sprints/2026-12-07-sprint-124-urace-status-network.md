@@ -1,7 +1,7 @@
 # Sprint 124 — `urace status --network` subcommand
 
 **Date:** 2026-12-07
-**Status:** 🔲 Planned
+**Status:** ✅ Done
 
 ## Goal
 

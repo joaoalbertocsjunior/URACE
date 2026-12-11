@@ -573,6 +573,11 @@ impl P2PService {
         self.nat_check.as_ref()
     }
 
+    /// Number of entries in the Kademlia DHT routing table.
+    pub fn dht_size(&self) -> usize {
+        self.routing_table.read().node_count()
+    }
+
     /// Whether the service is currently running.
     pub fn is_running(&self) -> bool {
         self.running.load(Ordering::SeqCst)

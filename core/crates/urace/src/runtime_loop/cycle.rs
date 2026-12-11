@@ -122,13 +122,18 @@ pub(super) async fn run_one_cycle(ctx: &Arc<LoopContext>) -> Result<String> {
             status.last_accepted_contribution_id = Some(last.contribution_id.clone());
         }
 
-        // Write live P2P peer list to state/p2p_peers.json for the CLI.
+        // Write live P2P state to status for the CLI (--network flag).
         if let Some(ref svc) = ctx.p2p_service {
             let guard = svc.lock().await;
-            let peer_count = guard.status().peer_count;
-            status.p2p_peer_count = peer_count;
+            let svc_status = guard.status();
+            status.p2p_peer_count = svc_status.peer_count;
+            status.p2p_bootstrap_connected = svc_status.bootstrap_connected;
+            status.p2p_nat_type = svc_status.nat_type.as_ref().map(|n| format!("{n:?}"));
+            status.p2p_external_addr = guard.external_addr.map(|a| a.to_string());
+            status.p2p_dht_size = guard.dht_size();
+            status.p2p_remote_cache_size = guard.remote_asset_cache.len();
             let peers_path = ctx.root.join("state").join("p2p_peers.json");
-            let peers_json = serde_json::json!({ "peer_count": peer_count, "port": ctx.config.network.port });
+            let peers_json = serde_json::json!({ "peer_count": svc_status.peer_count, "port": ctx.config.network.port });
             if let Ok(s) = serde_json::to_string_pretty(&peers_json) {
                 let _ = std::fs::write(&peers_path, s);
             }

@@ -104,6 +104,21 @@ pub struct LoopStatus {
     /// Number of P2P peers currently visible in the routing table.
     #[serde(default)]
     pub p2p_peer_count: usize,
+    /// NAT type detected at last startup, e.g. "Open", "FullCone", "Symmetric".
+    #[serde(default)]
+    pub p2p_nat_type: Option<String>,
+    /// External address discovered via STUN, e.g. "1.2.3.4:7301".
+    #[serde(default)]
+    pub p2p_external_addr: Option<String>,
+    /// Number of entries in the Kademlia DHT routing table.
+    #[serde(default)]
+    pub p2p_dht_size: usize,
+    /// Number of entries in the remote gossip-cache (capability → peer asset).
+    #[serde(default)]
+    pub p2p_remote_cache_size: usize,
+    /// Whether at least one bootstrap peer is reachable.
+    #[serde(default)]
+    pub p2p_bootstrap_connected: bool,
 }
 
 /// Persistent path for the loop status file.

@@ -368,6 +368,12 @@ async fn handle_status(root: &std::path::Path, args: StatusArgs, json_mode: bool
         v["savings_total_calls"] = serde_json::json!(savings_total_calls);
         v["goals_requeued"] = serde_json::json!(goals_requeued);
         v["ucr_mint_count"] = serde_json::json!(ucr_mint_count);
+        v["p2p_peer_count"] = serde_json::json!(status.p2p_peer_count);
+        v["nat_type"] = serde_json::json!(status.p2p_nat_type.as_deref().unwrap_or("Unknown"));
+        v["p2p_external_addr"] = serde_json::json!(status.p2p_external_addr);
+        v["p2p_dht_size"] = serde_json::json!(status.p2p_dht_size);
+        v["p2p_remote_cache_size"] = serde_json::json!(status.p2p_remote_cache_size);
+        v["p2p_bootstrap_connected"] = serde_json::json!(status.p2p_bootstrap_connected);
         println!("{}", serde_json::to_string_pretty(&v).unwrap());
         return;
     }
@@ -448,6 +454,34 @@ async fn handle_status(root: &std::path::Path, args: StatusArgs, json_mode: bool
                 (p2p_saving_usd / (total_spent_usd + p2p_saving_usd) * 100.0).min(100.0)
             } else { 0.0 };
             println!("  Savings:       {savings_pct:.0}% average ({p2p_tasks_routed} P2P borrows)");
+        }
+        return;
+    }
+
+    if args.network {
+        let nat = status.p2p_nat_type.as_deref().unwrap_or("Unknown");
+        let ext = status.p2p_external_addr.as_deref().unwrap_or("not probed");
+        let bootstrap = if status.p2p_bootstrap_connected { "connected" } else { "not connected" };
+        if json_mode {
+            let v = serde_json::json!({
+                "p2p_running": status.running,
+                "peers_connected": status.p2p_peer_count,
+                "bootstrap_connected": status.p2p_bootstrap_connected,
+                "nat_type": nat,
+                "external_addr": ext,
+                "dht_size": status.p2p_dht_size,
+                "remote_cache_size": status.p2p_remote_cache_size,
+            });
+            println!("{}", serde_json::to_string_pretty(&v).unwrap());
+        } else {
+            println!("── URACE Network Status ──────────────────────────────");
+            println!("  P2P status    : {}", if status.running { "running" } else { "stopped" });
+            println!("  Peers         : {}", status.p2p_peer_count);
+            println!("  Bootstrap     : {bootstrap}");
+            println!("  NAT type      : {nat}");
+            println!("  External addr : {ext}");
+            println!("  DHT table     : {} entries", status.p2p_dht_size);
+            println!("  Remote cache  : {} entries", status.p2p_remote_cache_size);
         }
         return;
     }

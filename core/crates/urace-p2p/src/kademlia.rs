@@ -297,6 +297,11 @@ impl KademliaTable {
         KademliaTable { own_id, buckets, min_collateral_ucr, endpoint_to_peer: HashMap::new(), dht_store: HashMap::new() }
     }
 
+    /// Total number of nodes across all k-buckets.
+    pub fn node_count(&self) -> usize {
+        self.buckets.iter().map(|b| b.len()).sum()
+    }
+
     pub fn add(&mut self, node: NodeInfo) {
         if node.node_id == self.own_id {
             return; // never add self
