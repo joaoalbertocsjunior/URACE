@@ -124,10 +124,15 @@ URACE achieves up to ~50% cost savings under P2P cache-optimal conditions (60–
 | G84: No peer health monitor | `p2p_service.rs` | `peer_last_seen` DashMap + 30s health task re-pings stale bootstrap peers; doctor warns on 0 peers (Sprint 125) |
 | G85: No real-UDP DHT discovery test | `urace-p2p/tests/live_discovery.rs` | `two_node_loopback_discovery` polls routing table up to 2s over real loopback UDP (Sprint 126) |
 | G86: Cycle 9 not in CI release gate | `.github/workflows/release-gate.yml` | `network-discovery`, `network-bootstrap-smoke`, `network-status-json`, `cycle-9-gate` jobs added (Sprint 127) |
+| G87: `runtime_loop/mod.rs` too large to audit | `runtime_loop/loop_context.rs` | `LoopContext` struct + `new()` extracted; mod.rs 3,603 → 517 lines (Sprint 128) |
+| G88: Test block 68% of mod.rs | `runtime_loop/runtime_loop_tests.rs` | 2,443-line test block extracted via `#[path]`; mod.rs 2,958 → 517 lines (Sprint 129) |
+| G89: P2P logic mixed into work_dispatch.rs | `runtime_loop/p2p_dispatch.rs` | `try_remote_cache_hit` + `try_p2p_route` extracted; work_dispatch.rs 1,280 → 855 lines (Sprint 130) |
+| G90: main.rs mixes dispatch with business logic | `cli_setup.rs` `cli_network.rs` `cli_settlement.rs` `cli_integration.rs` | 5 handler modules created; main.rs 2,037 → 344 lines (Sprint 131) |
+| G91: Cycle 10 refactor targets not in CI | `scripts/check_file_sizes.sh` `.github/workflows/release-gate.yml` | `file-size-gate` + `clippy-refactor` + `cycle-10-gate` jobs added (Sprint 132) |
 
 ---
 
-## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114, 117, 119, 120, 127)
+## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114, 117, 119, 120, 127, 132)
 
 A green `.github/workflows/release-gate.yml` run is the URACE OSS release criterion.
 

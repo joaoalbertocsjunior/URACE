@@ -154,3 +154,34 @@ jobs:
           [[ "${{ needs.network-bootstrap-smoke.result }}" == "success" ]] || exit 1
           [[ "${{ needs.network-status-json.result }}" == "success" ]] || exit 1
           echo "Cycle 9 release gate: PASS"
+
+  file-size-gate:
+    name: File size targets (Cycle 10 refactor)
+    runs-on: ubuntu-latest
+    needs: [release-gate]
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/check_file_sizes.sh
+
+  clippy-refactor:
+    name: Clippy — deny warnings on urace
+    runs-on: ubuntu-latest
+    needs: [release-gate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy -p urace -- --deny warnings
+        working-directory: core
+
+  cycle-10-gate:
+    name: Cycle 10 release gate
+    runs-on: ubuntu-latest
+    needs: [file-size-gate, clippy-refactor]
+    if: always()
+    steps:
+      - name: Check all Cycle 10 targets met
+        run: |
+          [[ "${{ needs.file-size-gate.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.clippy-refactor.result }}" == "success" ]] || exit 1
+          echo "Cycle 10 release gate: PASS"
