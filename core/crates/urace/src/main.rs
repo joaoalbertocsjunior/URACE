@@ -1581,6 +1581,14 @@ async fn handle_doctor(
             println!("    External IP: not probed (network.advertise = false)");
             println!("    NAT type:    Unknown (probe pending)");
         }
+        // Warn if the daemon is running but no peers are connected.
+        let p2p_peer_count = runtime_loop::load_status(root).unwrap_or_default().p2p_peer_count;
+        if p2p_peer_count == 0 {
+            println!("    [!!] 0 live peers — node is isolated; check bootstrap_peers in config");
+            issues += 1;
+        } else {
+            println!("    Live peers:  {p2p_peer_count}");
+        }
     }
 
     // 9. Watchdog / heartbeat

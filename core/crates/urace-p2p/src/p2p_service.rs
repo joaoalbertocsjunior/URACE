@@ -148,6 +148,9 @@ pub struct P2PService {
     /// Remote asset cache: capability_tag → (feature_id, owner_peer_id).
     /// Populated by inbound `AssetAnnouncement` gossip messages.
     pub remote_asset_cache: Arc<DashMap<String, (String, String)>>,
+    /// Last time a message was received from each peer (peer_id → Instant).
+    /// Used by the health monitor to detect stale peers and trigger reconnect.
+    pub peer_last_seen: Arc<DashMap<String, std::time::Instant>>,
     /// Receiver for asset registration events from the runtime loop.
     /// When set, `start_async` spawns a gossip task that fans announcements to peers.
     asset_announce_rx: Option<tokio::sync::Mutex<tokio::sync::mpsc::Receiver<AssetAnnouncementMsg>>>,
@@ -193,6 +196,7 @@ impl P2PService {
             external_addr: None,
             nat_check: None,
             remote_asset_cache: Arc::new(DashMap::new()),
+            peer_last_seen: Arc::new(DashMap::new()),
             asset_announce_rx: None,
         }
     }
@@ -363,9 +367,10 @@ impl P2PService {
         let rate_limiter2 = Arc::clone(&rate_limiter);
         let authority_config2 = Arc::clone(&authority_config);
         let remote_cache2 = Arc::clone(&self.remote_asset_cache);
+        let peer_last_seen2 = Arc::clone(&self.peer_last_seen);
         tokio::spawn(async move {
             while let Some(msg) = rx.recv().await {
-                handle_inbound(msg, &table2, &transport2, &local_id, executor2.clone(), asset_registry2.clone(), credit_sink2.clone(), Arc::clone(&rate_limiter2), Arc::clone(&authority_config2), Arc::clone(&remote_cache2)).await;
+                handle_inbound(msg, &table2, &transport2, &local_id, executor2.clone(), asset_registry2.clone(), credit_sink2.clone(), Arc::clone(&rate_limiter2), Arc::clone(&authority_config2), Arc::clone(&remote_cache2), Arc::clone(&peer_last_seen2)).await;
             }
         });
 
@@ -497,6 +502,53 @@ impl P2PService {
                         peers = endpoints.len(),
                         "gossip: AssetAnnouncement broadcast"
                     );
+                }
+            });
+        }
+
+        // B8: Peer health monitor — every 30 s, re-ping bootstrap peers not heard from in 120 s.
+        {
+            let health_transport = Arc::clone(&transport);
+            let health_last_seen = Arc::clone(&self.peer_last_seen);
+            let health_bootstrap: Vec<String> = self
+                .config
+                .bootstrap_peers
+                .iter()
+                .filter_map(|s| s.split_once('@').map(|(pid, addr)| format!("{pid}@{addr}")))
+                .collect();
+            let health_local_id = self.config.peer_id.clone();
+            tokio::spawn(async move {
+                const HEALTH_TICK_SECS: u64 = 30;
+                const STALE_THRESHOLD_SECS: u64 = 120;
+                let mut ticker = tokio::time::interval(
+                    tokio::time::Duration::from_secs(HEALTH_TICK_SECS)
+                );
+                ticker.tick().await; // skip first immediate tick
+                loop {
+                    ticker.tick().await;
+                    let now = std::time::Instant::now();
+                    for entry in health_bootstrap.iter() {
+                        let (peer_id, addr) = match entry.split_once('@') {
+                            Some(p) => p,
+                            None => continue,
+                        };
+                        let stale = health_last_seen
+                            .get(peer_id)
+                            .map(|t| now.duration_since(*t).as_secs() > STALE_THRESHOLD_SECS)
+                            .unwrap_or(true);
+                        if stale {
+                            let txid = new_txid();
+                            let ping = KademliaMessage::Ping {
+                                node_id: health_local_id.clone(),
+                                transaction_id: txid,
+                            };
+                            if let Err(e) = health_transport.send(addr, &ping).await {
+                                tracing::debug!(addr=%addr, error=%e, "health-check ping failed");
+                            } else {
+                                tracing::debug!(peer=%peer_id, "health-check ping sent");
+                            }
+                        }
+                    }
                 }
             });
         }
@@ -663,6 +715,7 @@ async fn handle_inbound(
     rate_limiter: Arc<Mutex<NetRateLimiter>>,
     authority_config: Arc<AuthorityConfig>,
     remote_asset_cache: Arc<DashMap<String, (String, String)>>,
+    peer_last_seen: Arc<DashMap<String, std::time::Instant>>,
 ) {
     let from_addr = msg.from.to_string();
     // Rate-limit check: drop messages that exceed per-peer budget.
@@ -679,6 +732,7 @@ async fn handle_inbound(
     }
     match msg.message {
         KademliaMessage::Ping { node_id, transaction_id } => {
+            peer_last_seen.insert(node_id.clone(), std::time::Instant::now());
             table.write().await.add(NodeInfo::new(&node_id, &from_addr));
             let _ = transport
                 .send(
@@ -691,9 +745,11 @@ async fn handle_inbound(
                 .await;
         }
         KademliaMessage::Pong { node_id, .. } => {
+            peer_last_seen.insert(node_id.clone(), std::time::Instant::now());
             table.write().await.add(NodeInfo::new(&node_id, &from_addr));
         }
         KademliaMessage::FindNode { node_id, target_id, transaction_id } => {
+            peer_last_seen.insert(node_id.clone(), std::time::Instant::now());
             table.write().await.add(NodeInfo::new(&node_id, &from_addr));
             let target_bytes = peer_id_to_node_id(&target_id);
             let nodes = table
@@ -718,6 +774,7 @@ async fn handle_inbound(
                 .await;
         }
         KademliaMessage::FindNodeResponse { node_id, nodes, .. } => {
+            peer_last_seen.insert(node_id.clone(), std::time::Instant::now());
             let mut t = table.write().await;
             t.add(NodeInfo::new(&node_id, &from_addr));
             for contact in nodes {
@@ -769,10 +826,12 @@ async fn handle_inbound(
                     &remote_result,
                 );
                 let _ = transport.send(&from_addr, &reply).await;
+                peer_last_seen.insert(node_id.clone(), std::time::Instant::now());
                 table.write().await.add(NodeInfo::new(&node_id, &from_addr));
             }
         }
         KademliaMessage::TaskBidRequest { node_id, task_id, value: _, transaction_id } => {
+            peer_last_seen.insert(node_id.clone(), std::time::Instant::now());
             table.write().await.add(NodeInfo::new(&node_id, &from_addr));
             // Respond with a low-cost bid so the requester can evaluate P2P routing.
             let bid = crate::peer_task_router::TaskBid {
@@ -801,6 +860,7 @@ async fn handle_inbound(
             tracing::debug!(from = %from_peer_id, amount = %amount_ucr, task = %task_id, "LedgerCredit received");
         }
         KademliaMessage::AssetAnnouncement { node_id, feature_id, capability_tag, owner_peer_id } => {
+            peer_last_seen.insert(node_id.clone(), std::time::Instant::now());
             table.write().await.add(NodeInfo::new(&node_id, &from_addr));
             remote_asset_cache.insert(capability_tag.clone(), (feature_id.clone(), owner_peer_id.clone()));
             tracing::debug!(

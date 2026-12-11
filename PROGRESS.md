@@ -133,7 +133,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 122 | 2026-12-07 | [DNS seed bootstrap peer fallback](docs/sprints/2026-12-07-sprint-122-dns-seed-bootstrap-peers.md) | ✅ Done |
 | 123 | 2026-12-07 | [Bootstrap node setup docs and testnet config](docs/sprints/2026-12-07-sprint-123-bootstrap-node-setup-docs.md) | ✅ Done |
 | 124 | 2026-12-07 | [urace status --network: live peer count and NAT type](docs/sprints/2026-12-07-sprint-124-urace-status-network.md) | ✅ Done |
-| 125 | 2026-12-07 | [Peer health monitor and auto-reconnect](docs/sprints/2026-12-07-sprint-125-peer-health-monitor-reconnect.md) | 🔲 Planned |
+| 125 | 2026-12-07 | [Peer health monitor and auto-reconnect](docs/sprints/2026-12-07-sprint-125-peer-health-monitor-reconnect.md) | ✅ Done |
 | 126 | 2026-12-07 | [Two-node live discovery integration test](docs/sprints/2026-12-07-sprint-126-two-node-live-discovery-test.md) | 🔲 Planned |
 | 127 | 2026-12-07 | [Cycle 9 release gate: live network bootstrap CI](docs/sprints/2026-12-07-sprint-127-cycle9-release-gate-network.md) | 🔲 Planned |
 | 128 | 2026-12-07 | [Extract LoopContext into loop_context.rs module](docs/sprints/2026-12-07-sprint-128-extract-loop-context-module.md) | 🔲 Planned |
