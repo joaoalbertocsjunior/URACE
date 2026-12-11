@@ -54,6 +54,11 @@ jobs:
         working-directory: core
         timeout-minutes: 5
 
+      - name: Two-node loopback discovery
+        run: cargo test -p urace-p2p --test live_discovery -- two_node_loopback_discovery --test-threads=1
+        working-directory: core
+        timeout-minutes: 5
+
       - name: Tier 3 — 24h safe-run simulation
         run: cargo test -p urace -- safe_mode_100_cycle_simulation
         working-directory: core
