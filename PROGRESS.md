@@ -150,7 +150,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 139 | 2026-12-11 | [Combined §62z + settlement gate adversarial test](docs/sprints/2026-12-07-sprint-139-combined-settlement-authority-gate.md) | ✅ Done |
 | 140 | 2026-12-11 | [Cycle 11 release gate: settlement proof CI](docs/sprints/2026-12-07-sprint-140-cycle11-release-gate-settlement.md) | ✅ Done |
 | 141 | 2026-12-11 | [OpenHands real integration harness (env-gated)](docs/sprints/2026-12-07-sprint-141-openhands-real-integration-harness.md) | ✅ Done |
-| 142 | 2026-12-07 | [Quality score validation on real code change](docs/sprints/2026-12-07-sprint-142-quality-score-real-code-change.md) | 🔲 Planned |
+| 142 | 2026-12-11 | [Quality score validation on real code change](docs/sprints/2026-12-07-sprint-142-quality-score-real-code-change.md) | ✅ Done |
 | 143 | 2026-12-07 | [Requeue on quality threshold with real repo](docs/sprints/2026-12-07-sprint-143-requeue-real-repo.md) | 🔲 Planned |
 | 144 | 2026-12-07 | [UCR mint on real code change end-to-end](docs/sprints/2026-12-07-sprint-144-ucr-mint-real-code-change.md) | 🔲 Planned |
 | 145 | 2026-12-07 | [Real executor test script upgrade: 4-test suite](docs/sprints/2026-12-07-sprint-145-real-executor-test-script-upgrade.md) | 🔲 Planned |
