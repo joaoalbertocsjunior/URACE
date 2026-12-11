@@ -179,7 +179,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 168 | 2026-12-11 | [Availability proof protocol](docs/sprints/2026-12-11-sprint-168-availability-proof-protocol.md) | ✅ Done |
 | 169 | 2026-12-11 | [Set composition API](docs/sprints/2026-12-11-sprint-169-set-composition-api.md) | ✅ Done |
 | 170 | 2026-12-11 | [Set-level equity model](docs/sprints/2026-12-11-sprint-170-set-level-equity-model.md) | ✅ Done |
-| 171 | 2026-12-11 | [Set borrow flow](docs/sprints/2026-12-11-sprint-171-set-borrow-flow.md) | ⏳ Planned |
+| 171 | 2026-12-11 | [Set borrow flow](docs/sprints/2026-12-11-sprint-171-set-borrow-flow.md) | ✅ Done |
 | 172 | 2026-12-11 | [CLI exposure for feature economy](docs/sprints/2026-12-11-sprint-172-cli-feature-economy.md) | ⏳ Planned |
 | 173 | 2026-12-11 | [Adversarial tests for feature economy](docs/sprints/2026-12-11-sprint-173-adversarial-feature-economy.md) | ⏳ Planned |
 | 174 | 2026-12-11 | [CI gates for Cycle 16](docs/sprints/2026-12-11-sprint-174-cycle16-ci-gate.md) | ⏳ Planned |

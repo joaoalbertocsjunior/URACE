@@ -160,6 +160,14 @@ impl FeatureEquityLedger {
         units: u64,
     ) -> Result<ReassemblyKey, EquityError> {
         let key = (atom_id.to_owned(), holder_id.to_owned());
+        let current = self.positions.get(&key).map(|p| p.units).unwrap_or(0);
+        let after = current.saturating_add(units);
+        if after > EQUITY_TOTAL_BP {
+            return Err(EquityError::AntiMonopoly {
+                buyer_id: holder_id.to_owned(),
+                after,
+            });
+        }
         let now = OffsetDateTime::now_utc().unix_timestamp();
         self.positions
             .entry(key)

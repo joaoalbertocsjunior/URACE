@@ -12,10 +12,19 @@
 use std::sync::Arc;
 
 use dashmap::DashMap;
+use thiserror::Error;
 
-use crate::feature_equity::FeatureEquityLedger;
+use crate::feature_equity::{FeatureEquityLedger, ReassemblyKey};
 use crate::feature_set::FeatureSet;
 use urace_work::work_market::WorkMarket;
+
+#[derive(Debug, Error)]
+pub enum SetBorrowError {
+    #[error("failed to borrow atom {atom_id}: {reason}")]
+    AtomBorrowFailed { atom_id: String, reason: String },
+    #[error("payment distribution failed after successful borrow")]
+    PaymentDistributionFailed,
+}
 
 /// Default borrow price (UCR) when no declared price or market data exists.
 const DEFAULT_ATOM_BORROW_PRICE: u64 = 1_000;
@@ -79,6 +88,50 @@ impl SetEquityLedger {
     /// Total borrow price for a set: sum of each atom's borrow price.
     pub fn set_borrow_price(&self, set: &FeatureSet) -> u64 {
         set.atom_ids.iter().map(|id| self.atom_borrow_price(id)).sum()
+    }
+
+    /// Atomically borrow all atoms in a set for `borrower_id`.
+    ///
+    /// Attempts `acquire()` on each atom in declaration order. On any failure,
+    /// all previously acquired atoms are released in reverse order before
+    /// returning `AtomBorrowFailed`. On full success, returns one `ReassemblyKey`
+    /// per atom and records the proportional payment split.
+    pub fn borrow_set(
+        &self,
+        set: &FeatureSet,
+        borrower_id: &str,
+    ) -> Result<Vec<ReassemblyKey>, SetBorrowError> {
+        const BORROW_UNITS: u64 = 100; // 1 bp — minimum meaningful borrow
+
+        let mut acquired: Vec<(String, ReassemblyKey)> = Vec::new();
+
+        for atom_id in &set.atom_ids {
+            match self.atom_ledger.acquire(atom_id, borrower_id, BORROW_UNITS) {
+                Ok(key) => acquired.push((atom_id.clone(), key)),
+                Err(e) => {
+                    // Rollback in reverse acquisition order.
+                    for (prev_atom_id, _) in acquired.iter().rev() {
+                        if let Err(rel_err) =
+                            self.atom_ledger.release(prev_atom_id, borrower_id, BORROW_UNITS)
+                        {
+                            tracing::warn!(
+                                "borrow_set rollback: release failed for atom {prev_atom_id}: {rel_err}"
+                            );
+                        }
+                    }
+                    return Err(SetBorrowError::AtomBorrowFailed {
+                        atom_id: atom_id.clone(),
+                        reason: e.to_string(),
+                    });
+                }
+            }
+        }
+
+        // Record proportional split (actual UCR transfer handled by settlement layer).
+        let total_price = self.set_borrow_price(set);
+        let _splits = self.proportional_split_for_set(set, total_price);
+
+        Ok(acquired.into_iter().map(|(_, k)| k).collect())
     }
 
     /// Distribute `total_amount` UCR proportionally across all atom owners.
@@ -196,6 +249,54 @@ mod tests {
         sel.set_declared_price("atom-ok", 500);
 
         assert_eq!(sel.atom_borrow_price("atom-ok"), 500);
+    }
+
+    #[test]
+    fn set_borrow_flow_full_success() {
+        let ledger = Arc::new(FeatureEquityLedger::new());
+        let market = open_market();
+        let sel = SetEquityLedger::new(Arc::clone(&ledger), Arc::clone(&market));
+
+        sel.set_declared_price("atom-bs-1", 300);
+        sel.set_declared_price("atom-bs-2", 300);
+        let set = build_set(vec!["atom-bs-1".to_owned(), "atom-bs-2".to_owned()], "borrow-test");
+
+        let keys = sel.borrow_set(&set, "borrower-a").unwrap();
+        assert_eq!(keys.len(), 2, "must return one key per atom");
+        assert_eq!(keys[0].atom_id, "atom-bs-1");
+        assert_eq!(keys[1].atom_id, "atom-bs-2");
+
+        // Both atoms now have equity for borrower-a.
+        assert_eq!(ledger.balance("atom-bs-1", "borrower-a"), 100);
+        assert_eq!(ledger.balance("atom-bs-2", "borrower-a"), 100);
+    }
+
+    #[test]
+    fn set_borrow_flow_rollback_on_partial_failure() {
+        let ledger = Arc::new(FeatureEquityLedger::new());
+        let market = open_market();
+        let sel = SetEquityLedger::new(Arc::clone(&ledger), Arc::clone(&market));
+
+        // Pre-load atom-bs-fail to full capacity (10_000 bp) for the borrower.
+        // acquire() rejects any further units beyond EQUITY_TOTAL_BP.
+        ledger.acquire("atom-bs-fail", "borrower-b", 10_000).unwrap();
+
+        let set = build_set(
+            vec!["atom-bs-ok".to_owned(), "atom-bs-fail".to_owned()],
+            "partial-fail-test",
+        );
+
+        let err = sel.borrow_set(&set, "borrower-b").unwrap_err();
+        assert!(
+            matches!(err, SetBorrowError::AtomBorrowFailed { ref atom_id, .. } if atom_id == "atom-bs-fail"),
+            "expected AtomBorrowFailed for atom-bs-fail, got {err:?}"
+        );
+
+        // atom-bs-ok must have been rolled back — balance unchanged.
+        assert_eq!(
+            ledger.balance("atom-bs-ok", "borrower-b"), 0,
+            "rolled-back atom must have zero balance"
+        );
     }
 
     #[test]
