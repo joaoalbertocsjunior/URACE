@@ -129,10 +129,17 @@ URACE achieves up to ~50% cost savings under P2P cache-optimal conditions (60–
 | G89: P2P logic mixed into work_dispatch.rs | `runtime_loop/p2p_dispatch.rs` | `try_remote_cache_hit` + `try_p2p_route` extracted; work_dispatch.rs 1,280 → 855 lines (Sprint 130) |
 | G90: main.rs mixes dispatch with business logic | `cli_setup.rs` `cli_network.rs` `cli_settlement.rs` `cli_integration.rs` | 5 handler modules created; main.rs 2,037 → 344 lines (Sprint 131) |
 | G91: Cycle 10 refactor targets not in CI | `scripts/check_file_sizes.sh` `.github/workflows/release-gate.yml` | `file-size-gate` + `clippy-refactor` + `cycle-10-gate` jobs added (Sprint 132) |
+| G92: LightningRail used disposable per-call node | `urace-settlement/src/lightning.rs` | Persistent `adapter: Option<Arc<LightningSettlementAdapter>>` field; `with_adapter()` constructor; `generate_invoice()` and `pay_live()` delegate to adapter (Sprint 133) |
+| G93: SettlementManager had no lightning_adapter field | `urace-settlement/src/settlement_manager.rs` | `lightning_adapter` field + `"lightning"` rail arm in `from_config()` + Priority 2.5 in `settle()`; CLI `urace settle lightning pay/generate-invoice` with §62z gate (Sprint 134) |
+| G94: No CLI payment confirmation polling | `urace/src/cli_settlement.rs` `urace-settlement/tests/lightning_roundtrip.rs` | `pay` arm polls `check_payment()` every 500ms up to 30s; two-node `#[ignore]` round-trip test (Sprint 135) |
+| G95: Real invoice → payment → ledger entry never tested | `urace-settlement/tests/lightning_e2e_env_gated.rs` | Env-gated (`LIGHTNING_TESTNET=1`) test: invoice → pay → poll → `ledger.credit()` → balance assert (Sprint 136) |
+| G96: EVM testnet not operator-deployable | `scripts/deploy_evm_testnet.sh` `urace-settlement/tests/evm_testnet_e2e.rs` | Deploy script with network presets; env-gated `#[ignore]` test: sign → submit → receipt poll (Sprints 137–138) |
+| G97: §62z + settlement gate not adversarially tested together | `urace/tests/settlement_authority_gate.rs` | Combined test: happy path (financial_operations delegation → AutonomouslyAuthorized) + denial path (no delegation → not authorized) (Sprint 139) |
+| G98: Cycle 11 settlement proofs not in CI | `.github/workflows/release-gate.yml` | `settlement-proof` + `cycle-11-gate` jobs added (Sprint 140) |
 
 ---
 
-## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114, 117, 119, 120, 127, 132)
+## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114, 117, 119, 120, 127, 132, 140)
 
 A green `.github/workflows/release-gate.yml` run is the URACE OSS release criterion.
 

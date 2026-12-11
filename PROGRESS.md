@@ -148,7 +148,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 137 | 2026-12-11 | [EVM Polygon testnet deployment script](docs/sprints/2026-12-07-sprint-137-evm-polygon-testnet.md) | ✅ Done |
 | 138 | 2026-12-11 | [EVM testnet transfer proof (env-gated)](docs/sprints/2026-12-07-sprint-138-evm-testnet-transfer-proof.md) | ✅ Done |
 | 139 | 2026-12-11 | [Combined §62z + settlement gate adversarial test](docs/sprints/2026-12-07-sprint-139-combined-settlement-authority-gate.md) | ✅ Done |
-| 140 | 2026-12-07 | [Cycle 11 release gate: settlement proof CI](docs/sprints/2026-12-07-sprint-140-cycle11-release-gate-settlement.md) | 🔲 Planned |
+| 140 | 2026-12-11 | [Cycle 11 release gate: settlement proof CI](docs/sprints/2026-12-07-sprint-140-cycle11-release-gate-settlement.md) | ✅ Done |
 | 141 | 2026-12-07 | [OpenHands real integration harness (env-gated)](docs/sprints/2026-12-07-sprint-141-openhands-real-integration-harness.md) | 🔲 Planned |
 | 142 | 2026-12-07 | [Quality score validation on real code change](docs/sprints/2026-12-07-sprint-142-quality-score-real-code-change.md) | 🔲 Planned |
 | 143 | 2026-12-07 | [Requeue on quality threshold with real repo](docs/sprints/2026-12-07-sprint-143-requeue-real-repo.md) | 🔲 Planned |

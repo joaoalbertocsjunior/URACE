@@ -185,3 +185,38 @@ jobs:
           [[ "${{ needs.file-size-gate.result }}" == "success" ]] || exit 1
           [[ "${{ needs.clippy-refactor.result }}" == "success" ]] || exit 1
           echo "Cycle 10 release gate: PASS"
+
+  settlement-proof:
+    name: Cycle 11 — Settlement proof
+    runs-on: ubuntu-latest
+    needs: [release-gate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build settlement with lightning feature
+        run: cargo build -p urace-settlement --features lightning
+        working-directory: core
+      - name: Settlement lib tests
+        run: cargo test -p urace-settlement --lib
+        working-directory: core
+      - name: Settlement authority gate integration test
+        run: cargo test -p urace --test settlement_authority_gate
+        working-directory: core
+      - name: Verify SETTLEMENT_LIVE_TEST.md contains lightning_node_dir
+        run: grep -q "lightning_node_dir" docs/SETTLEMENT_LIVE_TEST.md
+      - name: Lightning round-trip (optional, requires LIGHTNING_REGTEST secret)
+        if: ${{ secrets.LIGHTNING_REGTEST != '' }}
+        run: cargo test -p urace-settlement --test lightning_roundtrip -- --ignored
+        working-directory: core
+
+  cycle-11-gate:
+    name: Cycle 11 release gate
+    runs-on: ubuntu-latest
+    needs: [settlement-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 11 settlement gate passed
+        run: |
+          [[ "${{ needs.settlement-proof.result }}" == "success" ]] || exit 1
+          echo "Cycle 11 release gate: PASS"
