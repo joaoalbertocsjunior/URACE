@@ -1003,6 +1003,14 @@ impl EvmConfig {
     /// - `URACE_EVM_CHAIN_ID` — numeric chain id (defaults to `POLYGON_CHAIN_ID = 137`)
     ///
     /// Returns `SettlementError::NotConfigured` when required vars are absent or invalid.
+    ///
+    /// # Deployment workflow
+    ///
+    /// 1. Deploy ERC-20 contract to target network (see `scripts/deploy_evm_testnet.sh`).
+    /// 2. Set env vars: `URACE_EVM_RPC_URL`, `URACE_EVM_CONTRACT_ADDR`, `URACE_EVM_CHAIN_ID`.
+    /// 3. Build adapter: `EvmSettlementAdapter::from_env()`.
+    /// 4. Build a signed tx: `build_signed_erc20_tx(recipient, amount_ucr, nonce, chain_id, gas_price_gwei, private_key_bytes)`.
+    /// 5. Submit: `adapter.submit_transfer(recipient, amount_ucr, Some(&raw_tx_hex))`.
     pub fn from_env() -> Result<Self, SettlementError> {
         let rpc_url = std::env::var("URACE_EVM_RPC_URL")
             .map_err(|_| SettlementError::NotConfigured("URACE_EVM_RPC_URL not set".into()))?;
