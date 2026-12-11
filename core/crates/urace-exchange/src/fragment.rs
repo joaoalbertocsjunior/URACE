@@ -26,8 +26,14 @@ pub struct FeatureFragment {
 pub enum FragmentError {
     #[error("insufficient shards: have {have}, need {need}")]
     InsufficientShards { have: usize, need: u8 },
+    /// Raised by the gated path when the shard count is below the encoded threshold.
+    #[error("threshold not met: have {have} shards, need {need}")]
+    ThresholdNotMet { have: u8, need: u8 },
     #[error("shards belong to different atoms")]
     MismatchedAtom,
+    /// Raised by the gated path when shards span multiple atom IDs.
+    #[error("shard atom ID mismatch in reconstructed set")]
+    ShardAtomMismatch,
     #[error("invalid shard data")]
     InvalidShard,
     #[error("invalid reassembly key for atom {atom_id}")]
@@ -73,6 +79,8 @@ pub fn reconstruct_atom_gated(
     if frags.is_empty() {
         return Err(FragmentError::InsufficientShards { have: 0, need: 2 });
     }
+
+    // 1. Key must reference the same atom as the shards.
     if key.atom_id != frags[0].atom_id {
         return Err(FragmentError::InvalidKey { atom_id: key.atom_id.clone() });
     }
@@ -80,6 +88,28 @@ pub fn reconstruct_atom_gated(
     if key.key_bytes == [0u8; 32] {
         return Err(FragmentError::InvalidKey { atom_id: key.atom_id.clone() });
     }
+
+    // 2. All shards must share the same atom_id.
+    let atom_id = &frags[0].atom_id;
+    if frags.iter().any(|f| f.atom_id != *atom_id) {
+        return Err(FragmentError::ShardAtomMismatch);
+    }
+
+    // 3. All shards must share the same total_shards.
+    let total = frags[0].total_shards;
+    if frags.iter().any(|f| f.total_shards != total) {
+        return Err(FragmentError::InvalidShard);
+    }
+
+    // 4. Must have at least threshold shards.
+    let threshold = frags[0].threshold;
+    if frags.len() < threshold as usize {
+        return Err(FragmentError::ThresholdNotMet {
+            have: frags.len() as u8,
+            need: threshold,
+        });
+    }
+
     reconstruct_atom(frags)
 }
 
@@ -272,6 +302,50 @@ mod tests {
         let subset = frags[..2].to_vec();
         let result = reconstruct_atom_gated(&subset, &wrong_key);
         assert!(matches!(result.unwrap_err(), FragmentError::InvalidKey { .. }));
+    }
+
+    #[test]
+    fn reconstruction_prevention_threshold_not_met() {
+        use crate::feature_equity::FeatureEquityLedger;
+        let ledger = FeatureEquityLedger::new();
+        let key = ledger.acquire("atom-rp-1", "borrower", 500).unwrap();
+        let frags = fragment_atom("atom-rp-1", b"secret-data-payload", 5, 3);
+        // Provide only threshold-1 (2) shards.
+        let subset = frags[..2].to_vec();
+        let err = reconstruct_atom_gated(&subset, &key).unwrap_err();
+        assert!(
+            matches!(err, FragmentError::ThresholdNotMet { have: 2, need: 3 }),
+            "expected ThresholdNotMet, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn reconstruction_prevention_shard_atom_mismatch() {
+        use crate::feature_equity::FeatureEquityLedger;
+        let ledger = FeatureEquityLedger::new();
+        let key = ledger.acquire("atom-rp-2", "borrower", 500).unwrap();
+        let frags_a = fragment_atom("atom-rp-2", b"data-a", 3, 2);
+        let frags_b = fragment_atom("atom-rp-other", b"data-b", 3, 2);
+        // Mix shards from two different atoms.
+        let mixed = vec![frags_a[0].clone(), frags_b[1].clone()];
+        let err = reconstruct_atom_gated(&mixed, &key).unwrap_err();
+        assert!(
+            matches!(err, FragmentError::ShardAtomMismatch),
+            "expected ShardAtomMismatch, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn reconstruction_prevention_threshold_met_succeeds() {
+        use crate::feature_equity::FeatureEquityLedger;
+        let ledger = FeatureEquityLedger::new();
+        let key = ledger.acquire("atom-rp-3", "borrower", 500).unwrap();
+        let frags = fragment_atom("atom-rp-3", b"valid-payload-data", 5, 3);
+        // Provide exactly threshold (3) shards.
+        let subset = frags[..3].to_vec();
+        let result = reconstruct_atom_gated(&subset, &key);
+        assert!(result.is_ok(), "threshold met must succeed: {result:?}");
+        assert_eq!(result.unwrap(), b"valid-payload-data");
     }
 
     #[test]

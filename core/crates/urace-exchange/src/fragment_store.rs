@@ -60,8 +60,11 @@ impl FragmentStore {
         }
     }
 
-    /// Collect all available shards for an atom. Partial results are valid —
-    /// the caller decides whether the threshold is met before reconstructing.
+    /// Collect all available shards for an atom. Partial results are valid and
+    /// returned without error — the caller decides whether the count meets the
+    /// threshold before calling `reconstruct_atom_gated()`. This is intentional:
+    /// the DHT cannot guarantee all N shards are reachable at any given moment,
+    /// so availability is best-effort and the threshold check is the enforcement.
     pub fn retrieve_shards_for_atom(&self, atom_id: &str, total: u8) -> Vec<FeatureFragment> {
         (1u8..=total)
             .filter_map(|idx| self.retrieve_shard(atom_id, idx).ok().flatten())

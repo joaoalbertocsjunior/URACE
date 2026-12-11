@@ -175,7 +175,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 164 | 2026-12-11 | [Fragment encoding model](docs/sprints/2026-12-11-sprint-164-fragment-encoding-model.md) | ✅ Done |
 | 165 | 2026-12-11 | [Fragment DHT storage](docs/sprints/2026-12-11-sprint-165-fragment-dht-storage.md) | ✅ Done |
 | 166 | 2026-12-11 | [Borrow-gated reassembly](docs/sprints/2026-12-11-sprint-166-borrow-gated-reassembly.md) | ✅ Done |
-| 167 | 2026-12-11 | [Reconstruction prevention gate](docs/sprints/2026-12-11-sprint-167-reconstruction-prevention-gate.md) | ⏳ Planned |
+| 167 | 2026-12-11 | [Reconstruction prevention gate](docs/sprints/2026-12-11-sprint-167-reconstruction-prevention-gate.md) | ✅ Done |
 | 168 | 2026-12-11 | [Availability proof protocol](docs/sprints/2026-12-11-sprint-168-availability-proof-protocol.md) | ⏳ Planned |
 | 169 | 2026-12-11 | [Set composition API](docs/sprints/2026-12-11-sprint-169-set-composition-api.md) | ⏳ Planned |
 | 170 | 2026-12-11 | [Set-level equity model](docs/sprints/2026-12-11-sprint-170-set-level-equity-model.md) | ⏳ Planned |

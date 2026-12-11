@@ -1,7 +1,7 @@
 # Sprint 167 — Reconstruction prevention gate
 
 **Date:** 2026-12-11
-**Status:** 🔲 Planned
+**Status:** ✅ Done
 
 ## Goal
 
