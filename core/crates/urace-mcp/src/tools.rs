@@ -370,6 +370,11 @@ impl Default for ToolRegistry {
 
 /// Returns true for every tool that constitutes a qualifying action under §62z:
 /// goal creation, spending budget, mutating external state, or modifying runtime config.
+/// Returns `true` for tools that require §62z authority confirmation before execution.
+///
+/// Read-only tools (`list_sources`, `get_status`, etc.) return `false` and bypass
+/// the authority gate. Mutating tools return `true` and are blocked until the gate
+/// returns [`urace_types::AuthorityOutcome::AutonomouslyAuthorized`].
 pub fn is_qualifying_mcp_tool(tool_name: &str) -> bool {
     matches!(
         tool_name,
@@ -386,7 +391,17 @@ pub fn is_qualifying_mcp_tool(tool_name: &str) -> bool {
     )
 }
 
-/// Returns the authority scope required for a named tool, or None for read-only tools.
+/// Returns the §62z authority scope required for a named tool, or `None` for read-only tools.
+///
+/// | Scope | Required delegation | Tools |
+/// |-------|-------------------|-------|
+/// | `"financial"` | `financial_operations` | `post_work_task` |
+/// | `"runtime"` | standard autonomy | `sync_source`, `github_trigger_workflow` |
+/// | `"implementation"` | standard autonomy | `execute_task`, GitHub write ops |
+/// | `"documentation"` | standard autonomy | `github_create_release` |
+/// | `None` | — | All read-only tools |
+///
+/// Used by [`crate::server`] to enforce the §62z authority gate on every mutating call.
 pub fn authority_scope_for_tool(tool_name: &str) -> Option<&'static str> {
     match tool_name {
         "post_work_task" => Some("financial"),
