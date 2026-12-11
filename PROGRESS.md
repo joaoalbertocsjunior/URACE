@@ -136,7 +136,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 125 | 2026-12-07 | [Peer health monitor and auto-reconnect](docs/sprints/2026-12-07-sprint-125-peer-health-monitor-reconnect.md) | ✅ Done |
 | 126 | 2026-12-07 | [Two-node live discovery integration test](docs/sprints/2026-12-07-sprint-126-two-node-live-discovery-test.md) | ✅ Done |
 | 127 | 2026-12-07 | [Cycle 9 release gate: live network bootstrap CI](docs/sprints/2026-12-07-sprint-127-cycle9-release-gate-network.md) | ✅ Done |
-| 128 | 2026-12-07 | [Extract LoopContext into loop_context.rs module](docs/sprints/2026-12-07-sprint-128-extract-loop-context-module.md) | 🔲 Planned |
+| 128 | 2026-12-07 | [Extract LoopContext into loop_context.rs module](docs/sprints/2026-12-07-sprint-128-extract-loop-context-module.md) | ✅ Done |
 | 129 | 2026-12-07 | [Extract runtime_loop test module into tests/runtime_loop_tests.rs](docs/sprints/2026-12-07-sprint-129-extract-tests-from-runtime-loop.md) | 🔲 Planned |
 | 130 | 2026-12-07 | [Extract P2P dispatch into work_dispatch_p2p.rs](docs/sprints/2026-12-07-sprint-130-extract-p2p-dispatch-module.md) | 🔲 Planned |
 | 131 | 2026-12-07 | [Split main.rs: CLI handlers into cli/ submodules](docs/sprints/2026-12-07-sprint-131-split-main-cli-modules.md) | 🔲 Planned |
