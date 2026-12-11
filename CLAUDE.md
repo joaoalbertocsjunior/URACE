@@ -136,10 +136,12 @@ URACE achieves up to ~50% cost savings under P2P cache-optimal conditions (60–
 | G96: EVM testnet not operator-deployable | `scripts/deploy_evm_testnet.sh` `urace-settlement/tests/evm_testnet_e2e.rs` | Deploy script with network presets; env-gated `#[ignore]` test: sign → submit → receipt poll (Sprints 137–138) |
 | G97: §62z + settlement gate not adversarially tested together | `urace/tests/settlement_authority_gate.rs` | Combined test: happy path (financial_operations delegation → AutonomouslyAuthorized) + denial path (no delegation → not authorized) (Sprint 139) |
 | G98: Cycle 11 settlement proofs not in CI | `.github/workflows/release-gate.yml` | `settlement-proof` + `cycle-11-gate` jobs added (Sprint 140) |
+| G99: Real executor test script ran only one test | `scripts/real_executor_test.sh` | Upgraded to 4-test suite: goal dispatch, quality score, requeue, UCR mint; prerequisite checks; colored summary (Sprint 145) |
+| G100: Result cache hit/eviction/TTL never validated in CI | `urace/tests/executor_result_cache.rs` | miss→hit isolation, 50-entry LRU eviction, 1s TTL expiration; `executor-proof` + `cycle-12-gate` CI jobs (Sprints 146–147) |
 
 ---
 
-## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114, 117, 119, 120, 127, 132, 140)
+## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114, 117, 119, 120, 127, 132, 140, 147)
 
 A green `.github/workflows/release-gate.yml` run is the URACE OSS release criterion.
 

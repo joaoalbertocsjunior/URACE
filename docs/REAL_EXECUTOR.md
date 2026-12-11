@@ -2,7 +2,7 @@
 
 Proves URACE's improvement loop with a real OpenHands executor and Anthropic API.
 
-## Requirements
+## Prerequisites
 
 | Requirement | How to satisfy |
 |---|---|

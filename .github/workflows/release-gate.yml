@@ -220,3 +220,38 @@ jobs:
         run: |
           [[ "${{ needs.settlement-proof.result }}" == "success" ]] || exit 1
           echo "Cycle 11 release gate: PASS"
+
+  executor-proof:
+    name: Cycle 12 — Executor proof
+    runs-on: ubuntu-latest
+    needs: [release-gate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build executor with all features
+        run: cargo build -p urace-executor --all-features
+        working-directory: core
+      - name: Executor lib tests
+        run: cargo test -p urace-executor --lib
+        working-directory: core
+      - name: Result cache unit test
+        run: cargo test -p urace --test executor_result_cache -- result_cache_avoids_duplicate_execution
+        working-directory: core
+      - name: Verify real_executor_test.sh is executable
+        run: test -x scripts/real_executor_test.sh
+      - name: Verify REAL_EXECUTOR.md has Prerequisites section
+        run: grep -q "Prerequisites" docs/REAL_EXECUTOR.md
+      - name: Verify REAL_EXECUTOR.md references OpenHands
+        run: grep -q "OpenHands" docs/REAL_EXECUTOR.md
+
+  cycle-12-gate:
+    name: Cycle 12 release gate
+    runs-on: ubuntu-latest
+    needs: [executor-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 12 executor gate passed
+        run: |
+          [[ "${{ needs.executor-proof.result }}" == "success" ]] || exit 1
+          echo "Cycle 12 release gate: PASS"
