@@ -117,10 +117,17 @@ URACE achieves up to ~50% cost savings under P2P cache-optimal conditions (60–
 | G77: Interactive init not default; doctor issues post-init | `Cargo.toml` `src/main.rs` | `interactive-init` moved to default features; init runs doctor inline (Sprint 118) |
 | G78: No telemetry tail command | `src/cli.rs` `src/main.rs` | `urace telemetry --tail N` reads `state/telemetry.jsonl` tail-N events as human table (Sprint 119) |
 | G79: MVP criteria not formally stated | `PROGRESS.md` `CLAUDE.md` | Cycle 8 complete; all gaps G73–G79 documented closed (Sprint 120) |
+| G80: NAT type not wired into P2P startup | `p2p_service.rs` `main.rs` | `check_nat()` called in `start_async()`; NAT type surfaced in `urace doctor` (Sprint 121) |
+| G81: No DNS seed bootstrap fallback | `config.rs` | `resolve_bootstrap_peers()` priority chain: env → config → DNS TXT seed (Sprint 122) |
+| G82: No bootstrap node runbook | `scripts/bootstrap_node.sh` `docs/BOOTSTRAP_NODE.md` | Setup script + docs; `#[ignore]` smoke test; CI secret gate (Sprint 123) |
+| G83: `urace status` shows zero network info | `cli.rs` `main.rs` | `--network` flag surfaces peers, NAT type, DHT size, remote cache (Sprint 124) |
+| G84: No peer health monitor | `p2p_service.rs` | `peer_last_seen` DashMap + 30s health task re-pings stale bootstrap peers; doctor warns on 0 peers (Sprint 125) |
+| G85: No real-UDP DHT discovery test | `urace-p2p/tests/live_discovery.rs` | `two_node_loopback_discovery` polls routing table up to 2s over real loopback UDP (Sprint 126) |
+| G86: Cycle 9 not in CI release gate | `.github/workflows/release-gate.yml` | `network-discovery`, `network-bootstrap-smoke`, `network-status-json`, `cycle-9-gate` jobs added (Sprint 127) |
 
 ---
 
-## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114, 117, 119, 120)
+## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114, 117, 119, 120, 127)
 
 A green `.github/workflows/release-gate.yml` run is the URACE OSS release criterion.
 

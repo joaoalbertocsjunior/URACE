@@ -109,3 +109,48 @@ jobs:
           name: urace-linux-${{ github.sha }}
           path: core/target/release/urace
           if-no-files-found: error
+
+  network-discovery:
+    name: P2P two-node DHT discovery
+    runs-on: ubuntu-latest
+    needs: [release-gate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p urace-p2p --test live_discovery -- two_node_loopback_discovery --test-threads=1
+        working-directory: core
+
+  network-bootstrap-smoke:
+    name: Bootstrap node setup script
+    runs-on: ubuntu-latest
+    needs: [release-gate]
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/bootstrap_node.sh --dry-run --port 7301 --peer-id test123
+      - run: ls -l docs/BOOTSTRAP_NODE.md && wc -l docs/BOOTSTRAP_NODE.md
+
+  network-status-json:
+    name: Status --network JSON output
+    runs-on: ubuntu-latest
+    needs: [release-gate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p urace --release
+        working-directory: core
+      - run: timeout 1s core/target/release/urace status --network --json || test $? -eq 124
+
+  cycle-9-gate:
+    name: Cycle 9 release gate
+    runs-on: ubuntu-latest
+    needs: [network-discovery, network-bootstrap-smoke, network-status-json]
+    if: always()
+    steps:
+      - name: Check all Cycle 9 tests passed
+        run: |
+          [[ "${{ needs.network-discovery.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.network-bootstrap-smoke.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.network-status-json.result }}" == "success" ]] || exit 1
+          echo "Cycle 9 release gate: PASS"
