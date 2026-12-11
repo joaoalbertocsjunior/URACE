@@ -150,6 +150,9 @@ cd core && cargo test
 (60–75% cache hit rate); savings require P2P routing. Tokens earned internally are
 non-transferable until a settlement rail is configured.
 
+**Feature Economy**: Capabilities are fragmented across DHT nodes; reconstruction
+requires equity acquisition. See [Feature Economy](docs/FEATURE_ECONOMY.md).
+
 ---
 
 ## License

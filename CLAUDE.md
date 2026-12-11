@@ -151,10 +151,22 @@ URACE achieves up to ~50% cost savings under P2P cache-optimal conditions (60–
 | G111: No MCP or CLI documentation for external integrators | `docs/api/` `urace-mcp/src/tools.rs` | MCP_TOOLS.md, CLI_REFERENCE.md, INTEGRATION_GUIDE.md; rustdoc on is_qualifying_mcp_tool/authority_scope_for_tool (Sprint 159) |
 | G112: Closed security gaps had no adversarial tests | `urace/tests/security_audit.rs` | 3 adversarial tests: §62z bypass denied, ledger replay detected, settlement fingerprint mismatch aborts startup (Sprint 160) |
 | G113: No concurrent load proof for WorkMarket and CostLedger | `urace/tests/concurrent_cycles.rs` | 100 concurrent tokio tasks; p99 < 2s, RSS growth < 10 MB; latency table printed (Sprint 161) |
+| G114: No N-of-M atom fragmentation | `urace-exchange/src/fragment.rs` | `fragment_atom()` Shamir GF(256); `reconstruct_atom_gated()` with `ReassemblyKey` gate (Sprint 164) |
+| G115: Fragment DHT storage unimplemented | `urace-exchange/src/fragment_store.rs` | `FragmentStore` with KademliaTable backend; sha256 DHT key per shard (Sprint 165) |
+| G116: `acquire()` returns nothing — no proof of equity | `urace-exchange/src/feature_equity.rs` | `acquire()` returns `ReassemblyKey`; HMAC-SHA256 keyed per ledger instance (Sprint 166) |
+| G117: Reconstruction not gated on equity | `urace-exchange/src/fragment.rs` | `reconstruct_atom_gated()` requires valid non-zero `ReassemblyKey`; `pub(crate) reconstruct_atom()` for internal use only (Sprint 167) |
+| G118: No shard availability proof | `urace-exchange/src/fragment_availability.rs` | SHA-384 per-shard commitments; `prove_availability()` + `verify_availability()` (Sprint 168) |
+| G119: No set composition API | `urace-exchange/src/feature_set.rs` | `FeatureSet`; `FeatureCatalog::compose_features()`; sha384 deterministic set ID (Sprint 169) |
+| G120: Set pricing allows bundle discount manipulation | `urace-exchange/src/set_equity.rs` | `SetEquityLedger`; anti-manipulation floor: declared < 10% market → 90% market floor (Sprint 170) |
+| G121: No set-level atomic borrow | `urace-exchange/src/set_equity.rs` | `borrow_set()` acquires all atoms or rolls back in reverse order; equity cap in `acquire()` (Sprint 171) |
+| G122: Fragment/set layer unreachable from operator shell | `urace/src/cli_runtime.rs` | `urace features compose`, `borrow-set`, `fragment-status` subcommands (Sprint 172) |
+| G123: Fragment/set security model untested under adversarial conditions | `urace/tests/feature_economy_adversarial.rs` | 4 adversarial tests: fabricated key, below-threshold, partial-failure rollback, availability spoof (Sprint 173) |
+| G124: No CI coverage for fragment/set layer | `.github/workflows/release-gate.yml` | `feature-fragment-proof`, `feature-set-composition`, `feature-adversarial`, `cycle-16-gate` jobs (Sprint 174) |
+| G125: Feature economy layer undocumented | `docs/FEATURE_ECONOMY.md` `README.md` | Plain-language guide + security property table; README interlink (Sprint 175) |
 
 ---
 
-## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114, 117, 119, 120, 127, 132, 140, 147, 153)
+## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114, 117, 119, 120, 127, 132, 140, 147, 153, 174)
 
 A green `.github/workflows/release-gate.yml` run is the URACE OSS release criterion.
 
@@ -170,5 +182,7 @@ A green `.github/workflows/release-gate.yml` run is the URACE OSS release criter
 | Tier 3 | `cargo test -p urace --test stability_1000_cycles` | 15 min |
 | Tier 3 | `cargo test -p urace -- cycle_latency_under_ceiling` | 5 min |
 | Tier 4 | `bash scripts/onboarding_test.sh` | 10 min |
+| Cycle 16 | `cargo test -p urace-exchange -- fragment set_equity set_borrow_flow` | 5 min |
+| Cycle 16 | `cargo test -p urace --test feature_economy_adversarial` | 5 min |
 | Docs | `cargo doc --no-deps` (zero warnings) | — |
 | Package | `cargo package --list --allow-dirty -p urace` | — |
