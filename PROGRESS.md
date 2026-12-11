@@ -496,6 +496,37 @@ cargo test --workspace
 
 ---
 
+## Cycle 16 — Fragment/Availability/Set-Composition Layer (Sprints 164–175) ✅ Complete
+
+**Arc:** The feature economy — mint, borrow, distribute — existed as a design but lacked structural enforcement. A node holding feature shards could reconstruct without paying. A set could be priced below the sum of its parts. Borrow failures left partial state. This cycle adds the full enforcement layer: Shamir fragmentation, DHT shard storage, borrow-gated reassembly via HMAC-signed keys, SHA-384 availability proofs, atomic set borrow with rollback, CLI exposure, adversarial CI proofs, and plain-language documentation.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G114 — atoms indivisible; no N-of-M fragmentation | 164 |
+| G115 — fragments local-only; no DHT storage | 165 |
+| G116 — borrow is honor-system; no cryptographic proof of equity | 166 |
+| G117 — partial-possession attack; reconstruction not gated on equity | 167 |
+| G118 — borrowers blind-pay; no shard availability proof | 168 |
+| G119 — no set composition API | 169 |
+| G120 — set pricing allows bundle discount manipulation | 170 |
+| G121 — no atomic set borrow with rollback | 171 |
+| G122 — fragment/set layer unreachable from operator shell | 172 |
+| G123 — security model untested under adversarial conditions | 173 |
+| G124 — no CI coverage for fragment/set layer | 174 |
+| G125 — feature economy layer undocumented | 175 |
+
+### Cycle 16 completion criteria
+
+```sh
+cargo test -p urace-exchange -- fragment set_equity set_borrow_flow
+cargo test -p urace --test feature_economy_adversarial
+cargo test --workspace
+```
+
+---
+
 ## Post-MVP / Deferred
 
 These items were scoped, discussed, or partially built but are explicitly deferred until after the MVP milestone (Cycle 8 complete). They represent genuine rabbit holes for MVP.
