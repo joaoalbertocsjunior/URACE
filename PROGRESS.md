@@ -129,7 +129,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 118 | 2026-12-06 | [Interactive init wizard completeness audit](docs/sprints/2026-12-06-sprint-118-interactive-init-wizard-completeness.md) | ✅ Done |
 | 119 | 2026-12-07 | [urace telemetry --tail: surface loop events for operator debugging](docs/sprints/2026-12-07-sprint-119-telemetry-tail-command.md) | ✅ Done |
 | 120 | 2026-12-07 | [Cycle 8 MVP release criteria: all tiers green, gaps G73–G79 documented closed](docs/sprints/2026-12-07-sprint-120-cycle8-mvp-release-criteria.md) | ✅ Done |
-| 121 | 2026-12-07 | [STUN/NAT wiring: surface NatCheckResult in P2P startup and urace status](docs/sprints/2026-12-07-sprint-121-stun-nat-wiring-p2p-startup.md) | 🔲 Planned |
+| 121 | 2026-12-07 | [STUN/NAT wiring: surface NatCheckResult in P2P startup and urace status](docs/sprints/2026-12-07-sprint-121-stun-nat-wiring-p2p-startup.md) | ✅ Done |
 | 122 | 2026-12-07 | [DNS seed bootstrap peer fallback](docs/sprints/2026-12-07-sprint-122-dns-seed-bootstrap-peers.md) | 🔲 Planned |
 | 123 | 2026-12-07 | [Bootstrap node setup docs and testnet config](docs/sprints/2026-12-07-sprint-123-bootstrap-node-setup-docs.md) | 🔲 Planned |
 | 124 | 2026-12-07 | [urace status --network: live peer count and NAT type](docs/sprints/2026-12-07-sprint-124-urace-status-network.md) | 🔲 Planned |

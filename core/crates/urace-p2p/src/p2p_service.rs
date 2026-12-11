@@ -10,6 +10,7 @@ use crate::net_rate_limit::{NetRateLimiter, NetRateResult, NET_RATE_MESSAGES_PER
 use crate::peer_discovery::AdmissionGate;
 use crate::peer_task_router::PeerTaskRouter;
 use crate::transport::{new_txid, InboundMessage, KademliaMessage, NodeContact, UdpTransport};
+pub use urace_net::nat::{NatCheckResult, NatType};
 use dashmap::DashMap;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -95,6 +96,7 @@ pub struct P2PServiceStatus {
     pub bootstrap_connected: bool,
     pub relay_only: bool,
     pub peer_id: String,
+    pub nat_type: Option<NatType>,
 }
 
 // ── P2PService ────────────────────────────────────────────────────────────────
@@ -141,6 +143,8 @@ pub struct P2PService {
     pub credit_sink: Option<Arc<dyn PeerCreditSink>>,
     /// External address discovered via STUN after `start_async`. `None` until probed.
     pub external_addr: Option<std::net::SocketAddr>,
+    /// NAT classification result from double-STUN probe in `start_async`. `None` until probed.
+    pub nat_check: Option<NatCheckResult>,
     /// Remote asset cache: capability_tag → (feature_id, owner_peer_id).
     /// Populated by inbound `AssetAnnouncement` gossip messages.
     pub remote_asset_cache: Arc<DashMap<String, (String, String)>>,
@@ -187,6 +191,7 @@ impl P2PService {
             asset_registry: None,
             credit_sink: None,
             external_addr: None,
+            nat_check: None,
             remote_asset_cache: Arc::new(DashMap::new()),
             asset_announce_rx: None,
         }
@@ -295,6 +300,19 @@ impl P2PService {
             };
             self.external_addr = Some(external);
         }
+
+        // NAT type classification: double-STUN probe to determine Open/FullCone/Symmetric.
+        // Symmetric NAT blocks direct inbound connections — operators need this warning.
+        let nat = urace_net::nat::check_nat(urace_net::nat::DEFAULT_STUN_SERVERS).await;
+        if matches!(nat.nat_type, urace_net::nat::NatType::Symmetric) {
+            tracing::warn!(
+                nat_type = ?nat.nat_type,
+                "Symmetric NAT detected — direct inbound peer connections may fail; relay required for full P2P participation"
+            );
+        } else {
+            tracing::info!(nat_type = ?nat.nat_type, "NAT type detected");
+        }
+        self.nat_check = Some(nat);
 
         // B4: send bootstrap pings
         let bootstrap_addrs: Vec<String> = self
@@ -546,7 +564,13 @@ impl P2PService {
             bootstrap_connected: self.bootstrap_connected.load(Ordering::SeqCst),
             relay_only: self.config.relay_only,
             peer_id: self.config.peer_id.clone(),
+            nat_type: self.nat_check.as_ref().map(|r| r.nat_type.clone()),
         }
+    }
+
+    /// NAT check result from the double-STUN probe run during `start_async`.
+    pub fn nat_check(&self) -> Option<&NatCheckResult> {
+        self.nat_check.as_ref()
     }
 
     /// Whether the service is currently running.

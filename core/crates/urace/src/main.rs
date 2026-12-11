@@ -1535,8 +1535,17 @@ async fn handle_doctor(
                     .unwrap_or_else(|_| "unknown (STUN probe failed)".to_owned())
             }).await.unwrap_or_else(|_| "unknown (STUN probe failed)".to_owned());
             println!("    External IP: {external_ip}  [STUN]");
+            let nat = urace_net::nat::check_nat(urace_net::nat::DEFAULT_STUN_SERVERS).await;
+            let nat_label = format!("{:?}", nat.nat_type);
+            if matches!(nat.nat_type, urace_net::nat::NatType::Symmetric) {
+                println!("    NAT type:    {nat_label}  [!!] relay required for inbound peer connections");
+                issues += 1;
+            } else {
+                println!("    NAT type:    {nat_label}");
+            }
         } else {
             println!("    External IP: not probed (network.advertise = false)");
+            println!("    NAT type:    Unknown (probe pending)");
         }
     }
 

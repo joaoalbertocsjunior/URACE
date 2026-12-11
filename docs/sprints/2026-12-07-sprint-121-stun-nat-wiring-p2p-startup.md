@@ -1,7 +1,7 @@
 # Sprint 121 — Wire NAT type detection into P2P service startup
 
 **Date:** 2026-12-07
-**Status:** 🔲 Planned
+**Status:** ✅ Done
 
 ## Goal
 
