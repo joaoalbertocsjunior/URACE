@@ -28,7 +28,7 @@ parking_lot.workspace    = true
 backon.workspace         = true
 urace-types              = { path = "../urace-types" }
 ldk-node                 = { version = "0.4", optional = true }
-lightning-invoice        = { version = "0.32", optional = true }
+lightning-invoice        = { version = "0.34", optional = true }
 
 [dev-dependencies]
 tempfile.workspace       = true
