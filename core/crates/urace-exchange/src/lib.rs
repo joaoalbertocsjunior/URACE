@@ -2,6 +2,7 @@
 // p2p_marketplace feature is OFF by default — do not add to workspace [features] default.
 
 pub mod equity_auto_trade;
+pub mod feature_set;
 pub mod fragment;
 pub mod fragment_availability;
 pub mod fragment_store;
@@ -37,6 +38,7 @@ pub use local_feature_sources::{
     SourceBindingResult, SourceFileEntry,
 };
 pub use runtime_features::{FeatureRegistry, RegistryError, RuntimeFeature};
+pub use feature_set::{FeatureSet, SetCompositionError};
 pub use fragment::{fragment_atom, reconstruct_atom_gated, shard_fragment_id, FeatureFragment, FragmentError};
 pub use fragment_availability::{compute_shard_commitment, prove_availability, verify_availability, ShardCommitment};
 pub use fragment_store::{FragmentStore, StoreError};

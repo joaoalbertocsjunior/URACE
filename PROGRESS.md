@@ -177,7 +177,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 166 | 2026-12-11 | [Borrow-gated reassembly](docs/sprints/2026-12-11-sprint-166-borrow-gated-reassembly.md) | ✅ Done |
 | 167 | 2026-12-11 | [Reconstruction prevention gate](docs/sprints/2026-12-11-sprint-167-reconstruction-prevention-gate.md) | ✅ Done |
 | 168 | 2026-12-11 | [Availability proof protocol](docs/sprints/2026-12-11-sprint-168-availability-proof-protocol.md) | ✅ Done |
-| 169 | 2026-12-11 | [Set composition API](docs/sprints/2026-12-11-sprint-169-set-composition-api.md) | ⏳ Planned |
+| 169 | 2026-12-11 | [Set composition API](docs/sprints/2026-12-11-sprint-169-set-composition-api.md) | ✅ Done |
 | 170 | 2026-12-11 | [Set-level equity model](docs/sprints/2026-12-11-sprint-170-set-level-equity-model.md) | ⏳ Planned |
 | 171 | 2026-12-11 | [Set borrow flow](docs/sprints/2026-12-11-sprint-171-set-borrow-flow.md) | ⏳ Planned |
 | 172 | 2026-12-11 | [CLI exposure for feature economy](docs/sprints/2026-12-11-sprint-172-cli-feature-economy.md) | ⏳ Planned |

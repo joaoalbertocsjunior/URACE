@@ -466,6 +466,48 @@ impl FeatureCatalog {
     pub fn is_empty(&self) -> bool {
         self.atoms.is_empty()
     }
+
+    /// Compose a `FeatureSet` from a list of atom IDs with a declared purpose.
+    ///
+    /// All atoms must be `Active` and `quality_proven`. The set is not persisted
+    /// to the catalog — the caller is responsible for storage.
+    pub fn compose_features(
+        &self,
+        atom_ids: Vec<String>,
+        purpose: &str,
+    ) -> Result<crate::feature_set::FeatureSet, crate::feature_set::SetCompositionError> {
+        use crate::feature_set::{build_set, SetCompositionError};
+        use std::collections::HashSet;
+
+        if atom_ids.is_empty() {
+            return Err(SetCompositionError::EmptySet);
+        }
+
+        // Deduplication check.
+        let mut seen = HashSet::new();
+        for id in &atom_ids {
+            if !seen.insert(id.clone()) {
+                return Err(SetCompositionError::DuplicateAtom(id.clone()));
+            }
+        }
+
+        // Validate each atom.
+        for id in &atom_ids {
+            match self.get(id) {
+                None => return Err(SetCompositionError::AtomNotFound(id.clone())),
+                Some(atom) => {
+                    if atom.lifecycle != Lifecycle::Active {
+                        return Err(SetCompositionError::AtomNotActive(id.clone()));
+                    }
+                    if !atom.quality_proven {
+                        return Err(SetCompositionError::AtomNotQualityProven(id.clone()));
+                    }
+                }
+            }
+        }
+
+        Ok(build_set(atom_ids, purpose))
+    }
 }
 
 impl Default for FeatureCatalog {
@@ -659,5 +701,86 @@ mod tests {
         let atom = cat.get("my-alias");
         assert!(atom.is_some());
         assert_eq!(atom.unwrap().title, "my-alias");
+    }
+
+    // --- set_composition tests ---
+
+    fn unique_desc(capability: &str, seed: char) -> AtomDescriptor {
+        AtomDescriptor {
+            capability: capability.to_owned(),
+            interface_sha384: seed.to_string().repeat(96),
+            acceptance_sha384: "b".repeat(96),
+            content_sha384: "c".repeat(96),
+            dependencies: vec![],
+            publisher_id: "peer-alice".to_owned(),
+            license_id: "MIT".to_owned(),
+        }
+    }
+
+    fn proven_atom(cat: &FeatureCatalog, title: &str, cap: &str, seed: char) -> String {
+        let atom = cat.declare_atom(title, unique_desc(cap, seed), None).unwrap();
+        cat.set_quality_proven(
+            &atom.id,
+            true,
+            &["peer-b".to_string(), "peer-c".to_string()],
+        )
+        .unwrap();
+        atom.id
+    }
+
+    #[test]
+    fn set_composition_valid() {
+        let cat = FeatureCatalog::new();
+        let id_a = proven_atom(&cat, "atom-a", "capability alpha", 'a');
+        let id_b = proven_atom(&cat, "atom-b", "capability beta", 'd');
+        let set = cat.compose_features(vec![id_a.clone(), id_b.clone()], "alpha+beta").unwrap();
+        assert_eq!(set.atom_ids, vec![id_a, id_b]);
+        assert_eq!(set.declared_purpose, "alpha+beta");
+        assert!(!set.id.is_empty());
+    }
+
+    #[test]
+    fn set_composition_empty_set() {
+        use crate::feature_set::SetCompositionError;
+        let cat = FeatureCatalog::new();
+        let err = cat.compose_features(vec![], "purpose").unwrap_err();
+        assert!(matches!(err, SetCompositionError::EmptySet));
+    }
+
+    #[test]
+    fn set_composition_duplicate_atom() {
+        use crate::feature_set::SetCompositionError;
+        let cat = FeatureCatalog::new();
+        let id_a = proven_atom(&cat, "atom-dup", "capability dup", 'e');
+        let err = cat.compose_features(vec![id_a.clone(), id_a.clone()], "p").unwrap_err();
+        assert!(matches!(err, SetCompositionError::DuplicateAtom(_)));
+    }
+
+    #[test]
+    fn set_composition_deprecated_atom() {
+        use crate::feature_set::SetCompositionError;
+        let cat = FeatureCatalog::new();
+        let id_a = proven_atom(&cat, "atom-dep", "capability dep", 'f');
+        cat.set_lifecycle(&id_a, "deprecated", None).unwrap();
+        let err = cat.compose_features(vec![id_a], "p").unwrap_err();
+        assert!(matches!(err, SetCompositionError::AtomNotActive(_)));
+    }
+
+    #[test]
+    fn set_composition_unproven_atom() {
+        use crate::feature_set::SetCompositionError;
+        let cat = FeatureCatalog::new();
+        let atom = cat.declare_atom("atom-unproven", sample_desc("cap unproven"), None).unwrap();
+        // Not calling set_quality_proven — atom stays unproven.
+        let err = cat.compose_features(vec![atom.id], "p").unwrap_err();
+        assert!(matches!(err, SetCompositionError::AtomNotQualityProven(_)));
+    }
+
+    #[test]
+    fn set_composition_atom_not_found() {
+        use crate::feature_set::SetCompositionError;
+        let cat = FeatureCatalog::new();
+        let err = cat.compose_features(vec!["nonexistent-id".to_string()], "p").unwrap_err();
+        assert!(matches!(err, SetCompositionError::AtomNotFound(_)));
     }
 }

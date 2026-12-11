@@ -1,7 +1,7 @@
 # Sprint 169 — Set composition API
 
 **Date:** 2026-12-11
-**Status:** 🔲 Planned
+**Status:** ✅ Done
 
 ## Goal
 
