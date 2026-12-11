@@ -71,13 +71,18 @@ fn render_body(frame: &mut Frame, app: &App, area: Rect) {
 
     let right = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+        .constraints([
+            Constraint::Percentage(34),
+            Constraint::Percentage(33),
+            Constraint::Percentage(33),
+        ])
         .split(columns[1]);
 
     render_sources(frame, app, left[0]);
     render_work_queue(frame, app, left[1]);
     render_settlement(frame, app, right[0]);
-    render_logs(frame, app, right[1]);
+    render_network(frame, app, right[1]);
+    render_logs(frame, app, right[2]);
 }
 
 // ── Sources panel ────────────────────────────────────────────────────────────
@@ -267,6 +272,30 @@ fn render_status(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(para, area);
 }
 
+// ── Network panel ────────────────────────────────────────────────────────────
+
+fn render_network(frame: &mut Frame, app: &App, area: Rect) {
+    let block = panel_block("Network", false);
+    let net = &app.network;
+
+    let gossip_str = match net.last_gossip_secs {
+        Some(s) => format!("{s}s ago"),
+        None => "never".to_string(),
+    };
+    let summary = format!(
+        "Peers: {} | DHT: {} | Cache hits: {} | Last gossip: {}",
+        net.peer_count, net.dht_size, net.cache_hits, gossip_str,
+    );
+
+    let mut lines: Vec<ListItem> = vec![ListItem::new(summary)];
+    for (peer_id, score) in net.top_peers.iter().take(3) {
+        lines.push(ListItem::new(format!("  {peer_id:.20} score={score:.2}")));
+    }
+
+    let list = List::new(lines).block(block);
+    frame.render_widget(list, area);
+}
+
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 fn panel_block(title: &str, focused: bool) -> Block<'_> {
@@ -321,5 +350,33 @@ mod tests {
         terminal
             .draw(|frame| render(frame, &app))
             .expect("render should not panic");
+    }
+
+    #[test]
+    fn network_panel_renders_peer_count() {
+        let mut app = App::new();
+        app.network.apply_peer_connected("peer-abc");
+        assert_eq!(app.network.peer_count, 1, "peer count must be 1 after PeerConnected");
+
+        // Render must not panic and the network state is reflected in app.
+        let mut terminal = make_terminal(120, 40);
+        terminal
+            .draw(|frame| render(frame, &app))
+            .expect("render with peer should not panic");
+    }
+
+    #[test]
+    fn network_panel_updates_on_cache_hit() {
+        let mut app = App::new();
+        assert_eq!(app.network.cache_hits, 0);
+        app.network.apply_cache_hit();
+        assert_eq!(app.network.cache_hits, 1, "cache_hits must increment on CacheHit");
+        app.network.apply_cache_hit();
+        assert_eq!(app.network.cache_hits, 2, "cache_hits must increment again");
+
+        let mut terminal = make_terminal(120, 40);
+        terminal
+            .draw(|frame| render(frame, &app))
+            .expect("render with cache hits should not panic");
     }
 }

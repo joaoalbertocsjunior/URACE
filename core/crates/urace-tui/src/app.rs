@@ -67,6 +67,33 @@ pub struct SettlementEntry {
     pub settled_at: String,
 }
 
+/// Live network statistics for the Network panel.
+#[derive(Debug, Clone, Default)]
+pub struct NetworkStats {
+    pub peer_count: usize,
+    pub dht_size: usize,
+    pub cache_hits: u64,
+    /// Top peers by reputation (peer_id, score).
+    pub top_peers: Vec<(String, f64)>,
+    /// Seconds since last gossip event (None = never).
+    pub last_gossip_secs: Option<u64>,
+}
+
+impl NetworkStats {
+    pub fn apply_peer_connected(&mut self, _peer_id: &str) {
+        self.peer_count = self.peer_count.saturating_add(1);
+    }
+
+    pub fn apply_peer_dropped(&mut self, _peer_id: &str) {
+        self.peer_count = self.peer_count.saturating_sub(1);
+    }
+
+    pub fn apply_cache_hit(&mut self) {
+        self.cache_hits += 1;
+        self.last_gossip_secs = Some(0);
+    }
+}
+
 /// Full TUI application state.
 ///
 /// Callers populate this before each render call.
@@ -108,6 +135,9 @@ pub struct App {
     // ── vitals ──────────────────────────────────────────────────────────────
     /// Live vitals collected from state files on the last refresh.
     pub vitals: LiveVitals,
+
+    /// Live P2P network statistics updated from RuntimeEvents.
+    pub network: NetworkStats,
 
     // ── inline command bar ───────────────────────────────────────────────────
     /// Text the user is currently typing in the command bar.

@@ -957,7 +957,16 @@ pub async fn handle_run(
                         format!("[REGRESSION] task={task_id} prev={previous_score:.3} current={current_score:.3} — acceptance skipped")
                     }
                     RuntimeEvent::CacheHit { task_id, asset_id } => {
+                        app.network.apply_cache_hit();
                         format!("[CACHE HIT] task={task_id} asset={asset_id} — executor skipped")
+                    }
+                    RuntimeEvent::PeerConnected { ref peer_id } => {
+                        app.network.apply_peer_connected(peer_id);
+                        format!("[PEER +] {peer_id}")
+                    }
+                    RuntimeEvent::PeerDropped { ref peer_id } => {
+                        app.network.apply_peer_dropped(peer_id);
+                        format!("[PEER -] {peer_id}")
                     }
                     RuntimeEvent::PeerCircuitBreakerChanged { peer_id, open } => {
                         if open {

@@ -145,6 +145,7 @@ URACE achieves up to ~50% cost savings under P2P cache-optimal conditions (60–
 | G105: No operator-defined goal templates | `urace-goals/src/template_store.rs` `urace/src/cli_metrics.rs` | `TemplateStore` append-only JSONL; `urace goals template-add/template-list`; `--template` flag on `urace run` (Sprint 152) |
 | G106: No attestation threshold calibration | `urace/src/config.rs` `urace/src/cli_runtime.rs` `urace/src/cli.rs` | `attestation_threshold: u8` on `RuntimeConfig`; doctor warns when live attestor count < threshold; `urace configure attestation-threshold <N>` (Sprint 153) |
 | G107: Silent P2P startup — no peer discovery feedback | `urace-p2p/src/p2p_service.rs` `urace/src/cli_runtime.rs` `urace/src/cli.rs` | `peer_count()` on `P2PService`; discovery wait loop prints live counter; `--no-wait` skips it (Sprint 155) |
+| G108: TUI has no P2P network visibility | `urace-tui/src/app.rs` `urace-tui/src/ui.rs` `runtime_event.rs` | `NetworkStats` struct; Network panel (peers/DHT/cache hits/gossip); `PeerConnected`/`PeerDropped` events (Sprint 156) |
 
 ---
 

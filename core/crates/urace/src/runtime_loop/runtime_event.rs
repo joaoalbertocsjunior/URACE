@@ -92,4 +92,8 @@ pub enum RuntimeEvent {
     },
     /// Emitted when the shutdown sentinel file is detected; signals clean exit.
     Shutdown,
+    /// Emitted when a new peer joins the routing table.
+    PeerConnected { peer_id: String },
+    /// Emitted when a peer is removed from the routing table.
+    PeerDropped { peer_id: String },
 }
