@@ -111,6 +111,8 @@ pub struct WorkMarket {
     pub peer_router: Option<PeerTaskRouter>,
     /// Per-peer rolling-window bid rate tracker (Phase 3.2 — anti-flood).
     bid_rate: DashMap<String, BidRateWindow>,
+    /// Append-only log of (unix_secs, bid) for market price aggregation.
+    bid_log: std::sync::Mutex<Vec<(u64, WorkBid)>>,
 }
 
 impl WorkMarket {
@@ -123,6 +125,7 @@ impl WorkMarket {
             active_job_count: std::sync::atomic::AtomicUsize::new(0),
             peer_router: None,
             bid_rate: DashMap::new(),
+            bid_log: std::sync::Mutex::new(Vec::new()),
         }
     }
 
@@ -297,8 +300,39 @@ impl WorkMarket {
         self.active_bids
             .entry(bid.task_id.clone())
             .or_default()
-            .push(bid);
+            .push(bid.clone());
+        if let Ok(mut log) = self.bid_log.lock() {
+            log.push((unix_now(), bid));
+        }
         Ok(())
+    }
+
+    /// Returns bid costs (in UCR) for `capability` submitted within `window_secs`.
+    fn recent_bids_for_capability(&self, capability: &str, window_secs: u64) -> Vec<f64> {
+        let cutoff = unix_now().saturating_sub(window_secs);
+        let log = match self.bid_log.lock() {
+            Ok(g) => g,
+            Err(_) => return vec![],
+        };
+        log.iter()
+            .filter(|(ts, bid)| {
+                *ts >= cutoff && bid.capabilities.iter().any(|c| c == capability)
+            })
+            .map(|(_, bid)| bid.bid_price_ucr as f64)
+            .collect()
+    }
+
+    /// Returns the median bid cost in UCR for `capability` across recent bids.
+    ///
+    /// Returns `None` when fewer than 3 live bids are available — not enough
+    /// data for a reliable market clearing signal.
+    pub fn market_clearing_price(&self, capability: &str) -> Option<f64> {
+        let mut costs = self.recent_bids_for_capability(capability, 300);
+        if costs.len() < 3 {
+            return None;
+        }
+        costs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        Some(costs[costs.len() / 2])
     }
 
     /// Select the winning bid for `task_id`.
@@ -555,6 +589,61 @@ mod tests {
             allowed_scopes: vec![],
             max_concurrent_jobs: 10,
         }
+    }
+
+    // ── Market clearing price tests ───────────────────────────────────────────
+
+    fn code_gen_bid(id: &str, task_id: &str, price: i64) -> WorkBid {
+        WorkBid {
+            bid_id: id.to_owned(),
+            executor_peer_id: format!("peer-{id}"),
+            task_id: task_id.to_owned(),
+            bid_price_ucr: price,
+            capabilities: vec!["code-gen".to_owned()],
+            submitted_at: "2026-01-01T00:01:00Z".to_owned(),
+        }
+    }
+
+    #[test]
+    fn market_clearing_price_median_of_bids() {
+        let market = WorkMarket::new(open_policy());
+        // Post 5 tasks and seed one bid each with known prices.
+        let prices = [100i64, 200, 300, 400, 500];
+        for (i, &price) in prices.iter().enumerate() {
+            let tid = format!("t-mcp-{i}");
+            market.post_task(WorkTask {
+                task_id: tid.clone(),
+                required_capabilities: vec!["code-gen".to_owned()],
+                budget_ucr: 1_000_000,
+                posted_at: "2026-01-01T00:00:00Z".to_owned(),
+                poster_peer_id: "poster".to_owned(),
+            }, false).unwrap();
+            market.submit_bid(code_gen_bid(&format!("b{i}"), &tid, price)).unwrap();
+        }
+        // Median of [100, 200, 300, 400, 500] is 300.
+        let price = market.market_clearing_price("code-gen")
+            .expect("must return Some with 5 bids");
+        assert!((price - 300.0).abs() < 1.0, "median must be 300, got {price}");
+    }
+
+    #[test]
+    fn market_clearing_price_returns_none_below_threshold() {
+        let market = WorkMarket::new(open_policy());
+        for i in 0..2usize {
+            let tid = format!("t-low-{i}");
+            market.post_task(WorkTask {
+                task_id: tid.clone(),
+                required_capabilities: vec!["code-gen".to_owned()],
+                budget_ucr: 1_000_000,
+                posted_at: "2026-01-01T00:00:00Z".to_owned(),
+                poster_peer_id: "poster".to_owned(),
+            }, false).unwrap();
+            market.submit_bid(code_gen_bid(&format!("blow{i}"), &tid, 100)).unwrap();
+        }
+        assert!(
+            market.market_clearing_price("code-gen").is_none(),
+            "must return None with only 2 bids"
+        );
     }
 
     fn expensive_task(id: &str) -> WorkTask {

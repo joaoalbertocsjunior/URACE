@@ -428,6 +428,13 @@ pub enum WorkCommands {
         /// Task ID to unblock
         task_id: String,
     },
+
+    /// Show the market clearing price for a capability
+    Price {
+        /// Capability to query (e.g. "code-gen", "rust", "python")
+        #[arg(long)]
+        capability: String,
+    },
 }
 
 // ── network ───────────────────────────────────────────────────────────────────

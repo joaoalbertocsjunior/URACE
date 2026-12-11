@@ -162,6 +162,27 @@ pub async fn handle_work(root: &Path, cmd: WorkCommands, json_mode: bool) -> Res
                 println!("task '{task_id}' was not found in quarantine log");
             }
         }
+        WorkCommands::Price { capability } => {
+            let market = urace_work::work_market::WorkMarket::new(
+                urace_work::work_policy::WorkPolicy::default(),
+            );
+            match market.market_clearing_price(&capability) {
+                Some(price) => {
+                    if json_mode {
+                        println!("{}", serde_json::json!({"capability": capability, "market_clearing_price_ucr": price}));
+                    } else {
+                        println!("market clearing price for '{capability}': {price:.0} UCR");
+                    }
+                }
+                None => {
+                    if json_mode {
+                        println!("{}", serde_json::json!({"capability": capability, "market_clearing_price_ucr": null, "reason": "insufficient market data"}));
+                    } else {
+                        println!("insufficient market data (need \u{2265} 3 bids for '{capability}')");
+                    }
+                }
+            }
+        }
     }
     Ok(())
 }
