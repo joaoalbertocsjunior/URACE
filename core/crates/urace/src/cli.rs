@@ -301,6 +301,11 @@ pub struct RunArgs {
     /// Run in safe mode: Balanced autonomy, $1/day budget ceiling, no auto-deploy.
     #[arg(long)]
     pub safe: bool,
+
+    /// Load a named operator template and pass its intent to the planner,
+    /// skipping the project inspection phase.
+    #[arg(long)]
+    pub template: Option<String>,
 }
 
 // ── telemetry ────────────────────────────────────────────────────────────────

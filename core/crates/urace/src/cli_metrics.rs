@@ -233,7 +233,7 @@ pub async fn handle_audit(root: &Path, args: &AuditArgs, json_mode: bool) -> Res
 #[derive(Debug, clap::Args)]
 #[command(about = "Manage goals / objectives (list, add, pin, unpin, defer, cancel)")]
 pub struct GoalsArgs {
-    /// Sub-action: list | add | pin | unpin | defer | cancel
+    /// Sub-action: list | add | pin | unpin | defer | cancel | template-add | template-list
     #[arg(default_value = "list")]
     pub action: String,
 
@@ -251,6 +251,14 @@ pub struct GoalsArgs {
     /// Maximum records to display
     #[arg(long, default_value = "20")]
     pub limit: usize,
+
+    /// Template name (for 'template-add')
+    #[arg(long)]
+    pub template_name: Option<String>,
+
+    /// Template intent string (for 'template-add')
+    #[arg(long)]
+    pub intent: Option<String>,
 }
 
 fn fmt_age(secs: u64) -> String {
@@ -292,6 +300,34 @@ pub async fn handle_goals(root: &Path, args: &GoalsArgs, json_mode: bool) -> Res
                 println!("{}", serde_json::json!({"status": "created", "id": id}));
             } else {
                 println!("goal created: {id}");
+            }
+        }
+        "template-add" => {
+            let name = args.template_name.as_deref()
+                .ok_or_else(|| anyhow::anyhow!("--template-name required for template-add"))?;
+            let intent = args.intent.as_deref()
+                .ok_or_else(|| anyhow::anyhow!("--intent required for template-add"))?;
+            let ts = urace_goals::TemplateStore::open(&state_dir);
+            ts.add(name, intent)?;
+            if json_mode {
+                println!("{}", serde_json::json!({"status": "added", "name": name}));
+            } else {
+                println!("template added: {name}");
+            }
+        }
+        "template-list" => {
+            let ts = urace_goals::TemplateStore::open(&state_dir);
+            let templates = ts.list()?;
+            if json_mode {
+                println!("{}", serde_json::to_string_pretty(&templates)?);
+            } else if templates.is_empty() {
+                println!("No templates saved. Use `urace goals template-add --template-name <name> --intent <intent>`");
+            } else {
+                println!("  {:<24} {}", "name", "intent");
+                println!("{}", "-".repeat(72));
+                for t in &templates {
+                    println!("  {:<24} {}", t.name, t.intent);
+                }
             }
         }
         "cancel" => {

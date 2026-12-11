@@ -7,6 +7,7 @@
 pub mod analytics;
 pub mod cost_pacer;
 pub mod auto_goals;
+pub mod template_store;
 pub mod decision_feedback;
 pub mod external_metrics;
 pub mod goal;
@@ -28,4 +29,5 @@ pub use planner_model::{PlannerModel, PlannerModelError, TaskTypeStats, PCS_WIND
 pub use product_goal::{GoalDirection, ProductDeltaRecord, ProductGoal, ProductGoalError};
 pub use telemetry::{TelemetryEmitter, TelemetryError, TelemetryEvent, BUFFER_LIMIT};
 pub use work_prioritizer::{ActiveGoal, GoalAlignment, WorkPrioritizer, WorkPriorityScore};
+pub use template_store::{OperatorTemplate, TemplateStore};
 pub use cost_pacer::{CostPacer, DEFAULT_ALPHA, DEFAULT_MAX_RATIO_UCR_PER_DELTA};
