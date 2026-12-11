@@ -174,6 +174,64 @@ New RPC methods, row kinds, or export formats: implement in runtime first (§62z
 
 ---
 
+## Rust Runtime — Architecture and Tests
+
+### Layer map
+
+| Layer | Crate | Key files |
+|-------|-------|-----------|
+| Identity / crypto | `urace-identity`, `urace-crypto` | `key_lifecycle.rs` `crypto_wallet.rs` |
+| Ledger / financial | `urace-ledger` | `journal.rs` `credit_ledger.rs` `ledger_reputation.rs` |
+| Authority | `urace-authority` | `authority.rs` |
+| P2P / network | `urace-p2p`, `urace-p2p-analysis` | `kademlia.rs` `cartel_guard.rs` `sybil_gate.rs` `replay_guard.rs` |
+| Execution | `urace-executor` | `lib.rs` `seccomp.rs` |
+| Cost / economics | `urace-cost`, `urace-benchmarking` | `cost_tracker.rs` `cost_model.rs` |
+| Settlement | `urace-settlement` | `settlement_manager.rs` `config_guard.rs` |
+| Work market | `urace-work` | `work_market.rs` |
+| Runtime loop | `urace` | `runtime_loop.rs` `config.rs` |
+| MCP server | `urace-mcp` | `server.rs` `tools.rs` — gated by `mcp` Cargo feature |
+| Adapter interfaces | `urace-adapters` | `temporal.rs` `policy.rs` `settlement.rs` — all off by default |
+
+### Build and test (Rust)
+
+```sh
+cd core
+cargo build                              # build all crates
+cargo test -p urace --                   # fast unit tests for main runtime
+cargo test                               # full workspace suite
+
+# Tier 1 smoke tests
+cargo test -p urace -- tier1_e2e_smoke
+cargo test -p urace -- full_value_chain_smoke
+
+# Tier 2 integration (requires feature flag)
+cargo test -p urace --features full_p2p_test -- two_node_gossip_borrow_cycle
+
+# Tier 3 stability
+cargo test -p urace --test stability_1000_cycles
+```
+
+Use `bash scripts/dev-setup.sh` to verify your environment before submitting a PR.
+
+### Hard invariants
+
+- **§62z authority boundary** — no automated path takes a qualifying action (spend, transfer, goal creation) without a confirmation gate. `urace-authority::authority` owns this. Never bypass or add a fast-path around it.
+- **Append-only ledger** — rows in `*_journal*` / `*_ledger*` JSONL files are never deleted or mutated after write. All writes go through HMAC-chained append in `journal.rs`.
+- **No silent swallowing** — bare `unwrap()` / `expect()` without context is forbidden in financial, signing, and authority paths. Failures must surface.
+- **RegistrationTimeLock** — `CartelGuard::register_chunk()` on registration, `withdraw_chunk()` on withdrawal. Omitting these re-opens a timing evasion.
+- **Settlement fingerprint** — `SettlementConfigGuard` persists a hash of the active rail; a mismatch on startup is fatal. Never auto-delete the fingerprint file in code.
+
+### PR checklist
+
+- [ ] Implement and document in the same PR (§62z — no doc-only changes for unimplemented features)
+- [ ] All constants from their single source-of-truth module — no duplication
+- [ ] `assert_sandbox_active()` guard on any new ledger admission path that calls the executor
+- [ ] `CartelGuard::register_chunk()` / `withdraw_chunk()` on any new bundle registration / withdrawal path
+- [ ] `cargo test --workspace` passes locally before opening PR
+- [ ] New behavior covered by at least one test in `urace/tests/` or the relevant crate
+
+---
+
 ## Security Issues
 
 Do not open a public issue. See [SECURITY.md](SECURITY.md).

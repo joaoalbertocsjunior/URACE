@@ -962,6 +962,8 @@ mod tests {
             id: None,
             status: None,
             limit: 20,
+            template_name: None,
+            intent: None,
         };
         handle_goals(dir.path(), &args, false).await.unwrap();
     }
@@ -976,6 +978,8 @@ mod tests {
             id: None,
             status: None,
             limit: 20,
+            template_name: None,
+            intent: None,
         };
         handle_goals(dir.path(), &add_args, false).await.unwrap();
         // List must show it
@@ -985,6 +989,8 @@ mod tests {
             id: None,
             status: None,
             limit: 20,
+            template_name: None,
+            intent: None,
         };
         handle_goals(dir.path(), &list_args, true).await.unwrap();
     }
@@ -1205,6 +1211,8 @@ mod tests {
             id: None,
             status: None,
             limit: 20,
+            template_name: None,
+            intent: None,
         };
         handle_goals(dir.path(), &args, true).await.unwrap();
         handle_goals(dir.path(), &args, false).await.unwrap();

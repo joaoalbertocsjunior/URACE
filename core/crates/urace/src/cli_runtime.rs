@@ -1314,6 +1314,7 @@ mod tests {
             status: None,
             tag: None,
             limit: 40,
+            query: None,
         };
         handle_features(dir.path(), &args, false).await.unwrap();
     }
@@ -1336,6 +1337,7 @@ mod tests {
             status: None,
             tag: None,
             limit: 40,
+            query: None,
         };
         handle_features(dir.path(), &args, true).await.unwrap();
     }
