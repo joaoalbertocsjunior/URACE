@@ -5,7 +5,7 @@
 use anyhow::Result;
 use std::path::Path;
 
-use crate::cli::{SettleArgs, SettleSubcmd};
+use crate::cli::{LightningSettleSubcmd, SettleArgs, SettleSubcmd};
 use crate::config;
 use crate::runtime_loop;
 
@@ -21,8 +21,12 @@ pub async fn handle_settle(
     use urace_settlement::SettlementRail;
     use std::collections::HashMap;
 
-    if matches!(args.cmd, Some(SettleSubcmd::Status)) {
-        return handle_settle_status(root, json_mode).await;
+    match &args.cmd {
+        Some(SettleSubcmd::Status) => return handle_settle_status(root, json_mode).await,
+        Some(SettleSubcmd::Lightning(la)) => {
+            return handle_settle_lightning(&la.cmd, &cfg).await;
+        }
+        None => {}
     }
 
     // Build a settlement config from the runtime config's settlement section.
@@ -81,6 +85,59 @@ pub async fn handle_settle(
     // Suppress unused variable warnings for cfg (we don't yet map it to settlement config).
     let _ = cfg;
 
+    Ok(())
+}
+
+// ── settle lightning ──────────────────────────────────────────────────────────
+
+async fn handle_settle_lightning(
+    cmd: &LightningSettleSubcmd,
+    _cfg: &config::RuntimeConfig,
+) -> Result<()> {
+    // §62z gate: settlement is a financial scope; requires financial_operations delegation.
+    use urace_authority::authority::{resolve_with_config, AuthorityConfig, Objective};
+    use urace_types::AuthorityOutcome;
+    let authority_config = AuthorityConfig::default();
+    let obj = Objective {
+        id: Some("cli-lightning-settle".into()),
+        scope: "settlement".into(),
+        title: "operator-initiated Lightning settlement via CLI".into(),
+        reason: Some("direct CLI invocation".into()),
+        necessity_evidence: None,
+        lower_impact_route_sufficient: Some(false),
+        subset_ref: None,
+    };
+    let budget = urace_authority::BudgetWindow::from_autonomy(&authority_config.autonomy);
+    let auth = resolve_with_config(&obj, &authority_config, None, &[], &budget);
+    if !matches!(auth.outcome, AuthorityOutcome::AutonomouslyAuthorized) {
+        anyhow::bail!(
+            "§62z: settlement requires financial_operations delegation — outcome: {:?}",
+            auth.outcome
+        );
+    }
+
+    // ldk-node state directory — operators may override via config in future.
+    let node_dir = ".lightning-node";
+
+    use urace_settlement::lightning::LightningSettlementAdapter;
+    match cmd {
+        LightningSettleSubcmd::GenerateInvoice { amount_sats, description } => {
+            let adapter = LightningSettlementAdapter::new(node_dir)
+                .map_err(|e| anyhow::anyhow!("failed to start ldk-node: {e}"))?;
+            let invoice = adapter
+                .create_invoice(*amount_sats, description)
+                .map_err(|e| anyhow::anyhow!("generate_invoice failed: {e}"))?;
+            println!("{invoice}");
+        }
+        LightningSettleSubcmd::Pay { bolt11 } => {
+            let adapter = LightningSettlementAdapter::new(node_dir)
+                .map_err(|e| anyhow::anyhow!("failed to start ldk-node: {e}"))?;
+            let payment_id = adapter
+                .pay_invoice(bolt11)
+                .map_err(|e| anyhow::anyhow!("pay_invoice failed: {e}"))?;
+            println!("submitted: {payment_id}");
+        }
+    }
     Ok(())
 }
 

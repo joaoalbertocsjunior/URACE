@@ -470,6 +470,32 @@ pub struct SettleArgs {
 pub enum SettleSubcmd {
     /// Show current rail, pending UCR balance, and next steps.
     Status,
+    /// Direct ldk-node Lightning operations (generate-invoice, pay).
+    Lightning(LightningSettleArgs),
+}
+
+#[derive(Args)]
+pub struct LightningSettleArgs {
+    #[command(subcommand)]
+    pub cmd: LightningSettleSubcmd,
+}
+
+#[derive(Subcommand)]
+pub enum LightningSettleSubcmd {
+    /// Generate a BOLT-11 invoice via the local ldk-node.
+    GenerateInvoice {
+        /// Amount in satoshis.
+        #[arg(long)]
+        amount_sats: u64,
+        /// Invoice description.
+        #[arg(long, default_value = "URACE settlement")]
+        description: String,
+    },
+    /// Pay a BOLT-11 invoice via the local ldk-node.
+    Pay {
+        /// BOLT-11 invoice string.
+        bolt11: String,
+    },
 }
 
 // ── tui ───────────────────────────────────────────────────────────────────────

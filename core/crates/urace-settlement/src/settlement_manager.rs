@@ -92,7 +92,7 @@ impl SettlementConfig {
     /// `evm_contract_address` is not — both must be present together for EVM settlement.
     pub fn validate(&self) -> Result<(), SettlementConfigError> {
         const VALID_RAILS: &[&str] =
-            &["managed_lightning", "evm", "mesh_llm_passthrough", "none", "none-confirmed"];
+            &["managed_lightning", "lightning", "evm", "mesh_llm_passthrough", "none", "none-confirmed"];
         if !VALID_RAILS.contains(&self.rail.as_str()) {
             return Err(SettlementConfigError::InvalidRail(self.rail.clone()));
         }
@@ -145,12 +145,14 @@ pub trait PaymentSettler: Send + Sync {
 
 /// Active settlement manager — dispatches to the configured rail.
 ///
-/// Rail priority: mesh_llm_passthrough (1) → managed_lightning (2) → evm (3) → none
+/// Rail priority: mesh_llm_passthrough (1) → managed_lightning (2) → lightning (2.5) → evm (3) → none
 pub struct SettlementManager {
     pub rail: SettlementRail,
     pub evm: Option<EvmSettlementAdapter>,
     pub mesh_llm: Option<MeshLlmPassthrough>,
     pub managed_lightning: Option<ManagedLightningClient>,
+    #[cfg(feature = "lightning")]
+    pub lightning_adapter: Option<std::sync::Arc<crate::lightning::LightningSettlementAdapter>>,
 }
 
 impl SettlementManager {
@@ -198,6 +200,8 @@ impl SettlementManager {
                     evm: None,
                     mesh_llm: None,
                     managed_lightning: Some(client),
+                    #[cfg(feature = "lightning")]
+                    lightning_adapter: None,
                 };
             }
         }
@@ -207,6 +211,8 @@ impl SettlementManager {
             evm: None,
             mesh_llm: None,
             managed_lightning: None,
+            #[cfg(feature = "lightning")]
+            lightning_adapter: None,
         }
     }
 }
@@ -255,6 +261,8 @@ impl SettlementManager {
                     evm: None,
                     mesh_llm: Some(MeshLlmPassthrough::new(endpoint)),
                     managed_lightning: None,
+                    #[cfg(feature = "lightning")]
+                    lightning_adapter: None,
                 }
             }
             MANAGED_LIGHTNING_RAIL => {
@@ -276,6 +284,33 @@ impl SettlementManager {
                     evm: None,
                     mesh_llm: None,
                     managed_lightning: client,
+                    #[cfg(feature = "lightning")]
+                    lightning_adapter: None,
+                }
+            }
+            #[cfg(feature = "lightning")]
+            "lightning" => {
+                // Direct ldk-node Lightning rail (not managed Strike/Voltage).
+                let node_dir = config
+                    .get("lightning_node_dir")
+                    .and_then(Value::as_str)
+                    .unwrap_or(".lightning-node");
+                let adapter = match crate::lightning::LightningSettlementAdapter::new(node_dir) {
+                    Ok(a) => {
+                        tracing::info!(node_dir, "LightningSettlementAdapter started");
+                        Some(std::sync::Arc::new(a))
+                    }
+                    Err(e) => {
+                        tracing::warn!(node_dir, error = %e, "LightningSettlementAdapter failed to start — falling back to no adapter");
+                        None
+                    }
+                };
+                SettlementManager {
+                    rail: SettlementRail::Lightning,
+                    evm: None,
+                    mesh_llm: None,
+                    managed_lightning: None,
+                    lightning_adapter: adapter,
                 }
             }
             "evm" => {
@@ -306,6 +341,8 @@ impl SettlementManager {
                     evm: Some(EvmSettlementAdapter::new(evm_config)),
                     mesh_llm: None,
                     managed_lightning: None,
+                    #[cfg(feature = "lightning")]
+                    lightning_adapter: None,
                 }
             }
             "none-confirmed" => SettlementManager {
@@ -313,6 +350,8 @@ impl SettlementManager {
                 evm: None,
                 mesh_llm: None,
                 managed_lightning: None,
+                #[cfg(feature = "lightning")]
+                lightning_adapter: None,
             },
             _ => {
                 // "none" or unknown — internal UCR accounting only.
@@ -321,6 +360,8 @@ impl SettlementManager {
                     evm: None,
                     mesh_llm: None,
                     managed_lightning: None,
+                    #[cfg(feature = "lightning")]
+                    lightning_adapter: None,
                 }
             }
         }
@@ -328,7 +369,7 @@ impl SettlementManager {
 
     /// Settle `amount_ucr` to `recipient` for `work_ref`.
     ///
-    /// Priority: mesh_llm_passthrough (1) → managed_lightning (2) → evm (3) → none.
+    /// Priority: mesh_llm_passthrough (1) → managed_lightning (2) → lightning adapter (2.5) → evm (3) → none.
     pub fn settle(&self, amount_ucr: i64, recipient: &str, work_ref: &str) -> SettlementResult {
         // Priority 1: mesh-llm passthrough (immediate usability, zero build cost).
         if let Some(ref mesh) = self.mesh_llm {
@@ -341,6 +382,30 @@ impl SettlementManager {
         if let Some(ref ml) = self.managed_lightning {
             let amount_msat = amount_ucr.unsigned_abs() * 1_000;
             return ml.pay_invoice_blocking(recipient, amount_msat);
+        }
+
+        // Priority 2.5: direct ldk-node Lightning adapter.
+        // `recipient` is treated as a BOLT-11 invoice.
+        #[cfg(feature = "lightning")]
+        if let Some(ref adapter) = self.lightning_adapter {
+            match adapter.pay_invoice(recipient) {
+                Ok(payment_id) => {
+                    return SettlementResult {
+                        status: "submitted".into(),
+                        tx_hash: Some(payment_id),
+                        error: None,
+                        rail: SettlementRail::Lightning,
+                    };
+                }
+                Err(e) => {
+                    return SettlementResult {
+                        status: "error".into(),
+                        tx_hash: None,
+                        error: Some(e.to_string()),
+                        rail: SettlementRail::Lightning,
+                    };
+                }
+            }
         }
 
         // Priority 3: EVM/Polygon settlement.
@@ -742,6 +807,8 @@ mod tests {
             evm: None,
             mesh_llm: None,
             managed_lightning: Some(client),
+            #[cfg(feature = "lightning")]
+            lightning_adapter: None,
         };
         // `recipient` is the BOLT-11 invoice when using managed_lightning.
         let result = manager.settle(500, "lnbc1payee", "work-ref-1");
@@ -773,6 +840,8 @@ mod tests {
             evm: None,
             mesh_llm: None,
             managed_lightning: None,
+            #[cfg(feature = "lightning")]
+            lightning_adapter: None,
         };
         assert_eq!(manager.payment_type(), "none-confirmed");
         let result = manager.settle(500, "peer-x", "work-1");
@@ -796,6 +865,8 @@ mod tests {
             evm: None,
             mesh_llm: None,
             managed_lightning: None,
+            #[cfg(feature = "lightning")]
+            lightning_adapter: None,
         };
         let sim = manager.simulate_settle(1000);
         assert_eq!(sim.rail, "none-confirmed");
@@ -809,6 +880,29 @@ mod tests {
         let manager = SettlementManager::auto_detect();
         assert_eq!(manager.rail, SettlementRail::Lightning);
         assert!(manager.managed_lightning.is_some());
+    }
+
+    /// `from_config` with `settlement_rail = "lightning"` builds a `SettlementManager`
+    /// with `lightning_adapter` set when the ldk-node can be started (ignored if not).
+    #[cfg(feature = "lightning")]
+    #[test]
+    #[ignore = "requires live ldk-node environment; run with -- --ignored"]
+    fn test_settlement_manager_routes_to_lightning_adapter() {
+        let dir = tempfile::tempdir().unwrap();
+        let node_dir = dir.path().to_str().unwrap().to_owned();
+        let config = cfg(&[
+            ("settlement_rail", serde_json::json!("lightning")),
+            ("lightning_node_dir", serde_json::json!(node_dir)),
+        ]);
+        let manager = SettlementManager::from_config(&config);
+        assert_eq!(manager.rail, SettlementRail::Lightning);
+        // Adapter may fail to start in CI — both outcomes are acceptable for unit test.
+        // Key invariant: no panic, and if adapter started it is Some.
+        if manager.lightning_adapter.is_some() {
+            // The settle() path routes through adapter; bogus invoice returns error status.
+            let result = manager.settle(100, "lnbc1bogus", "work-ref-test");
+            assert_eq!(result.rail, SettlementRail::Lightning);
+        }
     }
 
     /// Live Lightning integration test.
