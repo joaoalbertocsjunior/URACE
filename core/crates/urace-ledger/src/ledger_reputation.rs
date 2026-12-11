@@ -179,6 +179,71 @@ impl ReputationStore {
         v.sort();
         Ok(v)
     }
+
+    /// Update a peer's reputation after a task outcome.
+    ///
+    /// `accepted = true` → positive delta (`+score_delta`).
+    /// `accepted = false` → negative delta (`-score_delta.abs()`).
+    pub fn update_reputation_from_outcome(
+        &self,
+        peer_id: &str,
+        accepted: bool,
+        score_delta: f64,
+    ) -> Result<ReputationEntry, ReputationError> {
+        let (delta, reason) = if accepted {
+            (score_delta.abs(), "task_accepted")
+        } else {
+            (-score_delta.abs(), "task_rejected")
+        };
+        self.update(peer_id, delta, reason)
+    }
+
+    /// Returns the top `n` peers ordered by descending reputation score.
+    ///
+    /// Each entry is `(peer_id, score, accepted_count, rejected_count)`.
+    pub fn top_n_peers(&self, n: usize) -> Result<Vec<PeerReputationSummary>, ReputationError> {
+        let all = self.all_peers()?;
+        let rows = self.journal.verify_integrity()?;
+
+        let mut summaries: Vec<PeerReputationSummary> = all
+            .iter()
+            .map(|pid| {
+                let mut score = 0.0f64;
+                let mut accepted = 0u64;
+                let mut rejected = 0u64;
+                for e in &rows {
+                    if e.kind != "REPUTATION_DELTA" {
+                        continue;
+                    }
+                    if e.payload.get("peer_id").and_then(|v| v.as_str()) != Some(pid.as_str()) {
+                        continue;
+                    }
+                    if let Some(d) = e.payload.get("delta").and_then(|v| v.as_f64()) {
+                        score += d;
+                        if d > 0.0 {
+                            accepted += 1;
+                        } else if d < 0.0 {
+                            rejected += 1;
+                        }
+                    }
+                }
+                PeerReputationSummary { peer_id: pid.clone(), score, accepted, rejected }
+            })
+            .collect();
+
+        summaries.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+        summaries.truncate(n);
+        Ok(summaries)
+    }
+}
+
+/// Summary of a peer's reputation for display in `urace status --network`.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct PeerReputationSummary {
+    pub peer_id: String,
+    pub score: f64,
+    pub accepted: u64,
+    pub rejected: u64,
 }
 
 // ---------------------------------------------------------------------------
@@ -912,5 +977,39 @@ mod tests {
         let ledger2 = karma_journal(&dir);
         assert_eq!(ledger2.effective_global("persistent-peer", 10), 42);
         assert_eq!(ledger2.effective_pairwise("r1", "m1", 10), 7);
+    }
+
+    #[test]
+    fn reputation_updates_from_task_outcome() {
+        let dir = tempdir().unwrap();
+        let store = open(&dir);
+
+        let baseline = store.score("peer-live").unwrap();
+        assert_eq!(baseline, 0.0);
+
+        // Accepted task → positive delta.
+        store.update_reputation_from_outcome("peer-live", true, 1.0).unwrap();
+        let after_accept = store.score("peer-live").unwrap();
+        assert!(after_accept > baseline, "score must increase after accepted task");
+
+        // Rejected task → negative delta.
+        store.update_reputation_from_outcome("peer-live", false, 0.5).unwrap();
+        let after_reject = store.score("peer-live").unwrap();
+        assert!(after_reject < after_accept, "score must decrease after rejected task");
+    }
+
+    #[test]
+    fn top_n_peers_orders_by_score() {
+        let dir = tempdir().unwrap();
+        let store = open(&dir);
+
+        store.update("peer-a", 3.0, "q").unwrap();
+        store.update("peer-b", 1.0, "q").unwrap();
+        store.update("peer-c", 5.0, "q").unwrap();
+
+        let top = store.top_n_peers(2).unwrap();
+        assert_eq!(top.len(), 2);
+        assert_eq!(top[0].peer_id, "peer-c");
+        assert_eq!(top[1].peer_id, "peer-a");
     }
 }

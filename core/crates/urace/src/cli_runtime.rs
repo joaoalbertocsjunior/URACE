@@ -756,6 +756,24 @@ pub async fn handle_status(root: &Path, args: StatusArgs, json_mode: bool) {
             println!("  External addr : {ext}");
             println!("  DHT table     : {} entries", status.p2p_dht_size);
             println!("  Remote cache  : {} entries", status.p2p_remote_cache_size);
+
+            // Top peers by reputation.
+            let rep_path = root.join("state").join("reputation.jsonl");
+            if rep_path.exists() {
+                use urace_ledger::ledger_reputation::ReputationStore;
+                let hmac_key = [0u8; 32];
+                if let Ok(store) = ReputationStore::open(&rep_path, hmac_key) {
+                    if let Ok(top) = store.top_n_peers(5) {
+                        if !top.is_empty() {
+                            println!("  Top peers by reputation:");
+                            for p in &top {
+                                println!("    {:<36} score={:.3}  accepted={}  rejected={}",
+                                    p.peer_id, p.score, p.accepted, p.rejected);
+                            }
+                        }
+                    }
+                }
+            }
         }
         return;
     }
