@@ -323,6 +323,10 @@ pub struct RunArgs {
     /// skipping the project inspection phase.
     #[arg(long)]
     pub template: Option<String>,
+
+    /// Skip peer discovery wait on startup (start immediately with 0 peers).
+    #[arg(long)]
+    pub no_wait: bool,
 }
 
 // ── telemetry ────────────────────────────────────────────────────────────────

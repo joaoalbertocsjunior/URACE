@@ -634,6 +634,11 @@ impl P2PService {
     pub fn is_running(&self) -> bool {
         self.running.load(Ordering::SeqCst)
     }
+
+    /// Number of connected peers (live peer table, not DHT routing table).
+    pub fn peer_count(&self) -> usize {
+        self.peers.read().len()
+    }
 }
 
 // ── DHT helpers ──────────────────────────────────────────────────────────────
