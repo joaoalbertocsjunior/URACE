@@ -120,21 +120,44 @@ pub(crate) async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSigna
                         warn!(error = %e, "audit record error for settlement denial");
                     }
                 } else {
-                    match ctx.settlement_manager.maybe_auto_settle(
-                        balance_ucr,
-                        &ctx.settlement_config,
-                        "daemon",
-                        &work_ref,
-                    ) {
-                        Ok(Some(receipt)) => info!(
-                            goal_id = %goal_id,
+                    // Retry transient errors up to 3 times with 2s backoff.
+                    let mut attempts: u32 = 0;
+                    loop {
+                        match ctx.settlement_manager.maybe_auto_settle(
                             balance_ucr,
-                            rail = ?receipt.rail,
-                            fee_ucr = receipt.fee_ucr,
-                            "auto-settlement triggered after mint"
-                        ),
-                        Ok(None) => {}
-                        Err(e) => warn!(error = %e, goal_id = %goal_id, "auto-settlement error after mint"),
+                            &ctx.settlement_config,
+                            "daemon",
+                            &work_ref,
+                        ) {
+                            Ok(Some(receipt)) => {
+                                info!(
+                                    goal_id = %goal_id,
+                                    balance_ucr,
+                                    rail = ?receipt.rail,
+                                    fee_ucr = receipt.fee_ucr,
+                                    "auto-settlement triggered after mint"
+                                );
+                                break;
+                            }
+                            Ok(None) => break,
+                            Err(ref e) if e.is_transient() && attempts < 3 => {
+                                attempts += 1;
+                                warn!(
+                                    error = %e, goal_id = %goal_id, attempt = attempts,
+                                    "transient settlement error — retrying in 2s"
+                                );
+                                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                            }
+                            Err(e) => {
+                                warn!(error = %e, goal_id = %goal_id, "auto-settlement permanent failure after retries");
+                                let _ = ctx.event_bcast.send(
+                                    super::runtime_event::RuntimeEvent::SettlementFailed {
+                                        reason: e.to_string(),
+                                    }
+                                );
+                                break;
+                            }
+                        }
                     }
                 }
             }

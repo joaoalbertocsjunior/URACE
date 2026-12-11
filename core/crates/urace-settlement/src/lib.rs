@@ -41,6 +41,18 @@ pub enum SettlementError {
     /// Payment confirmation polling timed out.
     #[error("payment confirmation timed out after {secs}s")]
     Timeout { secs: u64 },
+    /// Transient failure — safe to retry (network hiccup, nonce conflict, rate limit).
+    #[error("transient settlement error: {0}")]
+    Transient(String),
+}
+
+impl SettlementError {
+    pub fn is_transient(&self) -> bool {
+        matches!(self, SettlementError::Transient(_)
+            | SettlementError::NetworkError(_)
+            | SettlementError::RpcUnavailable(_)
+            | SettlementError::NonceTooLow { .. })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

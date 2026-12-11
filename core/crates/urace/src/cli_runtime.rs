@@ -904,6 +904,36 @@ pub async fn handle_run(
         tracing::info!(addr = %mcp_addr, "MCP server started");
     }
 
+    // Always-on: append PEER_DROPPED telemetry events to state/telemetry.jsonl.
+    {
+        let mut peer_drop_rx = ctx.event_bcast.subscribe();
+        let telemetry_path = root.join("state").join("telemetry.jsonl");
+        tokio::spawn(async move {
+            use runtime_loop::runtime_event::RuntimeEvent;
+            while let Ok(evt) = peer_drop_rx.recv().await {
+                if let RuntimeEvent::PeerDropped { ref peer_id } = evt {
+                    let record = serde_json::json!({
+                        "event": "PEER_DROPPED",
+                        "peer_id": peer_id,
+                        "reconnecting_in_ms": 2000,
+                        "ts": std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_secs())
+                            .unwrap_or(0),
+                    });
+                    if let Ok(mut line) = serde_json::to_string(&record) {
+                        line.push('\n');
+                        let _ = std::fs::OpenOptions::new()
+                            .create(true)
+                            .append(true)
+                            .open(&telemetry_path)
+                            .and_then(|mut f| { use std::io::Write; f.write_all(line.as_bytes()) });
+                    }
+                }
+            }
+        });
+    }
+
     // Live TUI: subscribe to broadcast events and render in a blocking thread.
     if args.tui {
         use crossterm::{
@@ -985,6 +1015,9 @@ pub async fn handle_run(
                         }
                     }
                     RuntimeEvent::Shutdown => "[SHUTDOWN] daemon stopping (sentinel detected)".to_string(),
+                    RuntimeEvent::SettlementFailed { reason } => {
+                        format!("[SETTLE FAIL] permanent failure after retries: {reason}")
+                    }
                 };
                 app.log_lines.insert(0, line);
                 app.log_lines.truncate(100);

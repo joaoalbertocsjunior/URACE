@@ -96,4 +96,6 @@ pub enum RuntimeEvent {
     PeerConnected { peer_id: String },
     /// Emitted when a peer is removed from the routing table.
     PeerDropped { peer_id: String },
+    /// Emitted when settlement fails permanently after exhausting retries.
+    SettlementFailed { reason: String },
 }
