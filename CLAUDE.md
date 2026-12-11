@@ -149,6 +149,7 @@ URACE achieves up to ~50% cost savings under P2P cache-optimal conditions (60–
 | G109: Transient settlement errors silently skipped | `urace-settlement/src/lib.rs` `runtime_loop/settlement_trigger.rs` `runtime_event.rs` | `SettlementError::Transient` + `is_transient()`; retry loop (3×, 2s backoff); `SettlementFailed` event; `PEER_DROPPED` telemetry (Sprint 157) |
 | G110: urace doctor only checks local config | `urace/src/cli_runtime.rs` | 5 new timeout-bounded checks: DNS seed, peer count, settlement rail, executor health, API key presence (Sprint 158) |
 | G111: No MCP or CLI documentation for external integrators | `docs/api/` `urace-mcp/src/tools.rs` | MCP_TOOLS.md, CLI_REFERENCE.md, INTEGRATION_GUIDE.md; rustdoc on is_qualifying_mcp_tool/authority_scope_for_tool (Sprint 159) |
+| G112: Closed security gaps had no adversarial tests | `urace/tests/security_audit.rs` | 3 adversarial tests: §62z bypass denied, ledger replay detected, settlement fingerprint mismatch aborts startup (Sprint 160) |
 
 ---
 
