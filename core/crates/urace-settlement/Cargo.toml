@@ -27,7 +27,7 @@ urace-ledger             = { path = "../urace-ledger" }
 parking_lot.workspace    = true
 backon.workspace         = true
 urace-types              = { path = "../urace-types" }
-ldk-node                 = { version = "0.4", optional = true }
+ldk-node                 = { version = "0.7", optional = true }
 lightning-invoice        = { version = "0.32", optional = true }
 
 [dev-dependencies]
