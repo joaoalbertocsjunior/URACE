@@ -141,7 +141,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 130 | 2026-12-07 | [Extract P2P dispatch into work_dispatch_p2p.rs](docs/sprints/2026-12-07-sprint-130-extract-p2p-dispatch-module.md) | ✅ Done |
 | 131 | 2026-12-07 | [Split main.rs: CLI handlers into cli/ submodules](docs/sprints/2026-12-07-sprint-131-split-main-cli-modules.md) | ✅ Done |
 | 132 | 2026-12-07 | [Refactor verification, dead-code sweep, and compile-clean check](docs/sprints/2026-12-07-sprint-132-refactor-verification-and-cleanup.md) | ✅ Done |
-| 133 | 2026-12-07 | [Wire persistent LightningSettlementAdapter into LightningRail](docs/sprints/2026-12-07-sprint-133-lightning-ldk-node-activation.md) | 🔲 Planned |
+| 133 | 2026-12-11 | [Wire persistent LightningSettlementAdapter into LightningRail](docs/sprints/2026-12-07-sprint-133-lightning-ldk-node-activation.md) | ✅ Done |
 | 134 | 2026-12-07 | [Wire LightningRail into SettlementManager](docs/sprints/2026-12-07-sprint-134-lightning-settlement-manager-wiring.md) | 🔲 Planned |
 | 135 | 2026-12-07 | [CLI: urace settle lightning pay + two-node Regtest invoice round-trip](docs/sprints/2026-12-07-sprint-135-lightning-invoice-payment.md) | 🔲 Planned |
 | 136 | 2026-12-07 | [End-to-end ldk-node with ledger proof (env-gated)](docs/sprints/2026-12-07-sprint-136-lightning-e2e-test-env-gated.md) | 🔲 Planned |

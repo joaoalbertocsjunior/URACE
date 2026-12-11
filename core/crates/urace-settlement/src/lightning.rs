@@ -5,35 +5,68 @@
 //! - `LightningSettlementAdapter` — feature-gated (`lightning`), wires ldk-node.
 //!
 //! ldk-node crate (MIT) is listed in Cargo.toml as optional.
-//! Full wiring deferred to when feature = "lightning" is activated in production.
-//! Stub returns structured results without panicking.
-//!
-//! TODO(lightning): When `--features lightning` is activated:
-//!   1. Create ldk_node::Builder with node_alias and listening address.
-//!   2. Connect to LSP for inbound liquidity.
-//!   3. Wire pay_invoice to ldk_node::Node::bolt11_payment().send().
-//!   4. Wire generate_invoice to ldk_node::Node::bolt11_payment().receive().
+//! Activate with `--features lightning` (or via `default = ["lightning"]`).
 
 use crate::{SettlementError, SettlementRail, SettlementResult};
 
 /// Lightning Network settlement rail.
 ///
-/// Full ldk-node wiring is deferred — this stub returns structured results.
+/// Create via `new()` for a stub-only instance, or `with_adapter()` / `with_adapter_and_network()`
+/// to wire a persistent ldk-node that is reused across all calls.
 pub struct LightningRail {
     pub node_alias: String,
+    #[cfg(feature = "lightning")]
+    adapter: Option<std::sync::Arc<LightningSettlementAdapter>>,
 }
 
 impl LightningRail {
     pub fn new(node_alias: impl Into<String>) -> Self {
         LightningRail {
             node_alias: node_alias.into(),
+            #[cfg(feature = "lightning")]
+            adapter: None,
         }
     }
 
+    /// Build a `LightningRail` backed by a persistent ldk-node at `node_dir` (Regtest).
+    #[cfg(feature = "lightning")]
+    pub fn with_adapter(
+        node_dir: &str,
+        node_alias: impl Into<String>,
+    ) -> Result<Self, SettlementError> {
+        let adapter = LightningSettlementAdapter::new(node_dir)?;
+        Ok(LightningRail {
+            node_alias: node_alias.into(),
+            adapter: Some(std::sync::Arc::new(adapter)),
+        })
+    }
+
+    /// Build a `LightningRail` backed by a persistent ldk-node for an explicit network.
+    #[cfg(feature = "lightning")]
+    pub fn with_adapter_and_network(
+        node_dir: &str,
+        node_alias: impl Into<String>,
+        network: ldk_node::bitcoin::Network,
+    ) -> Result<Self, SettlementError> {
+        let adapter = LightningSettlementAdapter::new_with_network(node_dir, network)?;
+        Ok(LightningRail {
+            node_alias: node_alias.into(),
+            adapter: Some(std::sync::Arc::new(adapter)),
+        })
+    }
+
+    /// Stub — returns `Err(NotConfigured)` when `lightning` feature is not enabled.
+    #[cfg(not(feature = "lightning"))]
+    pub fn with_adapter(
+        _node_dir: &str,
+        _node_alias: impl Into<String>,
+    ) -> Result<Self, SettlementError> {
+        Err(SettlementError::NotConfigured(
+            "lightning feature not enabled — rebuild with --features lightning".into(),
+        ))
+    }
+
     /// Pay a BOLT-11 invoice.
-    ///
-    /// When the `lightning` feature is NOT enabled, returns a clear error result.
-    /// When enabled, delegates to `pay_live`.
     pub fn pay_invoice(&self, bolt11: &str, amount_msat: u64) -> SettlementResult {
         tracing::info!(
             node_alias = %self.node_alias,
@@ -63,39 +96,25 @@ impl LightningRail {
         }
     }
 
-    /// Pay a BOLT-11 invoice using ldk-node when the `lightning` feature is enabled.
+    /// Pay a BOLT-11 invoice using ldk-node.
     ///
-    /// When the feature is NOT enabled, returns `Err` with a clear message so callers
-    /// can surface the problem without panicking.
+    /// Delegates to the persistent adapter. Returns `Err(NotConfigured)` when no adapter
+    /// has been wired via `with_adapter()` — disposable per-call nodes are not supported.
     #[cfg(feature = "lightning")]
     pub fn pay_live(&self, invoice: &str) -> Result<serde_json::Value, SettlementError> {
-        use std::str::FromStr;
-
-        let mut builder = ldk_node::Builder::new();
-        builder.set_storage_dir_path(format!(".ldk-{}", self.node_alias));
-
-        let node = builder
-            .build()
-            .map_err(|e| SettlementError::NotConfigured(format!("ldk-node build failed: {e}")))?;
-
-        node.start()
-            .map_err(|e| SettlementError::NotConfigured(format!("ldk-node start failed: {e}")))?;
-
-        let bolt11 = ldk_node::lightning_invoice::Bolt11Invoice::from_str(invoice)
-            .map_err(|e| SettlementError::Rpc(format!("invalid BOLT-11 invoice: {e}")))?;
-
-        let payment_id = node
-            .bolt11_payment()
-            .send(&bolt11, None)
-            .map_err(|e| SettlementError::Rpc(format!("pay_live failed: {e}")))?;
-
-        Ok(serde_json::json!({
-            "payment_id": hex::encode(payment_id.0),
-            "status": "pending"
-        }))
+        if let Some(adapter) = &self.adapter {
+            let payment_id = adapter.pay_invoice(invoice)?;
+            return Ok(serde_json::json!({
+                "payment_id": payment_id,
+                "status": "pending"
+            }));
+        }
+        Err(SettlementError::NotConfigured(
+            "no Lightning adapter configured; call with_adapter() to initialise a persistent node".into(),
+        ))
     }
 
-    /// Pay a BOLT-11 invoice — returns an error when `lightning` feature is not enabled.
+    /// Returns an error when `lightning` feature is not enabled.
     #[cfg(not(feature = "lightning"))]
     pub fn pay_live(&self, _invoice: &str) -> Result<serde_json::Value, SettlementError> {
         Err(SettlementError::NotConfigured(
@@ -105,7 +124,7 @@ impl LightningRail {
 
     /// Generate a BOLT-11 invoice for receiving `amount_msat` millisatoshis.
     ///
-    /// Stub — returns `Err(NotConfigured)` until ldk-node is wired.
+    /// Delegates to the persistent adapter when one is configured.
     pub fn generate_invoice(
         &self,
         amount_msat: u64,
@@ -115,10 +134,14 @@ impl LightningRail {
             node_alias = %self.node_alias,
             amount_msat,
             description,
-            "LightningRail::generate_invoice (stub)"
+            "LightningRail::generate_invoice"
         );
+        #[cfg(feature = "lightning")]
+        if let Some(adapter) = &self.adapter {
+            return adapter.create_invoice(amount_msat / 1000, description);
+        }
         Err(SettlementError::NotConfigured(
-            "ldk-node not configured; activate feature = lightning to enable Lightning Network rail".into(),
+            "ldk-node not configured; activate feature = lightning and call with_adapter() to enable".into(),
         ))
     }
 }
@@ -138,8 +161,6 @@ pub struct LightningSettlementAdapter {
 #[cfg(feature = "lightning")]
 impl LightningSettlementAdapter {
     /// Create and start an ldk-node instance at `node_dir` using Regtest by default.
-    ///
-    /// The node is started immediately; call `node.stop()` on drop if needed.
     pub fn new(node_dir: &str) -> Result<Self, SettlementError> {
         Self::new_with_network(node_dir, ldk_node::bitcoin::Network::Regtest)
     }
@@ -168,8 +189,6 @@ impl LightningSettlementAdapter {
     }
 
     /// Generate a BOLT11 invoice for `amount_sats`.
-    ///
-    /// Returns the BOLT11 string on success.
     pub fn create_invoice(
         &self,
         amount_sats: u64,
@@ -182,19 +201,13 @@ impl LightningSettlementAdapter {
         let invoice = self
             .node
             .bolt11_payment()
-            .receive(
-                amount_msat,
-                description,
-                3600, // expiry 1 hour
-            )
+            .receive(amount_msat, description, 3600)
             .map_err(|e| SettlementError::Rpc(format!("create_invoice failed: {e}")))?;
 
         Ok(invoice.to_string())
     }
 
-    /// Pay a BOLT11 invoice.
-    ///
-    /// Returns the hex-encoded PaymentId on success (use `check_payment` to poll for completion).
+    /// Pay a BOLT11 invoice; returns the hex-encoded PaymentId on success.
     pub fn pay_invoice(&self, invoice: &str) -> Result<String, SettlementError> {
         use std::str::FromStr;
         let bolt11 = ldk_node::lightning_invoice::Bolt11Invoice::from_str(invoice)
@@ -209,8 +222,7 @@ impl LightningSettlementAdapter {
         Ok(hex::encode(payment_id.0))
     }
 
-    /// Check whether a payment identified by its hex-encoded `PaymentId` (from `pay_invoice`)
-    /// has succeeded.
+    /// Returns true when the payment identified by `payment_id_hex` has succeeded.
     pub fn check_payment(&self, payment_id_hex: &str) -> bool {
         let id_bytes = match hex::decode(payment_id_hex) {
             Ok(b) if b.len() == 32 => b,
@@ -221,12 +233,7 @@ impl LightningSettlementAdapter {
         let payment_id = ldk_node::lightning::ln::channelmanager::PaymentId(arr);
         self.node
             .payment(&payment_id)
-            .map(|p| {
-                matches!(
-                    p.status,
-                    ldk_node::payment::PaymentStatus::Succeeded
-                )
-            })
+            .map(|p| matches!(p.status, ldk_node::payment::PaymentStatus::Succeeded))
             .unwrap_or(false)
     }
 }
@@ -236,19 +243,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_pay_invoice_without_lightning_feature_returns_error() {
+    fn test_pay_invoice_stub_returns_error_status() {
+        // With or without lightning feature, a bogus invoice returns status = "error".
         let rail = LightningRail::new("test-node");
         let result = rail.pay_invoice("lnbc1...", 1_000_000);
-        // Without the lightning feature, pay_live returns NotConfigured, so status = "error".
         assert_eq!(result.status, "error");
         assert!(result.error.is_some());
         assert_eq!(result.rail, SettlementRail::Lightning);
     }
 
     #[test]
-    fn test_generate_invoice_stub_errors() {
+    fn test_generate_invoice_no_adapter_errors() {
         let rail = LightningRail::new("test-node");
         let result = rail.generate_invoice(5_000_000, "test payment");
         assert!(matches!(result, Err(SettlementError::NotConfigured(_))));
+    }
+
+    /// Requires a live ldk-node environment; run with `-- --ignored`.
+    #[cfg(feature = "lightning")]
+    #[test]
+    #[ignore]
+    fn test_lightning_rail_with_adapter_starts_node_persists_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let node_dir = dir.path().to_str().unwrap();
+        let rail = LightningRail::with_adapter(node_dir, "test-persist-node").unwrap();
+        assert!(rail.adapter.is_some());
+        assert!(std::path::Path::new(node_dir).exists());
     }
 }
