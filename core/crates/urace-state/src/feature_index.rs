@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct FeatureIndexEntry {
@@ -53,6 +54,27 @@ impl FeatureIndex {
         }
     }
 
+    /// Append an entry and, when `dht` is supplied, also store it in the Kademlia DHT.
+    ///
+    /// DHT key: `sha256("feature:" + feature_id)` hex string.
+    /// DHT value: JSON-serialized `FeatureIndexEntry`.
+    pub fn append_with_dht(
+        &self,
+        entry: &FeatureIndexEntry,
+        dht: Option<&Arc<Mutex<urace_p2p::kademlia::KademliaTable>>>,
+    ) -> Result<(), std::io::Error> {
+        self.append(entry)?;
+        if let Some(dht) = dht {
+            let key = dht_key_for_feature(&entry.feature_id);
+            let value = serde_json::to_string(entry)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+            if let Ok(mut table) = dht.lock() {
+                table.store(&key, &value);
+            }
+        }
+        Ok(())
+    }
+
     /// Return the current state of each feature: last entry per feature_id wins.
     pub fn list(&self) -> Vec<FeatureIndexEntry> {
         let raw = match std::fs::read_to_string(&self.path) {
@@ -73,6 +95,15 @@ impl FeatureIndex {
         out.sort_by(|a, b| a.registered_at_unix.partial_cmp(&b.registered_at_unix).unwrap_or(std::cmp::Ordering::Equal));
         out
     }
+}
+
+/// Compute the DHT key for a feature: `sha256("feature:" + feature_id)` as hex.
+pub fn dht_key_for_feature(feature_id: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(b"feature:");
+    h.update(feature_id.as_bytes());
+    hex::encode(h.finalize())
 }
 
 #[cfg(test)]
@@ -113,5 +144,39 @@ mod tests {
         let after = idx.list();
         let f1 = after.iter().find(|e| e.feature_id == "feat-1").unwrap();
         assert_eq!(f1.borrow_count, 1);
+    }
+
+    #[test]
+    fn feature_dht_store_on_append() {
+        use urace_p2p::kademlia::KademliaTable;
+
+        let dir = TempDir::new().unwrap();
+        let idx = FeatureIndex::open(dir.path().join("feature_index.jsonl"));
+
+        let entry = FeatureIndexEntry {
+            feature_id: "feat-dht-1".into(),
+            capability_tag: "code-gen".into(),
+            owner_peer_id: "peer-abc".into(),
+            fingerprint: "aabbcc".into(),
+            registered_at_unix: 2_000_000.0,
+            borrow_count: 0,
+        };
+
+        let dht = Arc::new(Mutex::new(KademliaTable::new("test-node")));
+        idx.append_with_dht(&entry, Some(&dht)).unwrap();
+
+        // Local JSONL must have the entry.
+        let listed = idx.list();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].feature_id, "feat-dht-1");
+
+        // DHT must have the entry under the correct key.
+        let key = dht_key_for_feature("feat-dht-1");
+        let stored = dht.lock().unwrap().get(&key).map(|s| s.to_owned());
+        assert!(stored.is_some(), "DHT must contain the feature entry");
+
+        let parsed: FeatureIndexEntry = serde_json::from_str(&stored.unwrap()).unwrap();
+        assert_eq!(parsed.feature_id, "feat-dht-1");
+        assert_eq!(parsed.owner_peer_id, "peer-abc");
     }
 }

@@ -193,7 +193,7 @@ pub async fn handle_update(root: &Path, args: &UpdateArgs, json_mode: bool) -> R
 #[derive(Debug, clap::Args)]
 #[command(about = "Browse runtime features (list / summary / show)")]
 pub struct FeaturesArgs {
-    /// Sub-action: list | summary | show
+    /// Sub-action: list | summary | show | search
     #[arg(default_value = "list")]
     pub action: String,
 
@@ -212,6 +212,10 @@ pub struct FeaturesArgs {
     /// Maximum entries
     #[arg(long, default_value = "40")]
     pub limit: usize,
+
+    /// DHT search query — feature_id prefix or capability tag (for 'search')
+    #[arg(long)]
+    pub query: Option<String>,
 }
 
 pub async fn handle_features(root: &Path, args: &FeaturesArgs, json_mode: bool) -> Result<()> {
@@ -370,6 +374,55 @@ fn handle_features_index(path: &std::path::Path, args: &FeaturesArgs, json_mode:
                         println!("{}", serde_json::json!({"error": "not found", "id": fid}));
                     } else {
                         println!("feature {fid}: not found");
+                    }
+                }
+            }
+        }
+        "search" => {
+            use urace_state::feature_index::dht_key_for_feature;
+            use urace_p2p::kademlia::KademliaTable;
+            let query = args.query.as_deref().unwrap_or("");
+            if query.is_empty() {
+                anyhow::bail!("features search requires --query <feature_id or capability>");
+            }
+            // Search local index first (DHT node is not available in CLI context).
+            let key = dht_key_for_feature(query);
+            // Try exact DHT key lookup against an in-process table seeded from the local index.
+            let mut dht = KademliaTable::new("cli");
+            for e in &entries {
+                let k = dht_key_for_feature(&e.feature_id);
+                let v = serde_json::to_string(e).unwrap_or_default();
+                dht.store(&k, &v);
+            }
+            let result = dht.get(&key).map(|s| s.to_owned());
+            match result {
+                Some(raw) => {
+                    if json_mode {
+                        println!("{raw}");
+                    } else {
+                        if let Ok(e) = serde_json::from_str::<urace_state::feature_index::FeatureIndexEntry>(&raw) {
+                            println!("  {:<40} {:<20} {}", e.feature_id, e.capability_tag, e.owner_peer_id);
+                        } else {
+                            println!("{raw}");
+                        }
+                    }
+                }
+                None => {
+                    // Fall back to substring match on capability_tag or feature_id.
+                    let matches: Vec<_> = entries
+                        .iter()
+                        .filter(|e| e.feature_id.contains(query) || e.capability_tag.contains(query))
+                        .collect();
+                    if json_mode {
+                        println!("{}", serde_json::to_string_pretty(&matches)?);
+                    } else if matches.is_empty() {
+                        println!("No features found matching '{query}'.");
+                    } else {
+                        println!("  {:<40} {:<20} {}", "feature_id", "capability", "owner_peer_id");
+                        println!("{}", "-".repeat(80));
+                        for e in matches {
+                            println!("  {:<40} {:<20} {}", e.feature_id, e.capability_tag, e.owner_peer_id);
+                        }
                     }
                 }
             }
