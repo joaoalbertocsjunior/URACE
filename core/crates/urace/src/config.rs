@@ -175,14 +175,8 @@ impl RuntimeConfig {
     ///   the improvement loop runs without human input; §62z limits autonomy only
     ///   for HighValue (5-min timelock) and Critical (governance) operations.
     pub fn optimized() -> Self {
-        // Load bootstrap peers from env if set (comma-separated "peer_id@host:port").
-        // When present, P2P is enabled automatically without any config file edits.
-        let bootstrap_peers: Vec<String> = std::env::var("URACE_BOOTSTRAP_PEERS")
-            .unwrap_or_default()
-            .split(',')
-            .map(|s| s.trim().to_owned())
-            .filter(|s| !s.is_empty())
-            .collect();
+        // Resolve bootstrap peers: env var > config default [] > DNS seed fallback.
+        let bootstrap_peers = resolve_bootstrap_peers(&[]);
 
         RuntimeConfig {
             config_version: 1,
@@ -720,6 +714,66 @@ pub fn save(cfg: &RuntimeConfig, path: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
+/// DNS seed domain queried when no bootstrap peers are configured.
+const DNS_SEED_DOMAIN: &str = "_urace-peers.urace.dev";
+
+/// Resolve bootstrap peers with priority: env var > config file > DNS seed fallback.
+///
+/// Returns an empty vec on total failure — standalone mode is acceptable.
+pub fn resolve_bootstrap_peers(config_peers: &[String]) -> Vec<String> {
+    // Priority 1: env var (comma-separated "peer_id@host:port")
+    let env_peers: Vec<String> = std::env::var("URACE_BOOTSTRAP_PEERS")
+        .unwrap_or_default()
+        .split(',')
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if !env_peers.is_empty() {
+        return env_peers;
+    }
+
+    // Priority 2: config file peers
+    if !config_peers.is_empty() {
+        return config_peers.to_vec();
+    }
+
+    // Priority 3: DNS TXT seed fallback
+    match resolve_dns_seed_peers(DNS_SEED_DOMAIN) {
+        Ok(peers) if !peers.is_empty() => {
+            tracing::info!(domain = DNS_SEED_DOMAIN, count = peers.len(), "bootstrap peers resolved via DNS seed");
+            peers
+        }
+        Ok(_) => {
+            tracing::debug!(domain = DNS_SEED_DOMAIN, "DNS seed returned no peers — standalone mode");
+            vec![]
+        }
+        Err(e) => {
+            tracing::debug!(domain = DNS_SEED_DOMAIN, error = %e, "DNS seed lookup failed — standalone mode");
+            vec![]
+        }
+    }
+}
+
+/// Query `domain` for TXT records and parse `peer_id@host:port` entries.
+/// Uses `dig +short TXT` with a 2s timeout. Fails gracefully on any error.
+fn resolve_dns_seed_peers(domain: &str) -> anyhow::Result<Vec<String>> {
+    let output = std::process::Command::new("dig")
+        .args(["+short", "+time=2", "+tries=1", "TXT", domain])
+        .output()
+        .with_context(|| "dig not found — DNS seed lookup skipped")?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let peers: Vec<String> = stdout
+        .lines()
+        .flat_map(|line| {
+            // TXT records arrive as `"peer_id@host:port"` — strip surrounding quotes.
+            let stripped = line.trim().trim_matches('"');
+            stripped.split_whitespace().map(|s| s.trim_matches('"').to_owned())
+        })
+        .filter(|s| s.contains('@') && s.contains(':'))
+        .collect();
+    Ok(peers)
+}
+
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -903,6 +957,33 @@ mod tests {
         let issues = super::validate(&cfg);
         assert!(!issues.iter().any(|e| e.path == "auto_goals.stuck_goal_timeout_secs"),
             "stuck_goal_timeout_secs 0 (disabled) must not produce an error");
+    }
+
+    #[test]
+    fn resolve_bootstrap_peers_env_wins() {
+        // env var takes priority over config_peers and DNS seed
+        std::env::set_var("URACE_BOOTSTRAP_PEERS", "peerA@1.2.3.4:7301,peerB@5.6.7.8:7301");
+        let peers = super::resolve_bootstrap_peers(&["config_peer@9.9.9.9:7301".to_owned()]);
+        std::env::remove_var("URACE_BOOTSTRAP_PEERS");
+        assert_eq!(peers, vec!["peerA@1.2.3.4:7301", "peerB@5.6.7.8:7301"]);
+    }
+
+    #[test]
+    fn resolve_bootstrap_peers_config_fallback() {
+        // config peers used when env var is absent
+        std::env::remove_var("URACE_BOOTSTRAP_PEERS");
+        let config = vec!["peerC@10.0.0.1:7301".to_owned()];
+        let peers = super::resolve_bootstrap_peers(&config);
+        assert_eq!(peers, vec!["peerC@10.0.0.1:7301"]);
+    }
+
+    #[test]
+    fn resolve_bootstrap_peers_empty_no_panic() {
+        // no env var, no config peers — DNS seed attempted but expected to fail in test env
+        std::env::remove_var("URACE_BOOTSTRAP_PEERS");
+        let peers = super::resolve_bootstrap_peers(&[]);
+        // DNS seed will fail in CI (no live DNS record) — result must be empty vec, not panic
+        assert!(peers.is_empty() || peers.iter().all(|p| p.contains('@')));
     }
 
     #[test]

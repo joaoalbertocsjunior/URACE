@@ -654,7 +654,7 @@ impl LoopContext {
         let (p2p_service, asset_announce_tx) = if config.network.enabled {
             let p2p_cfg = P2PServiceConfig {
                 port: config.network.port,
-                bootstrap_peers: config.network.bootstrap_peers.clone(),
+                bootstrap_peers: crate::config::resolve_bootstrap_peers(&config.network.bootstrap_peers),
                 relay_only: config.network.relay_only,
                 peer_id: derive_peer_id(&root),
                 max_peers: 50,

@@ -1,7 +1,7 @@
 # Sprint 122 — DNS seed nodes for automatic bootstrap peer discovery
 
 **Date:** 2026-12-07
-**Status:** 🔲 Planned
+**Status:** ✅ Done
 
 ## Goal
 
