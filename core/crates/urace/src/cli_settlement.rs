@@ -136,6 +136,24 @@ async fn handle_settle_lightning(
                 .pay_invoice(bolt11)
                 .map_err(|e| anyhow::anyhow!("pay_invoice failed: {e}"))?;
             println!("submitted: {payment_id}");
+
+            // Poll for confirmation — 500 ms intervals, 30 s timeout.
+            const POLL_INTERVAL_MS: u64 = 500;
+            const TIMEOUT_SECS: u64 = 30;
+            let deadline = std::time::Instant::now()
+                + std::time::Duration::from_secs(TIMEOUT_SECS);
+            loop {
+                if adapter.check_payment(&payment_id) {
+                    println!("confirmed: {payment_id}");
+                    break;
+                }
+                if std::time::Instant::now() >= deadline {
+                    anyhow::bail!(
+                        "payment confirmation timed out after {TIMEOUT_SECS}s (id: {payment_id})"
+                    );
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(POLL_INTERVAL_MS)).await;
+            }
         }
     }
     Ok(())

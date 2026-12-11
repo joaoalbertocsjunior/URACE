@@ -38,6 +38,9 @@ pub enum SettlementError {
     /// On-chain contract call failed (reverted or errored).
     #[error("contract error: {0}")]
     ContractError(String),
+    /// Payment confirmation polling timed out.
+    #[error("payment confirmation timed out after {secs}s")]
+    Timeout { secs: u64 },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
