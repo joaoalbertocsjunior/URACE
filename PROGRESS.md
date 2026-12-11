@@ -129,6 +129,49 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 118 | 2026-12-06 | [Interactive init wizard completeness audit](docs/sprints/2026-12-06-sprint-118-interactive-init-wizard-completeness.md) | ✅ Done |
 | 119 | 2026-12-07 | [urace telemetry --tail: surface loop events for operator debugging](docs/sprints/2026-12-07-sprint-119-telemetry-tail-command.md) | ✅ Done |
 | 120 | 2026-12-07 | [Cycle 8 MVP release criteria: all tiers green, gaps G73–G79 documented closed](docs/sprints/2026-12-07-sprint-120-cycle8-mvp-release-criteria.md) | ✅ Done |
+| 121 | 2026-12-07 | [STUN/NAT wiring: surface NatCheckResult in P2P startup and urace status](docs/sprints/2026-12-07-sprint-121-stun-nat-wiring-p2p-startup.md) | 🔲 Planned |
+| 122 | 2026-12-07 | [DNS seed bootstrap peer fallback](docs/sprints/2026-12-07-sprint-122-dns-seed-bootstrap-peers.md) | 🔲 Planned |
+| 123 | 2026-12-07 | [Bootstrap node setup docs and testnet config](docs/sprints/2026-12-07-sprint-123-bootstrap-node-setup-docs.md) | 🔲 Planned |
+| 124 | 2026-12-07 | [urace status --network: live peer count and NAT type](docs/sprints/2026-12-07-sprint-124-urace-status-network.md) | 🔲 Planned |
+| 125 | 2026-12-07 | [Peer health monitor and auto-reconnect](docs/sprints/2026-12-07-sprint-125-peer-health-monitor-reconnect.md) | 🔲 Planned |
+| 126 | 2026-12-07 | [Two-node live discovery integration test](docs/sprints/2026-12-07-sprint-126-two-node-live-discovery-test.md) | 🔲 Planned |
+| 127 | 2026-12-07 | [Cycle 9 release gate: live network bootstrap CI](docs/sprints/2026-12-07-sprint-127-cycle9-release-gate-network.md) | 🔲 Planned |
+| 128 | 2026-12-07 | [Extract LoopContext into loop_context.rs module](docs/sprints/2026-12-07-sprint-128-extract-loop-context-module.md) | 🔲 Planned |
+| 129 | 2026-12-07 | [Extract runtime_loop test module into tests/runtime_loop_tests.rs](docs/sprints/2026-12-07-sprint-129-extract-tests-from-runtime-loop.md) | 🔲 Planned |
+| 130 | 2026-12-07 | [Extract P2P dispatch into work_dispatch_p2p.rs](docs/sprints/2026-12-07-sprint-130-extract-p2p-dispatch-module.md) | 🔲 Planned |
+| 131 | 2026-12-07 | [Split main.rs: CLI handlers into cli/ submodules](docs/sprints/2026-12-07-sprint-131-split-main-cli-modules.md) | 🔲 Planned |
+| 132 | 2026-12-07 | [Refactor verification, dead-code sweep, and compile-clean check](docs/sprints/2026-12-07-sprint-132-refactor-verification-and-cleanup.md) | 🔲 Planned |
+| 133 | 2026-12-07 | [Wire persistent LightningSettlementAdapter into LightningRail](docs/sprints/2026-12-07-sprint-133-lightning-ldk-node-activation.md) | 🔲 Planned |
+| 134 | 2026-12-07 | [Wire LightningRail into SettlementManager](docs/sprints/2026-12-07-sprint-134-lightning-settlement-manager-wiring.md) | 🔲 Planned |
+| 135 | 2026-12-07 | [CLI: urace settle lightning pay + two-node Regtest invoice round-trip](docs/sprints/2026-12-07-sprint-135-lightning-invoice-payment.md) | 🔲 Planned |
+| 136 | 2026-12-07 | [End-to-end ldk-node with ledger proof (env-gated)](docs/sprints/2026-12-07-sprint-136-lightning-e2e-test-env-gated.md) | 🔲 Planned |
+| 137 | 2026-12-07 | [EVM Polygon testnet deployment script](docs/sprints/2026-12-07-sprint-137-evm-polygon-testnet.md) | 🔲 Planned |
+| 138 | 2026-12-07 | [EVM testnet transfer proof (env-gated)](docs/sprints/2026-12-07-sprint-138-evm-testnet-transfer-proof.md) | 🔲 Planned |
+| 139 | 2026-12-07 | [Combined §62z + settlement gate adversarial test](docs/sprints/2026-12-07-sprint-139-combined-settlement-authority-gate.md) | 🔲 Planned |
+| 140 | 2026-12-07 | [Cycle 11 release gate: settlement proof CI](docs/sprints/2026-12-07-sprint-140-cycle11-release-gate-settlement.md) | 🔲 Planned |
+| 141 | 2026-12-07 | [OpenHands real integration harness (env-gated)](docs/sprints/2026-12-07-sprint-141-openhands-real-integration-harness.md) | 🔲 Planned |
+| 142 | 2026-12-07 | [Quality score validation on real code change](docs/sprints/2026-12-07-sprint-142-quality-score-real-code-change.md) | 🔲 Planned |
+| 143 | 2026-12-07 | [Requeue on quality threshold with real repo](docs/sprints/2026-12-07-sprint-143-requeue-real-repo.md) | 🔲 Planned |
+| 144 | 2026-12-07 | [UCR mint on real code change end-to-end](docs/sprints/2026-12-07-sprint-144-ucr-mint-real-code-change.md) | 🔲 Planned |
+| 145 | 2026-12-07 | [Real executor test script upgrade: 4-test suite](docs/sprints/2026-12-07-sprint-145-real-executor-test-script-upgrade.md) | 🔲 Planned |
+| 146 | 2026-12-07 | [Result cache validation with real executor](docs/sprints/2026-12-07-sprint-146-result-cache-real-executor.md) | 🔲 Planned |
+| 147 | 2026-12-07 | [Cycle 12 release gate: executor proof CI](docs/sprints/2026-12-07-sprint-147-cycle12-release-gate-executor.md) | 🔲 Planned |
+| 148 | 2026-12-07 | [P2P market clearing price oracle](docs/sprints/2026-12-07-sprint-148-p2p-market-clearing-price-oracle.md) | 🔲 Planned |
+| 149 | 2026-12-07 | [Dynamic cost savings baseline from live bid data](docs/sprints/2026-12-07-sprint-149-dynamic-cost-savings-baseline.md) | 🔲 Planned |
+| 150 | 2026-12-07 | [DHT feature search activation](docs/sprints/2026-12-07-sprint-150-dht-feature-search.md) | 🔲 Planned |
+| 151 | 2026-12-07 | [Peer reputation live calibration from borrow outcomes](docs/sprints/2026-12-07-sprint-151-peer-reputation-live-calibration.md) | 🔲 Planned |
+| 152 | 2026-12-07 | [Operator-defined goal templates](docs/sprints/2026-12-07-sprint-152-operator-defined-goal-templates.md) | 🔲 Planned |
+| 153 | 2026-12-07 | [Multi-attestation threshold calibration from live data](docs/sprints/2026-12-07-sprint-153-attestation-threshold-calibration.md) | 🔲 Planned |
+| 154 | 2026-12-07 | [Contributor setup script and CONTRIBUTING.md](docs/sprints/2026-12-07-sprint-154-contributor-setup-script.md) | 🔲 Planned |
+| 155 | 2026-12-07 | [Bootstrap discovery UI: urace network peers](docs/sprints/2026-12-07-sprint-155-bootstrap-discovery-ui.md) | 🔲 Planned |
+| 156 | 2026-12-07 | [TUI network stats panel](docs/sprints/2026-12-07-sprint-156-tui-network-stats-panel.md) | 🔲 Planned |
+| 157 | 2026-12-07 | [Operator error recovery: stuck loop and watchdog](docs/sprints/2026-12-07-sprint-157-operator-error-recovery.md) | 🔲 Planned |
+| 158 | 2026-12-07 | [Advanced doctor: network reachability and settlement rail checks](docs/sprints/2026-12-07-sprint-158-advanced-doctor.md) | 🔲 Planned |
+| 159 | 2026-12-07 | [External API and MCP documentation](docs/sprints/2026-12-07-sprint-159-external-api-mcp-documentation.md) | 🔲 Planned |
+| 160 | 2026-12-07 | [Security audit of financial paths: §62z bypass, ledger replay, settlement substitution](docs/sprints/2026-12-07-sprint-160-security-audit-financial-paths.md) | 🔲 Planned |
+| 161 | 2026-12-07 | [Load testing: 10,000-cycle throughput and latency floor](docs/sprints/2026-12-07-sprint-161-load-testing.md) | 🔲 Planned |
+| 162 | 2026-12-07 | [24h multi-node stability test: 5 nodes, memory and handle audit](docs/sprints/2026-12-07-sprint-162-24h-multinode-stability.md) | 🔲 Planned |
+| 163 | 2026-12-07 | [Network partition recovery: gossip convergence after split](docs/sprints/2026-12-07-sprint-163-network-partition-recovery.md) | 🔲 Planned |
 
 ---
 
@@ -210,6 +253,234 @@ bash scripts/demo.sh  # cache hits shown on second run
 ```
 
 All pass. PROGRESS.md marks both Cycles 7 and 8 complete.
+
+---
+
+## Cycle 9 — Live Network Bootstrap (Sprints 121–127) 🔲 Planned
+
+**Arc:** With MVP complete, the first structural gap to close is the absence of real peers. URACE has a Kademlia DHT, STUN probing, bootstrap ping, and P2P gossip — but zero external peers have ever connected. Cycle 9 wires the STUN/NAT result into startup and status output, adds DNS TXT lookup as a bootstrap peer fallback, and proves two nodes can discover each other over real loopback transport. The P2P savings claim only has meaning once there are peers to route to.
+
+**What is explicitly NOT being built in this cycle:**
+- Lightning or EVM live settlement (Cycle 11)
+- God-file decomposition (Cycle 10)
+- OpenHands real executor harness (Cycle 12)
+- Market clearing price oracle (Cycle 13, requires live bid data)
+
+### Gap closure map
+
+| Gap | Root cause | Sprint |
+|-----|-----------|--------|
+| G80: NAT type never surfaced | `check_nat()` exists in `urace-net/src/nat.rs` but `P2PService.start_async()` never calls it | 121 |
+| G81: Bootstrap peers default empty; no DNS fallback | `URACE_BOOTSTRAP_PEERS` env var defaults to `[]`; no fallback mechanism | 122 |
+| G82: No bootstrap node runbook | Operators cannot set up a discoverable testnet node | 123 |
+| G83: `urace status` has no network field | P2P peer count and NAT type invisible to operators | 124 |
+| G84: Dead peers never reconnected | `P2PService` has no health monitor or reconnect loop | 125 |
+| G85: No test of real two-node loopback discovery | P2P integration tests use in-process mocks only | 126 |
+| G86: Live network bootstrap not in CI | No gate proves discovery path is reachable | 127 |
+
+### Cycle 9 completion criteria
+
+```sh
+cargo test -p urace-p2p -- nat_type_surfaced_on_startup
+cargo test -p urace-p2p -- dns_seed_fallback_returns_peers
+cargo test -p urace -- status_network_shows_peer_count
+cargo test -p urace --features p2p_loopback_test -- two_node_loopback_discovery
+```
+
+---
+
+## Cycle 10 — God File Decomposition (Sprints 128–132) 🔲 Planned
+
+**Arc:** `runtime_loop/mod.rs` is 3,588 lines (68% tests). `main.rs` is 1,986 lines. These files are navigable today only by people who wrote them. Before Cycle 11 adds more settlement wiring and Cycle 12 adds real executor integration, the files need to be split so each module has a single responsibility. This is not cleanup for its own sake — oversized files directly increase the risk of invariant regressions in the §62z and HMAC ledger paths.
+
+**What is explicitly NOT being built in this cycle:**
+- New features of any kind
+- API changes visible to operators
+- Settlement or executor wiring
+
+### Structural impact
+
+| File | Before | After |
+|------|--------|-------|
+| `runtime_loop/mod.rs` | 3,588 lines | ~1,100 lines (production) |
+| `runtime_loop/tests/` | 0 (embedded in mod.rs) | ~2,443 lines in separate test file |
+| `loop_context.rs` | 0 (embedded) | ~600 lines |
+| `main.rs` | 1,986 lines | ~600 lines |
+| `cli/` | 0 | ~1,300 lines across submodules |
+
+### Sprint map
+
+| Sprint | Extraction | Lines saved from mod.rs |
+|--------|-----------|------------------------|
+| 128 | `LoopContext` struct + `impl LoopContext::new` → `loop_context.rs` | ~576 |
+| 129 | `#[cfg(test)] mod tests` block → `tests/runtime_loop_tests.rs` | ~2,443 |
+| 130 | P2P dispatch helpers in `work_dispatch.rs` → `work_dispatch_p2p.rs` | ~180 |
+| 131 | CLI handlers in `main.rs` → `cli/` submodules | ~1,350 |
+| 132 | Compile-clean verification, dead-code sweep | 0 (validation only) |
+
+### Cycle 10 completion criteria
+
+```sh
+cargo build --workspace  # zero warnings
+cargo test --workspace   # all tests pass unchanged
+wc -l core/crates/urace/src/runtime_loop/mod.rs  # < 1200
+wc -l core/crates/urace/src/main.rs               # < 700
+```
+
+---
+
+## Cycle 11 — Real Settlement (Sprints 133–140) 🔲 Planned
+
+**Arc:** `LightningSettlementAdapter` with ldk-node is fully implemented behind `#[cfg(feature = "lightning")]` (255 lines in `lightning.rs`). `generate_invoice()` on `LightningRail` is a stub. `pay_live()` creates a disposable ldk-node per call. The `lightning` feature is not in defaults. This cycle makes Lightning settlement real: persistent node state, `SettlementManager` wiring, CLI pay command, and an env-gated two-node Regtest proof. EVM testnet deployment rounds out the rail coverage.
+
+**What is explicitly NOT being built in this cycle:**
+- OpenHands real executor (Cycle 12)
+- Market clearing price (Cycle 13, needs live bids)
+- Operator dashboard improvements (Cycle 14)
+
+### Gap closure map
+
+| Gap | Root cause | Sprint |
+|-----|-----------|--------|
+| G87: LightningRail creates disposable ldk-node per call | `pay_live()` lines 71–96 build and drop a node each settlement | 133 |
+| G88: `generate_invoice()` is a stub | Returns `Err(NotConfigured)` unconditionally | 133 |
+| G89: `lightning` not in default features | `lightning` absent from `[features] default` in `urace-settlement/Cargo.toml` | 133 |
+| G90: `SettlementManager` has no `lightning_adapter` field | Only `managed_lightning: Option<ManagedLightningClient>` in `settlement_manager.rs` | 134 |
+| G91: No CLI command to initiate Lightning payment | `urace settle` has no `lightning pay` subcommand | 135 |
+| G92: No end-to-end ldk-node Regtest proof | Real invoice → payment → receipt never tested | 136 |
+| G93: EVM testnet deployment not scripted | No `scripts/deploy_evm_testnet.sh`; operators cannot test EVM rail | 137 |
+| G94: EVM testnet transfer not env-gated tested | `EVM_TESTNET_RPC` path exists in `evm.rs` but no CI-runnable proof | 138 |
+| G95: §62z + settlement gate not adversarially tested together | Settlement tests use happy path only | 139 |
+| G96: Settlement CI gate not in release-gate.yml | No `settlement-proof` job | 140 |
+
+### Cycle 11 completion criteria
+
+```sh
+LIGHTNING_TESTNET=1 cargo test -p urace-settlement -- lightning_e2e_regtest
+cargo test -p urace-settlement -- settlement_manager_lightning_wiring
+cargo test -p urace -- settlement_authority_gate_combined
+cargo test --workspace
+```
+
+---
+
+## Cycle 12 — Real Executor End-to-End (Sprints 141–147) 🔲 Planned
+
+**Arc:** `OpenHandsExecutorAdapter` exists in `urace-executor` but `openhands_stub.rs` is what fires in tests. The Cycle 7 real executor runbook (`scripts/real_executor_test.sh`) requires a human. This cycle makes the full loop — goal dispatch → OpenHands real execution → quality score → requeue → UCR mint — testable in CI under env gating (`OPENHANDS_URL` + `ANTHROPIC_API_KEY`). Closes the gap between "architecturally complete" and "empirically proven with real code changes."
+
+**What is explicitly NOT being built in this cycle:**
+- P2P market price (Cycle 13)
+- Contributor docs (Cycle 14)
+- Security adversarial tests (Cycle 15)
+
+### Gap closure map
+
+| Gap | Root cause | Sprint |
+|-----|-----------|--------|
+| G97: OpenHands real dispatch never tested in CI | Only `MockOpenHandsServer` used in all test paths | 141 |
+| G98: Quality score not validated on real code diff | `HeuristicQualityScorer` never sees real `lines_changed > 0` in test | 142 |
+| G99: Requeue path not exercised with real executor | `pass_count` tracking and requeue never tested end-to-end | 143 |
+| G100: UCR mint not tested with real code change | `credit()` path in real code-change scenario untested | 144 |
+| G101: Real executor script tests only 1 scenario | `scripts/real_executor_test.sh` has single test; no summary report | 145 |
+| G102: Result cache not validated under real execution | Cache hit performance and TTL not tested against real executor | 146 |
+| G103: Executor proof not in CI release gate | No `executor-proof` job in `release-gate.yml` | 147 |
+
+### Cycle 12 completion criteria
+
+```sh
+OPENHANDS_URL=http://localhost:3000 ANTHROPIC_API_KEY=sk-... \
+  cargo test -p urace --features openhands_real -- real_executor_full_loop
+cargo test -p urace -- result_cache_hit_under_10ms
+cargo test --workspace
+```
+
+---
+
+## Cycle 13 — P2P Market Intelligence (Sprints 148–153) 🔲 Planned
+
+**Arc:** With live peers available (Cycle 9), the market data that was absent at MVP is now real. This cycle activates the deferred intelligence layer: market clearing price from live bid medians, dynamic cost savings baseline replacing the compiled pricing table, DHT-backed feature search, peer reputation scoring from actual borrow outcomes, operator-defined goal templates, and multi-attestation threshold calibration from production data.
+
+**What is explicitly NOT being built in this cycle:**
+- Operator documentation improvements (Cycle 14)
+- Security audit tests (Cycle 15)
+- Stability load tests (Cycle 15)
+
+### Sprint map
+
+| Sprint | Capability activated | Key dependency |
+|--------|---------------------|----------------|
+| 148 | `WorkMarket::market_clearing_price()` median over live bids | Live peers (Cycle 9) |
+| 149 | Dynamic cost savings baseline from live bid data | Sprint 148 |
+| 150 | `urace feature search <query>` via Kademlia `find_value()` | Live DHT (Cycle 9) |
+| 151 | Peer reputation score delta from actual borrow outcomes | Live peers (Cycle 9) |
+| 152 | Operator-defined goal templates in config | None |
+| 153 | Multi-attestation threshold calibration from live data | Live attestation data |
+
+### Cycle 13 completion criteria
+
+```sh
+cargo test -p urace-work -- market_clearing_price_median_of_bids
+cargo test -p urace-state -- feature_dht_store_on_append
+cargo test -p urace -- dynamic_savings_baseline_from_live_bids
+cargo test --workspace
+```
+
+---
+
+## Cycle 14 — Operator Experience (Sprints 154–159) 🔲 Planned
+
+**Arc:** A first-time contributor cannot be productive within 15 minutes. `urace network` has no peer browser UI. The TUI shows no network stats. `urace doctor` does not check network reachability or settlement rail. This cycle adds the contributor onboarding layer, the network visibility UI, and the operational completeness that makes URACE supportable as an OSS project.
+
+**What is explicitly NOT being built in this cycle:**
+- Adversarial security tests (Cycle 15)
+- Load tests (Cycle 15)
+- New protocol features
+
+### Sprint map
+
+| Sprint | Deliverable |
+|--------|------------|
+| 154 | `scripts/dev-setup.sh` + `CONTRIBUTING.md` with §62z summary and PR checklist |
+| 155 | `urace network peers` subcommand: list discovered peers, latency, capabilities |
+| 156 | TUI network stats panel: live peer count, borrow rate, NAT type |
+| 157 | Operator error recovery: stuck-loop watchdog + actionable restart instructions |
+| 158 | Advanced doctor: network reachability probe, settlement rail pre-flight check |
+| 159 | External API and MCP tool documentation for third-party integrators |
+
+### Cycle 14 completion criteria
+
+```sh
+bash scripts/dev-setup.sh   # exits 0 on Rust-installed system
+test -f CONTRIBUTING.md && grep -q "§62z" CONTRIBUTING.md
+urace network peers         # lists peers or "no peers discovered"
+urace doctor --network      # checks reachability + settlement rail
+cargo test --workspace
+```
+
+---
+
+## Cycle 15 — Hardening and Completion (Sprints 160–163) 🔲 Planned
+
+**Arc:** The three structural gaps documented closed in CLAUDE.md (§62z bypass, ledger replay, settlement substitution) have no adversarial tests. Load at 10,000 cycles has never been measured. Five-node mesh stability over 24h simulated time has never been proven. Network partition recovery has never been tested. This cycle codifies the security invariants as falsifiable tests, proves the system holds under sustained load, and closes the final gaps before URACE can claim production readiness.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| No adversarial tests for §62z bypass, ledger replay, settlement substitution | 160 |
+| No 10,000-cycle throughput and latency measurement | 161 |
+| No 24h multi-node stability proof (5 nodes) | 162 |
+| No network partition recovery test | 163 |
+
+### Cycle 15 completion criteria
+
+```sh
+cargo test -p urace --test security_audit
+cargo test -p urace --test load_10k_cycles -- --ignored
+cargo test -p urace --test multinode_24h -- --ignored
+cargo test -p urace-p2p -- partition_recovery_converges
+cargo test --workspace
+```
 
 ---
 
