@@ -32,6 +32,7 @@ mod work_dispatch;
 mod settlement_trigger;
 mod cycle;
 mod p2p_routing;
+mod p2p_dispatch;
 pub mod runtime_event;
 use runtime_event::RuntimeEvent;
 use cycle::{run_one_cycle, check_intent_mismatch, check_stuck_goals, goal_score_delta};
