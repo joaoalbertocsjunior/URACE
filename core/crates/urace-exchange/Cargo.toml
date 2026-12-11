@@ -28,6 +28,8 @@ dashmap.workspace    = true
 urace-types          = { path = "../urace-types" }
 urace-authority      = { path = "../urace-authority" }
 urace-p2p            = { path = "../urace-p2p" }
+urace-work           = { path = "../urace-work" }
+urace-work-types     = { path = "../urace-work-types" }
 unicode-normalization = "0.1"
 
 [dev-dependencies]
