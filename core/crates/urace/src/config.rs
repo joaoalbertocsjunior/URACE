@@ -132,7 +132,14 @@ pub struct RuntimeConfig {
     /// and auto-deploy disabled. Set via `urace run --safe`.
     #[serde(default)]
     pub safe_mode: bool,
+
+    /// Minimum number of peers advertising attestation capability required before
+    /// a qualification round. `urace doctor` warns when live count is below this.
+    #[serde(default = "default_attestation_threshold")]
+    pub attestation_threshold: u8,
 }
+
+fn default_attestation_threshold() -> u8 { 2 }
 
 impl Default for RuntimeConfig {
     fn default() -> Self {
@@ -150,6 +157,7 @@ impl Default for RuntimeConfig {
             mcp: McpConfig::default(),
             goal_templates: vec![],
             safe_mode: false,
+            attestation_threshold: 2,
         }
     }
 }
@@ -257,6 +265,7 @@ impl RuntimeConfig {
                 bind_addr: "127.0.0.1".to_string(),
             },
             goal_templates: vec![],
+            attestation_threshold: 2,
             safe_mode: false,
         }
     }

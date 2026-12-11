@@ -229,6 +229,23 @@ pub enum Commands {
 
     /// Print recent runtime events from state/telemetry.jsonl
     Telemetry(TelemetryArgs),
+
+    /// Adjust operator configuration values (attestation-threshold, …)
+    Configure {
+        #[command(subcommand)]
+        cmd: ConfigureCommands,
+    },
+}
+
+// ── configure ─────────────────────────────────────────────────────────────────
+
+#[derive(Subcommand)]
+pub enum ConfigureCommands {
+    /// Set the minimum attestor peer count required before qualification.
+    AttestationThreshold {
+        /// New threshold value (e.g. 2).
+        threshold: u8,
+    },
 }
 
 // ── executor ──────────────────────────────────────────────────────────────────

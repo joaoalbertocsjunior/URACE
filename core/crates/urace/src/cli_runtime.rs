@@ -1217,6 +1217,40 @@ pub async fn handle_doctor(
         println!("    Stop daemon: urace stop  (writes state/shutdown sentinel)");
     }
 
+    // 10. Attestation threshold
+    {
+        let threshold = cfg.attestation_threshold as usize;
+        // Count peers advertising "attestation" from the saved peer list (best-effort).
+        let peer_snap = root.join("state").join("peers.json");
+        let attestor_count = if peer_snap.exists() {
+            std::fs::read_to_string(&peer_snap)
+                .ok()
+                .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+                .and_then(|v| v.as_array().cloned())
+                .map(|arr| arr.iter()
+                    .filter(|p| p.get("capabilities")
+                        .and_then(|c| c.as_array())
+                        .map(|caps| caps.iter().any(|c| c.as_str() == Some("attestation")))
+                        .unwrap_or(false))
+                    .count())
+                .unwrap_or(0)
+        } else {
+            0usize
+        };
+        println!();
+        if attestor_count < threshold {
+            println!(
+                "  [!!] attestation: Only {attestor_count} attestor(s) available, threshold is {threshold}."
+            );
+            println!(
+                "       Add peers or run: urace configure attestation-threshold {attestor_count}"
+            );
+            issues += 1;
+        } else {
+            println!("  [ok] attestation: {attestor_count} attestor(s) ≥ threshold {threshold}");
+        }
+    }
+
     // Summary
     println!();
     if issues == 0 {

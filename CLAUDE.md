@@ -138,10 +138,16 @@ URACE achieves up to ~50% cost savings under P2P cache-optimal conditions (60–
 | G98: Cycle 11 settlement proofs not in CI | `.github/workflows/release-gate.yml` | `settlement-proof` + `cycle-11-gate` jobs added (Sprint 140) |
 | G99: Real executor test script ran only one test | `scripts/real_executor_test.sh` | Upgraded to 4-test suite: goal dispatch, quality score, requeue, UCR mint; prerequisite checks; colored summary (Sprint 145) |
 | G100: Result cache hit/eviction/TTL never validated in CI | `urace/tests/executor_result_cache.rs` | miss→hit isolation, 50-entry LRU eviction, 1s TTL expiration; `executor-proof` + `cycle-12-gate` CI jobs (Sprints 146–147) |
+| G101: No market clearing price oracle | `urace-work/src/work_market.rs` `urace/src/cli_integration.rs` | `market_clearing_price(capability)` median from 300s rolling bid window; `urace work price <cap>` CLI (Sprint 148) |
+| G102: Cost savings baseline was always static | `urace-benchmarking/src/cost_savings.rs` | `SavingsSource` enum + `SavingsRecord`; `record_call_with_baseline()` uses live market price when available, blended-multiplier static otherwise (Sprint 149) |
+| G103: Feature index had no DHT-backed search | `urace-state/src/feature_index.rs` | `dht_key_for_feature()` sha256 key + `append_with_dht()` stores in KademliaTable; `urace features --query` substring+DHT search (Sprint 150) |
+| G104: Peer reputation not visible in status | `urace-ledger/src/ledger_reputation.rs` `urace/src/cli_runtime.rs` | `update_reputation_from_outcome()` + `top_n_peers()`; attestation top-5 section in `urace status --network` (Sprint 151) |
+| G105: No operator-defined goal templates | `urace-goals/src/template_store.rs` `urace/src/cli_metrics.rs` | `TemplateStore` append-only JSONL; `urace goals template-add/template-list`; `--template` flag on `urace run` (Sprint 152) |
+| G106: No attestation threshold calibration | `urace/src/config.rs` `urace/src/cli_runtime.rs` `urace/src/cli.rs` | `attestation_threshold: u8` on `RuntimeConfig`; doctor warns when live attestor count < threshold; `urace configure attestation-threshold <N>` (Sprint 153) |
 
 ---
 
-## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114, 117, 119, 120, 127, 132, 140, 147)
+## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114, 117, 119, 120, 127, 132, 140, 147, 153)
 
 A green `.github/workflows/release-gate.yml` run is the URACE OSS release criterion.
 

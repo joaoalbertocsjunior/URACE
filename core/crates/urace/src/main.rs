@@ -32,7 +32,7 @@ pub mod runtime_loop;
 pub mod state;
 pub mod version;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::Parser;
 use std::path::PathBuf;
 
@@ -240,6 +240,26 @@ async fn main() -> Result<()> {
             std::fs::write(&sentinel, b"")?;
             println!("Shutdown sentinel written to {}.", sentinel.display());
             println!("The daemon will stop on its next cycle.");
+        }
+        Commands::Configure { cmd } => {
+            use crate::cli::ConfigureCommands;
+            match cmd {
+                ConfigureCommands::AttestationThreshold { threshold } => {
+                    let cfg_path = config_path
+                        .unwrap_or_else(|| config::default_config_path());
+                    let mut cfg = config::load(&cfg_path)
+                        .unwrap_or_default();
+                    cfg.attestation_threshold = threshold;
+                    let json = serde_json::to_string_pretty(&cfg)
+                        .context("failed to serialize config")?;
+                    if let Some(parent) = cfg_path.parent() {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                    std::fs::write(&cfg_path, json)?;
+                    println!("attestation_threshold = {threshold} written to {}",
+                        cfg_path.display());
+                }
+            }
         }
     }
 
