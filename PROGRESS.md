@@ -78,41 +78,41 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 68 | 2026-12-06 | [Local executor seccomp assert on Linux](docs/sprints/2026-12-06-sprint-68-local-executor-seccomp-assert.md) | ✅ Done |
 | 69 | 2026-12-06 | [LoopContext startup invariant checks](docs/sprints/2026-12-06-sprint-69-loop-context-startup-invariant-checks.md) | ✅ Done |
 | 70 | 2026-12-06 | [advance_goal_from_task wiring](docs/sprints/2026-12-06-sprint-70-advance-goal-from-task-wiring.md) | ✅ Done |
-| 71 | 2026-12-06 | [Tier 1 E2E smoke test: plan → execute → mint](docs/sprints/2026-12-06-sprint-71-tier1-e2e-smoke-test.md) | Planned |
-| 72 | 2026-12-06 | [Feature capability tagging on published results](docs/sprints/2026-12-06-sprint-72-feature-capability-tagging.md) | Planned |
-| 73 | 2026-12-06 | [Asset registry integrated into routing: search before executor](docs/sprints/2026-12-06-sprint-73-asset-registry-routing-search.md) | Planned |
-| 74 | 2026-12-06 | [Peer bid protocol: request/response wire types](docs/sprints/2026-12-06-sprint-74-peer-bid-protocol-request-response.md) | Planned |
-| 75 | 2026-12-06 | [Borrow execution: deliver cached result to borrower](docs/sprints/2026-12-06-sprint-75-borrow-execution-deliver-cached-result.md) | Planned |
-| 76 | 2026-12-06 | [UCR transfer: borrower pays, lender earns](docs/sprints/2026-12-06-sprint-76-ucr-transfer-borrower-pays-lender-earns.md) | Planned |
-| 77 | 2026-12-06 | [Two-node in-process integration test](docs/sprints/2026-12-06-sprint-77-two-node-inprocess-integration-test.md) | Planned |
-| 78 | 2026-12-06 | [Service registry capability filter in PeerTaskRouter](docs/sprints/2026-12-06-sprint-78-service-registry-capability-filter.md) | Planned |
-| 79 | 2026-12-06 | [P2P settlement proof: both wallets correct](docs/sprints/2026-12-06-sprint-79-p2p-settlement-proof-test.md) | Planned |
-| 80 | 2026-12-06 | [Peer discovery bootstrap CLI](docs/sprints/2026-12-06-sprint-80-peer-discovery-bootstrap-cli.md) | Planned |
-| 81 | 2026-12-06 | [Work market RPC sell side](docs/sprints/2026-12-06-sprint-81-work-market-rpc-sell-side.md) | Planned |
-| 82 | 2026-12-06 | [P2P failure recovery: circuit breaker per peer](docs/sprints/2026-12-06-sprint-82-p2p-failure-recovery-circuit-breaker.md) | Planned |
-| 83 | 2026-12-06 | [Borrow accounting: AssetRegistry earn on each borrow](docs/sprints/2026-12-06-sprint-83-borrow-accounting-asset-earn.md) | Planned |
-| 84 | 2026-12-06 | [P2P evidence admissibility two-node](docs/sprints/2026-12-06-sprint-84-p2p-evidence-admissibility-two-node.md) | Planned |
-| 85 | 2026-12-06 | [P2P sybil collateral enforcement in routing](docs/sprints/2026-12-06-sprint-85-p2p-sybil-collateral-enforcement.md) | Planned |
-| 86 | 2026-12-06 | [Peer reputation score delta from borrow outcomes](docs/sprints/2026-12-06-sprint-86-peer-reputation-score-delta.md) | Planned |
-| 87 | 2026-12-06 | [P2P NAT traversal: STUN probe on startup](docs/sprints/2026-12-06-sprint-87-p2p-nat-traversal-stun.md) | Planned |
-| 88 | 2026-12-06 | [P2P gossip: asset announcement broadcast](docs/sprints/2026-12-06-sprint-88-p2p-gossip-asset-announcement.md) | Planned |
-| 89 | 2026-12-06 | [P2P market clearing price: competitive bid selection](docs/sprints/2026-12-06-sprint-89-p2p-market-clearing-price.md) | Planned |
-| 90 | 2026-12-06 | [Tier 2 E2E smoke test: two nodes, full borrow cycle](docs/sprints/2026-12-06-sprint-90-tier2-e2e-smoke-test.md) | Planned |
-| 91 | 2026-12-06 | [P2P network integration CI gate](docs/sprints/2026-12-06-sprint-91-p2p-network-integration-ci-gate.md) | Planned |
-| 92 | 2026-12-06 | [Safe autonomous mode: Balanced autonomy as default](docs/sprints/2026-12-06-sprint-92-safe-autonomous-mode-config.md) | Planned |
-| 93 | 2026-12-06 | [Feature index ledger: JSONL index of published features](docs/sprints/2026-12-06-sprint-93-feature-index-ledger.md) | Planned |
-| 94 | 2026-12-06 | [24h run watchdog: health file and stuck-loop detection](docs/sprints/2026-12-06-sprint-94-24h-run-watchdog.md) | Planned |
-| 95 | 2026-12-06 | [Best-default config wizard: `urace init` interactive setup](docs/sprints/2026-12-06-sprint-95-best-default-config-wizard.md) | Planned |
-| 96 | 2026-12-06 | [Operator dashboard summary: `urace status --full`](docs/sprints/2026-12-06-sprint-96-operator-dashboard-summary.md) | Planned |
-| 97 | 2026-12-06 | [Operator-defined goal templates](docs/sprints/2026-12-06-sprint-97-goal-templates-operator-defined.md) | Planned |
-| 98 | 2026-12-06 | [Audit log CLI reader: `urace audit tail`](docs/sprints/2026-12-06-sprint-98-audit-log-cli-reader.md) | Planned |
-| 99 | 2026-12-06 | [Daily budget reset and spend report](docs/sprints/2026-12-06-sprint-99-daily-budget-reset-and-report.md) | Planned |
-| 100 | 2026-12-06 | [Tier 3 smoke test: 24h safe-mode run simulation](docs/sprints/2026-12-06-sprint-100-tier3-24h-safe-run-smoke.md) | Planned |
-| 101 | 2026-12-06 | [Feature index P2P searchable via DHT](docs/sprints/2026-12-06-sprint-101-feature-index-p2p-searchable.md) | Planned |
-| 102 | 2026-12-06 | [10-minute onboarding: verified end-to-end new-install script](docs/sprints/2026-12-06-sprint-102-10-minute-onboarding-test.md) | Planned |
-| 103 | 2026-12-06 | [Operator error messages: actionable, non-technical](docs/sprints/2026-12-06-sprint-103-operator-error-messages.md) | Planned |
-| 104 | 2026-12-06 | [Crate public API cleanup: semver-safe exports](docs/sprints/2026-12-06-sprint-104-crate-public-api-cleanup.md) | Planned |
-| 105 | 2026-12-06 | [CHANGELOG and semantic versioning](docs/sprints/2026-12-06-sprint-105-changelog-and-semver.md) | Planned |
+| 71 | 2026-12-06 | [Tier 1 E2E smoke test: plan → execute → mint](docs/sprints/2026-12-06-sprint-71-tier1-e2e-smoke-test.md) | ✅ Done |
+| 72 | 2026-12-06 | [Feature capability tagging on published results](docs/sprints/2026-12-06-sprint-72-feature-capability-tagging.md) | ✅ Done |
+| 73 | 2026-12-06 | [Asset registry integrated into routing: search before executor](docs/sprints/2026-12-06-sprint-73-asset-registry-routing-search.md) | ✅ Done |
+| 74 | 2026-12-06 | [Peer bid protocol: request/response wire types](docs/sprints/2026-12-06-sprint-74-peer-bid-protocol-request-response.md) | ✅ Done |
+| 75 | 2026-12-06 | [Borrow execution: deliver cached result to borrower](docs/sprints/2026-12-06-sprint-75-borrow-execution-deliver-cached-result.md) | ✅ Done |
+| 76 | 2026-12-06 | [UCR transfer: borrower pays, lender earns](docs/sprints/2026-12-06-sprint-76-ucr-transfer-borrower-pays-lender-earns.md) | ✅ Done |
+| 77 | 2026-12-06 | [Two-node in-process integration test](docs/sprints/2026-12-06-sprint-77-two-node-inprocess-integration-test.md) | ✅ Done |
+| 78 | 2026-12-06 | [Service registry capability filter in PeerTaskRouter](docs/sprints/2026-12-06-sprint-78-service-registry-capability-filter.md) | ✅ Done |
+| 79 | 2026-12-06 | [P2P settlement proof: both wallets correct](docs/sprints/2026-12-06-sprint-79-p2p-settlement-proof-test.md) | ✅ Done |
+| 80 | 2026-12-06 | [Peer discovery bootstrap CLI](docs/sprints/2026-12-06-sprint-80-peer-discovery-bootstrap-cli.md) | ✅ Done |
+| 81 | 2026-12-06 | [Work market RPC sell side](docs/sprints/2026-12-06-sprint-81-work-market-rpc-sell-side.md) | ✅ Done |
+| 82 | 2026-12-06 | [P2P failure recovery: circuit breaker per peer](docs/sprints/2026-12-06-sprint-82-p2p-failure-recovery-circuit-breaker.md) | ✅ Done |
+| 83 | 2026-12-06 | [Borrow accounting: AssetRegistry earn on each borrow](docs/sprints/2026-12-06-sprint-83-borrow-accounting-asset-earn.md) | ✅ Done |
+| 84 | 2026-12-06 | [P2P evidence admissibility two-node](docs/sprints/2026-12-06-sprint-84-p2p-evidence-admissibility-two-node.md) | ✅ Done |
+| 85 | 2026-12-06 | [P2P sybil collateral enforcement in routing](docs/sprints/2026-12-06-sprint-85-p2p-sybil-collateral-enforcement.md) | ✅ Done |
+| 86 | 2026-12-06 | [Peer reputation score delta from borrow outcomes](docs/sprints/2026-12-06-sprint-86-peer-reputation-score-delta.md) | ✅ Done |
+| 87 | 2026-12-06 | [P2P NAT traversal: STUN probe on startup](docs/sprints/2026-12-06-sprint-87-p2p-nat-traversal-stun.md) | ✅ Done |
+| 88 | 2026-12-06 | [P2P gossip: asset announcement broadcast](docs/sprints/2026-12-06-sprint-88-p2p-gossip-asset-announcement.md) | ✅ Done |
+| 89 | 2026-12-06 | [P2P market clearing price: competitive bid selection](docs/sprints/2026-12-06-sprint-89-p2p-market-clearing-price.md) | ✅ Done |
+| 90 | 2026-12-06 | [Tier 2 E2E smoke test: two nodes, full borrow cycle](docs/sprints/2026-12-06-sprint-90-tier2-e2e-smoke-test.md) | ✅ Done |
+| 91 | 2026-12-06 | [P2P network integration CI gate](docs/sprints/2026-12-06-sprint-91-p2p-network-integration-ci-gate.md) | ✅ Done |
+| 92 | 2026-12-06 | [Safe autonomous mode: Balanced autonomy as default](docs/sprints/2026-12-06-sprint-92-safe-autonomous-mode-config.md) | ✅ Done |
+| 93 | 2026-12-06 | [Feature index ledger: JSONL index of published features](docs/sprints/2026-12-06-sprint-93-feature-index-ledger.md) | ✅ Done |
+| 94 | 2026-12-06 | [24h run watchdog: health file and stuck-loop detection](docs/sprints/2026-12-06-sprint-94-24h-run-watchdog.md) | ✅ Done |
+| 95 | 2026-12-06 | [Best-default config wizard: `urace init` interactive setup](docs/sprints/2026-12-06-sprint-95-best-default-config-wizard.md) | ✅ Done |
+| 96 | 2026-12-06 | [Operator dashboard summary: `urace status --full`](docs/sprints/2026-12-06-sprint-96-operator-dashboard-summary.md) | ✅ Done |
+| 97 | 2026-12-06 | [Operator-defined goal templates](docs/sprints/2026-12-06-sprint-97-goal-templates-operator-defined.md) | ✅ Done |
+| 98 | 2026-12-06 | [Audit log CLI reader: `urace audit tail`](docs/sprints/2026-12-06-sprint-98-audit-log-cli-reader.md) | ✅ Done |
+| 99 | 2026-12-06 | [Daily budget reset and spend report](docs/sprints/2026-12-06-sprint-99-daily-budget-reset-and-report.md) | ✅ Done |
+| 100 | 2026-12-06 | [Tier 3 smoke test: 24h safe-mode run simulation](docs/sprints/2026-12-06-sprint-100-tier3-24h-safe-run-smoke.md) | ✅ Done |
+| 101 | 2026-12-06 | [Feature index P2P searchable via DHT](docs/sprints/2026-12-06-sprint-101-feature-index-p2p-searchable.md) | ✅ Done |
+| 102 | 2026-12-06 | [10-minute onboarding: verified end-to-end new-install script](docs/sprints/2026-12-06-sprint-102-10-minute-onboarding-test.md) | ✅ Done |
+| 103 | 2026-12-06 | [Operator error messages: actionable, non-technical](docs/sprints/2026-12-06-sprint-103-operator-error-messages.md) | ✅ Done |
+| 104 | 2026-12-06 | [Crate public API cleanup: semver-safe exports](docs/sprints/2026-12-06-sprint-104-crate-public-api-cleanup.md) | ✅ Done |
+| 105 | 2026-12-06 | [CHANGELOG and semantic versioning](docs/sprints/2026-12-06-sprint-105-changelog-and-semver.md) | ✅ Done |
 | 106 | 2026-12-06 | [OSS release CI gate: all tiers pass](docs/sprints/2026-12-06-sprint-106-oss-release-ci-gate.md) | ✅ Done |
 | 107 | 2026-12-06 | [Wire gossip-cache lookup in work_dispatch before P2P bid routing](docs/sprints/2026-12-06-sprint-107-gossip-cache-dispatch-wire.md) | ✅ Done |
 | 108 | 2026-12-06 | [Full value chain smoke test: plan→requeue→accept→register→cache-hit](docs/sprints/2026-12-06-sprint-108-full-value-chain-smoke-test.md) | ✅ Done |
@@ -153,25 +153,25 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 142 | 2026-12-11 | [Quality score validation on real code change](docs/sprints/2026-12-07-sprint-142-quality-score-real-code-change.md) | ✅ Done |
 | 143 | 2026-12-11 | [Requeue on quality threshold with real repo](docs/sprints/2026-12-07-sprint-143-requeue-real-repo.md) | ✅ Done |
 | 144 | 2026-12-11 | [UCR mint on real code change end-to-end](docs/sprints/2026-12-07-sprint-144-ucr-mint-real-code-change.md) | ✅ Done |
-| 145 | 2026-12-07 | [Real executor test script upgrade: 4-test suite](docs/sprints/2026-12-07-sprint-145-real-executor-test-script-upgrade.md) | 🔲 Planned |
-| 146 | 2026-12-07 | [Result cache validation with real executor](docs/sprints/2026-12-07-sprint-146-result-cache-real-executor.md) | 🔲 Planned |
-| 147 | 2026-12-07 | [Cycle 12 release gate: executor proof CI](docs/sprints/2026-12-07-sprint-147-cycle12-release-gate-executor.md) | 🔲 Planned |
-| 148 | 2026-12-07 | [P2P market clearing price oracle](docs/sprints/2026-12-07-sprint-148-p2p-market-clearing-price-oracle.md) | 🔲 Planned |
-| 149 | 2026-12-07 | [Dynamic cost savings baseline from live bid data](docs/sprints/2026-12-07-sprint-149-dynamic-cost-savings-baseline.md) | 🔲 Planned |
-| 150 | 2026-12-07 | [DHT feature search activation](docs/sprints/2026-12-07-sprint-150-dht-feature-search.md) | 🔲 Planned |
-| 151 | 2026-12-07 | [Peer reputation live calibration from borrow outcomes](docs/sprints/2026-12-07-sprint-151-peer-reputation-live-calibration.md) | 🔲 Planned |
-| 152 | 2026-12-07 | [Operator-defined goal templates](docs/sprints/2026-12-07-sprint-152-operator-defined-goal-templates.md) | 🔲 Planned |
-| 153 | 2026-12-07 | [Multi-attestation threshold calibration from live data](docs/sprints/2026-12-07-sprint-153-attestation-threshold-calibration.md) | 🔲 Planned |
-| 154 | 2026-12-07 | [Contributor setup script and CONTRIBUTING.md](docs/sprints/2026-12-07-sprint-154-contributor-setup-script.md) | 🔲 Planned |
-| 155 | 2026-12-07 | [Bootstrap discovery UI: urace network peers](docs/sprints/2026-12-07-sprint-155-bootstrap-discovery-ui.md) | 🔲 Planned |
-| 156 | 2026-12-07 | [TUI network stats panel](docs/sprints/2026-12-07-sprint-156-tui-network-stats-panel.md) | 🔲 Planned |
-| 157 | 2026-12-07 | [Operator error recovery: stuck loop and watchdog](docs/sprints/2026-12-07-sprint-157-operator-error-recovery.md) | 🔲 Planned |
-| 158 | 2026-12-07 | [Advanced doctor: network reachability and settlement rail checks](docs/sprints/2026-12-07-sprint-158-advanced-doctor.md) | 🔲 Planned |
-| 159 | 2026-12-07 | [External API and MCP documentation](docs/sprints/2026-12-07-sprint-159-external-api-mcp-documentation.md) | 🔲 Planned |
-| 160 | 2026-12-07 | [Security audit of financial paths: §62z bypass, ledger replay, settlement substitution](docs/sprints/2026-12-07-sprint-160-security-audit-financial-paths.md) | 🔲 Planned |
-| 161 | 2026-12-07 | [Load testing: 10,000-cycle throughput and latency floor](docs/sprints/2026-12-07-sprint-161-load-testing.md) | 🔲 Planned |
-| 162 | 2026-12-07 | [24h multi-node stability test: 5 nodes, memory and handle audit](docs/sprints/2026-12-07-sprint-162-24h-multinode-stability.md) | 🔲 Planned |
-| 163 | 2026-12-07 | [Network partition recovery: gossip convergence after split](docs/sprints/2026-12-07-sprint-163-network-partition-recovery.md) | 🔲 Planned |
+| 145 | 2026-12-07 | [Real executor test script upgrade: 4-test suite](docs/sprints/2026-12-07-sprint-145-real-executor-test-script-upgrade.md) | ✅ Done |
+| 146 | 2026-12-07 | [Result cache validation with real executor](docs/sprints/2026-12-07-sprint-146-result-cache-real-executor.md) | ✅ Done |
+| 147 | 2026-12-07 | [Cycle 12 release gate: executor proof CI](docs/sprints/2026-12-07-sprint-147-cycle12-release-gate-executor.md) | ✅ Done |
+| 148 | 2026-12-07 | [P2P market clearing price oracle](docs/sprints/2026-12-07-sprint-148-p2p-market-clearing-price-oracle.md) | ✅ Done |
+| 149 | 2026-12-07 | [Dynamic cost savings baseline from live bid data](docs/sprints/2026-12-07-sprint-149-dynamic-cost-savings-baseline.md) | ✅ Done |
+| 150 | 2026-12-07 | [DHT feature search activation](docs/sprints/2026-12-07-sprint-150-dht-feature-search.md) | ✅ Done |
+| 151 | 2026-12-07 | [Peer reputation live calibration from borrow outcomes](docs/sprints/2026-12-07-sprint-151-peer-reputation-live-calibration.md) | ✅ Done |
+| 152 | 2026-12-07 | [Operator-defined goal templates](docs/sprints/2026-12-07-sprint-152-operator-defined-goal-templates.md) | ✅ Done |
+| 153 | 2026-12-07 | [Multi-attestation threshold calibration from live data](docs/sprints/2026-12-07-sprint-153-attestation-threshold-calibration.md) | ✅ Done |
+| 154 | 2026-12-07 | [Contributor setup script and CONTRIBUTING.md](docs/sprints/2026-12-07-sprint-154-contributor-setup-script.md) | ✅ Done |
+| 155 | 2026-12-07 | [Bootstrap discovery UI: urace network peers](docs/sprints/2026-12-07-sprint-155-bootstrap-discovery-ui.md) | ✅ Done |
+| 156 | 2026-12-07 | [TUI network stats panel](docs/sprints/2026-12-07-sprint-156-tui-network-stats-panel.md) | ✅ Done |
+| 157 | 2026-12-07 | [Operator error recovery: stuck loop and watchdog](docs/sprints/2026-12-07-sprint-157-operator-error-recovery.md) | ✅ Done |
+| 158 | 2026-12-07 | [Advanced doctor: network reachability and settlement rail checks](docs/sprints/2026-12-07-sprint-158-advanced-doctor.md) | ✅ Done |
+| 159 | 2026-12-07 | [External API and MCP documentation](docs/sprints/2026-12-07-sprint-159-external-api-mcp-documentation.md) | ✅ Done |
+| 160 | 2026-12-07 | [Security audit of financial paths: §62z bypass, ledger replay, settlement substitution](docs/sprints/2026-12-07-sprint-160-security-audit-financial-paths.md) | ✅ Done |
+| 161 | 2026-12-07 | [Load testing: 10,000-cycle throughput and latency floor](docs/sprints/2026-12-07-sprint-161-load-testing.md) | ✅ Done |
+| 162 | 2026-12-07 | [24h multi-node stability test: 5 nodes, memory and handle audit](docs/sprints/2026-12-07-sprint-162-24h-multinode-stability.md) | ✅ Done |
+| 163 | 2026-12-07 | [Network partition recovery: gossip convergence after split](docs/sprints/2026-12-07-sprint-163-network-partition-recovery.md) | ✅ Done |
 
 ---
 
@@ -256,7 +256,7 @@ All pass. PROGRESS.md marks both Cycles 7 and 8 complete.
 
 ---
 
-## Cycle 9 — Live Network Bootstrap (Sprints 121–127) 🔲 Planned
+## Cycle 9 — Live Network Bootstrap (Sprints 121–127) ✅ Complete
 
 **Arc:** With MVP complete, the first structural gap to close is the absence of real peers. URACE has a Kademlia DHT, STUN probing, bootstrap ping, and P2P gossip — but zero external peers have ever connected. Cycle 9 wires the STUN/NAT result into startup and status output, adds DNS TXT lookup as a bootstrap peer fallback, and proves two nodes can discover each other over real loopback transport. The P2P savings claim only has meaning once there are peers to route to.
 
@@ -289,7 +289,7 @@ cargo test -p urace --features p2p_loopback_test -- two_node_loopback_discovery
 
 ---
 
-## Cycle 10 — God File Decomposition (Sprints 128–132) 🔲 Planned
+## Cycle 10 — God File Decomposition (Sprints 128–132) ✅ Complete
 
 **Arc:** `runtime_loop/mod.rs` is 3,588 lines (68% tests). `main.rs` is 1,986 lines. These files are navigable today only by people who wrote them. Before Cycle 11 adds more settlement wiring and Cycle 12 adds real executor integration, the files need to be split so each module has a single responsibility. This is not cleanup for its own sake — oversized files directly increase the risk of invariant regressions in the §62z and HMAC ledger paths.
 
@@ -329,7 +329,7 @@ wc -l core/crates/urace/src/main.rs               # < 700
 
 ---
 
-## Cycle 11 — Real Settlement (Sprints 133–140) 🔲 Planned
+## Cycle 11 — Real Settlement (Sprints 133–140) ✅ Complete
 
 **Arc:** `LightningSettlementAdapter` with ldk-node is fully implemented behind `#[cfg(feature = "lightning")]` (255 lines in `lightning.rs`). `generate_invoice()` on `LightningRail` is a stub. `pay_live()` creates a disposable ldk-node per call. The `lightning` feature is not in defaults. This cycle makes Lightning settlement real: persistent node state, `SettlementManager` wiring, CLI pay command, and an env-gated two-node Regtest proof. EVM testnet deployment rounds out the rail coverage.
 
@@ -364,7 +364,7 @@ cargo test --workspace
 
 ---
 
-## Cycle 12 — Real Executor End-to-End (Sprints 141–147) 🔲 Planned
+## Cycle 12 — Real Executor End-to-End (Sprints 141–147) ✅ Complete
 
 **Arc:** `OpenHandsExecutorAdapter` exists in `urace-executor` but `openhands_stub.rs` is what fires in tests. The Cycle 7 real executor runbook (`scripts/real_executor_test.sh`) requires a human. This cycle makes the full loop — goal dispatch → OpenHands real execution → quality score → requeue → UCR mint — testable in CI under env gating (`OPENHANDS_URL` + `ANTHROPIC_API_KEY`). Closes the gap between "architecturally complete" and "empirically proven with real code changes."
 
@@ -396,7 +396,7 @@ cargo test --workspace
 
 ---
 
-## Cycle 13 — P2P Market Intelligence (Sprints 148–153) 🔲 Planned
+## Cycle 13 — P2P Market Intelligence (Sprints 148–153) ✅ Complete
 
 **Arc:** With live peers available (Cycle 9), the market data that was absent at MVP is now real. This cycle activates the deferred intelligence layer: market clearing price from live bid medians, dynamic cost savings baseline replacing the compiled pricing table, DHT-backed feature search, peer reputation scoring from actual borrow outcomes, operator-defined goal templates, and multi-attestation threshold calibration from production data.
 
@@ -427,7 +427,7 @@ cargo test --workspace
 
 ---
 
-## Cycle 14 — Operator Experience (Sprints 154–159) 🔲 Planned
+## Cycle 14 — Operator Experience (Sprints 154–159) ✅ Complete
 
 **Arc:** A first-time contributor cannot be productive within 15 minutes. `urace network` has no peer browser UI. The TUI shows no network stats. `urace doctor` does not check network reachability or settlement rail. This cycle adds the contributor onboarding layer, the network visibility UI, and the operational completeness that makes URACE supportable as an OSS project.
 
@@ -459,7 +459,7 @@ cargo test --workspace
 
 ---
 
-## Cycle 15 — Hardening and Completion (Sprints 160–163) 🔲 Planned
+## Cycle 15 — Hardening and Completion (Sprints 160–163) ✅ Complete
 
 **Arc:** The three structural gaps documented closed in CLAUDE.md (§62z bypass, ledger replay, settlement substitution) have no adversarial tests. Load at 10,000 cycles has never been measured. Five-node mesh stability over 24h simulated time has never been proven. Network partition recovery has never been tested. This cycle codifies the security invariants as falsifiable tests, proves the system holds under sustained load, and closes the final gaps before URACE can claim production readiness.
 
