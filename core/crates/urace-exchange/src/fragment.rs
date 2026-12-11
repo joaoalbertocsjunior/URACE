@@ -1,0 +1,218 @@
+//! Feature atom fragmentation — Shamir's Secret Sharing over GF(256).
+//!
+//! Splits an atom's byte payload into N shards where any M (threshold) can
+//! reconstruct. A node holding fewer than threshold shards cannot recover the
+//! original data, enforcing the borrow-or-fail invariant.
+
+use rand::Rng;
+use sha2::{Digest, Sha384};
+use thiserror::Error;
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct FeatureFragment {
+    pub atom_id: String,
+    /// 1-based shard index (1..=total_shards).
+    pub shard_index: u8,
+    pub total_shards: u8,
+    pub threshold: u8,
+    pub shard_data: Vec<u8>,
+    /// sha384(atom_id bytes ++ shard_index as two-hex-digit string)
+    pub fragment_id: String,
+}
+
+#[derive(Debug, Error)]
+pub enum FragmentError {
+    #[error("insufficient shards: have {have}, need {need}")]
+    InsufficientShards { have: usize, need: u8 },
+    #[error("shards belong to different atoms")]
+    MismatchedAtom,
+    #[error("invalid shard data")]
+    InvalidShard,
+}
+
+/// Split `data` into `total` shards requiring `threshold` to reconstruct.
+///
+/// Uses Shamir's Secret Sharing over GF(256), applied byte-by-byte.
+/// `threshold` must be ≥ 2; `total` must be ≥ `threshold` and ≤ 255.
+pub fn fragment_atom(atom_id: &str, data: &[u8], total: u8, threshold: u8) -> Vec<FeatureFragment> {
+    assert!(threshold >= 2, "threshold must be >= 2");
+    assert!(total >= threshold, "total must be >= threshold");
+    assert!(!data.is_empty(), "data must not be empty");
+
+    let shards = shamir_split(data, total, threshold);
+    shards
+        .into_iter()
+        .enumerate()
+        .map(|(i, shard_data)| {
+            let shard_index = (i + 1) as u8;
+            FeatureFragment {
+                atom_id: atom_id.to_string(),
+                shard_index,
+                total_shards: total,
+                threshold,
+                fragment_id: fragment_id(atom_id, shard_index),
+                shard_data,
+            }
+        })
+        .collect()
+}
+
+/// Reconstruct atom data from at least `threshold` shards.
+///
+/// Uses only the first `threshold` shards; additional shards are ignored.
+/// All shards must share the same `atom_id`.
+pub fn reconstruct_atom(frags: &[FeatureFragment]) -> Result<Vec<u8>, FragmentError> {
+    if frags.is_empty() {
+        return Err(FragmentError::InsufficientShards { have: 0, need: 2 });
+    }
+    let threshold = frags[0].threshold;
+    if frags.len() < threshold as usize {
+        return Err(FragmentError::InsufficientShards { have: frags.len(), need: threshold });
+    }
+    let atom_id = &frags[0].atom_id;
+    for f in frags {
+        if f.atom_id != *atom_id {
+            return Err(FragmentError::MismatchedAtom);
+        }
+    }
+    let data_len = frags[0].shard_data.len();
+    if frags.iter().any(|f| f.shard_data.len() != data_len) {
+        return Err(FragmentError::InvalidShard);
+    }
+    let working = &frags[..threshold as usize];
+    let xs: Vec<u8> = working.iter().map(|f| f.shard_index).collect();
+    let ys: Vec<&[u8]> = working.iter().map(|f| f.shard_data.as_slice()).collect();
+    Ok(shamir_recover(&xs, &ys, data_len))
+}
+
+fn fragment_id(atom_id: &str, shard_index: u8) -> String {
+    let mut h = Sha384::new();
+    h.update(atom_id.as_bytes());
+    h.update(format!("{:02x}", shard_index).as_bytes());
+    hex::encode(h.finalize())
+}
+
+// --- GF(256) arithmetic (primitive polynomial x^8 + x^4 + x^3 + x^2 + 1) ---
+
+fn gf_mul(mut a: u8, mut b: u8) -> u8 {
+    let mut result = 0u8;
+    while b > 0 {
+        if b & 1 != 0 {
+            result ^= a;
+        }
+        let high = a & 0x80;
+        a <<= 1;
+        if high != 0 {
+            a ^= 0x1d;
+        }
+        b >>= 1;
+    }
+    result
+}
+
+fn gf_inv(a: u8) -> u8 {
+    assert!(a != 0, "GF(256) inverse of 0 is undefined");
+    // Brute-force is fast enough for a single byte; avoids lookup table allocation.
+    for b in 1u8..=255 {
+        if gf_mul(a, b) == 1 {
+            return b;
+        }
+    }
+    unreachable!()
+}
+
+fn shamir_split(secret: &[u8], n: u8, k: u8) -> Vec<Vec<u8>> {
+    let mut rng = rand::thread_rng();
+    let mut shares: Vec<Vec<u8>> = vec![vec![0u8; secret.len()]; n as usize];
+    for (byte_idx, &s) in secret.iter().enumerate() {
+        // Degree-(k-1) polynomial; constant term is the secret byte.
+        let coeffs: Vec<u8> = std::iter::once(s)
+            .chain((1..k).map(|_| rng.gen::<u8>()))
+            .collect();
+        for x in 1u8..=n {
+            // Horner evaluation at point x.
+            let mut y = *coeffs.last().unwrap();
+            for &c in coeffs[..coeffs.len() - 1].iter().rev() {
+                y = gf_mul(y, x) ^ c;
+            }
+            shares[(x - 1) as usize][byte_idx] = y;
+        }
+    }
+    shares
+}
+
+fn shamir_recover(xs: &[u8], ys: &[&[u8]], len: usize) -> Vec<u8> {
+    // Lagrange interpolation at x=0 recovers the secret (constant term).
+    let k = xs.len();
+    let mut secret = vec![0u8; len];
+    for byte_idx in 0..len {
+        let mut s = 0u8;
+        for i in 0..k {
+            let mut num = 1u8;
+            let mut den = 1u8;
+            for j in 0..k {
+                if i != j {
+                    // x=0: numerator factor is (0 - xs[j]) = xs[j] in GF(256).
+                    num = gf_mul(num, xs[j]);
+                    den = gf_mul(den, xs[i] ^ xs[j]);
+                }
+            }
+            let li = gf_mul(num, gf_inv(den));
+            s ^= gf_mul(ys[i][byte_idx], li);
+        }
+        secret[byte_idx] = s;
+    }
+    secret
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fragment_round_trip_3_of_5() {
+        let data = b"urace-feature-atom-payload-32byt";
+        assert_eq!(data.len(), 32);
+        let frags = fragment_atom("atom-test-1", data, 5, 3);
+        assert_eq!(frags.len(), 5);
+        for f in &frags {
+            assert_eq!(f.total_shards, 5);
+            assert_eq!(f.threshold, 3);
+            assert!(!f.fragment_id.is_empty());
+        }
+
+        // Any 3 shards reconstruct correctly.
+        for start in 0..3usize {
+            let subset: Vec<FeatureFragment> = frags[start..start + 3].to_vec();
+            let recovered = reconstruct_atom(&subset).unwrap();
+            assert_eq!(recovered, data, "failed with shards {}-{}", start, start + 2);
+        }
+    }
+
+    #[test]
+    fn fragment_insufficient_shards() {
+        let data = b"test-payload-data-16b";
+        let frags = fragment_atom("atom-test-2", data, 5, 3);
+        let subset = frags[..2].to_vec();
+        let err = reconstruct_atom(&subset).unwrap_err();
+        assert!(matches!(err, FragmentError::InsufficientShards { have: 2, need: 3 }));
+    }
+
+    #[test]
+    fn fragment_mismatched_atom() {
+        let data = b"payload";
+        let frags_a = fragment_atom("atom-a", data, 3, 2);
+        let frags_b = fragment_atom("atom-b", data, 3, 2);
+        let mixed = vec![frags_a[0].clone(), frags_b[1].clone()];
+        assert!(matches!(reconstruct_atom(&mixed).unwrap_err(), FragmentError::MismatchedAtom));
+    }
+
+    #[test]
+    fn fragment_id_is_deterministic() {
+        let frags1 = fragment_atom("atom-det", b"data", 3, 2);
+        let frags2 = fragment_atom("atom-det", b"data", 3, 2);
+        // fragment_id depends only on atom_id + shard_index, not shard_data.
+        assert_eq!(frags1[0].fragment_id, frags2[0].fragment_id);
+        assert_ne!(frags1[0].shard_data, frags2[0].shard_data);
+    }
+}

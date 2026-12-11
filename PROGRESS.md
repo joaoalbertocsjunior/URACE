@@ -172,6 +172,18 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 161 | 2026-12-07 | [Load testing: 10,000-cycle throughput and latency floor](docs/sprints/2026-12-07-sprint-161-load-testing.md) | ✅ Done |
 | 162 | 2026-12-07 | [24h multi-node stability test: 5 nodes, memory and handle audit](docs/sprints/2026-12-07-sprint-162-24h-multinode-stability.md) | ✅ Done |
 | 163 | 2026-12-07 | [Network partition recovery: gossip convergence after split](docs/sprints/2026-12-07-sprint-163-network-partition-recovery.md) | ✅ Done |
+| 164 | 2026-12-11 | [Fragment encoding model](docs/sprints/2026-12-11-sprint-164-fragment-encoding-model.md) | ✅ Done |
+| 165 | 2026-12-11 | [Fragment DHT storage](docs/sprints/2026-12-11-sprint-165-fragment-dht-storage.md) | ⏳ Planned |
+| 166 | 2026-12-11 | [Borrow-gated reassembly](docs/sprints/2026-12-11-sprint-166-borrow-gated-reassembly.md) | ⏳ Planned |
+| 167 | 2026-12-11 | [Reconstruction prevention gate](docs/sprints/2026-12-11-sprint-167-reconstruction-prevention-gate.md) | ⏳ Planned |
+| 168 | 2026-12-11 | [Availability proof protocol](docs/sprints/2026-12-11-sprint-168-availability-proof-protocol.md) | ⏳ Planned |
+| 169 | 2026-12-11 | [Set composition API](docs/sprints/2026-12-11-sprint-169-set-composition-api.md) | ⏳ Planned |
+| 170 | 2026-12-11 | [Set-level equity model](docs/sprints/2026-12-11-sprint-170-set-level-equity-model.md) | ⏳ Planned |
+| 171 | 2026-12-11 | [Set borrow flow](docs/sprints/2026-12-11-sprint-171-set-borrow-flow.md) | ⏳ Planned |
+| 172 | 2026-12-11 | [CLI exposure for feature economy](docs/sprints/2026-12-11-sprint-172-cli-feature-economy.md) | ⏳ Planned |
+| 173 | 2026-12-11 | [Adversarial tests for feature economy](docs/sprints/2026-12-11-sprint-173-adversarial-feature-economy.md) | ⏳ Planned |
+| 174 | 2026-12-11 | [CI gates for Cycle 16](docs/sprints/2026-12-11-sprint-174-cycle16-ci-gate.md) | ⏳ Planned |
+| 175 | 2026-12-11 | [Feature economy documentation](docs/sprints/2026-12-11-sprint-175-feature-economy-documentation.md) | ⏳ Planned |
 
 ---
 
