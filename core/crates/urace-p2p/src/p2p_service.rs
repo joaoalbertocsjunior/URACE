@@ -217,6 +217,31 @@ impl P2PService {
             .map(|e| (e.0.clone(), e.1.clone()))
     }
 
+    /// Re-broadcast all locally stored asset announcements to a specific peer address.
+    ///
+    /// Called on peer reconnect to push gossip state the peer missed during partition.
+    /// Reads all `feature:*` entries from the local DHT store and sends each as an
+    /// `AssetAnnouncement` message directly to `peer_addr`.
+    pub async fn reannounce_to_peer(&self, peer_addr: &str) {
+        let Some(ref transport) = self.transport else { return };
+        let Some(ref table) = self.async_routing_table else { return };
+        let entries = table.read().await.entries_with_prefix("feature:");
+        for (key, value_json) in entries {
+            let capability_tag = key.trim_start_matches("feature:").to_string();
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&value_json) {
+                let feature_id = v["feature_id"].as_str().unwrap_or("").to_string();
+                let owner_peer_id = v["peer_id"].as_str().unwrap_or("").to_string();
+                let announce = KademliaMessage::AssetAnnouncement {
+                    node_id: self.config.peer_id.clone(),
+                    feature_id,
+                    capability_tag,
+                    owner_peer_id,
+                };
+                let _ = transport.send(peer_addr, &announce).await;
+            }
+        }
+    }
+
     /// Attach a credit sink for receiving cross-node `LedgerCredit` notifications.
     pub fn with_credit_sink(mut self, sink: Arc<dyn PeerCreditSink>) -> Self {
         self.credit_sink = Some(sink);

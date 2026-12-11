@@ -530,6 +530,15 @@ impl KademliaTable {
         self.dht_store.get(key).map(|s| s.as_str())
     }
 
+    /// Return all DHT store entries whose key starts with `prefix`.
+    pub fn entries_with_prefix(&self, prefix: &str) -> Vec<(String, String)> {
+        self.dht_store
+            .iter()
+            .filter(|(k, _)| k.starts_with(prefix))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect()
+    }
+
     /// M22: Returns the ratio of unique /24 subnets to total peers across all buckets.
     /// Returns 0.0 if the table is empty.
     pub fn subnet_diversity_ratio(&self) -> f64 {
