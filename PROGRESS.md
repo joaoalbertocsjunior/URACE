@@ -139,7 +139,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 128 | 2026-12-07 | [Extract LoopContext into loop_context.rs module](docs/sprints/2026-12-07-sprint-128-extract-loop-context-module.md) | ✅ Done |
 | 129 | 2026-12-07 | [Extract runtime_loop test module into tests/runtime_loop_tests.rs](docs/sprints/2026-12-07-sprint-129-extract-tests-from-runtime-loop.md) | ✅ Done |
 | 130 | 2026-12-07 | [Extract P2P dispatch into work_dispatch_p2p.rs](docs/sprints/2026-12-07-sprint-130-extract-p2p-dispatch-module.md) | ✅ Done |
-| 131 | 2026-12-07 | [Split main.rs: CLI handlers into cli/ submodules](docs/sprints/2026-12-07-sprint-131-split-main-cli-modules.md) | 🔲 Planned |
+| 131 | 2026-12-07 | [Split main.rs: CLI handlers into cli/ submodules](docs/sprints/2026-12-07-sprint-131-split-main-cli-modules.md) | ✅ Done |
 | 132 | 2026-12-07 | [Refactor verification, dead-code sweep, and compile-clean check](docs/sprints/2026-12-07-sprint-132-refactor-verification-and-cleanup.md) | 🔲 Planned |
 | 133 | 2026-12-07 | [Wire persistent LightningSettlementAdapter into LightningRail](docs/sprints/2026-12-07-sprint-133-lightning-ldk-node-activation.md) | 🔲 Planned |
 | 134 | 2026-12-07 | [Wire LightningRail into SettlementManager](docs/sprints/2026-12-07-sprint-134-lightning-settlement-manager-wiring.md) | 🔲 Planned |

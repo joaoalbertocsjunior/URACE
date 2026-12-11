@@ -1,0 +1,168 @@
+//! Settlement subcommand handlers for the `urace` CLI.
+//!
+//! Covers: settle, settle status, balance.
+
+use anyhow::Result;
+use std::path::Path;
+
+use crate::cli::{SettleArgs, SettleSubcmd};
+use crate::config;
+use crate::runtime_loop;
+
+// ── settle ────────────────────────────────────────────────────────────────────
+
+pub async fn handle_settle(
+    root: &Path,
+    args: SettleArgs,
+    cfg: config::RuntimeConfig,
+    json_mode: bool,
+) -> Result<()> {
+    use urace_settlement::settlement_manager::{SettlementConfig, SettlementManager};
+    use urace_settlement::SettlementRail;
+    use std::collections::HashMap;
+
+    if matches!(args.cmd, Some(SettleSubcmd::Status)) {
+        return handle_settle_status(root, json_mode).await;
+    }
+
+    // Build a settlement config from the runtime config's settlement section.
+    let settlement_config = SettlementConfig::default();
+    let manager = SettlementManager::from_config(&HashMap::new());
+
+    if args.dry_run {
+        let sim = manager.simulate_settle(args.amount);
+        if json_mode {
+            println!("{}", serde_json::to_string_pretty(&sim)?);
+        } else {
+            println!("{}", sim.description);
+            println!("  rail:              {}", sim.rail);
+            println!("  rail_configured:   {}", sim.rail_configured);
+            println!("  amount_ucr:        {}", sim.amount_ucr);
+            println!("  estimated_fee_ucr: {}", sim.estimated_fee_ucr);
+            if let Some(gas) = sim.estimated_gas {
+                println!("  estimated_gas:     {gas}");
+            }
+        }
+    } else {
+        let result = manager.maybe_auto_settle(
+            args.amount,
+            &settlement_config,
+            "cli",
+            "manual",
+        )?;
+        match result {
+            Some(receipt) => {
+                if json_mode {
+                    println!("{}", serde_json::to_string_pretty(&receipt)?);
+                } else {
+                    println!("settlement triggered");
+                    println!("  rail:               {:?}", receipt.rail);
+                    println!("  fee_ucr:            {}", receipt.fee_ucr);
+                    println!("  mech_payment_ucr:   {}", receipt.mech_payment_ucr);
+                    if let Some(ref h) = receipt.tx_hash {
+                        println!("  tx_hash:            {h}");
+                    }
+                }
+            }
+            None => {
+                let msg = format!(
+                    "amount {} UCR is below min_settle_threshold {} UCR — no settlement triggered",
+                    args.amount, settlement_config.min_settle_threshold
+                );
+                if json_mode {
+                    println!("{}", serde_json::json!({"status": "below_threshold", "message": msg}));
+                } else {
+                    println!("{msg}");
+                }
+            }
+        }
+    }
+
+    // Suppress unused variable warnings for cfg (we don't yet map it to settlement config).
+    let _ = cfg;
+
+    Ok(())
+}
+
+// ── settle status ─────────────────────────────────────────────────────────────
+
+pub async fn handle_settle_status(root: &Path, json_mode: bool) -> Result<()> {
+    use urace_settlement::settlement_manager::{SettlementConfig, SettlementManager};
+    use urace_settlement::SettlementRail;
+
+    let manager = SettlementManager::auto_detect();
+    let rail_name = match manager.rail {
+        SettlementRail::Evm => "evm",
+        SettlementRail::Lightning => "managed_lightning",
+        SettlementRail::None => "none",
+        SettlementRail::NoneConfirmed => "none-confirmed",
+    };
+
+    // Read pending UCR balance from the credit ledger.
+    let state_dir = root.join("state");
+    let hmac_key = runtime_loop::derive_journal_key(root);
+    let credit_ledger_opt = urace_ledger::CreditLedger::open(state_dir.join("credit_ledger.jsonl"), hmac_key).ok();
+    let pending_ucr = credit_ledger_opt
+        .as_ref()
+        .and_then(|l| l.balance("daemon").ok())
+        .unwrap_or(0)
+        .max(0) as u64;
+    let seq_ok = credit_ledger_opt
+        .as_ref()
+        .map(|l| l.verify_sequence_integrity())
+        .unwrap_or(true); // absent ledger is not tampered
+
+    const UNIT: u64 = 100_000_000;
+    let pending_unit = pending_ucr as f64 / UNIT as f64;
+
+    let fingerprint_path = state_dir.join("settlement_config.fingerprint");
+    let fp_exists = fingerprint_path.exists();
+
+    if json_mode {
+        println!(
+            "{}",
+            serde_json::json!({
+                "rail": rail_name,
+                "pending_ucr": pending_ucr,
+                "pending_unit": pending_unit,
+                "fingerprint_set": fp_exists,
+            })
+        );
+        return Ok(());
+    }
+
+    if !seq_ok {
+        println!("[!!] WARNING: ledger sequence integrity check failed — journal may be tampered");
+    }
+    println!("Rail:          {rail_name}");
+    println!("Pending UCR:   {pending_ucr} ({pending_unit:.2} UNIT)");
+    println!("Fingerprint:   {}", if fp_exists { "set" } else { "not set" });
+
+    if matches!(manager.rail, SettlementRail::None | SettlementRail::NoneConfirmed) {
+        println!();
+        println!("Next step:     Set STRIKE_API_KEY or VOLTAGE_API_KEY and restart to enable");
+        println!("               Lightning settlement, or configure evm_rpc_url for EVM.");
+        println!("               UCR accumulates internally until a rail is configured.");
+    }
+
+    Ok(())
+}
+
+// ── balance ───────────────────────────────────────────────────────────────────
+
+pub fn handle_balance(root: &Path, json_mode: bool) -> Result<()> {
+    let state_dir = root.join("state");
+    let hmac_key = runtime_loop::derive_journal_key(root);
+    let balance = urace_ledger::CreditLedger::open(state_dir.join("credit_ledger.jsonl"), hmac_key)
+        .ok()
+        .and_then(|l| l.balance("daemon").ok())
+        .unwrap_or(0)
+        .max(0) as u64;
+    let usd_estimate = balance as f64 * urace_cost::UCR_TO_USD_DEFAULT;
+    if json_mode {
+        println!("{}", serde_json::json!({"ucr": balance, "usd_estimate": usd_estimate}));
+    } else {
+        println!("UCR balance: {balance} UCR  (~${usd_estimate:.6})");
+    }
+    Ok(())
+}

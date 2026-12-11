@@ -1,6 +1,6 @@
 //! Runtime subcommand handlers for the `urace` CLI.
 //!
-//! Covers: trial, update, features, crc.
+//! Covers: trial, update, features, crc, version, status, run, doctor.
 //!
 //! All read operations work fully against `<root>/state/state.json` or
 //! `<root>/state.json`.  Write/mutation operations that require a running
@@ -9,9 +9,17 @@
 use anyhow::Result;
 use serde_json::Value;
 use std::path::Path;
+use std::sync::Arc;
 use urace_upgrade::launcher::{Launcher, LaunchResult, EXIT_REVALIDATE, EXIT_ONE_RETRY};
 
+use crate::cli::{RunArgs, StatusArgs};
 use crate::cli_governance::load_state_json;
+use crate::config;
+use crate::runtime_loop;
+use crate::state::RuntimeState;
+#[allow(unused_imports)]
+use urace_tui::{App, Panel, SettlementEntry, SourceEntry, WorkTask as TuiWorkTask};
+use urace_mcp::{McpServer, McpServerConfig, RuntimeHandle};
 
 // ── trial ─────────────────────────────────────────────────────────────────────
 
@@ -456,6 +464,694 @@ pub async fn handle_crc(root: &Path, args: &CrcArgs, json_mode: bool) -> Result<
                 }
             }
         }
+    }
+    Ok(())
+}
+
+// ── version ───────────────────────────────────────────────────────────────────
+
+pub fn handle_version(json_mode: bool) {
+    use crate::version;
+    if json_mode {
+        println!(
+            "{}",
+            serde_json::json!({
+                "runtime_version": version::VERSION,
+                "format_version": version::FORMAT_VERSION,
+                "config_schema_version": version::CONFIG_SCHEMA_VERSION,
+                "bridge_version": version::BRIDGE_VERSION,
+            })
+        );
+    } else {
+        println!("urace {}", version::VERSION);
+        println!("  format_version:        {}", version::FORMAT_VERSION);
+        println!(
+            "  config_schema_version: {}",
+            version::CONFIG_SCHEMA_VERSION
+        );
+        println!("  bridge_version:        {}", version::BRIDGE_VERSION);
+    }
+}
+
+// ── status ────────────────────────────────────────────────────────────────────
+
+pub async fn handle_status(root: &Path, args: StatusArgs, json_mode: bool) {
+    let status = runtime_loop::load_status(root).unwrap_or_default();
+
+    // Open live GoalStore to report goal counts.
+    let state_dir = root.join("state");
+    let hmac_key = runtime_loop::derive_journal_key(root);
+    let goal_store = urace_goals::GoalStore::open(state_dir.join("goals.jsonl"), hmac_key)
+        .unwrap_or_else(|_| urace_goals::GoalStore::in_memory());
+    let all_active = goal_store.active_goals();
+    let goals_pending = all_active.iter().filter(|g| g.status == urace_goals::GoalStatus::Pending).count();
+    let goals_active = all_active.iter().filter(|g| g.status == urace_goals::GoalStatus::Active).count();
+    let pending_mints = goal_store.pending_mint_signals().map(|s| s.len()).unwrap_or(0);
+    let fingerprint_ok = state_dir.join("settlement_config.fingerprint").exists();
+    let pending_settlement_ucr = urace_ledger::CreditLedger::open(state_dir.join("credit_ledger.jsonl"), hmac_key)
+        .ok()
+        .and_then(|l| l.balance("daemon").ok())
+        .unwrap_or(0)
+        .max(0) as u64;
+
+    // Yesterday's spend from spend_history.jsonl (last archived daily entry).
+    let yesterday_spend_usd: Option<f64> = {
+        let path = state_dir.join("spend_history.jsonl");
+        std::fs::read_to_string(&path).ok().and_then(|raw| {
+            raw.lines()
+                .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+                .last()
+                .and_then(|v| v.get("spent_usd").and_then(|s| s.as_f64()))
+        })
+    };
+
+    // Extra data needed by --full.
+    let cost_totals = urace_web::state_reader::read_cost_totals(root);
+    let (p2p_tasks_routed, p2p_saving_usd, total_spent_usd) =
+        (cost_totals.p2p_tasks_routed, cost_totals.p2p_total_saving_usd, cost_totals.total_actual_usd);
+    let (features_published, borrows_served) = {
+        let idx_path = state_dir.join("feature_index.jsonl");
+        let idx = urace_state::feature_index::FeatureIndex::open(idx_path);
+        let entries = idx.list();
+        let published = entries.len() as u64;
+        let borrows: u64 = entries.iter().map(|e| e.borrow_count).sum();
+        (published, borrows)
+    };
+    let completed_goals = goal_store.goals_by_status(urace_goals::GoalStatus::Completed);
+    let goals_completed = completed_goals.len();
+    let goals_cancelled = goal_store.goals_by_status(urace_goals::GoalStatus::Cancelled).len();
+    let last_completed = completed_goals.last().cloned();
+    // Goals requeued = any goal (across all statuses) that has been attempted more than once.
+    let goals_requeued = {
+        let all: Vec<_> = goal_store.active_goals().into_iter()
+            .chain(completed_goals.iter().cloned())
+            .chain(goal_store.goals_by_status(urace_goals::GoalStatus::Cancelled).into_iter())
+            .collect();
+        all.iter().filter(|g| g.pass_count > 0).count()
+    };
+    let ucr_mint_count = {
+        let path = state_dir.join("credit_journal.jsonl");
+        std::fs::read_to_string(&path).ok()
+            .map(|raw| raw.lines()
+                .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+                .filter(|v| v.get("kind").and_then(|k| k.as_str()) == Some("mint"))
+                .count())
+            .unwrap_or(0)
+    };
+    let (savings_cache_hits, savings_total_calls) = {
+        let path = state_dir.join("savings_history.jsonl");
+        if let Ok(raw) = std::fs::read_to_string(&path) {
+            let total = raw.lines().count();
+            let hits = raw.lines()
+                .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+                .filter(|v| v.get("cache_hit").and_then(|c| c.as_bool()).unwrap_or(false))
+                .count();
+            (hits, total)
+        } else {
+            (0usize, 0usize)
+        }
+    };
+
+    if json_mode {
+        let mut v = serde_json::to_value(&status).unwrap();
+        v["goals_pending"] = serde_json::json!(goals_pending);
+        v["goals_active"] = serde_json::json!(goals_active);
+        v["goals_completed"] = serde_json::json!(goals_completed);
+        v["goals_cancelled"] = serde_json::json!(goals_cancelled);
+        v["pending_mints"] = serde_json::json!(pending_mints);
+        v["pending_settlement_ucr"] = serde_json::json!(pending_settlement_ucr);
+        v["p2p_tasks_routed"] = serde_json::json!(p2p_tasks_routed);
+        v["p2p_saving_usd"] = serde_json::json!(p2p_saving_usd);
+        v["total_spent_usd"] = serde_json::json!(total_spent_usd);
+        v["features_published"] = serde_json::json!(features_published);
+        v["borrows_served"] = serde_json::json!(borrows_served);
+        v["savings_cache_hits"] = serde_json::json!(savings_cache_hits);
+        v["savings_total_calls"] = serde_json::json!(savings_total_calls);
+        v["goals_requeued"] = serde_json::json!(goals_requeued);
+        v["ucr_mint_count"] = serde_json::json!(ucr_mint_count);
+        v["p2p_peer_count"] = serde_json::json!(status.p2p_peer_count);
+        v["nat_type"] = serde_json::json!(status.p2p_nat_type.as_deref().unwrap_or("Unknown"));
+        v["p2p_external_addr"] = serde_json::json!(status.p2p_external_addr);
+        v["p2p_dht_size"] = serde_json::json!(status.p2p_dht_size);
+        v["p2p_remote_cache_size"] = serde_json::json!(status.p2p_remote_cache_size);
+        v["p2p_bootstrap_connected"] = serde_json::json!(status.p2p_bootstrap_connected);
+        println!("{}", serde_json::to_string_pretty(&v).unwrap());
+        return;
+    }
+
+    if args.full {
+        let mode_label = if status.last_cycle_had_real_plan { "real (AI)" } else { "stub (no API key)" };
+
+        let ucr_usd = status.total_ucr_issued as f64
+            / urace_ledger::credit_ledger::UNIT as f64
+            * urace_cost::UCR_TO_USD_DEFAULT;
+
+        let resolved_config_path = config::default_config_path();
+        let cfg = config::load(&resolved_config_path).unwrap_or_default();
+        let (daily_limit_str, pct_str) = {
+            let limit = cfg.resources.max_total_usd;
+            if limit > 0.0 {
+                let pct = (total_spent_usd / limit * 100.0).min(100.0);
+                (format!("${limit:.2}"), format!("{pct:.2}%"))
+            } else {
+                ("unlimited".to_string(), "n/a".to_string())
+            }
+        };
+
+        println!("=== URACE Status ===");
+        println!();
+        println!("Runtime:");
+        println!("  Mode:          {mode_label}");
+        println!("  Cycle:         {} completed | last: {}",
+            status.cycle_count,
+            status.last_cycle_at.as_deref().unwrap_or("never"));
+        println!("  Outcome:       {}", status.last_cycle_outcome.as_deref().unwrap_or("n/a"));
+        println!("  APS score:     {:.3}", status.aps_score);
+
+        println!();
+        let cache_pct = if savings_total_calls > 0 {
+            savings_cache_hits as f64 / savings_total_calls as f64 * 100.0
+        } else { 0.0 };
+        println!("Improvement loop:");
+        println!("  Goals completed:   {goals_completed}");
+        println!("  Goals requeued:    {goals_requeued}");
+        println!("  Cache hits:        {savings_cache_hits}  ({cache_pct:.0}%)");
+        println!("  UCR earned:        {} UCR  ({ucr_mint_count} mint events)", status.total_ucr_issued);
+
+        println!();
+        println!("Goals:");
+        println!("  Active: {}  | Pending: {} | Completed: {} | Cancelled: {}",
+            goals_active, goals_pending, goals_completed, goals_cancelled);
+        if let Some(ref g) = last_completed {
+            println!("  Last completed: {} (score: {})",
+                g.goal_id, g.score_delta.unwrap_or(0));
+        }
+
+        println!();
+        println!("Economy:");
+        println!("  UCR balance:   {} UCR  (~${ucr_usd:.6})", status.total_ucr_issued);
+        println!("  P2P routed:    {} tasks saved ~${p2p_saving_usd:.4}", p2p_tasks_routed);
+        println!("  Settlement:    {}", if fingerprint_ok { "fingerprint ok" } else { "not configured" });
+
+        println!();
+        println!("Network (P2P):");
+        println!("  Peers:         {} | Port: {}", status.p2p_peer_count, cfg.network.port);
+        println!("  Features:      {} published | {} borrows served", features_published, borrows_served);
+        println!("  Cache hits:    {} / {} calls ({:.0}% free)",
+            savings_cache_hits, savings_total_calls,
+            if savings_total_calls > 0 { savings_cache_hits as f64 / savings_total_calls as f64 * 100.0 } else { 0.0 });
+
+        // today_start from the spend_history last entry boundary (or midnight fallback).
+        let today_spend = total_spent_usd; // best available without a live CostLedger reference
+
+        println!();
+        println!("Cost:");
+        println!("  Today:         ${today_spend:.4} / {daily_limit_str}  ({pct_str} of daily limit)");
+        if let Some(yday) = yesterday_spend_usd {
+            println!("  Yesterday:     ${yday:.4}");
+        }
+        if p2p_tasks_routed > 0 {
+            let savings_pct = if total_spent_usd + p2p_saving_usd > 0.0 {
+                (p2p_saving_usd / (total_spent_usd + p2p_saving_usd) * 100.0).min(100.0)
+            } else { 0.0 };
+            println!("  Savings:       {savings_pct:.0}% average ({p2p_tasks_routed} P2P borrows)");
+        }
+        return;
+    }
+
+    if args.network {
+        let nat = status.p2p_nat_type.as_deref().unwrap_or("Unknown");
+        let ext = status.p2p_external_addr.as_deref().unwrap_or("not probed");
+        let bootstrap = if status.p2p_bootstrap_connected { "connected" } else { "not connected" };
+        if json_mode {
+            let v = serde_json::json!({
+                "p2p_running": status.running,
+                "peers_connected": status.p2p_peer_count,
+                "bootstrap_connected": status.p2p_bootstrap_connected,
+                "nat_type": nat,
+                "external_addr": ext,
+                "dht_size": status.p2p_dht_size,
+                "remote_cache_size": status.p2p_remote_cache_size,
+            });
+            println!("{}", serde_json::to_string_pretty(&v).unwrap());
+        } else {
+            println!("── URACE Network Status ──────────────────────────────");
+            println!("  P2P status    : {}", if status.running { "running" } else { "stopped" });
+            println!("  Peers         : {}", status.p2p_peer_count);
+            println!("  Bootstrap     : {bootstrap}");
+            println!("  NAT type      : {nat}");
+            println!("  External addr : {ext}");
+            println!("  DHT table     : {} entries", status.p2p_dht_size);
+            println!("  Remote cache  : {} entries", status.p2p_remote_cache_size);
+        }
+        return;
+    }
+
+    println!("── URACE Runtime Status ──────────────────────────────");
+    println!("  running       : {}", status.running);
+    println!("  cycles        : {}", status.cycle_count);
+    println!(
+        "  last cycle    : {}",
+        status.last_cycle_at.as_deref().unwrap_or("never")
+    );
+    println!(
+        "  last outcome  : {}",
+        status.last_cycle_outcome.as_deref().unwrap_or("n/a")
+    );
+    println!("  UCR issued    : {}", status.total_ucr_issued);
+    println!("  plan mode     : {}", if status.last_cycle_had_real_plan { "real (AI)" } else { "stub (no API key)" });
+    println!("  APS score     : {:.3}", status.aps_score);
+    println!("  goals pending : {goals_pending}");
+    println!("  goals active  : {goals_active}");
+    println!("  pending mints : {pending_mints}");
+    if let Some(ref id) = status.last_accepted_contribution_id {
+        println!("  last accepted : {id}");
+    } else {
+        println!("  last accepted : (none)");
+    }
+    println!("  settlement    : {}", if fingerprint_ok { "fingerprint ok" } else { "no fingerprint" });
+
+    if args.verbose && !status.circuit_breakers.is_empty() {
+        println!("  circuit breakers:");
+        for (id, state) in &status.circuit_breakers {
+            println!("    {id}: {state}");
+        }
+    }
+    println!("──────────────────────────────────────────────────────");
+}
+
+// ── run ───────────────────────────────────────────────────────────────────────
+
+pub async fn handle_run(
+    root: &Path,
+    mut cfg: config::RuntimeConfig,
+    args: RunArgs,
+) -> Result<()> {
+    // Apply CLI overrides before passing cfg into LoopContext.
+    // --cycles N overrides --max-cycles (both map to runtime_workflow.max_cycles).
+    let max_cycles = args.cycles.unwrap_or(args.max_cycles);
+    if max_cycles > 0 {
+        cfg.runtime_workflow.max_cycles = max_cycles;
+    }
+    if let Some(ref url) = args.openhands_url {
+        cfg.executor.openhands_base_url = Some(url.clone());
+    }
+    if args.safe {
+        cfg = config::RuntimeConfig::safe_mode();
+        if let Some(ref url) = args.openhands_url {
+            cfg.executor.openhands_base_url = Some(url.clone());
+        }
+        tracing::info!("safe mode enabled: Balanced autonomy, $1/day budget ceiling, no auto-deploy");
+    }
+
+    let state_dir = root.join(&args.state_dir);
+    let runtime_state = RuntimeState::load(&state_dir)?;
+
+    // Clone MCP config before cfg is moved into LoopContext.
+    let mcp_cfg = cfg.mcp.clone();
+
+    let ctx = Arc::new(
+        runtime_loop::LoopContext::new(cfg, root.to_path_buf(), runtime_state)
+            .map_err(|e| anyhow::anyhow!(
+                "{}\n  → Fix: Run `urace doctor` to diagnose the issue",
+                e
+            ))?
+    );
+
+    tracing::info!(
+        autonomy = ?ctx.authority_config.autonomy,
+        planners = ?ctx.planner_kinds,
+        settlement = ctx.settlement_config.rail.as_str(),
+        "URACE starting — autonomy: {:?}, planners: {:?}, settlement: {}",
+        ctx.authority_config.autonomy,
+        ctx.planner_kinds,
+        ctx.settlement_config.rail,
+    );
+
+    // Start MCP server if enabled
+    if mcp_cfg.enabled {
+        let mcp_addr: std::net::SocketAddr = format!("{}:{}", mcp_cfg.bind_addr, mcp_cfg.port)
+            .parse()
+            .unwrap_or_else(|_| "127.0.0.1:7399".parse().unwrap());
+        let mcp_server = McpServer::new(McpServerConfig {
+            bind_addr: mcp_addr,
+            runtime: RuntimeHandle {
+                goal_store: Some(Arc::clone(&ctx.goal_store)),
+                credit_ledger: Some(Arc::clone(&ctx.credit_ledger)),
+                audit: Some(Arc::clone(&ctx.audit)),
+                work_market: Some(Arc::clone(&ctx.work_market)),
+                executor_pool: Some(Arc::clone(&ctx.executor_pool)),
+            },
+            ..Default::default()
+        });
+        tokio::spawn(async move {
+            if let Err(e) = mcp_server.serve().await {
+                tracing::error!("MCP server error: {e}");
+            }
+        });
+        tracing::info!(addr = %mcp_addr, "MCP server started");
+    }
+
+    // Live TUI: subscribe to broadcast events and render in a blocking thread.
+    if args.tui {
+        use crossterm::{
+            event::{self, DisableMouseCapture, EnableMouseCapture, Event},
+            execute,
+            terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
+        };
+        use ratatui::backend::CrosstermBackend;
+        use ratatui::Terminal;
+        use std::io;
+        use std::time::Duration as StdDuration;
+
+        let tui_app = Arc::new(parking_lot::Mutex::new(App::new()));
+        let tui_app_writer = Arc::clone(&tui_app);
+        let mut bcast_rx = ctx.event_bcast.subscribe();
+
+        tokio::spawn(async move {
+            while let Ok(evt) = bcast_rx.recv().await {
+                use runtime_loop::runtime_event::RuntimeEvent;
+                let mut app = tui_app_writer.lock();
+                let line = match evt {
+                    RuntimeEvent::CycleCompleted { cycle, work_queue_len, credit_balance_ucr, last_cycle_at } => {
+                        app.lifecycle = "running".into();
+                        format!("[cycle {cycle}] queue={work_queue_len} ucr={credit_balance_ucr} at={last_cycle_at}")
+                    }
+                    RuntimeEvent::CreditMinted { goal_id, amount_ucr } => {
+                        format!("[mint] goal={goal_id} +{amount_ucr}ucr")
+                    }
+                    RuntimeEvent::AuthorityDenied { scope, task_id, gate } => {
+                        format!("[AUTH DENIED] task={task_id} scope={scope} gate={gate}")
+                    }
+                    RuntimeEvent::TaskQueued { task_id, capability } => {
+                        format!("[TASK queued] id={task_id} cap={capability}")
+                    }
+                    RuntimeEvent::TaskCompleted { task_id, score_delta } => {
+                        format!("[TASK completed] id={task_id} score_delta={score_delta:.3}")
+                    }
+                    RuntimeEvent::TaskFailed { task_id, reason } => {
+                        format!("[TASK failed] id={task_id} reason={reason}")
+                    }
+                    RuntimeEvent::SettlementSkipped { reason, goal_id } => {
+                        format!("[SETTLE SKIP] goal={goal_id} reason={reason}")
+                    }
+                    RuntimeEvent::AllGoalsMet { goal_count } => {
+                        format!("[ALL GOALS MET] {goal_count} goal(s) above quality threshold")
+                    }
+                    RuntimeEvent::BudgetExhausted { spent_usd, ceiling_usd } => {
+                        format!("[BUDGET EXHAUSTED] spent=${spent_usd:.4} ceiling=${ceiling_usd:.4} — dispatch paused")
+                    }
+                    RuntimeEvent::RegressionDetected { task_id, previous_score, current_score } => {
+                        format!("[REGRESSION] task={task_id} prev={previous_score:.3} current={current_score:.3} — acceptance skipped")
+                    }
+                    RuntimeEvent::CacheHit { task_id, asset_id } => {
+                        format!("[CACHE HIT] task={task_id} asset={asset_id} — executor skipped")
+                    }
+                    RuntimeEvent::PeerCircuitBreakerChanged { peer_id, open } => {
+                        if open {
+                            format!("[CIRCUIT OPEN] peer={peer_id} — dispatch suspended for 60s")
+                        } else {
+                            format!("[CIRCUIT RESET] peer={peer_id} — dispatch resumed")
+                        }
+                    }
+                    RuntimeEvent::AssetRegistered { feature_id, capability_tag, owner_peer_id } => {
+                        format!("[ASSET] feature={feature_id} cap={capability_tag} owner={owner_peer_id} — gossip queued")
+                    }
+                    RuntimeEvent::BidReceived { task_id, bids, winner_peer_id, direct_cost_usd } => {
+                        match winner_peer_id {
+                            Some(w) => format!("[BID] task={task_id} bids={} winner={w} direct=${direct_cost_usd:.4}", bids.len()),
+                            None => format!("[BID] task={task_id} no qualifying bids (direct=${direct_cost_usd:.4}) — local"),
+                        }
+                    }
+                    RuntimeEvent::Shutdown => "[SHUTDOWN] daemon stopping (sentinel detected)".to_string(),
+                };
+                app.log_lines.insert(0, line);
+                app.log_lines.truncate(100);
+            }
+        });
+
+        let tui_root = root.to_path_buf();
+        tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+            enable_raw_mode()?;
+            let mut stdout = io::stdout();
+            execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
+            let backend = CrosstermBackend::new(stdout);
+            let mut terminal = Terminal::new(backend)?;
+
+            loop {
+                {
+                    let mut app = tui_app.lock();
+                    app.refresh_vitals(&tui_root);
+                    terminal.draw(|f| urace_tui::render(f, &app))?;
+                }
+                if event::poll(StdDuration::from_millis(100))? {
+                    if let Event::Key(key) = event::read()? {
+                        use urace_tui::event_handler::{apply_event, handle_key_event};
+                        let ev = handle_key_event(key);
+                        let mut app = tui_app.lock();
+                        apply_event(ev, &mut app);
+                        if app.should_quit {
+                            break;
+                        }
+                    }
+                }
+            }
+
+            disable_raw_mode()?;
+            execute!(terminal.backend_mut(), LeaveAlternateScreen, DisableMouseCapture)?;
+            terminal.show_cursor()?;
+            Ok(())
+        });
+    }
+
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+
+    // Handle SIGINT (CTRL+C) and SIGTERM for graceful shutdown.
+    tokio::spawn(async move {
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{signal, SignalKind};
+            let mut sigint = signal(SignalKind::interrupt())
+                .unwrap_or_else(|e| panic!("failed to install SIGINT handler: {e}"));
+            let mut sigterm = signal(SignalKind::terminate())
+                .unwrap_or_else(|e| panic!("failed to install SIGTERM handler: {e}"));
+            tokio::select! {
+                _ = sigint.recv() => {
+                    tracing::info!("received SIGINT, shutting down gracefully");
+                }
+                _ = sigterm.recv() => {
+                    tracing::info!("received SIGTERM, shutting down gracefully");
+                }
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            if let Err(e) = tokio::signal::ctrl_c().await {
+                tracing::warn!(error = %e, "CTRL+C handler error");
+            } else {
+                tracing::info!("received CTRL+C, shutting down gracefully");
+            }
+        }
+        let _ = shutdown_tx.send(true);
+    });
+
+    runtime_loop::run_loop(ctx, shutdown_rx).await?;
+
+    Ok(())
+}
+
+// ── doctor ────────────────────────────────────────────────────────────────────
+
+pub async fn handle_doctor(
+    root: &Path,
+    config_path: Option<&Path>,
+    cfg: &config::RuntimeConfig,
+) -> Result<()> {
+    let mut issues = 0usize;
+
+    // 1. Config file
+    let resolved = config_path
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(config::default_config_path);
+    if !resolved.exists() {
+        println!("  [!!] config not found at {} — run: urace init", resolved.display());
+        issues += 1;
+    } else {
+        println!("  [ok] config: {}", resolved.display());
+    }
+
+    // 2. auto_goals
+    if !cfg.auto_goals.enabled {
+        println!("  [!!] auto_goals.enabled = false — daemon will be dormant on first run");
+        println!("       fix: urace config set auto_goals.enabled true");
+        issues += 1;
+    } else {
+        println!("  [ok] auto_goals.enabled = true");
+    }
+
+    // 3. AI providers
+    let has_claude = std::env::var("ANTHROPIC_API_KEY").map(|k| !k.trim().is_empty()).unwrap_or(false);
+    let has_openai = std::env::var("OPENAI_API_KEY").map(|k| !k.trim().is_empty()).unwrap_or(false);
+    if !has_claude && !has_openai {
+        println!("  [!!] no AI provider key set — planning will use stub mode (no LLM calls)");
+        println!("       fix: export ANTHROPIC_API_KEY=... or export OPENAI_API_KEY=...");
+        issues += 1;
+    } else {
+        let label = match (has_claude, has_openai) {
+            (true, true)  => "Claude + Codex",
+            (true, false) => "Claude",
+            _             => "Codex",
+        };
+        println!("  [ok] AI provider: {label}");
+    }
+
+    // 4. Executor mode
+    match cfg.executor.openhands_base_url {
+        Some(ref url) => {
+            let health_url = format!("{}/health", url.trim_end_matches('/'));
+            let reachable = reqwest::get(&health_url).await
+                .map(|r| r.status().is_success())
+                .unwrap_or(false);
+            if reachable {
+                println!("  [ok] executor: OpenHands @ {url} [reachable]");
+            } else {
+                println!("  [!!] executor: OpenHands @ {url} [unreachable]");
+                println!("       fix: start the OpenHands server or run: urace executor configure");
+                issues += 1;
+            }
+        }
+        None => {
+            println!("  [!!] executor: mock (NativeBootstrapExecutor) — cannot perform real code changes");
+            println!("       fix: urace executor configure --openhands-url http://localhost:3000");
+            issues += 1;
+        }
+    }
+
+    // 5. Settlement fingerprint vs. state.json
+    let state_dir = root.join("state");
+    let fingerprint = state_dir.join("settlement_config.fingerprint");
+    let state_json = root.join("state.json");
+    if fingerprint.exists() && !state_json.exists() {
+        println!("  [!!] settlement fingerprint exists but state.json is missing — partial state");
+        println!("       fix: delete {} to reset", fingerprint.display());
+        issues += 1;
+    }
+
+    // 6. Goals
+    let goals_jsonl = state_dir.join("goals.jsonl");
+    if !goals_jsonl.exists() {
+        if cfg.auto_goals.enabled {
+            println!("  [ok] no goals yet — starter goals will be seeded on first run");
+        } else {
+            println!("  [!!] no goals and auto_goals is disabled — daemon will be permanently dormant");
+            issues += 1;
+        }
+    } else {
+        println!("  [ok] goals.jsonl exists");
+    }
+
+    // 7. Budget ceiling
+    if cfg.resources.max_total_usd > 0.0 {
+        println!("  [ok] budget ceiling: ${:.4}", cfg.resources.max_total_usd);
+    } else {
+        println!("  [ok] budget ceiling: none (set resources.max_total_usd to cap spend)");
+    }
+
+    // 8. Autonomy / safe mode
+    {
+        let autonomy_label = if cfg.safe_mode { "Balanced  [safe mode]" } else { "Full" };
+        let daily_budget = if cfg.resources.max_total_usd > 0.0 {
+            format!("${:.2}", cfg.resources.max_total_usd)
+        } else {
+            "unlimited".to_string()
+        };
+        let auto_deploy_label = if cfg.runtime_workflow.auto_deploy { "enabled" } else { "disabled" };
+        println!();
+        println!("  Autonomy:");
+        println!("    Mode:         {autonomy_label}");
+        println!("    Daily budget: {daily_budget}");
+        println!("    Auto-deploy:  {auto_deploy_label}");
+        if cfg.safe_mode {
+            println!("  [ok] safe mode active — 24h unattended operation within budget");
+        }
+    }
+
+    // 8. Network / STUN
+    {
+        let net = &cfg.network;
+        let mode_str = format!("{:?}", net.mode).to_lowercase();
+        let status_str = if net.enabled { "enabled" } else { "disabled" };
+        let peer_count = runtime_loop::load_status(root).unwrap_or_default().p2p_peer_count;
+        println!();
+        println!("  Network:");
+        println!("    Mode:    {mode_str}");
+        println!("    Port:    {}", net.port);
+        println!("    P2P:     {status_str} | peers: {peer_count}");
+        if net.advertise {
+            let external_ip = tokio::task::spawn_blocking({
+                let server = net.stun_server.clone();
+                move || urace_net::probe_external_addr(&server)
+                    .map(|a| a.to_string())
+                    .unwrap_or_else(|_| "unknown (STUN probe failed)".to_owned())
+            }).await.unwrap_or_else(|_| "unknown (STUN probe failed)".to_owned());
+            println!("    External IP: {external_ip}  [STUN]");
+            let nat = urace_net::nat::check_nat(urace_net::nat::DEFAULT_STUN_SERVERS).await;
+            let nat_label = format!("{:?}", nat.nat_type);
+            if matches!(nat.nat_type, urace_net::nat::NatType::Symmetric) {
+                println!("    NAT type:    {nat_label}  [!!] relay required for inbound peer connections");
+                issues += 1;
+            } else {
+                println!("    NAT type:    {nat_label}");
+            }
+        } else {
+            println!("    External IP: not probed (network.advertise = false)");
+            println!("    NAT type:    Unknown (probe pending)");
+        }
+        // Warn if the daemon is running but no peers are connected.
+        let p2p_peer_count = runtime_loop::load_status(root).unwrap_or_default().p2p_peer_count;
+        if p2p_peer_count == 0 {
+            println!("    [!!] 0 live peers — node is isolated; check bootstrap_peers in config");
+            issues += 1;
+        } else {
+            println!("    Live peers:  {p2p_peer_count}");
+        }
+    }
+
+    // 9. Watchdog / heartbeat
+    {
+        let hb_path = runtime_loop::heartbeat_path(root);
+        println!();
+        println!("  Watchdog:");
+        if hb_path.exists() {
+            let age_secs = hb_path.metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(u64::MAX);
+            let status = if age_secs < 3600 * 4 { "[ok]" } else { "[!!]" };
+            println!("    Heartbeat: {age_secs}s ago  {status}");
+            if age_secs >= 3600 * 4 {
+                println!("    [!!] heartbeat is stale — daemon may be stuck");
+                issues += 1;
+            }
+        } else {
+            println!("    Heartbeat: no heartbeat file found  [!!]");
+            println!("    (normal before first run)");
+        }
+        let sentinel = root.join("state").join("shutdown");
+        if sentinel.exists() {
+            println!("    Shutdown sentinel present — daemon will stop on next cycle");
+        }
+        println!("    Stop daemon: urace stop  (writes state/shutdown sentinel)");
+    }
+
+    // Summary
+    println!();
+    if issues == 0 {
+        println!("  [ok] Setup complete. Run: urace run --safe");
+    } else {
+        println!("  [!!] {issues} issue(s) found — fix above before running");
     }
     Ok(())
 }
