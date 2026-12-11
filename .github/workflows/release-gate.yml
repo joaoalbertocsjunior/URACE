@@ -255,3 +255,50 @@ jobs:
         run: |
           [[ "${{ needs.executor-proof.result }}" == "success" ]] || exit 1
           echo "Cycle 12 release gate: PASS"
+
+  feature-fragment-proof:
+    name: Fragment encoding, borrow gate, reconstruction prevention, availability proof
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run fragment tests
+        run: cargo test -p urace-exchange -- fragment borrow_gated reconstruction_prevention availability_proof
+        working-directory: core
+
+  feature-set-composition:
+    name: Set composition, equity model, borrow flow
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run set tests
+        run: cargo test -p urace-exchange -- set_composition set_equity set_borrow_flow
+        working-directory: core
+
+  feature-adversarial:
+    name: Feature economy adversarial tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run adversarial tests
+        run: cargo test -p urace --test feature_economy_adversarial
+        working-directory: core
+
+  cycle-16-gate:
+    name: Cycle 16 release gate
+    runs-on: ubuntu-latest
+    needs: [feature-fragment-proof, feature-set-composition, feature-adversarial, cycle-12-gate]
+    if: always()
+    steps:
+      - name: Check Cycle 16 fragment/set gate passed
+        run: |
+          [[ "${{ needs.feature-fragment-proof.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.feature-set-composition.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.feature-adversarial.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.cycle-12-gate.result }}" == "success" ]] || exit 1
+          echo "Cycle 16 release gate: PASS"

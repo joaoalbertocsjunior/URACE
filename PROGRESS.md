@@ -182,7 +182,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 171 | 2026-12-11 | [Set borrow flow](docs/sprints/2026-12-11-sprint-171-set-borrow-flow.md) | ✅ Done |
 | 172 | 2026-12-11 | [CLI exposure for feature economy](docs/sprints/2026-12-11-sprint-172-cli-feature-economy.md) | ✅ Done |
 | 173 | 2026-12-11 | [Adversarial tests for feature economy](docs/sprints/2026-12-11-sprint-173-adversarial-feature-economy.md) | ✅ Done |
-| 174 | 2026-12-11 | [CI gates for Cycle 16](docs/sprints/2026-12-11-sprint-174-cycle16-ci-gate.md) | ⏳ Planned |
+| 174 | 2026-12-11 | [CI gates for Cycle 16](docs/sprints/2026-12-11-sprint-174-cycle16-ci-gate.md) | ✅ Done |
 | 175 | 2026-12-11 | [Feature economy documentation](docs/sprints/2026-12-11-sprint-175-feature-economy-documentation.md) | ⏳ Planned |
 
 ---
