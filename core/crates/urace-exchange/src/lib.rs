@@ -3,6 +3,7 @@
 
 pub mod equity_auto_trade;
 pub mod fragment;
+pub mod fragment_store;
 pub mod feature_catalog;
 pub mod feature_equity;
 pub mod feature_matcher;
@@ -35,4 +36,5 @@ pub use local_feature_sources::{
     SourceBindingResult, SourceFileEntry,
 };
 pub use runtime_features::{FeatureRegistry, RegistryError, RuntimeFeature};
-pub use fragment::{fragment_atom, reconstruct_atom, FeatureFragment, FragmentError};
+pub use fragment::{fragment_atom, reconstruct_atom, shard_fragment_id, FeatureFragment, FragmentError};
+pub use fragment_store::{FragmentStore, StoreError};

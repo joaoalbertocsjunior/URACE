@@ -173,7 +173,7 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 162 | 2026-12-07 | [24h multi-node stability test: 5 nodes, memory and handle audit](docs/sprints/2026-12-07-sprint-162-24h-multinode-stability.md) | ✅ Done |
 | 163 | 2026-12-07 | [Network partition recovery: gossip convergence after split](docs/sprints/2026-12-07-sprint-163-network-partition-recovery.md) | ✅ Done |
 | 164 | 2026-12-11 | [Fragment encoding model](docs/sprints/2026-12-11-sprint-164-fragment-encoding-model.md) | ✅ Done |
-| 165 | 2026-12-11 | [Fragment DHT storage](docs/sprints/2026-12-11-sprint-165-fragment-dht-storage.md) | ⏳ Planned |
+| 165 | 2026-12-11 | [Fragment DHT storage](docs/sprints/2026-12-11-sprint-165-fragment-dht-storage.md) | ✅ Done |
 | 166 | 2026-12-11 | [Borrow-gated reassembly](docs/sprints/2026-12-11-sprint-166-borrow-gated-reassembly.md) | ⏳ Planned |
 | 167 | 2026-12-11 | [Reconstruction prevention gate](docs/sprints/2026-12-11-sprint-167-reconstruction-prevention-gate.md) | ⏳ Planned |
 | 168 | 2026-12-11 | [Availability proof protocol](docs/sprints/2026-12-11-sprint-168-availability-proof-protocol.md) | ⏳ Planned |

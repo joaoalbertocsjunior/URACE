@@ -85,6 +85,12 @@ pub fn reconstruct_atom(frags: &[FeatureFragment]) -> Result<Vec<u8>, FragmentEr
     Ok(shamir_recover(&xs, &ys, data_len))
 }
 
+/// Compute the fragment ID for a given atom and shard index.
+/// Used by `FragmentStore` to derive DHT keys without holding a full `FeatureFragment`.
+pub fn shard_fragment_id(atom_id: &str, shard_index: u8) -> String {
+    fragment_id(atom_id, shard_index)
+}
+
 fn fragment_id(atom_id: &str, shard_index: u8) -> String {
     let mut h = Sha384::new();
     h.update(atom_id.as_bytes());

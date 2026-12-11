@@ -1,7 +1,7 @@
 # Sprint 165 — Fragment DHT storage
 
 **Date:** 2026-12-11
-**Status:** 🔲 Planned
+**Status:** ✅ Done
 
 ## Goal
 
