@@ -1,7 +1,7 @@
 # Sprint 191 — Lightning invoice → pay → ledger E2E
 
 **Date:** 2026-12-12
-**Status:** 🔲 Planned
+**Status:** ✅ Done
 
 ## Goal
 

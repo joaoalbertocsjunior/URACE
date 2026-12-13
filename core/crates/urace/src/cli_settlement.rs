@@ -137,9 +137,10 @@ async fn handle_settle_lightning(
                 .map_err(|e| anyhow::anyhow!("pay_invoice failed: {e}"))?;
             println!("submitted: {payment_id}");
 
-            // Poll for confirmation — 500 ms intervals, 30 s timeout.
+            // Poll for confirmation — 500 ms intervals, 60 s timeout.
+            // Strike sandbox can take up to 45s on first payment in a session.
             const POLL_INTERVAL_MS: u64 = 500;
-            const TIMEOUT_SECS: u64 = 30;
+            const TIMEOUT_SECS: u64 = 60;
             let deadline = std::time::Instant::now()
                 + std::time::Duration::from_secs(TIMEOUT_SECS);
             loop {

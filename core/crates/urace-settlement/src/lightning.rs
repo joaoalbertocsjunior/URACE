@@ -15,6 +15,9 @@ use crate::{SettlementError, SettlementRail, SettlementResult};
 /// to wire a persistent ldk-node that is reused across all calls.
 pub struct LightningRail {
     pub node_alias: String,
+    /// Poll interval in milliseconds used by `pay_live()` confirmation loop.
+    /// Default 500 ms. Set lower in tests for faster feedback.
+    pub poll_interval_ms: u64,
     #[cfg(feature = "lightning")]
     adapter: Option<std::sync::Arc<LightningSettlementAdapter>>,
 }
@@ -23,6 +26,7 @@ impl LightningRail {
     pub fn new(node_alias: impl Into<String>) -> Self {
         LightningRail {
             node_alias: node_alias.into(),
+            poll_interval_ms: 500,
             #[cfg(feature = "lightning")]
             adapter: None,
         }
@@ -37,6 +41,7 @@ impl LightningRail {
         let adapter = LightningSettlementAdapter::new(node_dir)?;
         Ok(LightningRail {
             node_alias: node_alias.into(),
+            poll_interval_ms: 500,
             adapter: Some(std::sync::Arc::new(adapter)),
         })
     }
@@ -51,6 +56,7 @@ impl LightningRail {
         let adapter = LightningSettlementAdapter::new_with_network(node_dir, network)?;
         Ok(LightningRail {
             node_alias: node_alias.into(),
+            poll_interval_ms: 500,
             adapter: Some(std::sync::Arc::new(adapter)),
         })
     }

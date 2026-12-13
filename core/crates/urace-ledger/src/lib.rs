@@ -85,3 +85,25 @@ pub use wash_trade::{
 pub use genesis_anchor::{GenesisAnchorGuard, GenesisChanged};
 pub use subset_grant::{GrantDhtBackend, SubsetGrant, SubsetGrantError, SubsetGrantLedger};
 pub use acceptance_reward::{AcceptanceRewardEngine, RewardError};
+
+/// Provenance tag for a credit ledger entry — identifies which settlement rail
+/// produced the credit so journal auditors can correlate entries with rail logs.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SettlementSource {
+    Lightning,
+    Evm,
+    ManagedLightning,
+    Internal,
+}
+
+impl SettlementSource {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Lightning => "lightning",
+            Self::Evm => "evm",
+            Self::ManagedLightning => "managed_lightning",
+            Self::Internal => "internal",
+        }
+    }
+}
