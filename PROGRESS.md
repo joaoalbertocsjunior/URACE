@@ -1,240 +1,352 @@
 # URACE Sprint Progress
 
-Tracks all sprints, goals, and completion. Updated each sprint cycle.
+222 sprints across 25 cycles, all complete as of 2026-12-13.
 
 ---
 
-## Sprints
+## Cycles
 
-| Sprint | Date | Title | Status |
-|--------|------|-------|--------|
-| 1  | 2026-12-04 | [Governance kernel hardening — §62z, HMAC ledger, P2P, MCP](docs/sprints/2026-12-04-sprint-1-governance-kernel-hardening.md) | ✅ Done |
-| 2  | 2026-12-04 | [Execution loop closure — qualification, cost model, seccomp, settlement rails](docs/sprints/2026-12-04-sprint-2-execution-loop-closure.md) | ✅ Done |
-| 3  | 2026-12-04 | [Persistent state + quality scoring — AcceptedStateStore, HeuristicQualityScorer, reconciliation](docs/sprints/2026-12-04-sprint-3-persistent-state-quality-scoring.md) | ✅ Done |
-| 4  | 2026-12-04 | [UCR economy activation — AcceptanceRewardEngine, GovernanceKernel G-01→G-11 complete](docs/sprints/2026-12-04-sprint-4-ucr-economy-activation.md) | ✅ Done |
-| 5  | 2026-12-04 | [Runtime loop integration](docs/sprints/2026-12-04-sprint-5-runtime-loop-integration.md) | ✅ Done |
-| 6  | 2026-12-04 | [OpenHands integration](docs/sprints/2026-12-04-sprint-6-openhands-integration.md) | ✅ Done |
-| 7  | 2026-12-04 | [UCR mint cycle closure + operator CLI](docs/sprints/2026-12-04-sprint-7-ucr-mint-cycle-closure-operator-cli.md) | ✅ Done |
-| 8  | 2026-12-04 | [State durability + auto-goals + observability](docs/sprints/2026-12-04-sprint-8-state-durability-auto-goals-observability.md) | ✅ Done |
-| 9  | 2026-12-04 | [Goal completion + cost tracking](docs/sprints/2026-12-04-sprint-9-goal-completion-cost-tracking.md) | ✅ Done |
-| 10 | 2026-12-04 | [Cold-start mint confirm + doctor](docs/sprints/2026-12-04-sprint-10-cold-start-mint-confirm-doctor.md) | ✅ Done |
-| 11 | 2026-12-04 | [Goal CLI + stale task GC](docs/sprints/2026-12-04-sprint-11-goal-cli-stale-task-gc.md) | ✅ Done |
-| 12 | 2026-12-04 | [GoalStore replay + lint](docs/sprints/2026-12-04-sprint-12-goalstore-replay-lint.md) | ✅ Done |
-| 13 | 2026-12-04 | [Stuck goal recovery](docs/sprints/2026-12-04-sprint-13-stuck-goal-recovery.md) | ✅ Done |
-| 14 | 2026-12-04 | [Pending-only derivation status](docs/sprints/2026-12-04-sprint-14-pending-only-derivation-status.md) | ✅ Done |
-| 15 | 2026-12-04 | [Multi-goal rotation + stub gate](docs/sprints/2026-12-04-sprint-15-multi-goal-rotation-stub-gate.md) | ✅ Done |
-| 16 | 2026-12-04 | [Max concurrent tasks + stuck timeout](docs/sprints/2026-12-04-sprint-16-max-concurrent-tasks-stuck-timeout.md) | ✅ Done |
-| 17 | 2026-12-04 | [Goal lifecycle observability](docs/sprints/2026-12-04-sprint-17-goal-lifecycle-observability.md) | ✅ Done |
-| 18 | 2026-12-04 | [Runtime loop governance wiring](docs/sprints/2026-12-04-sprint-18-runtime-loop-governance-wiring.md) | ✅ Done |
-| 19 | 2026-12-04 | [P2P data fidelity](docs/sprints/2026-12-04-sprint-19-p2p-data-fidelity.md) | ✅ Done |
-| 20 | 2026-12-04 | [P2P reconciliation unlock](docs/sprints/2026-12-04-sprint-20-p2p-reconciliation-unlock.md) | ✅ Done |
-| 21 | 2026-12-04 | [Governance guard dispatch admission](docs/sprints/2026-12-04-sprint-21-governance-guard-dispatch-admission.md) | ✅ Done |
-| 22 | 2026-12-04 | [Governance token CLI](docs/sprints/2026-12-04-sprint-22-governance-token-cli.md) | ✅ Done |
-| 23 | 2026-12-04 | [Operator keypair + token signing](docs/sprints/2026-12-04-sprint-23-operator-keypair-token-signing.md) | ✅ Done |
-| 24 | 2026-12-04 | [Keypair rotation](docs/sprints/2026-12-04-sprint-24-keypair-rotation.md) | ✅ Done |
-| 25 | 2026-12-04 | [Governance observability](docs/sprints/2026-12-04-sprint-25-governance-observability.md) | ✅ Done |
-| 26 | 2026-12-04 | [Budget cap enforcement](docs/sprints/2026-12-04-sprint-26-budget-cap-enforcement.md) | ✅ Done |
-| 27 | 2026-12-04 | [Prove the loop](docs/sprints/2026-12-04-sprint-27-prove-the-loop.md) | ✅ Done |
-| 28 | 2026-12-04 | [Harden quick wins](docs/sprints/2026-12-04-sprint-28-harden-quick-wins.md) | ✅ Done |
-| 29 | 2026-12-04 | [Lifecycle failure wiring](docs/sprints/2026-12-04-sprint-29-lifecycle-failure-wiring.md) | ✅ Done |
-| 30 | 2026-12-04 | [Financial accuracy](docs/sprints/2026-12-04-sprint-30-financial-accuracy.md) | ✅ Done |
-| 31 | 2026-12-05 | [Design sprint — multi-peer attestation, Cedar/OPA, intent corpus](docs/sprints/2026-12-05-sprint-31-design-p2p-policy-intent.md) | ✅ Done |
-| 32 | 2026-12-05 | [Intent safety — IntentCorpus, planner authority gate, mismatch detection](docs/sprints/2026-12-05-sprint-32-intent-safety.md) | ✅ Done |
-| 33 | 2026-12-05 | [Attestation wire types + E2E test](docs/sprints/2026-12-05-sprint-33-attestation-e2e.md) | ✅ Done |
-| 34 | 2026-12-05 | [OSS swap tier 1 — petgraph union-find, reqwest blocking](docs/sprints/2026-12-05-sprint-34-oss-swap-tier1.md) | ✅ Done |
-| 35 | 2026-12-05 | [OSS swap tier 2 — governor GCRA rate limiter](docs/sprints/2026-12-05-sprint-35-oss-swap-tier2.md) | ✅ Done |
-| 36 | 2026-12-05 | [OSS swap tier 3 — strum enum derives on config](docs/sprints/2026-12-05-sprint-36-oss-swap-tier3.md) | ✅ Done |
-| 37 | 2026-12-05 | [OSS swap tier 4 — RegexSet intent corpus, rand jitter](docs/sprints/2026-12-05-sprint-37-oss-swap-tier4.md) | ✅ Done |
-| 38 | 2026-12-05 | [OSS swap tier 5 — strum AuditKind + GossipKind](docs/sprints/2026-12-05-sprint-38-oss-swap-tier5.md) | ✅ Done |
-| 39 | 2026-12-05 | [parking_lot sweep — gossip net-types + strum](docs/sprints/2026-12-05-sprint-39-parking-lot-gossip-strum.md) | ✅ Done |
-| 40 | 2026-12-05 | [parking_lot sweep — p2p_service, hsm, acceptance_reward](docs/sprints/2026-12-05-sprint-40-parking-lot-sweep.md) | ✅ Done |
-| 41 | 2026-12-05 | [parking_lot sweep — evm.rs + runtime_loop result_cache/paused](docs/sprints/2026-12-05-sprint-41-parking-lot-evm-runtime.md) | ✅ Done |
-| 42 | 2026-12-05 | [Cross-peer UCR settlement](docs/sprints/2026-12-05-sprint-42-cross-peer-ucr-settlement.md) | ✅ Done |
-| 43 | 2026-12-05 | [Canonical JSON + base64 OSS](docs/sprints/2026-12-05-sprint-43-canonical-json-base64.md) | ✅ Done |
-| 44 | 2026-12-05 | [Loop decompose: dispatch + settlement trigger](docs/sprints/2026-12-05-sprint-44-loop-decompose-dispatch.md) | ✅ Done |
-| 45 | 2026-12-05 | [Loop decompose: P2P routing + cycle orchestration](docs/sprints/2026-12-05-sprint-45-loop-decompose-cycle.md) | ✅ Done |
-| 46 | 2026-12-05 | [backon retry sweep](docs/sprints/2026-12-05-sprint-46-backon-retry-sweep.md) | ✅ Done |
-| 47 | 2026-12-06 | [Cross-process P2P integration test](docs/sprints/2026-12-06-sprint-47-p2p-two-node-e2e.md) | ✅ Done |
-| 48 | 2026-12-06 | [Multi-attestation completion](docs/sprints/2026-12-06-sprint-48-multi-attestation.md) | ✅ Done |
-| 49 | 2026-12-06 | [MCP in-process runtime bridge](docs/sprints/2026-12-06-sprint-49-mcp-runtime-bridge.md) | ✅ Done |
-| 50 | 2026-12-06 | [TUI live event subscription](docs/sprints/2026-12-06-sprint-50-tui-live-events.md) | ✅ Done |
-| 51 | 2026-12-06 | [Authority adversarial hardening](docs/sprints/2026-12-06-sprint-51-authority-adversarial-hardening.md) | ✅ Done |
-| 52 | 2026-12-06 | [MCP executor bridge](docs/sprints/2026-12-06-sprint-52-mcp-executor-bridge.md) | ✅ Done |
-| 53 | 2026-12-06 | [RuntimeEvent expansion](docs/sprints/2026-12-06-sprint-53-runtime-event-expansion.md) | ✅ Done |
-| 54 | 2026-12-06 | [Settlement default path](docs/sprints/2026-12-06-sprint-54-settlement-default-path.md) | ✅ Done |
-| 55 | 2026-12-06 | [Empirical cost savings](docs/sprints/2026-12-06-sprint-55-empirical-cost-savings.md) | ✅ Done |
-| 56 | 2026-12-06 | [Executor first-run path](docs/sprints/2026-12-06-sprint-56-executor-first-run-path.md) | ✅ Done |
-| 57 | 2026-12-06 | [Real planner integration test](docs/sprints/2026-12-06-sprint-57-real-planner-integration-test.md) | ✅ Done |
-| 58 | 2026-12-06 | [Quality score threshold exit](docs/sprints/2026-12-06-sprint-58-quality-score-threshold-exit.md) | ✅ Done |
-| 59 | 2026-12-06 | [Cost ceiling loop exit](docs/sprints/2026-12-06-sprint-59-cost-ceiling-loop-exit.md) | ✅ Done |
-| 60 | 2026-12-06 | [Regression detection: no re-mint when quality down](docs/sprints/2026-12-06-sprint-60-regression-detection-no-remint.md) | ✅ Done |
-| 61 | 2026-12-06 | [Goal re-queue: multi-pass improvement](docs/sprints/2026-12-06-sprint-61-goal-requeue-multipass.md) | ✅ Done |
-| 62 | 2026-12-06 | [CI integration test: full goal lifecycle](docs/sprints/2026-12-06-sprint-62-ci-goal-lifecycle-integration-test.md) | ✅ Done |
-| 63 | 2026-12-06 | [goal_score_delta covers all scopes](docs/sprints/2026-12-06-sprint-63-goal-score-delta-all-scopes.md) | ✅ Done |
-| 64 | 2026-12-06 | [OpenHands real execution integration test](docs/sprints/2026-12-06-sprint-64-openhands-real-execution-integration.md) | ✅ Done |
-| 65 | 2026-12-06 | [UCR mint confirmed end-to-end via CLI](docs/sprints/2026-12-06-sprint-65-ucr-mint-confirmed-end-to-end.md) | ✅ Done |
-| 66 | 2026-12-06 | [Planner-kind stuck guard: no fake progress in stub mode](docs/sprints/2026-12-06-sprint-66-planner-kind-stuck-guard.md) | ✅ Done |
-| 67 | 2026-12-06 | [Auto-goals config validation and sane defaults](docs/sprints/2026-12-06-sprint-67-auto-goals-config-validation.md) | ✅ Done |
-| 68 | 2026-12-06 | [Local executor seccomp assert on Linux](docs/sprints/2026-12-06-sprint-68-local-executor-seccomp-assert.md) | ✅ Done |
-| 69 | 2026-12-06 | [LoopContext startup invariant checks](docs/sprints/2026-12-06-sprint-69-loop-context-startup-invariant-checks.md) | ✅ Done |
-| 70 | 2026-12-06 | [advance_goal_from_task wiring](docs/sprints/2026-12-06-sprint-70-advance-goal-from-task-wiring.md) | ✅ Done |
-| 71 | 2026-12-06 | [Tier 1 E2E smoke test: plan → execute → mint](docs/sprints/2026-12-06-sprint-71-tier1-e2e-smoke-test.md) | ✅ Done |
-| 72 | 2026-12-06 | [Feature capability tagging on published results](docs/sprints/2026-12-06-sprint-72-feature-capability-tagging.md) | ✅ Done |
-| 73 | 2026-12-06 | [Asset registry integrated into routing: search before executor](docs/sprints/2026-12-06-sprint-73-asset-registry-routing-search.md) | ✅ Done |
-| 74 | 2026-12-06 | [Peer bid protocol: request/response wire types](docs/sprints/2026-12-06-sprint-74-peer-bid-protocol-request-response.md) | ✅ Done |
-| 75 | 2026-12-06 | [Borrow execution: deliver cached result to borrower](docs/sprints/2026-12-06-sprint-75-borrow-execution-deliver-cached-result.md) | ✅ Done |
-| 76 | 2026-12-06 | [UCR transfer: borrower pays, lender earns](docs/sprints/2026-12-06-sprint-76-ucr-transfer-borrower-pays-lender-earns.md) | ✅ Done |
-| 77 | 2026-12-06 | [Two-node in-process integration test](docs/sprints/2026-12-06-sprint-77-two-node-inprocess-integration-test.md) | ✅ Done |
-| 78 | 2026-12-06 | [Service registry capability filter in PeerTaskRouter](docs/sprints/2026-12-06-sprint-78-service-registry-capability-filter.md) | ✅ Done |
-| 79 | 2026-12-06 | [P2P settlement proof: both wallets correct](docs/sprints/2026-12-06-sprint-79-p2p-settlement-proof-test.md) | ✅ Done |
-| 80 | 2026-12-06 | [Peer discovery bootstrap CLI](docs/sprints/2026-12-06-sprint-80-peer-discovery-bootstrap-cli.md) | ✅ Done |
-| 81 | 2026-12-06 | [Work market RPC sell side](docs/sprints/2026-12-06-sprint-81-work-market-rpc-sell-side.md) | ✅ Done |
-| 82 | 2026-12-06 | [P2P failure recovery: circuit breaker per peer](docs/sprints/2026-12-06-sprint-82-p2p-failure-recovery-circuit-breaker.md) | ✅ Done |
-| 83 | 2026-12-06 | [Borrow accounting: AssetRegistry earn on each borrow](docs/sprints/2026-12-06-sprint-83-borrow-accounting-asset-earn.md) | ✅ Done |
-| 84 | 2026-12-06 | [P2P evidence admissibility two-node](docs/sprints/2026-12-06-sprint-84-p2p-evidence-admissibility-two-node.md) | ✅ Done |
-| 85 | 2026-12-06 | [P2P sybil collateral enforcement in routing](docs/sprints/2026-12-06-sprint-85-p2p-sybil-collateral-enforcement.md) | ✅ Done |
-| 86 | 2026-12-06 | [Peer reputation score delta from borrow outcomes](docs/sprints/2026-12-06-sprint-86-peer-reputation-score-delta.md) | ✅ Done |
-| 87 | 2026-12-06 | [P2P NAT traversal: STUN probe on startup](docs/sprints/2026-12-06-sprint-87-p2p-nat-traversal-stun.md) | ✅ Done |
-| 88 | 2026-12-06 | [P2P gossip: asset announcement broadcast](docs/sprints/2026-12-06-sprint-88-p2p-gossip-asset-announcement.md) | ✅ Done |
-| 89 | 2026-12-06 | [P2P market clearing price: competitive bid selection](docs/sprints/2026-12-06-sprint-89-p2p-market-clearing-price.md) | ✅ Done |
-| 90 | 2026-12-06 | [Tier 2 E2E smoke test: two nodes, full borrow cycle](docs/sprints/2026-12-06-sprint-90-tier2-e2e-smoke-test.md) | ✅ Done |
-| 91 | 2026-12-06 | [P2P network integration CI gate](docs/sprints/2026-12-06-sprint-91-p2p-network-integration-ci-gate.md) | ✅ Done |
-| 92 | 2026-12-06 | [Safe autonomous mode: Balanced autonomy as default](docs/sprints/2026-12-06-sprint-92-safe-autonomous-mode-config.md) | ✅ Done |
-| 93 | 2026-12-06 | [Feature index ledger: JSONL index of published features](docs/sprints/2026-12-06-sprint-93-feature-index-ledger.md) | ✅ Done |
-| 94 | 2026-12-06 | [24h run watchdog: health file and stuck-loop detection](docs/sprints/2026-12-06-sprint-94-24h-run-watchdog.md) | ✅ Done |
-| 95 | 2026-12-06 | [Best-default config wizard: `urace init` interactive setup](docs/sprints/2026-12-06-sprint-95-best-default-config-wizard.md) | ✅ Done |
-| 96 | 2026-12-06 | [Operator dashboard summary: `urace status --full`](docs/sprints/2026-12-06-sprint-96-operator-dashboard-summary.md) | ✅ Done |
-| 97 | 2026-12-06 | [Operator-defined goal templates](docs/sprints/2026-12-06-sprint-97-goal-templates-operator-defined.md) | ✅ Done |
-| 98 | 2026-12-06 | [Audit log CLI reader: `urace audit tail`](docs/sprints/2026-12-06-sprint-98-audit-log-cli-reader.md) | ✅ Done |
-| 99 | 2026-12-06 | [Daily budget reset and spend report](docs/sprints/2026-12-06-sprint-99-daily-budget-reset-and-report.md) | ✅ Done |
-| 100 | 2026-12-06 | [Tier 3 smoke test: 24h safe-mode run simulation](docs/sprints/2026-12-06-sprint-100-tier3-24h-safe-run-smoke.md) | ✅ Done |
-| 101 | 2026-12-06 | [Feature index P2P searchable via DHT](docs/sprints/2026-12-06-sprint-101-feature-index-p2p-searchable.md) | ✅ Done |
-| 102 | 2026-12-06 | [10-minute onboarding: verified end-to-end new-install script](docs/sprints/2026-12-06-sprint-102-10-minute-onboarding-test.md) | ✅ Done |
-| 103 | 2026-12-06 | [Operator error messages: actionable, non-technical](docs/sprints/2026-12-06-sprint-103-operator-error-messages.md) | ✅ Done |
-| 104 | 2026-12-06 | [Crate public API cleanup: semver-safe exports](docs/sprints/2026-12-06-sprint-104-crate-public-api-cleanup.md) | ✅ Done |
-| 105 | 2026-12-06 | [CHANGELOG and semantic versioning](docs/sprints/2026-12-06-sprint-105-changelog-and-semver.md) | ✅ Done |
-| 106 | 2026-12-06 | [OSS release CI gate: all tiers pass](docs/sprints/2026-12-06-sprint-106-oss-release-ci-gate.md) | ✅ Done |
-| 107 | 2026-12-06 | [Wire gossip-cache lookup in work_dispatch before P2P bid routing](docs/sprints/2026-12-06-sprint-107-gossip-cache-dispatch-wire.md) | ✅ Done |
-| 108 | 2026-12-06 | [Full value chain smoke test: plan→requeue→accept→register→cache-hit](docs/sprints/2026-12-06-sprint-108-full-value-chain-smoke-test.md) | ✅ Done |
-| 109 | 2026-12-06 | [Two-node gossip borrow cycle: Node A registers → Node B dispatches from cache](docs/sprints/2026-12-06-sprint-109-two-node-gossip-borrow-cycle.md) | ✅ Done |
+| # | Sprints | Arc | Closing commit | Status |
+|---|---------|-----|----------------|--------|
+| — | 1–41 | Foundation — governance kernel, execution loop, economics, P2P, operator CLI | [70728b1](https://github.com/joaoalbertocsjunior/URACE/commit/70728b1) | ✅ Complete |
+| 1 | 42–50 | Loop decomposition — economic correctness, P2P integration, operational completeness | [77896dc](https://github.com/joaoalbertocsjunior/URACE/commit/77896dc) | ✅ Complete |
+| 2 | 51–56 | Foundation Proof — close each gap with a falsifiable test or CLI command | [eba7d7c](https://github.com/joaoalbertocsjunior/URACE/commit/eba7d7c) | ✅ Complete |
+| 3 | 57–71 | Tier 1: Prove single-node loop — plan → execute → quality → mint | [d5b559e](https://github.com/joaoalbertocsjunior/URACE/commit/d5b559e) | ✅ Complete |
+| 4 | 72–91 | Tier 2: Prove P2P buy/sell — two nodes, borrow, transfer, settlement | [b4a607d](https://github.com/joaoalbertocsjunior/URACE/commit/b4a607d) | ✅ Complete |
+| 5 | 92–101 | Tier 3: Autonomous safe mode — 24h run, feature index, best-default config | [301553c](https://github.com/joaoalbertocsjunior/URACE/commit/301553c) | ✅ Complete |
+| 6 | 102–106 | Tier 4: OSS release readiness — onboarding, public API, CHANGELOG, CI gate | [24beb6e](https://github.com/joaoalbertocsjunior/URACE/commit/24beb6e) | ✅ Complete |
+| 7 | 107–113 | Proof Gaps — gossip dispatch, full value chain, settlement proof, demo | [0dc1bfa](https://github.com/joaoalbertocsjunior/URACE/commit/0dc1bfa) | ✅ Complete |
+| 8 | 114–120 | MVP Hardening — 1000-cycle stability, operator UX, QUICKSTART | [5e0bfd0](https://github.com/joaoalbertocsjunior/URACE/commit/5e0bfd0) | ✅ Complete |
+| 9 | 121–127 | Live Network Bootstrap — DNS seed, peer health monitor, NAT, CI gate | [34a6a0a](https://github.com/joaoalbertocsjunior/URACE/commit/34a6a0a) | ✅ Complete |
+| 10 | 128–132 | God File Decomposition — LoopContext, test extraction, CLI modules | [dce7e0c](https://github.com/joaoalbertocsjunior/URACE/commit/dce7e0c) | ✅ Complete |
+| 11 | 133–140 | Real Settlement — persistent Lightning node, EVM testnet, adversarial proof | [e73fdea](https://github.com/joaoalbertocsjunior/URACE/commit/e73fdea) | ✅ Complete |
+| 12 | 141–147 | Real Executor End-to-End — OpenHands CI harness, result cache, quality proof | [9b64d59](https://github.com/joaoalbertocsjunior/URACE/commit/9b64d59) | ✅ Complete |
+| 13 | 148–153 | P2P Market Intelligence — clearing price, DHT feature search, reputation | [e1bef3e](https://github.com/joaoalbertocsjunior/URACE/commit/e1bef3e) | ✅ Complete |
+| 14 | 154–159 | Operator Experience — contributor setup, TUI network panel, advanced doctor | [fe09cd5](https://github.com/joaoalbertocsjunior/URACE/commit/fe09cd5) | ✅ Complete |
+| 15 | 160–163 | Security Hardening — adversarial tests, 10k-cycle load, partition recovery | [a8312fe](https://github.com/joaoalbertocsjunior/URACE/commit/a8312fe) | ✅ Complete |
+| 16 | 164–175 | Fragment/Set-Composition Layer — Shamir sharding, borrow-gated reassembly | [8c27219](https://github.com/joaoalbertocsjunior/URACE/commit/8c27219) | ✅ Complete |
+| 17 | 176–183 | Operator Intent + Economic Coherence — NL propose, outcome mining, mint feedback | [c5dd28f](https://github.com/joaoalbertocsjunior/URACE/commit/c5dd28f) | ✅ Complete |
+| 18 | 184–189 | UX Wiring — daemon mutations, TUI live events, CLI §62z help | [442e248](https://github.com/joaoalbertocsjunior/URACE/commit/442e248) | ✅ Complete |
+| 19 | 190–196 | EVM + Lightning Production Rails — testnet, retry, adversarial settlement proof | [e688f7c](https://github.com/joaoalbertocsjunior/URACE/commit/e688f7c) | ✅ Complete |
+| 20 | 197–200 | Real Network Genesis — bootstrap node deploy, DNS TXT, first external borrow | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) | ✅ Complete |
+| 21 | 201–204 | LLM-Native Intent — Claude intent parser, confidence threshold, dry-run | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) | ✅ Complete |
+| 22 | 205–209 | On-Chain Token Economics — UCR ERC20, withdraw bridge, Transfer events | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) | ✅ Complete |
+| 23 | 210–214 | Production Hardening — Prometheus metrics, 3-region mesh, cargo-dist | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) | ✅ Complete |
+| 25† | 215–218 | DRY/KISS Refactor — AppendStore, RailHandler, TextExtractor, dispatch split | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) | ✅ Complete |
+| 24 | 219–222 | Network Effects Activation — market browse, staking, mainnet Lightning | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) | ✅ Complete |
 
-| 110 | 2026-12-06 | [Settlement live test: env-gated real Lightning API proof](docs/sprints/2026-12-06-sprint-110-settlement-live-test-env-gated.md) | ✅ Done |
-| 111 | 2026-12-06 | [Real executor runbook: scripts/real_executor_test.sh](docs/sprints/2026-12-06-sprint-111-real-executor-runbook-script.md) | ✅ Done |
-| 112 | 2026-12-06 | [Demo script and demo repo: scripts/demo.sh + examples/demo-repo/](docs/sprints/2026-12-06-sprint-112-demo-script-and-demo-repo.md) | ✅ Done |
-| 113 | 2026-12-06 | [Cycle 7 CI gate: full_value_chain_smoke in release-gate + docs](docs/sprints/2026-12-06-sprint-113-cycle4-ci-gate-and-docs.md) | ✅ Done |
-| 114 | 2026-12-06 | [Loop stability: 1000-cycle memory and handle audit](docs/sprints/2026-12-06-sprint-114-loop-stability-1000-cycle.md) | ✅ Done |
-| 115 | 2026-12-06 | [urace status: surface cache hits, savings %, improvement loop stats](docs/sprints/2026-12-06-sprint-115-status-summary-surface-savings.md) | ✅ Done |
-| 116 | 2026-12-06 | [QUICKSTART.md and README operator-first rewrite](docs/sprints/2026-12-06-sprint-116-quickstart-and-readme.md) | ✅ Done |
-| 117 | 2026-12-06 | [Performance baseline: cycle latency floor in CI](docs/sprints/2026-12-06-sprint-117-performance-baseline-cycle-latency.md) | ✅ Done |
-| 118 | 2026-12-06 | [Interactive init wizard completeness audit](docs/sprints/2026-12-06-sprint-118-interactive-init-wizard-completeness.md) | ✅ Done |
-| 119 | 2026-12-07 | [urace telemetry --tail: surface loop events for operator debugging](docs/sprints/2026-12-07-sprint-119-telemetry-tail-command.md) | ✅ Done |
-| 120 | 2026-12-07 | [Cycle 8 MVP release criteria: all tiers green, gaps G73–G79 documented closed](docs/sprints/2026-12-07-sprint-120-cycle8-mvp-release-criteria.md) | ✅ Done |
-| 121 | 2026-12-07 | [STUN/NAT wiring: surface NatCheckResult in P2P startup and urace status](docs/sprints/2026-12-07-sprint-121-stun-nat-wiring-p2p-startup.md) | ✅ Done |
-| 122 | 2026-12-07 | [DNS seed bootstrap peer fallback](docs/sprints/2026-12-07-sprint-122-dns-seed-bootstrap-peers.md) | ✅ Done |
-| 123 | 2026-12-07 | [Bootstrap node setup docs and testnet config](docs/sprints/2026-12-07-sprint-123-bootstrap-node-setup-docs.md) | ✅ Done |
-| 124 | 2026-12-07 | [urace status --network: live peer count and NAT type](docs/sprints/2026-12-07-sprint-124-urace-status-network.md) | ✅ Done |
-| 125 | 2026-12-07 | [Peer health monitor and auto-reconnect](docs/sprints/2026-12-07-sprint-125-peer-health-monitor-reconnect.md) | ✅ Done |
-| 126 | 2026-12-07 | [Two-node live discovery integration test](docs/sprints/2026-12-07-sprint-126-two-node-live-discovery-test.md) | ✅ Done |
-| 127 | 2026-12-07 | [Cycle 9 release gate: live network bootstrap CI](docs/sprints/2026-12-07-sprint-127-cycle9-release-gate-network.md) | ✅ Done |
-| 128 | 2026-12-07 | [Extract LoopContext into loop_context.rs module](docs/sprints/2026-12-07-sprint-128-extract-loop-context-module.md) | ✅ Done |
-| 129 | 2026-12-07 | [Extract runtime_loop test module into tests/runtime_loop_tests.rs](docs/sprints/2026-12-07-sprint-129-extract-tests-from-runtime-loop.md) | ✅ Done |
-| 130 | 2026-12-07 | [Extract P2P dispatch into work_dispatch_p2p.rs](docs/sprints/2026-12-07-sprint-130-extract-p2p-dispatch-module.md) | ✅ Done |
-| 131 | 2026-12-07 | [Split main.rs: CLI handlers into cli/ submodules](docs/sprints/2026-12-07-sprint-131-split-main-cli-modules.md) | ✅ Done |
-| 132 | 2026-12-07 | [Refactor verification, dead-code sweep, and compile-clean check](docs/sprints/2026-12-07-sprint-132-refactor-verification-and-cleanup.md) | ✅ Done |
-| 133 | 2026-12-11 | [Wire persistent LightningSettlementAdapter into LightningRail](docs/sprints/2026-12-07-sprint-133-lightning-ldk-node-activation.md) | ✅ Done |
-| 134 | 2026-12-11 | [Wire LightningRail into SettlementManager](docs/sprints/2026-12-07-sprint-134-lightning-settlement-manager-wiring.md) | ✅ Done |
-| 135 | 2026-12-11 | [CLI: urace settle lightning pay + two-node Regtest invoice round-trip](docs/sprints/2026-12-07-sprint-135-lightning-invoice-payment.md) | ✅ Done |
-| 136 | 2026-12-11 | [End-to-end ldk-node with ledger proof (env-gated)](docs/sprints/2026-12-07-sprint-136-lightning-e2e-test-env-gated.md) | ✅ Done |
-| 137 | 2026-12-11 | [EVM Polygon testnet deployment script](docs/sprints/2026-12-07-sprint-137-evm-polygon-testnet.md) | ✅ Done |
-| 138 | 2026-12-11 | [EVM testnet transfer proof (env-gated)](docs/sprints/2026-12-07-sprint-138-evm-testnet-transfer-proof.md) | ✅ Done |
-| 139 | 2026-12-11 | [Combined §62z + settlement gate adversarial test](docs/sprints/2026-12-07-sprint-139-combined-settlement-authority-gate.md) | ✅ Done |
-| 140 | 2026-12-11 | [Cycle 11 release gate: settlement proof CI](docs/sprints/2026-12-07-sprint-140-cycle11-release-gate-settlement.md) | ✅ Done |
-| 141 | 2026-12-11 | [OpenHands real integration harness (env-gated)](docs/sprints/2026-12-07-sprint-141-openhands-real-integration-harness.md) | ✅ Done |
-| 142 | 2026-12-11 | [Quality score validation on real code change](docs/sprints/2026-12-07-sprint-142-quality-score-real-code-change.md) | ✅ Done |
-| 143 | 2026-12-11 | [Requeue on quality threshold with real repo](docs/sprints/2026-12-07-sprint-143-requeue-real-repo.md) | ✅ Done |
-| 144 | 2026-12-11 | [UCR mint on real code change end-to-end](docs/sprints/2026-12-07-sprint-144-ucr-mint-real-code-change.md) | ✅ Done |
-| 145 | 2026-12-07 | [Real executor test script upgrade: 4-test suite](docs/sprints/2026-12-07-sprint-145-real-executor-test-script-upgrade.md) | ✅ Done |
-| 146 | 2026-12-07 | [Result cache validation with real executor](docs/sprints/2026-12-07-sprint-146-result-cache-real-executor.md) | ✅ Done |
-| 147 | 2026-12-07 | [Cycle 12 release gate: executor proof CI](docs/sprints/2026-12-07-sprint-147-cycle12-release-gate-executor.md) | ✅ Done |
-| 148 | 2026-12-07 | [P2P market clearing price oracle](docs/sprints/2026-12-07-sprint-148-p2p-market-clearing-price-oracle.md) | ✅ Done |
-| 149 | 2026-12-07 | [Dynamic cost savings baseline from live bid data](docs/sprints/2026-12-07-sprint-149-dynamic-cost-savings-baseline.md) | ✅ Done |
-| 150 | 2026-12-07 | [DHT feature search activation](docs/sprints/2026-12-07-sprint-150-dht-feature-search.md) | ✅ Done |
-| 151 | 2026-12-07 | [Peer reputation live calibration from borrow outcomes](docs/sprints/2026-12-07-sprint-151-peer-reputation-live-calibration.md) | ✅ Done |
-| 152 | 2026-12-07 | [Operator-defined goal templates](docs/sprints/2026-12-07-sprint-152-operator-defined-goal-templates.md) | ✅ Done |
-| 153 | 2026-12-07 | [Multi-attestation threshold calibration from live data](docs/sprints/2026-12-07-sprint-153-attestation-threshold-calibration.md) | ✅ Done |
-| 154 | 2026-12-07 | [Contributor setup script and CONTRIBUTING.md](docs/sprints/2026-12-07-sprint-154-contributor-setup-script.md) | ✅ Done |
-| 155 | 2026-12-07 | [Bootstrap discovery UI: urace network peers](docs/sprints/2026-12-07-sprint-155-bootstrap-discovery-ui.md) | ✅ Done |
-| 156 | 2026-12-07 | [TUI network stats panel](docs/sprints/2026-12-07-sprint-156-tui-network-stats-panel.md) | ✅ Done |
-| 157 | 2026-12-07 | [Operator error recovery: stuck loop and watchdog](docs/sprints/2026-12-07-sprint-157-operator-error-recovery.md) | ✅ Done |
-| 158 | 2026-12-07 | [Advanced doctor: network reachability and settlement rail checks](docs/sprints/2026-12-07-sprint-158-advanced-doctor.md) | ✅ Done |
-| 159 | 2026-12-07 | [External API and MCP documentation](docs/sprints/2026-12-07-sprint-159-external-api-mcp-documentation.md) | ✅ Done |
-| 160 | 2026-12-07 | [Security audit of financial paths: §62z bypass, ledger replay, settlement substitution](docs/sprints/2026-12-07-sprint-160-security-audit-financial-paths.md) | ✅ Done |
-| 161 | 2026-12-07 | [Load testing: 10,000-cycle throughput and latency floor](docs/sprints/2026-12-07-sprint-161-load-testing.md) | ✅ Done |
-| 162 | 2026-12-07 | [24h multi-node stability test: 5 nodes, memory and handle audit](docs/sprints/2026-12-07-sprint-162-24h-multinode-stability.md) | ✅ Done |
-| 163 | 2026-12-07 | [Network partition recovery: gossip convergence after split](docs/sprints/2026-12-07-sprint-163-network-partition-recovery.md) | ✅ Done |
-| 164 | 2026-12-11 | [Fragment encoding model](docs/sprints/2026-12-11-sprint-164-fragment-encoding-model.md) | ✅ Done |
-| 165 | 2026-12-11 | [Fragment DHT storage](docs/sprints/2026-12-11-sprint-165-fragment-dht-storage.md) | ✅ Done |
-| 166 | 2026-12-11 | [Borrow-gated reassembly](docs/sprints/2026-12-11-sprint-166-borrow-gated-reassembly.md) | ✅ Done |
-| 167 | 2026-12-11 | [Reconstruction prevention gate](docs/sprints/2026-12-11-sprint-167-reconstruction-prevention-gate.md) | ✅ Done |
-| 168 | 2026-12-11 | [Availability proof protocol](docs/sprints/2026-12-11-sprint-168-availability-proof-protocol.md) | ✅ Done |
-| 169 | 2026-12-11 | [Set composition API](docs/sprints/2026-12-11-sprint-169-set-composition-api.md) | ✅ Done |
-| 170 | 2026-12-11 | [Set-level equity model](docs/sprints/2026-12-11-sprint-170-set-level-equity-model.md) | ✅ Done |
-| 171 | 2026-12-11 | [Set borrow flow](docs/sprints/2026-12-11-sprint-171-set-borrow-flow.md) | ✅ Done |
-| 172 | 2026-12-11 | [CLI exposure for feature economy](docs/sprints/2026-12-11-sprint-172-cli-feature-economy.md) | ✅ Done |
-| 173 | 2026-12-11 | [Adversarial tests for feature economy](docs/sprints/2026-12-11-sprint-173-adversarial-feature-economy.md) | ✅ Done |
-| 174 | 2026-12-11 | [CI gates for Cycle 16](docs/sprints/2026-12-11-sprint-174-cycle16-ci-gate.md) | ✅ Done |
-| 175 | 2026-12-11 | [Feature economy documentation](docs/sprints/2026-12-11-sprint-175-feature-economy-documentation.md) | ✅ Done |
-| 176 | 2026-12-12 | [Wire urace propose](docs/sprints/2026-12-12-sprint-176-wire-urace-propose.md) | ✅ Done |
-| 177 | 2026-12-12 | [AI task decomposition](docs/sprints/2026-12-12-sprint-177-task-decomposition.md) | ✅ Done |
-| 178 | 2026-12-12 | [Outcome-to-goal synthesis](docs/sprints/2026-12-12-sprint-178-outcome-goal-synthesis.md) | ✅ Done |
-| 179 | 2026-12-12 | [Failure-pattern mining](docs/sprints/2026-12-12-sprint-179-failure-pattern-mining.md) | ✅ Done |
-| 180 | 2026-12-12 | [Cross-cycle goal learning](docs/sprints/2026-12-12-sprint-180-cross-cycle-goal-learning.md) | ✅ Done |
-| 181 | 2026-12-12 | [Economic feedback: savings + quality yield](docs/sprints/2026-12-12-sprint-181-economic-feedback-savings-quality.md) | ✅ Done |
-| 182 | 2026-12-12 | [Feature equity → goal priority + market fallback](docs/sprints/2026-12-12-sprint-182-equity-goal-priority-market-fallback.md) | ✅ Done |
-| 183 | 2026-12-12 | [Cycle 17 CI gate](docs/sprints/2026-12-12-sprint-183-cycle17-ci-gate.md) | ✅ Done |
-| 184 | 2026-12-12 | [Wire daemon-dependent mutations](docs/sprints/2026-12-12-sprint-184-wire-daemon-mutations.md) | ✅ Done |
-| 185 | 2026-12-12 | [Wire work market RPC + GitHub webhook](docs/sprints/2026-12-12-sprint-185-wire-work-market-github.md) | ✅ Done |
-| 186 | 2026-12-12 | [TUI live event streaming](docs/sprints/2026-12-12-sprint-186-tui-live-streaming.md) | ✅ Done |
-| 187 | 2026-12-12 | [Web UI live daemon connection](docs/sprints/2026-12-12-sprint-187-web-ui-live-daemon.md) | ✅ Done |
-| 188 | 2026-12-12 | [CLI help §62z + remove Python fallback](docs/sprints/2026-12-12-sprint-188-cli-help-authority-python-removal.md) | ✅ Done |
-| 189 | 2026-12-12 | [Cycle 18 CI gate](docs/sprints/2026-12-12-sprint-189-cycle18-ci-gate.md) | ✅ Done |
-| 190 | 2026-12-12 | [Lightning persistent node testnet integration](docs/sprints/2026-12-12-sprint-190-lightning-persistent-node-testnet.md) | ✅ Done |
-| 191 | 2026-12-12 | [Lightning invoice → pay → ledger E2E](docs/sprints/2026-12-12-sprint-191-lightning-e2e-invoice-pay-ledger.md) | ✅ Done |
-| 192 | 2026-12-12 | [EVM contract deployment to testnet](docs/sprints/2026-12-12-sprint-192-evm-testnet-contract-deployment.md) | ✅ Done |
-| 193 | 2026-12-12 | [EVM production nonce + receipt + error handling](docs/sprints/2026-12-12-sprint-193-evm-production-nonce-receipt.md) | ✅ Done |
-| 194 | 2026-12-12 | [Settlement rail selection CLI + web UI](docs/sprints/2026-12-12-sprint-194-settlement-rail-selection-ui.md) | ✅ Done |
-| 195 | 2026-12-12 | [Combined settlement proof: §62z + adversarial](docs/sprints/2026-12-12-sprint-195-settlement-combined-proof.md) | ✅ Done |
-| 196 | 2026-12-12 | [Cycle 19 CI gate](docs/sprints/2026-12-12-sprint-196-cycle19-ci-gate.md) | ✅ Done |
-| 197 | 2026-12-13 | [Bootstrap node deploy + DNS TXT record](docs/sprints/2026-12-13-sprint-197-bootstrap-node-deploy.md) | ✅ Done |
-| 198 | 2026-12-13 | [DNS seed live validation test](docs/sprints/2026-12-13-sprint-198-dns-seed-live-validation.md) | ✅ Done |
-| 199 | 2026-12-13 | [First real external peer borrow proof](docs/sprints/2026-12-13-sprint-199-external-peer-borrow-proof.md) | ✅ Done |
-| 200 | 2026-12-13 | [Cycle 20 CI gate](docs/sprints/2026-12-13-sprint-200-cycle20-ci-gate.md) | ✅ Done |
-| 201 | 2026-12-13 | [ClaudeIntentParser: LLM-backed freeform intent extraction](docs/sprints/2026-12-13-sprint-201-claude-intent-parser.md) | ✅ Done |
-| 202 | 2026-12-13 | [Multi-turn intent refinement + confidence threshold](docs/sprints/2026-12-13-sprint-202-intent-refinement.md) | ✅ Done |
-| 203 | 2026-12-13 | [urace propose --dry-run intent confirmation](docs/sprints/2026-12-13-sprint-203-propose-dry-run.md) | ✅ Done |
-| 204 | 2026-12-13 | [Cycle 21 CI gate](docs/sprints/2026-12-13-sprint-204-cycle21-ci-gate.md) | ✅ Done |
-| 205 | 2026-12-13 | [UCR ERC20 contract deploy to Polygon Sepolia](docs/sprints/2026-12-13-sprint-205-ucr-erc20-sepolia.md) | ✅ Done |
-| 206 | 2026-12-13 | [urace withdraw: ledger-to-chain bridge §62z-gated](docs/sprints/2026-12-13-sprint-206-urace-withdraw.md) | ✅ Done |
-| 207 | 2026-12-13 | [On-chain Transfer event listener + reputation boost](docs/sprints/2026-12-13-sprint-207-onchain-transfer-listener.md) | ✅ Done |
-| 208 | 2026-12-13 | [urace token subcommand: balance/history/withdraw/stake](docs/sprints/2026-12-13-sprint-208-urace-token-subcommand.md) | ✅ Done |
-| 209 | 2026-12-13 | [Cycle 22 CI gate](docs/sprints/2026-12-13-sprint-209-cycle22-ci-gate.md) | ✅ Done |
-| 210 | 2026-12-13 | [Real OpenHands CI advisory job](docs/sprints/2026-12-13-sprint-210-openhands-ci-advisory.md) | ✅ Done |
-| 211 | 2026-12-13 | [Prometheus /metrics endpoint](docs/sprints/2026-12-13-sprint-211-prometheus-metrics.md) | ✅ Done |
-| 212 | 2026-12-13 | [Multi-region bootstrap mesh (3 nodes)](docs/sprints/2026-12-13-sprint-212-multiregion-bootstrap.md) | ✅ Done |
-| 213 | 2026-12-13 | [Pre-compiled binary releases via cargo-dist](docs/sprints/2026-12-13-sprint-213-binary-releases.md) | ✅ Done |
-| 214 | 2026-12-13 | [Cycle 23 CI gate + production ops runbook](docs/sprints/2026-12-13-sprint-214-cycle23-ci-gate.md) | ✅ Done |
-| 215 | 2026-12-13 | [AppendStore<T> trait: unify storage backends](docs/sprints/2026-12-13-sprint-215-append-store-trait.md) | ✅ Done |
-| 216 | 2026-12-13 | [SettlementRail trait: unify Lightning/EVM/ManagedLightning](docs/sprints/2026-12-13-sprint-216-settlement-rail-trait.md) | ✅ Done |
-| 217 | 2026-12-13 | [TextExtractor abstraction: IntentParser + OutcomeMiner](docs/sprints/2026-12-13-sprint-217-text-extractor-abstraction.md) | ✅ Done |
-| 218 | 2026-12-13 | [work_dispatch.rs Step extraction + Cycle 25 CI gate](docs/sprints/2026-12-13-sprint-218-work-dispatch-step-extraction.md) | ✅ Done |
-| 219 | 2026-12-13 | [Capability marketplace: urace market browse](docs/sprints/2026-12-13-sprint-219-capability-marketplace.md) | ✅ Done |
-| 220 | 2026-12-13 | [Reputation staking: urace token stake](docs/sprints/2026-12-13-sprint-220-reputation-staking.md) | ✅ Done |
-| 221 | 2026-12-13 | [Mainnet Lightning settlement path](docs/sprints/2026-12-13-sprint-221-mainnet-lightning.md) | ✅ Done |
-| 222 | 2026-12-13 | [Cycle 24 CI gate](docs/sprints/2026-12-13-sprint-222-cycle24-ci-gate.md) | ✅ Done |
+† Cycle 25 was inserted before Cycle 24 by design; sprints run 215–218 then 219–222.
 
 ---
 
-## Cycle 7 — Proof Gaps (Sprints 107–113) ✅ Complete
+## Already Built
+
+<details>
+<summary>Foundation — Sprints 1–41 ✅ Complete</summary>
+
+Sprints 1–41 established the full architectural foundation: governance kernel (§62z authority boundary, HMAC-chained ledger, intent safety), execution loop (OpenHands integration, quality scoring, UCR mint), economics (AcceptanceRewardEngine, cost model, settlement rails), P2P layer (Kademlia DHT, gossip, sybil collateral, circuit breakers), operator CLI, and an OSS library sweep replacing hand-rolled crypto and retry logic with standard crates (petgraph, governor, backon, strum, parking_lot).
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S1: Governance kernel hardening | [docs/sprints/2026-12-04-sprint-1-governance-kernel-hardening.md](docs/sprints/2026-12-04-sprint-1-governance-kernel-hardening.md) | — |
+| S2: Execution loop closure | [docs/sprints/2026-12-04-sprint-2-execution-loop-closure.md](docs/sprints/2026-12-04-sprint-2-execution-loop-closure.md) | — |
+| S3: Persistent state + quality scoring | [docs/sprints/2026-12-04-sprint-3-persistent-state-quality-scoring.md](docs/sprints/2026-12-04-sprint-3-persistent-state-quality-scoring.md) | — |
+| S4: UCR economy activation | [docs/sprints/2026-12-04-sprint-4-ucr-economy-activation.md](docs/sprints/2026-12-04-sprint-4-ucr-economy-activation.md) | — |
+| S5: Runtime loop integration | [docs/sprints/2026-12-04-sprint-5-runtime-loop-integration.md](docs/sprints/2026-12-04-sprint-5-runtime-loop-integration.md) | — |
+| S6: OpenHands integration | [docs/sprints/2026-12-04-sprint-6-openhands-integration.md](docs/sprints/2026-12-04-sprint-6-openhands-integration.md) | — |
+| S7: UCR mint cycle closure + operator CLI | [docs/sprints/2026-12-04-sprint-7-ucr-mint-cycle-closure-operator-cli.md](docs/sprints/2026-12-04-sprint-7-ucr-mint-cycle-closure-operator-cli.md) | [dd187cd](https://github.com/joaoalbertocsjunior/URACE/commit/dd187cd) |
+| S8: State durability + auto-goals + observability | [docs/sprints/2026-12-04-sprint-8-state-durability-auto-goals-observability.md](docs/sprints/2026-12-04-sprint-8-state-durability-auto-goals-observability.md) | [09b61f2](https://github.com/joaoalbertocsjunior/URACE/commit/09b61f2) |
+| S9: Goal completion + cost tracking | [docs/sprints/2026-12-04-sprint-9-goal-completion-cost-tracking.md](docs/sprints/2026-12-04-sprint-9-goal-completion-cost-tracking.md) | [bcc42b4](https://github.com/joaoalbertocsjunior/URACE/commit/bcc42b4) |
+| S10: Cold start + mint confirm + doctor | [docs/sprints/2026-12-04-sprint-10-cold-start-mint-confirm-doctor.md](docs/sprints/2026-12-04-sprint-10-cold-start-mint-confirm-doctor.md) | [7bda449](https://github.com/joaoalbertocsjunior/URACE/commit/7bda449) |
+| S11: Goal CLI + stale task GC | [docs/sprints/2026-12-04-sprint-11-goal-cli-stale-task-gc.md](docs/sprints/2026-12-04-sprint-11-goal-cli-stale-task-gc.md) | [30a22ab](https://github.com/joaoalbertocsjunior/URACE/commit/30a22ab) |
+| S12: GoalStore replay lint | [docs/sprints/2026-12-04-sprint-12-goalstore-replay-lint.md](docs/sprints/2026-12-04-sprint-12-goalstore-replay-lint.md) | [04e3f15](https://github.com/joaoalbertocsjunior/URACE/commit/04e3f15) |
+| S13: Stuck goal recovery | [docs/sprints/2026-12-04-sprint-13-stuck-goal-recovery.md](docs/sprints/2026-12-04-sprint-13-stuck-goal-recovery.md) | [be3ede2](https://github.com/joaoalbertocsjunior/URACE/commit/be3ede2) |
+| S14: Pending-only derivation status | [docs/sprints/2026-12-04-sprint-14-pending-only-derivation-status.md](docs/sprints/2026-12-04-sprint-14-pending-only-derivation-status.md) | [1d3955b](https://github.com/joaoalbertocsjunior/URACE/commit/1d3955b) |
+| S15: Multi-goal rotation + stub gate | [docs/sprints/2026-12-04-sprint-15-multi-goal-rotation-stub-gate.md](docs/sprints/2026-12-04-sprint-15-multi-goal-rotation-stub-gate.md) | [b578edf](https://github.com/joaoalbertocsjunior/URACE/commit/b578edf) |
+| S16: Max concurrent tasks + stuck timeout | [docs/sprints/2026-12-04-sprint-16-max-concurrent-tasks-stuck-timeout.md](docs/sprints/2026-12-04-sprint-16-max-concurrent-tasks-stuck-timeout.md) | [ceb0de4](https://github.com/joaoalbertocsjunior/URACE/commit/ceb0de4) |
+| S17: Goal lifecycle observability | [docs/sprints/2026-12-04-sprint-17-goal-lifecycle-observability.md](docs/sprints/2026-12-04-sprint-17-goal-lifecycle-observability.md) | [c280430](https://github.com/joaoalbertocsjunior/URACE/commit/c280430) |
+| S18: Runtime loop governance wiring | [docs/sprints/2026-12-04-sprint-18-runtime-loop-governance-wiring.md](docs/sprints/2026-12-04-sprint-18-runtime-loop-governance-wiring.md) | [eafd28d](https://github.com/joaoalbertocsjunior/URACE/commit/eafd28d) |
+| S19: P2P data fidelity | [docs/sprints/2026-12-04-sprint-19-p2p-data-fidelity.md](docs/sprints/2026-12-04-sprint-19-p2p-data-fidelity.md) | [b6b45ae](https://github.com/joaoalbertocsjunior/URACE/commit/b6b45ae) |
+| S20: P2P reconciliation unlock | [docs/sprints/2026-12-04-sprint-20-p2p-reconciliation-unlock.md](docs/sprints/2026-12-04-sprint-20-p2p-reconciliation-unlock.md) | [6866662](https://github.com/joaoalbertocsjunior/URACE/commit/6866662) |
+| S21: Governance guard dispatch admission | [docs/sprints/2026-12-04-sprint-21-governance-guard-dispatch-admission.md](docs/sprints/2026-12-04-sprint-21-governance-guard-dispatch-admission.md) | [593bd58](https://github.com/joaoalbertocsjunior/URACE/commit/593bd58) |
+| S22: Governance token CLI | [docs/sprints/2026-12-04-sprint-22-governance-token-cli.md](docs/sprints/2026-12-04-sprint-22-governance-token-cli.md) | [43e1aee](https://github.com/joaoalbertocsjunior/URACE/commit/43e1aee) |
+| S23: Operator keypair + token signing | [docs/sprints/2026-12-04-sprint-23-operator-keypair-token-signing.md](docs/sprints/2026-12-04-sprint-23-operator-keypair-token-signing.md) | [d8fdd8d](https://github.com/joaoalbertocsjunior/URACE/commit/d8fdd8d) |
+| S24: Keypair rotation | [docs/sprints/2026-12-04-sprint-24-keypair-rotation.md](docs/sprints/2026-12-04-sprint-24-keypair-rotation.md) | [e768f8c](https://github.com/joaoalbertocsjunior/URACE/commit/e768f8c) |
+| S25: Governance observability | [docs/sprints/2026-12-04-sprint-25-governance-observability.md](docs/sprints/2026-12-04-sprint-25-governance-observability.md) | [bae0f0b](https://github.com/joaoalbertocsjunior/URACE/commit/bae0f0b) |
+| S26: Budget cap enforcement | [docs/sprints/2026-12-04-sprint-26-budget-cap-enforcement.md](docs/sprints/2026-12-04-sprint-26-budget-cap-enforcement.md) | [4aa5a72](https://github.com/joaoalbertocsjunior/URACE/commit/4aa5a72) |
+| S27: Prove the loop | [docs/sprints/2026-12-04-sprint-27-prove-the-loop.md](docs/sprints/2026-12-04-sprint-27-prove-the-loop.md) | [29b375b](https://github.com/joaoalbertocsjunior/URACE/commit/29b375b) |
+| S28: Harden quick wins | [docs/sprints/2026-12-04-sprint-28-harden-quick-wins.md](docs/sprints/2026-12-04-sprint-28-harden-quick-wins.md) | [34d6d10](https://github.com/joaoalbertocsjunior/URACE/commit/34d6d10) |
+| S29: Lifecycle failure wiring | [docs/sprints/2026-12-04-sprint-29-lifecycle-failure-wiring.md](docs/sprints/2026-12-04-sprint-29-lifecycle-failure-wiring.md) | [5cb51a1](https://github.com/joaoalbertocsjunior/URACE/commit/5cb51a1) |
+| S30: Financial accuracy | [docs/sprints/2026-12-04-sprint-30-financial-accuracy.md](docs/sprints/2026-12-04-sprint-30-financial-accuracy.md) | [6501d67](https://github.com/joaoalbertocsjunior/URACE/commit/6501d67) |
+| S31: Design P2P policy intent | [docs/sprints/2026-12-05-sprint-31-design-p2p-policy-intent.md](docs/sprints/2026-12-05-sprint-31-design-p2p-policy-intent.md) | [55ea3c5](https://github.com/joaoalbertocsjunior/URACE/commit/55ea3c5) |
+| S32: Intent safety | [docs/sprints/2026-12-05-sprint-32-intent-safety.md](docs/sprints/2026-12-05-sprint-32-intent-safety.md) | [4707904](https://github.com/joaoalbertocsjunior/URACE/commit/4707904) |
+| S33: Attestation E2E | [docs/sprints/2026-12-05-sprint-33-attestation-e2e.md](docs/sprints/2026-12-05-sprint-33-attestation-e2e.md) | [ba3a85e](https://github.com/joaoalbertocsjunior/URACE/commit/ba3a85e) |
+| S34: OSS swap tier 1 | [docs/sprints/2026-12-05-sprint-34-oss-swap-tier1.md](docs/sprints/2026-12-05-sprint-34-oss-swap-tier1.md) | [deeb3c6](https://github.com/joaoalbertocsjunior/URACE/commit/deeb3c6) |
+| S35: OSS swap tier 2 | [docs/sprints/2026-12-05-sprint-35-oss-swap-tier2.md](docs/sprints/2026-12-05-sprint-35-oss-swap-tier2.md) | [61559cb](https://github.com/joaoalbertocsjunior/URACE/commit/61559cb) |
+| S36: OSS swap tier 3 | [docs/sprints/2026-12-05-sprint-36-oss-swap-tier3.md](docs/sprints/2026-12-05-sprint-36-oss-swap-tier3.md) | [5a24cb3](https://github.com/joaoalbertocsjunior/URACE/commit/5a24cb3) |
+| S37: OSS swap tier 4 | [docs/sprints/2026-12-05-sprint-37-oss-swap-tier4.md](docs/sprints/2026-12-05-sprint-37-oss-swap-tier4.md) | [df3f991](https://github.com/joaoalbertocsjunior/URACE/commit/df3f991) |
+| S38: OSS swap tier 5 | [docs/sprints/2026-12-05-sprint-38-oss-swap-tier5.md](docs/sprints/2026-12-05-sprint-38-oss-swap-tier5.md) | [eefb480](https://github.com/joaoalbertocsjunior/URACE/commit/eefb480) |
+| S39: Parking lot gossip strum | [docs/sprints/2026-12-05-sprint-39-parking-lot-gossip-strum.md](docs/sprints/2026-12-05-sprint-39-parking-lot-gossip-strum.md) | [61bfbc4](https://github.com/joaoalbertocsjunior/URACE/commit/61bfbc4) |
+| S40: Parking lot sweep | [docs/sprints/2026-12-05-sprint-40-parking-lot-sweep.md](docs/sprints/2026-12-05-sprint-40-parking-lot-sweep.md) | [82be792](https://github.com/joaoalbertocsjunior/URACE/commit/82be792) |
+| S41: Parking lot EVM runtime | [docs/sprints/2026-12-05-sprint-41-parking-lot-evm-runtime.md](docs/sprints/2026-12-05-sprint-41-parking-lot-evm-runtime.md) | [70728b1](https://github.com/joaoalbertocsjunior/URACE/commit/70728b1) |
+
+</details>
+
+<details>
+<summary>Cycle 1 — Loop Decomposition (Sprints 42–50) ✅ Complete</summary>
+
+**Arc:** Loop decomposition — economic correctness, P2P integration, operational completeness.
+
+| Sprint | Title | Key deliverable |
+|--------|-------|-----------------|
+| 42 | Cross-peer UCR settlement | Credit remote peer wallet after P2P success; §62z-gated; both ledger sides settle |
+| 43 | Canonical JSON + base64 OSS | `serde_json_canonicalizer` + `base64` crate replaces hand-rolled implementations |
+| 44 | Loop decompose: dispatch + settlement trigger | Extract `dispatch_work` → `work_dispatch.rs`; `handle_mint_signal` → `settlement_trigger.rs` |
+| 45 | Loop decompose: P2P routing + cycle orchestration | Extract P2P routing → `p2p_routing.rs`; `run_cycle` → `cycle.rs`; `LoopContext::new` → `loop_context.rs` |
+| 46 | backon retry sweep | Replace manual backoff loops with `backon::ExponentialBuilder` throughout |
+| 47 | Cross-process P2P integration test | Two-node E2E: discover, route, execute, assert both ledgers settle correctly |
+| 48 | Multi-attestation completion | `IndependentValidator` threshold logic; remove TODO markers; 2-of-3 E2E test |
+| 49 | MCP in-process runtime bridge | `RuntimeHandle` → MCP tools call live `LoopContext` instead of files only |
+| 50 | TUI live event subscription | `BroadcastSender<RuntimeEvent>` in loop; TUI renders live work queue + ledger |
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S42: Cross-peer UCR settlement | [docs/sprints/2026-12-05-sprint-42-cross-peer-ucr-settlement.md](docs/sprints/2026-12-05-sprint-42-cross-peer-ucr-settlement.md) | [fc5fb4e](https://github.com/joaoalbertocsjunior/URACE/commit/fc5fb4e) |
+| S43: Canonical JSON + base64 | [docs/sprints/2026-12-05-sprint-43-canonical-json-base64.md](docs/sprints/2026-12-05-sprint-43-canonical-json-base64.md) | [3f4af82](https://github.com/joaoalbertocsjunior/URACE/commit/3f4af82) |
+| S44: Loop decompose dispatch | [docs/sprints/2026-12-05-sprint-44-loop-decompose-dispatch.md](docs/sprints/2026-12-05-sprint-44-loop-decompose-dispatch.md) | [9dbeb97](https://github.com/joaoalbertocsjunior/URACE/commit/9dbeb97) |
+| S45: Loop decompose cycle | [docs/sprints/2026-12-05-sprint-45-loop-decompose-cycle.md](docs/sprints/2026-12-05-sprint-45-loop-decompose-cycle.md) | [db6093e](https://github.com/joaoalbertocsjunior/URACE/commit/db6093e) |
+| S46: backon retry sweep | [docs/sprints/2026-12-05-sprint-46-backon-retry-sweep.md](docs/sprints/2026-12-05-sprint-46-backon-retry-sweep.md) | [28ef500](https://github.com/joaoalbertocsjunior/URACE/commit/28ef500) |
+| S47: P2P two-node E2E | [docs/sprints/2026-12-06-sprint-47-p2p-two-node-e2e.md](docs/sprints/2026-12-06-sprint-47-p2p-two-node-e2e.md) | [188502b](https://github.com/joaoalbertocsjunior/URACE/commit/188502b) |
+| S48: Multi-attestation | [docs/sprints/2026-12-06-sprint-48-multi-attestation.md](docs/sprints/2026-12-06-sprint-48-multi-attestation.md) | [c168e23](https://github.com/joaoalbertocsjunior/URACE/commit/c168e23) |
+| S49: MCP runtime bridge | [docs/sprints/2026-12-06-sprint-49-mcp-runtime-bridge.md](docs/sprints/2026-12-06-sprint-49-mcp-runtime-bridge.md) | [e06a265](https://github.com/joaoalbertocsjunior/URACE/commit/e06a265) |
+| S50: TUI live events | [docs/sprints/2026-12-06-sprint-50-tui-live-events.md](docs/sprints/2026-12-06-sprint-50-tui-live-events.md) | [77896dc](https://github.com/joaoalbertocsjunior/URACE/commit/77896dc) |
+
+</details>
+
+<details>
+<summary>Cycle 2 — Foundation Proof (Sprints 51–56) ✅ Complete</summary>
+
+**Arc:** Each sprint closes a provable loop with a falsifiable `cargo test` or CLI command. No sprint adds infrastructure that depends on other missing infrastructure.
+
+### Gap closure status
+
+| Gap | Root cause | Sprint | Status |
+|-----|-----------|--------|--------|
+| G10: Authority gate untested adversarially | Regex phrase block; no forgery/encoding tests | 51 | ✅ |
+| G11-MCP: MCP bridge is read-only | RuntimeHandle has no executor handle | 52 | ✅ |
+| G12: Operational blindness | RuntimeEvent has only 2 variants | 53 | ✅ |
+| G13: No default settlement path | All rails require external infra; silent no-op | 54 | ✅ |
+| G14: Cost savings are formula-only | 50% claim never measured on real P2P routing | 55 | ✅ |
+| G15: Executor default is a silent mock | No CLI configure, no doctor check | 56 | ✅ |
+
+### Cycle 2 completion criteria — ✅ COMPLETE
+
+After Sprint 56, URACE can claim:
+- §62z authority gate is adversarially hardened with a revocation path
+- MCP can invoke the executor, closing the autonomous execution path
+- Operators have full visibility into authority denials, task lifecycle, and settlement skips
+- UCR accumulation is never silent — operators always know their settlement status
+- The 50% cost savings claim is empirically testable on real P2P routing
+- OpenHands integration has a first-run setup path and integration test
+
+| Sprint | Title | Key deliverable |
+|--------|-------|-----------------|
+| 51 | Authority adversarial hardening | Forgery/encoding tests; revocation path; `phrase_blocked_with_base64_encoding` test |
+| 52 | MCP executor bridge | `RuntimeHandle` wired to live executor; `mcp_execute_task` tool calls OpenHands |
+| 53 | RuntimeEvent expansion | `TaskDispatched`, `TaskCompleted`, `AuthorityDenied`, `SettlementSkipped` variants |
+| 54 | Settlement default path | `NoneConfirmed` rail accumulates internally; `urace settle status` reports rail |
+| 55 | Empirical cost savings | `real_p2p_savings` benchmark; `P2PRoutingCounters` on `LoopContext`; CI floor 30% |
+| 56 | Executor first-run path | `NativeBootstrapExecutor` doctor check; `urace configure executor` wizard |
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S51: Authority adversarial hardening | [docs/sprints/2026-12-06-sprint-51-authority-adversarial-hardening.md](docs/sprints/2026-12-06-sprint-51-authority-adversarial-hardening.md) | [af8bc73](https://github.com/joaoalbertocsjunior/URACE/commit/af8bc73) |
+| S52: MCP executor bridge | [docs/sprints/2026-12-06-sprint-52-mcp-executor-bridge.md](docs/sprints/2026-12-06-sprint-52-mcp-executor-bridge.md) | [d5b90bf](https://github.com/joaoalbertocsjunior/URACE/commit/d5b90bf) |
+| S53: RuntimeEvent expansion | [docs/sprints/2026-12-06-sprint-53-runtime-event-expansion.md](docs/sprints/2026-12-06-sprint-53-runtime-event-expansion.md) | [c0f44c8](https://github.com/joaoalbertocsjunior/URACE/commit/c0f44c8) |
+| S54: Settlement default path | [docs/sprints/2026-12-06-sprint-54-settlement-default-path.md](docs/sprints/2026-12-06-sprint-54-settlement-default-path.md) | [a2226c3](https://github.com/joaoalbertocsjunior/URACE/commit/a2226c3) |
+| S55: Empirical cost savings | [docs/sprints/2026-12-06-sprint-55-empirical-cost-savings.md](docs/sprints/2026-12-06-sprint-55-empirical-cost-savings.md) | [82205c2](https://github.com/joaoalbertocsjunior/URACE/commit/82205c2) |
+| S56: Executor first-run path | [docs/sprints/2026-12-06-sprint-56-executor-first-run-path.md](docs/sprints/2026-12-06-sprint-56-executor-first-run-path.md) | [eba7d7c](https://github.com/joaoalbertocsjunior/URACE/commit/eba7d7c) |
+
+</details>
+
+<details>
+<summary>Cycle 3 — Tier 1: Prove single-node loop (Sprints 57–71) ✅ Complete</summary>
+
+**Arc:** Get a real goal completing end-to-end with actual Claude API call + real executor + quality score + UCR mint. Then make it recursive (re-queue until quality threshold).
+
+### Gap closure map
+
+| Gap | Root cause | Sprint |
+|-----|-----------|--------|
+| G16: Real planner never integration-tested | No HTTP stub for Anthropic API | 57 |
+| G17: Quality threshold hardcoded, no re-queue | 0.5 constant in work_dispatch.rs | 58 |
+| G18: No global cost ceiling | ResourcesConfig has no max_total_usd | 59 |
+| G19: Regression allows re-mint on quality drop | No baseline score comparison | 60 |
+| G20: No pass counter on goals | Goal struct missing pass_count | 61 |
+| G21: No end-to-end CI test for goal lifecycle | LoopContext has no test builder | 62 |
+| G22: testing/runtime scopes never complete | goal_score_delta falls through | 63 |
+| G23: OpenHands dispatch path not integration-tested | No LoopContext injection | 64 |
+| G24: UCR balance not visible via CLI | settle status ignores credit ledger | 65 |
+| G25: Stub mode posts fake work | derive_work_from_goals runs in stub | 66 |
+| G26: Config fields not validated at startup | No validate() on RuntimeConfig | 67 |
+| G27: Seccomp assert not in dispatch path | pool_adapter.rs has no sandbox assert | 68 |
+| G28: Startup failures swallowed silently | GoalStore open uses unwrap_or_else | 69 |
+| G29: advance_goal_from_task has no unit test | Inline in mod.rs, no test | 70 |
+| G30: No single test for plan→execute→mint | Components tested in isolation only | 71 |
+
+### Tier 1 completion criterion
+
+`cargo test -p urace --features test-utils,openhands -- tier1_e2e_smoke` passes.
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S57: Real planner integration test | [docs/sprints/2026-12-06-sprint-57-real-planner-integration-test.md](docs/sprints/2026-12-06-sprint-57-real-planner-integration-test.md) | [b294b02](https://github.com/joaoalbertocsjunior/URACE/commit/b294b02) |
+| S58: Quality score threshold exit | [docs/sprints/2026-12-06-sprint-58-quality-score-threshold-exit.md](docs/sprints/2026-12-06-sprint-58-quality-score-threshold-exit.md) | [3c6ecfc](https://github.com/joaoalbertocsjunior/URACE/commit/3c6ecfc) |
+| S59: Cost ceiling loop exit | [docs/sprints/2026-12-06-sprint-59-cost-ceiling-loop-exit.md](docs/sprints/2026-12-06-sprint-59-cost-ceiling-loop-exit.md) | [4a79b64](https://github.com/joaoalbertocsjunior/URACE/commit/4a79b64) |
+| S60: Regression detection no remint | [docs/sprints/2026-12-06-sprint-60-regression-detection-no-remint.md](docs/sprints/2026-12-06-sprint-60-regression-detection-no-remint.md) | [1dec7fb](https://github.com/joaoalbertocsjunior/URACE/commit/1dec7fb) |
+| S61: Goal requeue multipass | [docs/sprints/2026-12-06-sprint-61-goal-requeue-multipass.md](docs/sprints/2026-12-06-sprint-61-goal-requeue-multipass.md) | [ba82a81](https://github.com/joaoalbertocsjunior/URACE/commit/ba82a81) |
+| S62: CI goal lifecycle integration test | [docs/sprints/2026-12-06-sprint-62-ci-goal-lifecycle-integration-test.md](docs/sprints/2026-12-06-sprint-62-ci-goal-lifecycle-integration-test.md) | [5170e92](https://github.com/joaoalbertocsjunior/URACE/commit/5170e92) |
+| S63: Goal score delta all scopes | [docs/sprints/2026-12-06-sprint-63-goal-score-delta-all-scopes.md](docs/sprints/2026-12-06-sprint-63-goal-score-delta-all-scopes.md) | [275b917](https://github.com/joaoalbertocsjunior/URACE/commit/275b917) |
+| S64: OpenHands real execution integration | [docs/sprints/2026-12-06-sprint-64-openhands-real-execution-integration.md](docs/sprints/2026-12-06-sprint-64-openhands-real-execution-integration.md) | [1a5732a](https://github.com/joaoalbertocsjunior/URACE/commit/1a5732a) |
+| S65: UCR mint confirmed end-to-end | [docs/sprints/2026-12-06-sprint-65-ucr-mint-confirmed-end-to-end.md](docs/sprints/2026-12-06-sprint-65-ucr-mint-confirmed-end-to-end.md) | [ec81c3b](https://github.com/joaoalbertocsjunior/URACE/commit/ec81c3b) |
+| S66: Planner kind stuck guard | [docs/sprints/2026-12-06-sprint-66-planner-kind-stuck-guard.md](docs/sprints/2026-12-06-sprint-66-planner-kind-stuck-guard.md) | [35b5336](https://github.com/joaoalbertocsjunior/URACE/commit/35b5336) |
+| S67: Auto-goals config validation | [docs/sprints/2026-12-06-sprint-67-auto-goals-config-validation.md](docs/sprints/2026-12-06-sprint-67-auto-goals-config-validation.md) | [3339757](https://github.com/joaoalbertocsjunior/URACE/commit/3339757) |
+| S68: Local executor seccomp assert | [docs/sprints/2026-12-06-sprint-68-local-executor-seccomp-assert.md](docs/sprints/2026-12-06-sprint-68-local-executor-seccomp-assert.md) | [b15eba7](https://github.com/joaoalbertocsjunior/URACE/commit/b15eba7) |
+| S69: Loop context startup invariant checks | [docs/sprints/2026-12-06-sprint-69-loop-context-startup-invariant-checks.md](docs/sprints/2026-12-06-sprint-69-loop-context-startup-invariant-checks.md) | [8dc59aa](https://github.com/joaoalbertocsjunior/URACE/commit/8dc59aa) |
+| S70: Advance goal from task wiring | [docs/sprints/2026-12-06-sprint-70-advance-goal-from-task-wiring.md](docs/sprints/2026-12-06-sprint-70-advance-goal-from-task-wiring.md) | [f849e9e](https://github.com/joaoalbertocsjunior/URACE/commit/f849e9e) |
+| S71: Tier 1 E2E smoke test | [docs/sprints/2026-12-06-sprint-71-tier1-e2e-smoke-test.md](docs/sprints/2026-12-06-sprint-71-tier1-e2e-smoke-test.md) | [d5b559e](https://github.com/joaoalbertocsjunior/URACE/commit/d5b559e) |
+
+</details>
+
+<details>
+<summary>Cycle 4 — Tier 2: Prove P2P buy/sell (Sprints 72–91) ✅ Complete</summary>
+
+**Arc:** Two nodes, Node A publishes a result, Node B discovers it, borrows it cheaper than direct executor, payment clears, both ledgers settle.
+
+### Gap closure map
+
+| Gap | Root cause | Sprint |
+|-----|-----------|--------|
+| G31: AssetRegistry has no capability_tags | Asset struct missing field | 72 |
+| G32: No pre-dispatch asset cache lookup | Routing skips local registry | 73 |
+| G33: Bid request/response not tested over real UDP | Synthetic bids only | 74 |
+| G34: Serve side is a stub | TaskExecutionRpc::serve_request missing | 75 |
+| G35: Cross-node ledger credit never sent | LedgerCredit message missing | 76 |
+| G36: No full two-node test with real protocol | Each component tested in isolation | 77 |
+| G37: Capability filter missing in routing | route_task ignores PeerCapabilities | 78 |
+| G38: Ledger replay not tested after borrow | No journal replay proof test | 79 |
+| G39: No network bootstrap CLI | urace network subcommand missing | 80 |
+| G40: Sell-side pricing logic missing | work_market_rpc.rs stub | 81 |
+| G41: Dead peers retry every cycle | No per-peer circuit breaker | 82 |
+| G42: AssetRegistry earn not called on borrow | serve_request doesn't update registry | 83 |
+| G43: Evidence pipeline not tested two-node | No test with real sandbox_hash | 84 |
+| G44: Sybil collateral not checked at routing time | route_task ignores SybilRegistry | 85 |
+| G45: Peer reputation not used in routing | ImprovementLoop disconnected from router | 86 |
+| G46: External IP never discovered | No STUN probe on startup | 87 |
+| G47: Asset announcements local only | No gossip for new registrations | 88 |
+| G48: Multi-bid selection not tested | Only single-bid scenarios tested | 89 |
+| G49: No combined two-node smoke test | Components proven in isolation only | 90 |
+| G50: P2P tests flaky on port conflicts | No shared wait_for_peer_count helper | 91 |
+
+### Tier 2 completion criterion
+
+`cargo test -p urace --features test-utils,openhands,full_p2p_test -- tier2_two_node_full_borrow_cycle` passes.
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S72: Feature capability tagging | [docs/sprints/2026-12-06-sprint-72-feature-capability-tagging.md](docs/sprints/2026-12-06-sprint-72-feature-capability-tagging.md) | [f09a412](https://github.com/joaoalbertocsjunior/URACE/commit/f09a412) |
+| S73: Asset registry routing search | [docs/sprints/2026-12-06-sprint-73-asset-registry-routing-search.md](docs/sprints/2026-12-06-sprint-73-asset-registry-routing-search.md) | [23d3757](https://github.com/joaoalbertocsjunior/URACE/commit/23d3757) |
+| S74: Peer bid protocol request-response | [docs/sprints/2026-12-06-sprint-74-peer-bid-protocol-request-response.md](docs/sprints/2026-12-06-sprint-74-peer-bid-protocol-request-response.md) | [d4877cd](https://github.com/joaoalbertocsjunior/URACE/commit/d4877cd) |
+| S75: Borrow execution deliver cached result | [docs/sprints/2026-12-06-sprint-75-borrow-execution-deliver-cached-result.md](docs/sprints/2026-12-06-sprint-75-borrow-execution-deliver-cached-result.md) | [36f155d](https://github.com/joaoalbertocsjunior/URACE/commit/36f155d) |
+| S76: UCR transfer borrower pays lender earns | [docs/sprints/2026-12-06-sprint-76-ucr-transfer-borrower-pays-lender-earns.md](docs/sprints/2026-12-06-sprint-76-ucr-transfer-borrower-pays-lender-earns.md) | [09997d6](https://github.com/joaoalbertocsjunior/URACE/commit/09997d6) |
+| S77: Two-node in-process integration test | [docs/sprints/2026-12-06-sprint-77-two-node-inprocess-integration-test.md](docs/sprints/2026-12-06-sprint-77-two-node-inprocess-integration-test.md) | [6bc7da2](https://github.com/joaoalbertocsjunior/URACE/commit/6bc7da2) |
+| S78: Service registry capability filter | [docs/sprints/2026-12-06-sprint-78-service-registry-capability-filter.md](docs/sprints/2026-12-06-sprint-78-service-registry-capability-filter.md) | [1478fb2](https://github.com/joaoalbertocsjunior/URACE/commit/1478fb2) |
+| S79: P2P settlement proof test | [docs/sprints/2026-12-06-sprint-79-p2p-settlement-proof-test.md](docs/sprints/2026-12-06-sprint-79-p2p-settlement-proof-test.md) | [fda5b63](https://github.com/joaoalbertocsjunior/URACE/commit/fda5b63) |
+| S80: Peer discovery bootstrap CLI | [docs/sprints/2026-12-06-sprint-80-peer-discovery-bootstrap-cli.md](docs/sprints/2026-12-06-sprint-80-peer-discovery-bootstrap-cli.md) | [b77a0c8](https://github.com/joaoalbertocsjunior/URACE/commit/b77a0c8) |
+| S81: Work market RPC sell-side | [docs/sprints/2026-12-06-sprint-81-work-market-rpc-sell-side.md](docs/sprints/2026-12-06-sprint-81-work-market-rpc-sell-side.md) | [1bf28f8](https://github.com/joaoalbertocsjunior/URACE/commit/1bf28f8) |
+| S82: P2P failure recovery circuit breaker | [docs/sprints/2026-12-06-sprint-82-p2p-failure-recovery-circuit-breaker.md](docs/sprints/2026-12-06-sprint-82-p2p-failure-recovery-circuit-breaker.md) | [99f987d](https://github.com/joaoalbertocsjunior/URACE/commit/99f987d) |
+| S83: Borrow accounting asset earn | [docs/sprints/2026-12-06-sprint-83-borrow-accounting-asset-earn.md](docs/sprints/2026-12-06-sprint-83-borrow-accounting-asset-earn.md) | [2618a9b](https://github.com/joaoalbertocsjunior/URACE/commit/2618a9b) |
+| S84: P2P evidence admissibility two-node | [docs/sprints/2026-12-06-sprint-84-p2p-evidence-admissibility-two-node.md](docs/sprints/2026-12-06-sprint-84-p2p-evidence-admissibility-two-node.md) | [e996553](https://github.com/joaoalbertocsjunior/URACE/commit/e996553) |
+| S85: P2P sybil collateral enforcement | [docs/sprints/2026-12-06-sprint-85-p2p-sybil-collateral-enforcement.md](docs/sprints/2026-12-06-sprint-85-p2p-sybil-collateral-enforcement.md) | [da95f7f](https://github.com/joaoalbertocsjunior/URACE/commit/da95f7f) |
+| S86: Peer reputation score delta | [docs/sprints/2026-12-06-sprint-86-peer-reputation-score-delta.md](docs/sprints/2026-12-06-sprint-86-peer-reputation-score-delta.md) | [5ab5876](https://github.com/joaoalbertocsjunior/URACE/commit/5ab5876) |
+| S87: P2P NAT traversal STUN | [docs/sprints/2026-12-06-sprint-87-p2p-nat-traversal-stun.md](docs/sprints/2026-12-06-sprint-87-p2p-nat-traversal-stun.md) | [27f988e](https://github.com/joaoalbertocsjunior/URACE/commit/27f988e) |
+| S88: P2P gossip asset announcement | [docs/sprints/2026-12-06-sprint-88-p2p-gossip-asset-announcement.md](docs/sprints/2026-12-06-sprint-88-p2p-gossip-asset-announcement.md) | [5f837ec](https://github.com/joaoalbertocsjunior/URACE/commit/5f837ec) |
+| S89: P2P market clearing price | [docs/sprints/2026-12-06-sprint-89-p2p-market-clearing-price.md](docs/sprints/2026-12-06-sprint-89-p2p-market-clearing-price.md) | [ff86b02](https://github.com/joaoalbertocsjunior/URACE/commit/ff86b02) |
+| S90: Tier 2 E2E smoke test | [docs/sprints/2026-12-06-sprint-90-tier2-e2e-smoke-test.md](docs/sprints/2026-12-06-sprint-90-tier2-e2e-smoke-test.md) | [4fc22b7](https://github.com/joaoalbertocsjunior/URACE/commit/4fc22b7) |
+| S91: P2P network integration CI gate | [docs/sprints/2026-12-06-sprint-91-p2p-network-integration-ci-gate.md](docs/sprints/2026-12-06-sprint-91-p2p-network-integration-ci-gate.md) | [b4a607d](https://github.com/joaoalbertocsjunior/URACE/commit/b4a607d) |
+
+</details>
+
+<details>
+<summary>Cycle 5 — Tier 3: Autonomous safe mode + feature index (Sprints 92–101) ✅ Complete</summary>
+
+**Arc:** Safe unsupervised 24h run, feature index ledger, best-default config that works out of box.
+
+### Gap closure map
+
+| Gap | Root cause | Sprint |
+|-----|-----------|--------|
+| G51: No safe-mode preset | RuntimeConfig::safe_mode() missing | 92 |
+| G52: No feature index JSONL | AssetRegistry journal not human-readable | 93 |
+| G53: No heartbeat file | Loop writes no health indicator | 94 |
+| G54: urace init is non-interactive | handle_init has no wizard | 95 |
+| G55: No operator dashboard summary | urace status shows minimal fields | 96 |
+| G56: goal_templates never seeded | config.goal_templates ignored in cold-start | 97 |
+| G57: No audit log CLI reader | No urace audit subcommand | 98 |
+| G58: max_total_usd is lifetime not daily | No daily budget window | 99 |
+| G59: No multi-cycle stress test | Components tested in isolation only | 100 |
+| G60: Feature index not network-searchable | DHT store/lookup missing | 101 |
+
+### Tier 3 completion criterion
+
+`cargo test -p urace --features test-utils -- safe_mode_100_cycle_simulation` passes.
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S92: Safe autonomous mode config | [docs/sprints/2026-12-06-sprint-92-safe-autonomous-mode-config.md](docs/sprints/2026-12-06-sprint-92-safe-autonomous-mode-config.md) | [ac74ada](https://github.com/joaoalbertocsjunior/URACE/commit/ac74ada) |
+| S93: Feature index ledger | [docs/sprints/2026-12-06-sprint-93-feature-index-ledger.md](docs/sprints/2026-12-06-sprint-93-feature-index-ledger.md) | [9eb0990](https://github.com/joaoalbertocsjunior/URACE/commit/9eb0990) |
+| S94: 24h run watchdog | [docs/sprints/2026-12-06-sprint-94-24h-run-watchdog.md](docs/sprints/2026-12-06-sprint-94-24h-run-watchdog.md) | [726ba0f](https://github.com/joaoalbertocsjunior/URACE/commit/726ba0f) |
+| S95: Best default config wizard | [docs/sprints/2026-12-06-sprint-95-best-default-config-wizard.md](docs/sprints/2026-12-06-sprint-95-best-default-config-wizard.md) | [911948e](https://github.com/joaoalbertocsjunior/URACE/commit/911948e) |
+| S96: Operator dashboard summary | [docs/sprints/2026-12-06-sprint-96-operator-dashboard-summary.md](docs/sprints/2026-12-06-sprint-96-operator-dashboard-summary.md) | [a92b8c9](https://github.com/joaoalbertocsjunior/URACE/commit/a92b8c9) |
+| S97: Goal templates operator-defined | [docs/sprints/2026-12-06-sprint-97-goal-templates-operator-defined.md](docs/sprints/2026-12-06-sprint-97-goal-templates-operator-defined.md) | [b005079](https://github.com/joaoalbertocsjunior/URACE/commit/b005079) |
+| S98: Audit log CLI reader | [docs/sprints/2026-12-06-sprint-98-audit-log-cli-reader.md](docs/sprints/2026-12-06-sprint-98-audit-log-cli-reader.md) | [5fb8589](https://github.com/joaoalbertocsjunior/URACE/commit/5fb8589) |
+| S99: Daily budget reset and report | [docs/sprints/2026-12-06-sprint-99-daily-budget-reset-and-report.md](docs/sprints/2026-12-06-sprint-99-daily-budget-reset-and-report.md) | [fb18353](https://github.com/joaoalbertocsjunior/URACE/commit/fb18353) |
+| S100: Tier 3 24h safe run smoke | [docs/sprints/2026-12-06-sprint-100-tier3-24h-safe-run-smoke.md](docs/sprints/2026-12-06-sprint-100-tier3-24h-safe-run-smoke.md) | [2a54ebe](https://github.com/joaoalbertocsjunior/URACE/commit/2a54ebe) |
+| S101: Feature index P2P searchable | [docs/sprints/2026-12-06-sprint-101-feature-index-p2p-searchable.md](docs/sprints/2026-12-06-sprint-101-feature-index-p2p-searchable.md) | [301553c](https://github.com/joaoalbertocsjunior/URACE/commit/301553c) |
+
+</details>
+
+<details>
+<summary>Cycle 6 — Tier 4: OSS release readiness (Sprints 102–106) ✅ Complete</summary>
+
+**Arc:** 10-minute onboarding, operator dashboard readable by non-experts, clean public API, CHANGELOG, release CI gate.
+
+### Gap closure map
+
+| Gap | Root cause | Sprint |
+|-----|-----------|--------|
+| G61: No onboarding verification script | Manual testing only | 102 |
+| G62: Error messages non-actionable | No actionable_error() helper | 103 |
+| G63: Test-only types in public API | AlwaysAllow etc. publicly exported | 104 |
+| G64: No CHANGELOG | Never created | 105 |
+| G65: No single release CI gate | Gates scattered across sprints | 106 |
+
+### Tier 4 completion criterion
+
+GitHub Actions `release-gate.yml` workflow run: all 8 steps pass.
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S102: 10-minute onboarding test | [docs/sprints/2026-12-06-sprint-102-10-minute-onboarding-test.md](docs/sprints/2026-12-06-sprint-102-10-minute-onboarding-test.md) | [f8a3d4a](https://github.com/joaoalbertocsjunior/URACE/commit/f8a3d4a) |
+| S103: Operator error messages | [docs/sprints/2026-12-06-sprint-103-operator-error-messages.md](docs/sprints/2026-12-06-sprint-103-operator-error-messages.md) | [de305ca](https://github.com/joaoalbertocsjunior/URACE/commit/de305ca) |
+| S104: Crate public API cleanup | [docs/sprints/2026-12-06-sprint-104-crate-public-api-cleanup.md](docs/sprints/2026-12-06-sprint-104-crate-public-api-cleanup.md) | [4c45bca](https://github.com/joaoalbertocsjunior/URACE/commit/4c45bca) |
+| S105: CHANGELOG and semver | [docs/sprints/2026-12-06-sprint-105-changelog-and-semver.md](docs/sprints/2026-12-06-sprint-105-changelog-and-semver.md) | [fe91a63](https://github.com/joaoalbertocsjunior/URACE/commit/fe91a63) |
+| S106: OSS release CI gate | [docs/sprints/2026-12-06-sprint-106-oss-release-ci-gate.md](docs/sprints/2026-12-06-sprint-106-oss-release-ci-gate.md) | [24beb6e](https://github.com/joaoalbertocsjunior/URACE/commit/24beb6e) |
+
+</details>
+
+<details>
+<summary>Cycle 7 — Proof Gaps (Sprints 107–113) ✅ Complete</summary>
 
 **Arc:** The three hard gaps identified in the Sprint 106 strategic reassessment — cross-node gossip-cache dispatch, full value chain proof, settlement proof — are closed. Each sprint produces a falsifiable test or runnable script. No new infrastructure; only wire-ups and proofs of what already exists.
 
@@ -275,9 +387,20 @@ bash scripts/demo.sh   # no API key needed; shows cache-hit savings
 
 All pass. `release-gate.yml` updated.
 
----
+| Sprint | File | Commit |
+|--------|------|--------|
+| S107: Gossip cache dispatch wire | [docs/sprints/2026-12-06-sprint-107-gossip-cache-dispatch-wire.md](docs/sprints/2026-12-06-sprint-107-gossip-cache-dispatch-wire.md) | [6fd41c0](https://github.com/joaoalbertocsjunior/URACE/commit/6fd41c0) |
+| S108: Full value chain smoke test | [docs/sprints/2026-12-06-sprint-108-full-value-chain-smoke-test.md](docs/sprints/2026-12-06-sprint-108-full-value-chain-smoke-test.md) | [2674c71](https://github.com/joaoalbertocsjunior/URACE/commit/2674c71) |
+| S109: Two-node gossip borrow cycle | [docs/sprints/2026-12-06-sprint-109-two-node-gossip-borrow-cycle.md](docs/sprints/2026-12-06-sprint-109-two-node-gossip-borrow-cycle.md) | [26c52c2](https://github.com/joaoalbertocsjunior/URACE/commit/26c52c2) |
+| S110: Settlement live test env-gated | [docs/sprints/2026-12-06-sprint-110-settlement-live-test-env-gated.md](docs/sprints/2026-12-06-sprint-110-settlement-live-test-env-gated.md) | [00e5397](https://github.com/joaoalbertocsjunior/URACE/commit/00e5397) |
+| S111: Real executor runbook script | [docs/sprints/2026-12-06-sprint-111-real-executor-runbook-script.md](docs/sprints/2026-12-06-sprint-111-real-executor-runbook-script.md) | [7948812](https://github.com/joaoalbertocsjunior/URACE/commit/7948812) |
+| S112: Demo script and demo repo | [docs/sprints/2026-12-06-sprint-112-demo-script-and-demo-repo.md](docs/sprints/2026-12-06-sprint-112-demo-script-and-demo-repo.md) | [86db74e](https://github.com/joaoalbertocsjunior/URACE/commit/86db74e) |
+| S113: Cycle 4 CI gate and docs | [docs/sprints/2026-12-06-sprint-113-cycle4-ci-gate-and-docs.md](docs/sprints/2026-12-06-sprint-113-cycle4-ci-gate-and-docs.md) | [0dc1bfa](https://github.com/joaoalbertocsjunior/URACE/commit/0dc1bfa) |
 
-## Cycle 8 — MVP Hardening (Sprints 114–120) ✅ Complete
+</details>
+
+<details>
+<summary>Cycle 8 — MVP Hardening (Sprints 114–120) ✅ Complete</summary>
 
 **Arc:** Make URACE safe and clear to put in front of a first-time user. Loop stability proven over 1000 cycles. `urace status` surfaces the value proposition numbers. `urace init` leaves zero doctor issues. QUICKSTART and README lead with value, not architecture. Telemetry command gives operators a debug surface without TUI.
 
@@ -313,9 +436,20 @@ bash scripts/demo.sh  # cache hits shown on second run
 
 All pass. PROGRESS.md marks both Cycles 7 and 8 complete.
 
----
+| Sprint | File | Commit |
+|--------|------|--------|
+| S114: Loop stability 1000 cycle | [docs/sprints/2026-12-06-sprint-114-loop-stability-1000-cycle.md](docs/sprints/2026-12-06-sprint-114-loop-stability-1000-cycle.md) | [5a128a2](https://github.com/joaoalbertocsjunior/URACE/commit/5a128a2) |
+| S115: Status summary surface savings | [docs/sprints/2026-12-06-sprint-115-status-summary-surface-savings.md](docs/sprints/2026-12-06-sprint-115-status-summary-surface-savings.md) | [686a4f2](https://github.com/joaoalbertocsjunior/URACE/commit/686a4f2) |
+| S116: QUICKSTART and README | [docs/sprints/2026-12-06-sprint-116-quickstart-and-readme.md](docs/sprints/2026-12-06-sprint-116-quickstart-and-readme.md) | [9a031be](https://github.com/joaoalbertocsjunior/URACE/commit/9a031be) |
+| S117: Performance baseline cycle latency | [docs/sprints/2026-12-06-sprint-117-performance-baseline-cycle-latency.md](docs/sprints/2026-12-06-sprint-117-performance-baseline-cycle-latency.md) | [6316158](https://github.com/joaoalbertocsjunior/URACE/commit/6316158) |
+| S118: Interactive init wizard completeness | [docs/sprints/2026-12-06-sprint-118-interactive-init-wizard-completeness.md](docs/sprints/2026-12-06-sprint-118-interactive-init-wizard-completeness.md) | [8f73445](https://github.com/joaoalbertocsjunior/URACE/commit/8f73445) |
+| S119: Telemetry tail command | [docs/sprints/2026-12-06-sprint-119-telemetry-tail-command.md](docs/sprints/2026-12-06-sprint-119-telemetry-tail-command.md) | [ebd5af2](https://github.com/joaoalbertocsjunior/URACE/commit/ebd5af2) |
+| S120: Cycle 5 MVP release criteria | [docs/sprints/2026-12-06-sprint-120-cycle5-mvp-release-criteria.md](docs/sprints/2026-12-06-sprint-120-cycle5-mvp-release-criteria.md) | [5e0bfd0](https://github.com/joaoalbertocsjunior/URACE/commit/5e0bfd0) |
 
-## Cycle 9 — Live Network Bootstrap (Sprints 121–127) ✅ Complete
+</details>
+
+<details>
+<summary>Cycle 9 — Live Network Bootstrap (Sprints 121–127) ✅ Complete</summary>
 
 **Arc:** With MVP complete, the first structural gap to close is the absence of real peers. URACE has a Kademlia DHT, STUN probing, bootstrap ping, and P2P gossip — but zero external peers have ever connected. Cycle 9 wires the STUN/NAT result into startup and status output, adds DNS TXT lookup as a bootstrap peer fallback, and proves two nodes can discover each other over real loopback transport. The P2P savings claim only has meaning once there are peers to route to.
 
@@ -346,9 +480,20 @@ cargo test -p urace -- status_network_shows_peer_count
 cargo test -p urace --features p2p_loopback_test -- two_node_loopback_discovery
 ```
 
----
+| Sprint | File | Commit |
+|--------|------|--------|
+| S121: STUN NAT wiring P2P startup | [docs/sprints/2026-12-07-sprint-121-stun-nat-wiring-p2p-startup.md](docs/sprints/2026-12-07-sprint-121-stun-nat-wiring-p2p-startup.md) | [65bfa31](https://github.com/joaoalbertocsjunior/URACE/commit/65bfa31) |
+| S122: DNS seed bootstrap peers | [docs/sprints/2026-12-07-sprint-122-dns-seed-bootstrap-peers.md](docs/sprints/2026-12-07-sprint-122-dns-seed-bootstrap-peers.md) | [3d94dff](https://github.com/joaoalbertocsjunior/URACE/commit/3d94dff) |
+| S123: Bootstrap node setup docs | [docs/sprints/2026-12-07-sprint-123-bootstrap-node-setup-docs.md](docs/sprints/2026-12-07-sprint-123-bootstrap-node-setup-docs.md) | [05381a9](https://github.com/joaoalbertocsjunior/URACE/commit/05381a9) |
+| S124: urace status network | [docs/sprints/2026-12-07-sprint-124-urace-status-network.md](docs/sprints/2026-12-07-sprint-124-urace-status-network.md) | [7a46da6](https://github.com/joaoalbertocsjunior/URACE/commit/7a46da6) |
+| S125: Peer health monitor reconnect | [docs/sprints/2026-12-07-sprint-125-peer-health-monitor-reconnect.md](docs/sprints/2026-12-07-sprint-125-peer-health-monitor-reconnect.md) | [c7578a1](https://github.com/joaoalbertocsjunior/URACE/commit/c7578a1) |
+| S126: Two-node live discovery test | [docs/sprints/2026-12-07-sprint-126-two-node-live-discovery-test.md](docs/sprints/2026-12-07-sprint-126-two-node-live-discovery-test.md) | [f7c73fc](https://github.com/joaoalbertocsjunior/URACE/commit/f7c73fc) |
+| S127: Cycle 9 release gate network | [docs/sprints/2026-12-07-sprint-127-cycle9-release-gate-network.md](docs/sprints/2026-12-07-sprint-127-cycle9-release-gate-network.md) | [34a6a0a](https://github.com/joaoalbertocsjunior/URACE/commit/34a6a0a) |
 
-## Cycle 10 — God File Decomposition (Sprints 128–132) ✅ Complete
+</details>
+
+<details>
+<summary>Cycle 10 — God File Decomposition (Sprints 128–132) ✅ Complete</summary>
 
 **Arc:** `runtime_loop/mod.rs` is 3,588 lines (68% tests). `main.rs` is 1,986 lines. These files are navigable today only by people who wrote them. Before Cycle 11 adds more settlement wiring and Cycle 12 adds real executor integration, the files need to be split so each module has a single responsibility. This is not cleanup for its own sake — oversized files directly increase the risk of invariant regressions in the §62z and HMAC ledger paths.
 
@@ -386,9 +531,18 @@ wc -l core/crates/urace/src/runtime_loop/mod.rs  # < 1200
 wc -l core/crates/urace/src/main.rs               # < 700
 ```
 
----
+| Sprint | File | Commit |
+|--------|------|--------|
+| S128: Extract loop context module | [docs/sprints/2026-12-07-sprint-128-extract-loop-context-module.md](docs/sprints/2026-12-07-sprint-128-extract-loop-context-module.md) | [1d21ff2](https://github.com/joaoalbertocsjunior/URACE/commit/1d21ff2) |
+| S129: Extract tests from runtime loop | [docs/sprints/2026-12-07-sprint-129-extract-tests-from-runtime-loop.md](docs/sprints/2026-12-07-sprint-129-extract-tests-from-runtime-loop.md) | [e5a1e79](https://github.com/joaoalbertocsjunior/URACE/commit/e5a1e79) |
+| S130: Extract P2P dispatch module | [docs/sprints/2026-12-07-sprint-130-extract-p2p-dispatch-module.md](docs/sprints/2026-12-07-sprint-130-extract-p2p-dispatch-module.md) | [09edf73](https://github.com/joaoalbertocsjunior/URACE/commit/09edf73) |
+| S131: Split main CLI modules | [docs/sprints/2026-12-07-sprint-131-split-main-cli-modules.md](docs/sprints/2026-12-07-sprint-131-split-main-cli-modules.md) | [8aa57a5](https://github.com/joaoalbertocsjunior/URACE/commit/8aa57a5) |
+| S132: Refactor verification and cleanup | [docs/sprints/2026-12-07-sprint-132-refactor-verification-and-cleanup.md](docs/sprints/2026-12-07-sprint-132-refactor-verification-and-cleanup.md) | [dce7e0c](https://github.com/joaoalbertocsjunior/URACE/commit/dce7e0c) |
 
-## Cycle 11 — Real Settlement (Sprints 133–140) ✅ Complete
+</details>
+
+<details>
+<summary>Cycle 11 — Real Settlement (Sprints 133–140) ✅ Complete</summary>
 
 **Arc:** `LightningSettlementAdapter` with ldk-node is fully implemented behind `#[cfg(feature = "lightning")]` (255 lines in `lightning.rs`). `generate_invoice()` on `LightningRail` is a stub. `pay_live()` creates a disposable ldk-node per call. The `lightning` feature is not in defaults. This cycle makes Lightning settlement real: persistent node state, `SettlementManager` wiring, CLI pay command, and an env-gated two-node Regtest proof. EVM testnet deployment rounds out the rail coverage.
 
@@ -421,9 +575,21 @@ cargo test -p urace -- settlement_authority_gate_combined
 cargo test --workspace
 ```
 
----
+| Sprint | File | Commit |
+|--------|------|--------|
+| S133: Lightning ldk-node activation | [docs/sprints/2026-12-07-sprint-133-lightning-ldk-node-activation.md](docs/sprints/2026-12-07-sprint-133-lightning-ldk-node-activation.md) | [af3acc4](https://github.com/joaoalbertocsjunior/URACE/commit/af3acc4) |
+| S134: Lightning settlement manager wiring | [docs/sprints/2026-12-07-sprint-134-lightning-settlement-manager-wiring.md](docs/sprints/2026-12-07-sprint-134-lightning-settlement-manager-wiring.md) | [2cfb8dc](https://github.com/joaoalbertocsjunior/URACE/commit/2cfb8dc) |
+| S135: Lightning invoice payment | [docs/sprints/2026-12-07-sprint-135-lightning-invoice-payment.md](docs/sprints/2026-12-07-sprint-135-lightning-invoice-payment.md) | [0cc9068](https://github.com/joaoalbertocsjunior/URACE/commit/0cc9068) |
+| S136: Lightning E2E test env-gated | [docs/sprints/2026-12-07-sprint-136-lightning-e2e-test-env-gated.md](docs/sprints/2026-12-07-sprint-136-lightning-e2e-test-env-gated.md) | [710f0bc](https://github.com/joaoalbertocsjunior/URACE/commit/710f0bc) |
+| S137: EVM Polygon testnet | [docs/sprints/2026-12-07-sprint-137-evm-polygon-testnet.md](docs/sprints/2026-12-07-sprint-137-evm-polygon-testnet.md) | [34c0a20](https://github.com/joaoalbertocsjunior/URACE/commit/34c0a20) |
+| S138: EVM testnet transfer proof | [docs/sprints/2026-12-07-sprint-138-evm-testnet-transfer-proof.md](docs/sprints/2026-12-07-sprint-138-evm-testnet-transfer-proof.md) | [276277e](https://github.com/joaoalbertocsjunior/URACE/commit/276277e) |
+| S139: Combined settlement authority gate | [docs/sprints/2026-12-07-sprint-139-combined-settlement-authority-gate.md](docs/sprints/2026-12-07-sprint-139-combined-settlement-authority-gate.md) | [5740a87](https://github.com/joaoalbertocsjunior/URACE/commit/5740a87) |
+| S140: Cycle 11 release gate settlement | [docs/sprints/2026-12-07-sprint-140-cycle11-release-gate-settlement.md](docs/sprints/2026-12-07-sprint-140-cycle11-release-gate-settlement.md) | [e73fdea](https://github.com/joaoalbertocsjunior/URACE/commit/e73fdea) |
 
-## Cycle 12 — Real Executor End-to-End (Sprints 141–147) ✅ Complete
+</details>
+
+<details>
+<summary>Cycle 12 — Real Executor End-to-End (Sprints 141–147) ✅ Complete</summary>
 
 **Arc:** `OpenHandsExecutorAdapter` exists in `urace-executor` but `openhands_stub.rs` is what fires in tests. The Cycle 7 real executor runbook (`scripts/real_executor_test.sh`) requires a human. This cycle makes the full loop — goal dispatch → OpenHands real execution → quality score → requeue → UCR mint — testable in CI under env gating (`OPENHANDS_URL` + `ANTHROPIC_API_KEY`). Closes the gap between "architecturally complete" and "empirically proven with real code changes."
 
@@ -453,9 +619,20 @@ cargo test -p urace -- result_cache_hit_under_10ms
 cargo test --workspace
 ```
 
----
+| Sprint | File | Commit |
+|--------|------|--------|
+| S141: OpenHands real integration harness | [docs/sprints/2026-12-07-sprint-141-openhands-real-integration-harness.md](docs/sprints/2026-12-07-sprint-141-openhands-real-integration-harness.md) | [6c5ae82](https://github.com/joaoalbertocsjunior/URACE/commit/6c5ae82) |
+| S142: Quality score real code change | [docs/sprints/2026-12-07-sprint-142-quality-score-real-code-change.md](docs/sprints/2026-12-07-sprint-142-quality-score-real-code-change.md) | [fb37c2a](https://github.com/joaoalbertocsjunior/URACE/commit/fb37c2a) |
+| S143: Requeue real repo | [docs/sprints/2026-12-07-sprint-143-requeue-real-repo.md](docs/sprints/2026-12-07-sprint-143-requeue-real-repo.md) | [1922199](https://github.com/joaoalbertocsjunior/URACE/commit/1922199) |
+| S144: UCR mint real code change | [docs/sprints/2026-12-07-sprint-144-ucr-mint-real-code-change.md](docs/sprints/2026-12-07-sprint-144-ucr-mint-real-code-change.md) | [7c5def6](https://github.com/joaoalbertocsjunior/URACE/commit/7c5def6) |
+| S145: Real executor test script upgrade | [docs/sprints/2026-12-07-sprint-145-real-executor-test-script-upgrade.md](docs/sprints/2026-12-07-sprint-145-real-executor-test-script-upgrade.md) | [c369e5b](https://github.com/joaoalbertocsjunior/URACE/commit/c369e5b) |
+| S146: Result cache real executor | [docs/sprints/2026-12-07-sprint-146-result-cache-real-executor.md](docs/sprints/2026-12-07-sprint-146-result-cache-real-executor.md) | [7ae2481](https://github.com/joaoalbertocsjunior/URACE/commit/7ae2481) |
+| S147: Cycle 12 release gate executor | [docs/sprints/2026-12-07-sprint-147-cycle12-release-gate-executor.md](docs/sprints/2026-12-07-sprint-147-cycle12-release-gate-executor.md) | [9b64d59](https://github.com/joaoalbertocsjunior/URACE/commit/9b64d59) |
 
-## Cycle 13 — P2P Market Intelligence (Sprints 148–153) ✅ Complete
+</details>
+
+<details>
+<summary>Cycle 13 — P2P Market Intelligence (Sprints 148–153) ✅ Complete</summary>
 
 **Arc:** With live peers available (Cycle 9), the market data that was absent at MVP is now real. This cycle activates the deferred intelligence layer: market clearing price from live bid medians, dynamic cost savings baseline replacing the compiled pricing table, DHT-backed feature search, peer reputation scoring from actual borrow outcomes, operator-defined goal templates, and multi-attestation threshold calibration from production data.
 
@@ -484,9 +661,19 @@ cargo test -p urace -- dynamic_savings_baseline_from_live_bids
 cargo test --workspace
 ```
 
----
+| Sprint | File | Commit |
+|--------|------|--------|
+| S148: P2P market clearing price oracle | [docs/sprints/2026-12-07-sprint-148-p2p-market-clearing-price-oracle.md](docs/sprints/2026-12-07-sprint-148-p2p-market-clearing-price-oracle.md) | [13fcd28](https://github.com/joaoalbertocsjunior/URACE/commit/13fcd28) |
+| S149: Dynamic cost savings baseline | [docs/sprints/2026-12-07-sprint-149-dynamic-cost-savings-baseline.md](docs/sprints/2026-12-07-sprint-149-dynamic-cost-savings-baseline.md) | [2dc1814](https://github.com/joaoalbertocsjunior/URACE/commit/2dc1814) |
+| S150: DHT feature search | [docs/sprints/2026-12-07-sprint-150-dht-feature-search.md](docs/sprints/2026-12-07-sprint-150-dht-feature-search.md) | [c785317](https://github.com/joaoalbertocsjunior/URACE/commit/c785317) |
+| S151: Peer reputation live calibration | [docs/sprints/2026-12-07-sprint-151-peer-reputation-live-calibration.md](docs/sprints/2026-12-07-sprint-151-peer-reputation-live-calibration.md) | [181d785](https://github.com/joaoalbertocsjunior/URACE/commit/181d785) |
+| S152: Operator-defined goal templates | [docs/sprints/2026-12-07-sprint-152-operator-defined-goal-templates.md](docs/sprints/2026-12-07-sprint-152-operator-defined-goal-templates.md) | [a75f0df](https://github.com/joaoalbertocsjunior/URACE/commit/a75f0df) |
+| S153: Attestation threshold calibration | [docs/sprints/2026-12-07-sprint-153-attestation-threshold-calibration.md](docs/sprints/2026-12-07-sprint-153-attestation-threshold-calibration.md) | [e1bef3e](https://github.com/joaoalbertocsjunior/URACE/commit/e1bef3e) |
 
-## Cycle 14 — Operator Experience (Sprints 154–159) ✅ Complete
+</details>
+
+<details>
+<summary>Cycle 14 — Operator Experience (Sprints 154–159) ✅ Complete</summary>
 
 **Arc:** A first-time contributor cannot be productive within 15 minutes. `urace network` has no peer browser UI. The TUI shows no network stats. `urace doctor` does not check network reachability or settlement rail. This cycle adds the contributor onboarding layer, the network visibility UI, and the operational completeness that makes URACE supportable as an OSS project.
 
@@ -516,9 +703,19 @@ urace doctor --network      # checks reachability + settlement rail
 cargo test --workspace
 ```
 
----
+| Sprint | File | Commit |
+|--------|------|--------|
+| S154: Contributor setup script | [docs/sprints/2026-12-07-sprint-154-contributor-setup-script.md](docs/sprints/2026-12-07-sprint-154-contributor-setup-script.md) | [5bad694](https://github.com/joaoalbertocsjunior/URACE/commit/5bad694) |
+| S155: Bootstrap discovery UI | [docs/sprints/2026-12-07-sprint-155-bootstrap-discovery-ui.md](docs/sprints/2026-12-07-sprint-155-bootstrap-discovery-ui.md) | [f223acf](https://github.com/joaoalbertocsjunior/URACE/commit/f223acf) |
+| S156: TUI network stats panel | [docs/sprints/2026-12-07-sprint-156-tui-network-stats-panel.md](docs/sprints/2026-12-07-sprint-156-tui-network-stats-panel.md) | [b5346f5](https://github.com/joaoalbertocsjunior/URACE/commit/b5346f5) |
+| S157: Operator error recovery | [docs/sprints/2026-12-07-sprint-157-operator-error-recovery.md](docs/sprints/2026-12-07-sprint-157-operator-error-recovery.md) | [0c859af](https://github.com/joaoalbertocsjunior/URACE/commit/0c859af) |
+| S158: Advanced doctor | [docs/sprints/2026-12-07-sprint-158-advanced-doctor.md](docs/sprints/2026-12-07-sprint-158-advanced-doctor.md) | [0b1319a](https://github.com/joaoalbertocsjunior/URACE/commit/0b1319a) |
+| S159: External API MCP documentation | [docs/sprints/2026-12-07-sprint-159-external-api-mcp-documentation.md](docs/sprints/2026-12-07-sprint-159-external-api-mcp-documentation.md) | [fe09cd5](https://github.com/joaoalbertocsjunior/URACE/commit/fe09cd5) |
 
-## Cycle 15 — Hardening and Completion (Sprints 160–163) ✅ Complete
+</details>
+
+<details>
+<summary>Cycle 15 — Hardening and Completion (Sprints 160–163) ✅ Complete</summary>
 
 **Arc:** The three structural gaps documented closed in CLAUDE.md (§62z bypass, ledger replay, settlement substitution) have no adversarial tests. Load at 10,000 cycles has never been measured. Five-node mesh stability over 24h simulated time has never been proven. Network partition recovery has never been tested. This cycle codifies the security invariants as falsifiable tests, proves the system holds under sustained load, and closes the final gaps before URACE can claim production readiness.
 
@@ -541,9 +738,17 @@ cargo test -p urace-p2p -- partition_recovery_converges
 cargo test --workspace
 ```
 
----
+| Sprint | File | Commit |
+|--------|------|--------|
+| S160: Security audit financial paths | [docs/sprints/2026-12-07-sprint-160-security-audit-financial-paths.md](docs/sprints/2026-12-07-sprint-160-security-audit-financial-paths.md) | [2841707](https://github.com/joaoalbertocsjunior/URACE/commit/2841707) |
+| S161: Load testing | [docs/sprints/2026-12-07-sprint-161-load-testing.md](docs/sprints/2026-12-07-sprint-161-load-testing.md) | [06463e6](https://github.com/joaoalbertocsjunior/URACE/commit/06463e6) |
+| S162: 24h multinode stability | [docs/sprints/2026-12-07-sprint-162-24h-multinode-stability.md](docs/sprints/2026-12-07-sprint-162-24h-multinode-stability.md) | [b6e4cbf](https://github.com/joaoalbertocsjunior/URACE/commit/b6e4cbf) |
+| S163: Network partition recovery | [docs/sprints/2026-12-07-sprint-163-network-partition-recovery.md](docs/sprints/2026-12-07-sprint-163-network-partition-recovery.md) | [a8312fe](https://github.com/joaoalbertocsjunior/URACE/commit/a8312fe) |
 
-## Cycle 16 — Fragment/Availability/Set-Composition Layer (Sprints 164–175) ✅ Complete
+</details>
+
+<details>
+<summary>Cycle 16 — Fragment/Availability/Set-Composition Layer (Sprints 164–175) ✅ Complete</summary>
 
 **Arc:** The feature economy — mint, borrow, distribute — existed as a design but lacked structural enforcement. A node holding feature shards could reconstruct without paying. A set could be priced below the sum of its parts. Borrow failures left partial state. This cycle adds the full enforcement layer: Shamir fragmentation, DHT shard storage, borrow-gated reassembly via HMAC-signed keys, SHA-384 availability proofs, atomic set borrow with rollback, CLI exposure, adversarial CI proofs, and plain-language documentation.
 
@@ -572,9 +777,25 @@ cargo test -p urace --test feature_economy_adversarial
 cargo test --workspace
 ```
 
----
+| Sprint | File | Commit |
+|--------|------|--------|
+| S164: Fragment encoding model | [docs/sprints/2026-12-11-sprint-164-fragment-encoding-model.md](docs/sprints/2026-12-11-sprint-164-fragment-encoding-model.md) | [931785e](https://github.com/joaoalbertocsjunior/URACE/commit/931785e) |
+| S165: Fragment DHT storage | [docs/sprints/2026-12-11-sprint-165-fragment-dht-storage.md](docs/sprints/2026-12-11-sprint-165-fragment-dht-storage.md) | [0064cb7](https://github.com/joaoalbertocsjunior/URACE/commit/0064cb7) |
+| S166: Borrow-gated reassembly | [docs/sprints/2026-12-11-sprint-166-borrow-gated-reassembly.md](docs/sprints/2026-12-11-sprint-166-borrow-gated-reassembly.md) | [ecf4b22](https://github.com/joaoalbertocsjunior/URACE/commit/ecf4b22) |
+| S167: Reconstruction prevention gate | [docs/sprints/2026-12-11-sprint-167-reconstruction-prevention-gate.md](docs/sprints/2026-12-11-sprint-167-reconstruction-prevention-gate.md) | [726fec8](https://github.com/joaoalbertocsjunior/URACE/commit/726fec8) |
+| S168: Availability proof protocol | [docs/sprints/2026-12-11-sprint-168-availability-proof-protocol.md](docs/sprints/2026-12-11-sprint-168-availability-proof-protocol.md) | [2901fea](https://github.com/joaoalbertocsjunior/URACE/commit/2901fea) |
+| S169: Set composition API | [docs/sprints/2026-12-11-sprint-169-set-composition-api.md](docs/sprints/2026-12-11-sprint-169-set-composition-api.md) | [81190b8](https://github.com/joaoalbertocsjunior/URACE/commit/81190b8) |
+| S170: Set-level equity model | [docs/sprints/2026-12-11-sprint-170-set-level-equity-model.md](docs/sprints/2026-12-11-sprint-170-set-level-equity-model.md) | [6d2dc24](https://github.com/joaoalbertocsjunior/URACE/commit/6d2dc24) |
+| S171: Set borrow flow | [docs/sprints/2026-12-11-sprint-171-set-borrow-flow.md](docs/sprints/2026-12-11-sprint-171-set-borrow-flow.md) | [84598ba](https://github.com/joaoalbertocsjunior/URACE/commit/84598ba) |
+| S172: CLI feature economy | [docs/sprints/2026-12-11-sprint-172-cli-feature-economy.md](docs/sprints/2026-12-11-sprint-172-cli-feature-economy.md) | [78c6033](https://github.com/joaoalbertocsjunior/URACE/commit/78c6033) |
+| S173: Adversarial feature economy | [docs/sprints/2026-12-11-sprint-173-adversarial-feature-economy.md](docs/sprints/2026-12-11-sprint-173-adversarial-feature-economy.md) | [287e1c4](https://github.com/joaoalbertocsjunior/URACE/commit/287e1c4) |
+| S174: Cycle 16 CI gate | [docs/sprints/2026-12-11-sprint-174-cycle16-ci-gate.md](docs/sprints/2026-12-11-sprint-174-cycle16-ci-gate.md) | [f1124d6](https://github.com/joaoalbertocsjunior/URACE/commit/f1124d6) |
+| S175: Feature economy documentation | [docs/sprints/2026-12-11-sprint-175-feature-economy-documentation.md](docs/sprints/2026-12-11-sprint-175-feature-economy-documentation.md) | [8c27219](https://github.com/joaoalbertocsjunior/URACE/commit/8c27219) |
 
-## Cycle 17 — Operator Intent + Economic Coherence (Sprints 176–183) ✅ Complete
+</details>
+
+<details>
+<summary>Cycle 17 — Operator Intent + Economic Coherence (Sprints 176–183) ✅ Complete</summary>
 
 **Arc:** URACE can route and execute work but operators cannot express intent in plain language, and the economic signals (cost savings, quality score, feature equity adoption) are recorded but inert — they never feed back into what gets worked on or how much gets minted. This cycle wires both: a freeform `urace propose` path that turns natural language into §62z-gated goals, a self-improvement loop that synthesises new goals from executor outcomes and failure patterns, and economic feedback that makes savings efficiency and quality score influence mint rate and yield.
 
@@ -603,9 +824,21 @@ cargo test -p urace --test equity_goal_priority
 cargo test --workspace
 ```
 
----
+| Sprint | File | Commit |
+|--------|------|--------|
+| S176: Wire urace propose | [docs/sprints/2026-12-12-sprint-176-wire-urace-propose.md](docs/sprints/2026-12-12-sprint-176-wire-urace-propose.md) | [774d3f3](https://github.com/joaoalbertocsjunior/URACE/commit/774d3f3) |
+| S177: Task decomposition | [docs/sprints/2026-12-12-sprint-177-task-decomposition.md](docs/sprints/2026-12-12-sprint-177-task-decomposition.md) | [774d3f3](https://github.com/joaoalbertocsjunior/URACE/commit/774d3f3) |
+| S178: Outcome goal synthesis | [docs/sprints/2026-12-12-sprint-178-outcome-goal-synthesis.md](docs/sprints/2026-12-12-sprint-178-outcome-goal-synthesis.md) | [774d3f3](https://github.com/joaoalbertocsjunior/URACE/commit/774d3f3) |
+| S179: Failure pattern mining | [docs/sprints/2026-12-12-sprint-179-failure-pattern-mining.md](docs/sprints/2026-12-12-sprint-179-failure-pattern-mining.md) | [774d3f3](https://github.com/joaoalbertocsjunior/URACE/commit/774d3f3) |
+| S180: Cross-cycle goal learning | [docs/sprints/2026-12-12-sprint-180-cross-cycle-goal-learning.md](docs/sprints/2026-12-12-sprint-180-cross-cycle-goal-learning.md) | [774d3f3](https://github.com/joaoalbertocsjunior/URACE/commit/774d3f3) |
+| S181: Economic feedback savings quality | [docs/sprints/2026-12-12-sprint-181-economic-feedback-savings-quality.md](docs/sprints/2026-12-12-sprint-181-economic-feedback-savings-quality.md) | [774d3f3](https://github.com/joaoalbertocsjunior/URACE/commit/774d3f3) |
+| S182: Equity goal priority market fallback | [docs/sprints/2026-12-12-sprint-182-equity-goal-priority-market-fallback.md](docs/sprints/2026-12-12-sprint-182-equity-goal-priority-market-fallback.md) | [774d3f3](https://github.com/joaoalbertocsjunior/URACE/commit/774d3f3) |
+| S183: Cycle 17 CI gate | [docs/sprints/2026-12-12-sprint-183-cycle17-ci-gate.md](docs/sprints/2026-12-12-sprint-183-cycle17-ci-gate.md) | [c5dd28f](https://github.com/joaoalbertocsjunior/URACE/commit/c5dd28f) |
 
-## Cycle 18 — UX Wiring (Sprints 184–189) ✅ Complete
+</details>
+
+<details>
+<summary>Cycle 18 — UX Wiring (Sprints 184–189) ✅ Complete</summary>
 
 **Arc:** URACE has 48+ CLI commands, a TUI, and a web UI — but roughly a third of mutations silently fail ("not yet wired", "requires daemon"), the TUI polls cold state files every 500ms instead of subscribing to live events, and the web UI reads files rather than the live daemon. This cycle wires the full operator surface: daemon-dependent mutations through RuntimeHandle, work market and GitHub integrations, TUI and web UI live event streaming, §62z failure reasons in CLI help text.
 
@@ -631,9 +864,19 @@ cargo test -p urace --test cli_help_authority
 cargo test --workspace
 ```
 
----
+| Sprint | File | Commit |
+|--------|------|--------|
+| S184: Wire daemon mutations | [docs/sprints/2026-12-12-sprint-184-wire-daemon-mutations.md](docs/sprints/2026-12-12-sprint-184-wire-daemon-mutations.md) | [b509eb8](https://github.com/joaoalbertocsjunior/URACE/commit/b509eb8) |
+| S185: Wire work market GitHub | [docs/sprints/2026-12-12-sprint-185-wire-work-market-github.md](docs/sprints/2026-12-12-sprint-185-wire-work-market-github.md) | [17e0db5](https://github.com/joaoalbertocsjunior/URACE/commit/17e0db5) |
+| S186: TUI live streaming | [docs/sprints/2026-12-12-sprint-186-tui-live-streaming.md](docs/sprints/2026-12-12-sprint-186-tui-live-streaming.md) | [d580606](https://github.com/joaoalbertocsjunior/URACE/commit/d580606) |
+| S187: Web UI live daemon | [docs/sprints/2026-12-12-sprint-187-web-ui-live-daemon.md](docs/sprints/2026-12-12-sprint-187-web-ui-live-daemon.md) | [ae84d60](https://github.com/joaoalbertocsjunior/URACE/commit/ae84d60) |
+| S188: CLI help authority Python removal | [docs/sprints/2026-12-12-sprint-188-cli-help-authority-python-removal.md](docs/sprints/2026-12-12-sprint-188-cli-help-authority-python-removal.md) | [9040d28](https://github.com/joaoalbertocsjunior/URACE/commit/9040d28) |
+| S189: Cycle 18 CI gate | [docs/sprints/2026-12-12-sprint-189-cycle18-ci-gate.md](docs/sprints/2026-12-12-sprint-189-cycle18-ci-gate.md) | [442e248](https://github.com/joaoalbertocsjunior/URACE/commit/442e248) |
 
-## Cycle 19 — EVM + Lightning Production Rails (Sprints 190–196) ✅ Complete
+</details>
+
+<details>
+<summary>Cycle 19 — EVM + Lightning Production Rails (Sprints 190–196) ✅ Complete</summary>
 
 **Arc:** Settlement rails exist architecturally but neither Lightning nor EVM has been validated against real testnet infrastructure. Lightning uses disposable nodes and 30s poll timeouts. EVM has no gas estimation, no receipt retry, and no testnet deployment path. This cycle makes both rails operator-deployable against real testnets: Strike/Voltage sandbox for Lightning, Polygon Mumbai or Sepolia for EVM. Closes with a combined §62z + adversarial proof covering both rails, rail substitution attack, and concurrent settlement.
 
@@ -662,9 +905,20 @@ cargo test -p urace-settlement --test evm_deploy
 cargo test --workspace
 ```
 
----
+| Sprint | File | Commit |
+|--------|------|--------|
+| S190: Lightning persistent node testnet | [docs/sprints/2026-12-12-sprint-190-lightning-persistent-node-testnet.md](docs/sprints/2026-12-12-sprint-190-lightning-persistent-node-testnet.md) | [d929ff2](https://github.com/joaoalbertocsjunior/URACE/commit/d929ff2) |
+| S191: Lightning E2E invoice pay ledger | [docs/sprints/2026-12-12-sprint-191-lightning-e2e-invoice-pay-ledger.md](docs/sprints/2026-12-12-sprint-191-lightning-e2e-invoice-pay-ledger.md) | [eaff800](https://github.com/joaoalbertocsjunior/URACE/commit/eaff800) |
+| S192: EVM testnet contract deployment | [docs/sprints/2026-12-12-sprint-192-evm-testnet-contract-deployment.md](docs/sprints/2026-12-12-sprint-192-evm-testnet-contract-deployment.md) | [ed3455f](https://github.com/joaoalbertocsjunior/URACE/commit/ed3455f) |
+| S193: EVM production nonce receipt | [docs/sprints/2026-12-12-sprint-193-evm-production-nonce-receipt.md](docs/sprints/2026-12-12-sprint-193-evm-production-nonce-receipt.md) | [627893a](https://github.com/joaoalbertocsjunior/URACE/commit/627893a) |
+| S194: Settlement rail selection UI | [docs/sprints/2026-12-12-sprint-194-settlement-rail-selection-ui.md](docs/sprints/2026-12-12-sprint-194-settlement-rail-selection-ui.md) | [133d07a](https://github.com/joaoalbertocsjunior/URACE/commit/133d07a) |
+| S195: Settlement combined proof | [docs/sprints/2026-12-12-sprint-195-settlement-combined-proof.md](docs/sprints/2026-12-12-sprint-195-settlement-combined-proof.md) | [61697fd](https://github.com/joaoalbertocsjunior/URACE/commit/61697fd) |
+| S196: Cycle 19 CI gate | [docs/sprints/2026-12-12-sprint-196-cycle19-ci-gate.md](docs/sprints/2026-12-12-sprint-196-cycle19-ci-gate.md) | [e688f7c](https://github.com/joaoalbertocsjunior/URACE/commit/e688f7c) |
 
-## Cycle 20 — Real Network Genesis (Sprints 197–200) ✅ Complete
+</details>
+
+<details>
+<summary>Cycle 20 — Real Network Genesis (Sprints 197–200) ✅ Complete</summary>
 
 **Arc:** 196 sprints and zero external peers have ever connected. Every P2P proof is in-process or loopback. The P2P savings claim is architecturally complete and empirically void. This cycle deploys an actual bootstrap node, publishes a DNS TXT record, and proves the first real external peer discovery and cross-node borrow between separate machines.
 
@@ -687,9 +941,17 @@ bash scripts/two_node_external_borrow.sh
 cargo test --workspace
 ```
 
----
+| Sprint | File | Commit |
+|--------|------|--------|
+| S197: Bootstrap node deploy | [docs/sprints/2026-12-13-sprint-197-bootstrap-node-deploy.md](docs/sprints/2026-12-13-sprint-197-bootstrap-node-deploy.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
+| S198: DNS seed live validation | [docs/sprints/2026-12-13-sprint-198-dns-seed-live-validation.md](docs/sprints/2026-12-13-sprint-198-dns-seed-live-validation.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
+| S199: External peer borrow proof | [docs/sprints/2026-12-13-sprint-199-external-peer-borrow-proof.md](docs/sprints/2026-12-13-sprint-199-external-peer-borrow-proof.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
+| S200: Cycle 20 CI gate | [docs/sprints/2026-12-13-sprint-200-cycle20-ci-gate.md](docs/sprints/2026-12-13-sprint-200-cycle20-ci-gate.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
 
-## Cycle 21 — LLM-Native Intent (Sprints 201–204) ✅ Complete
+</details>
+
+<details>
+<summary>Cycle 21 — LLM-Native Intent (Sprints 201–204) ✅ Complete</summary>
 
 **Arc:** `IntentParser` is explicitly heuristic-only (no LLM call). Text outside the 8 known scope keywords produces useless goals. This cycle replaces the heuristic with a Claude API call, adds multi-turn intent refinement when confidence is low, and surfaces a `--dry-run` confirmation step in `urace propose` before goal creation.
 
@@ -711,9 +973,17 @@ cargo test -p urace -- propose_dry_run_shows_extracted_intent
 cargo test --workspace
 ```
 
----
+| Sprint | File | Commit |
+|--------|------|--------|
+| S201: Claude intent parser | [docs/sprints/2026-12-13-sprint-201-claude-intent-parser.md](docs/sprints/2026-12-13-sprint-201-claude-intent-parser.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
+| S202: Intent refinement | [docs/sprints/2026-12-13-sprint-202-intent-refinement.md](docs/sprints/2026-12-13-sprint-202-intent-refinement.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
+| S203: Propose dry-run | [docs/sprints/2026-12-13-sprint-203-propose-dry-run.md](docs/sprints/2026-12-13-sprint-203-propose-dry-run.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
+| S204: Cycle 21 CI gate | [docs/sprints/2026-12-13-sprint-204-cycle21-ci-gate.md](docs/sprints/2026-12-13-sprint-204-cycle21-ci-gate.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
 
-## Cycle 22 — On-Chain Token Economics (Sprints 205–209) ✅ Complete
+</details>
+
+<details>
+<summary>Cycle 22 — On-Chain Token Economics (Sprints 205–209) ✅ Complete</summary>
 
 **Arc:** UCR tokens accumulate in a local HMAC-chained ledger with no cross-network value. This cycle deploys the UCR ERC20 contract to Polygon Sepolia, creates the §62z-gated bridge from local ledger to on-chain balance, and adds `urace token` subcommands (balance, withdraw, stake). Staking UCR as sybil collateral connects on-chain economics to routing trust.
 
@@ -738,9 +1008,18 @@ cargo test --workspace
 cargo test -p urace-settlement --test evm_ucr_sepolia -- --ignored
 ```
 
----
+| Sprint | File | Commit |
+|--------|------|--------|
+| S205: UCR ERC20 Sepolia | [docs/sprints/2026-12-13-sprint-205-ucr-erc20-sepolia.md](docs/sprints/2026-12-13-sprint-205-ucr-erc20-sepolia.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
+| S206: urace withdraw | [docs/sprints/2026-12-13-sprint-206-urace-withdraw.md](docs/sprints/2026-12-13-sprint-206-urace-withdraw.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
+| S207: Onchain transfer listener | [docs/sprints/2026-12-13-sprint-207-onchain-transfer-listener.md](docs/sprints/2026-12-13-sprint-207-onchain-transfer-listener.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
+| S208: urace token subcommand | [docs/sprints/2026-12-13-sprint-208-urace-token-subcommand.md](docs/sprints/2026-12-13-sprint-208-urace-token-subcommand.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
+| S209: Cycle 22 CI gate | [docs/sprints/2026-12-13-sprint-209-cycle22-ci-gate.md](docs/sprints/2026-12-13-sprint-209-cycle22-ci-gate.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
 
-## Cycle 23 — Production Hardening (Sprints 210–214) ✅ Complete
+</details>
+
+<details>
+<summary>Cycle 23 — Production Hardening (Sprints 210–214) ✅ Complete</summary>
 
 **Arc:** Real OpenHands execution is human-runnable only. URACE has no Prometheus metrics. The bootstrap network is a single node. Operators download from source. This cycle adds the production observability layer, a 3-region bootstrap mesh, and pre-compiled binary releases via `cargo-dist` — the last of which removes the Rust build barrier for every new operator.
 
@@ -767,9 +1046,18 @@ cargo test --workspace
 cargo test -p urace --test openhands_real -- real_executor_full_loop
 ```
 
----
+| Sprint | File | Commit |
+|--------|------|--------|
+| S210: Real OpenHands CI harness | [docs/sprints/2026-12-13-sprint-210-openhands-real-ci.md](docs/sprints/2026-12-13-sprint-210-openhands-real-ci.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
+| S211: Prometheus metrics endpoint | [docs/sprints/2026-12-13-sprint-211-prometheus-metrics.md](docs/sprints/2026-12-13-sprint-211-prometheus-metrics.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
+| S212: 3-region bootstrap mesh | [docs/sprints/2026-12-13-sprint-212-bootstrap-mesh.md](docs/sprints/2026-12-13-sprint-212-bootstrap-mesh.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
+| S213: cargo-dist binary releases | [docs/sprints/2026-12-13-sprint-213-cargo-dist.md](docs/sprints/2026-12-13-sprint-213-cargo-dist.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
+| S214: Cycle 23 CI gate | [docs/sprints/2026-12-13-sprint-214-cycle23-ci-gate.md](docs/sprints/2026-12-13-sprint-214-cycle23-ci-gate.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
 
-## Cycle 25 — DRY/KISS/Refactor (Sprints 215–218) ✅ Complete
+</details>
+
+<details>
+<summary>Cycle 25 — DRY/KISS Refactor (Sprints 215–218) ✅ Complete</summary>
 
 **Arc:** Inserted before Cycle 24 to give the network effects work (marketplace, staking) a clean substrate. Specific targets: `AppendStore<T>` trait to unify three JSONL-append storage backends; `SettlementRail` trait to unify Lightning/EVM/ManagedLightning handlers (a 4th rail lands in Cycle 24); `TextExtractor` abstraction to share between `IntentParser` and `OutcomeMiner` (Cycle 21 adds an LLM backend that both should reuse); `work_dispatch.rs` Step extraction to bring it back under 650 lines.
 
@@ -792,9 +1080,17 @@ wc -l core/crates/urace/src/runtime_loop/work_dispatch.rs  # < 650
 grep -c "managed_lightning\|LightningRail\|EvmRail" core/crates/urace-settlement/src/settlement_manager.rs  # < before-count
 ```
 
----
+| Sprint | File | Commit |
+|--------|------|--------|
+| S215: AppendStore trait | [docs/sprints/2026-12-13-sprint-215-append-store-trait.md](docs/sprints/2026-12-13-sprint-215-append-store-trait.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
+| S216: Settlement rail trait | [docs/sprints/2026-12-13-sprint-216-settlement-rail-trait.md](docs/sprints/2026-12-13-sprint-216-settlement-rail-trait.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
+| S217: Text extractor abstraction | [docs/sprints/2026-12-13-sprint-217-text-extractor-abstraction.md](docs/sprints/2026-12-13-sprint-217-text-extractor-abstraction.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
+| S218: Work dispatch step extraction | [docs/sprints/2026-12-13-sprint-218-work-dispatch-step-extraction.md](docs/sprints/2026-12-13-sprint-218-work-dispatch-step-extraction.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
 
-## Cycle 24 — Network Effects Activation (Sprints 219–222) ✅ Complete
+</details>
+
+<details>
+<summary>Cycle 24 — Network Effects Activation (Sprints 219–222) ✅ Complete</summary>
 
 **Arc:** With a live network (Cycle 20), LLM intent (Cycle 21), on-chain tokens (Cycle 22), production stability (Cycle 23), and a clean codebase (Cycle 25), the network effect infrastructure can be activated. A live capability marketplace lets operators browse real peers. Reputation staking creates economic skin-in-the-game for routing trust. Mainnet Lightning settlement makes the financial layer real.
 
@@ -818,6 +1114,15 @@ cargo test --workspace
 cargo test -p urace-settlement --test lightning_mainnet -- --ignored
 ```
 
+| Sprint | File | Commit |
+|--------|------|--------|
+| S219: Capability marketplace | [docs/sprints/2026-12-13-sprint-219-capability-marketplace.md](docs/sprints/2026-12-13-sprint-219-capability-marketplace.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
+| S220: Reputation staking | [docs/sprints/2026-12-13-sprint-220-reputation-staking.md](docs/sprints/2026-12-13-sprint-220-reputation-staking.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
+| S221: Mainnet Lightning | [docs/sprints/2026-12-13-sprint-221-mainnet-lightning.md](docs/sprints/2026-12-13-sprint-221-mainnet-lightning.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
+| S222: Cycle 24 CI gate | [docs/sprints/2026-12-13-sprint-222-cycle24-ci-gate.md](docs/sprints/2026-12-13-sprint-222-cycle24-ci-gate.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
+
+</details>
+
 ---
 
 ## Post-MVP / Deferred
@@ -839,172 +1144,6 @@ These items were scoped, discussed, or partially built but are explicitly deferr
 
 ---
 
-## Cycle 3 — Tier 1: Prove single-node loop (Sprints 57–71)
+## Planned
 
-**Arc:** Get a real goal completing end-to-end with actual Claude API call + real executor + quality score + UCR mint. Then make it recursive (re-queue until quality threshold).
-
-### Gap closure map
-
-| Gap | Root cause | Sprint |
-|-----|-----------|--------|
-| G16: Real planner never integration-tested | No HTTP stub for Anthropic API | 57 |
-| G17: Quality threshold hardcoded, no re-queue | 0.5 constant in work_dispatch.rs | 58 |
-| G18: No global cost ceiling | ResourcesConfig has no max_total_usd | 59 |
-| G19: Regression allows re-mint on quality drop | No baseline score comparison | 60 |
-| G20: No pass counter on goals | Goal struct missing pass_count | 61 |
-| G21: No end-to-end CI test for goal lifecycle | LoopContext has no test builder | 62 |
-| G22: testing/runtime scopes never complete | goal_score_delta falls through | 63 |
-| G23: OpenHands dispatch path not integration-tested | No LoopContext injection | 64 |
-| G24: UCR balance not visible via CLI | settle status ignores credit ledger | 65 |
-| G25: Stub mode posts fake work | derive_work_from_goals runs in stub | 66 |
-| G26: Config fields not validated at startup | No validate() on RuntimeConfig | 67 |
-| G27: Seccomp assert not in dispatch path | pool_adapter.rs has no sandbox assert | 68 |
-| G28: Startup failures swallowed silently | GoalStore open uses unwrap_or_else | 69 |
-| G29: advance_goal_from_task has no unit test | Inline in mod.rs, no test | 70 |
-| G30: No single test for plan→execute→mint | Components tested in isolation only | 71 |
-
-### Tier 1 completion criterion
-`cargo test -p urace --features test-utils,openhands -- tier1_e2e_smoke` passes.
-
----
-
-## Cycle 4 — Tier 2: Prove P2P buy/sell (Sprints 72–91)
-
-**Arc:** Two nodes, Node A publishes a result, Node B discovers it, borrows it cheaper than direct executor, payment clears, both ledgers settle.
-
-### Gap closure map
-
-| Gap | Root cause | Sprint |
-|-----|-----------|--------|
-| G31: AssetRegistry has no capability_tags | Asset struct missing field | 72 |
-| G32: No pre-dispatch asset cache lookup | Routing skips local registry | 73 |
-| G33: Bid request/response not tested over real UDP | Synthetic bids only | 74 |
-| G34: Serve side is a stub | TaskExecutionRpc::serve_request missing | 75 |
-| G35: Cross-node ledger credit never sent | LedgerCredit message missing | 76 |
-| G36: No full two-node test with real protocol | Each component tested in isolation | 77 |
-| G37: Capability filter missing in routing | route_task ignores PeerCapabilities | 78 |
-| G38: Ledger replay not tested after borrow | No journal replay proof test | 79 |
-| G39: No network bootstrap CLI | urace network subcommand missing | 80 |
-| G40: Sell-side pricing logic missing | work_market_rpc.rs stub | 81 |
-| G41: Dead peers retry every cycle | No per-peer circuit breaker | 82 |
-| G42: AssetRegistry earn not called on borrow | serve_request doesn't update registry | 83 |
-| G43: Evidence pipeline not tested two-node | No test with real sandbox_hash | 84 |
-| G44: Sybil collateral not checked at routing time | route_task ignores SybilRegistry | 85 |
-| G45: Peer reputation not used in routing | ImprovementLoop disconnected from router | 86 |
-| G46: External IP never discovered | No STUN probe on startup | 87 |
-| G47: Asset announcements local only | No gossip for new registrations | 88 |
-| G48: Multi-bid selection not tested | Only single-bid scenarios tested | 89 |
-| G49: No combined two-node smoke test | Components proven in isolation only | 90 |
-| G50: P2P tests flaky on port conflicts | No shared wait_for_peer_count helper | 91 |
-
-### Tier 2 completion criterion
-`cargo test -p urace --features test-utils,openhands,full_p2p_test -- tier2_two_node_full_borrow_cycle` passes.
-
----
-
-## Cycle 5 — Tier 3: Autonomous safe mode + feature index (Sprints 92–101)
-
-**Arc:** Safe unsupervised 24h run, feature index ledger, best-default config that works out of box.
-
-### Gap closure map
-
-| Gap | Root cause | Sprint |
-|-----|-----------|--------|
-| G51: No safe-mode preset | RuntimeConfig::safe_mode() missing | 92 |
-| G52: No feature index JSONL | AssetRegistry journal not human-readable | 93 |
-| G53: No heartbeat file | Loop writes no health indicator | 94 |
-| G54: urace init is non-interactive | handle_init has no wizard | 95 |
-| G55: No operator dashboard summary | urace status shows minimal fields | 96 |
-| G56: goal_templates never seeded | config.goal_templates ignored in cold-start | 97 |
-| G57: No audit log CLI reader | No urace audit subcommand | 98 |
-| G58: max_total_usd is lifetime not daily | No daily budget window | 99 |
-| G59: No multi-cycle stress test | Components tested in isolation only | 100 |
-| G60: Feature index not network-searchable | DHT store/lookup missing | 101 |
-
-### Tier 3 completion criterion
-`cargo test -p urace --features test-utils -- safe_mode_100_cycle_simulation` passes.
-
----
-
-## Cycle 6 — Tier 4: OSS release readiness (Sprints 102–106)
-
-**Arc:** 10-minute onboarding, operator dashboard readable by non-experts, clean public API, CHANGELOG, release CI gate.
-
-### Gap closure map
-
-| Gap | Root cause | Sprint |
-|-----|-----------|--------|
-| G61: No onboarding verification script | Manual testing only | 102 |
-| G62: Error messages non-actionable | No actionable_error() helper | 103 |
-| G63: Test-only types in public API | AlwaysAllow etc. publicly exported | 104 |
-| G64: No CHANGELOG | Never created | 105 |
-| G65: No single release CI gate | Gates scattered across sprints | 106 |
-
-### Tier 4 completion criterion
-GitHub Actions `release-gate.yml` workflow run: all 8 steps pass.
-
----
-
-## Archive
-
----
-
-## Cycle 1 — Sprints 42–50
-
-### Phase A — Economic Correctness
-| 42 | Cross-peer UCR settlement | Credit remote peer wallet after P2P success; §62z-gated; both ledger sides settle |
-| 43 | Canonical JSON + base64 OSS | `serde_json_canonicalizer` + `base64` crate replaces hand-rolled implementations |
-
-### Phase B — Structural Decomposition
-| 44 | Loop decompose: dispatch + settlement trigger | Extract `dispatch_work` → `work_dispatch.rs`; `handle_mint_signal` → `settlement_trigger.rs` |
-| 45 | Loop decompose: P2P routing + cycle orchestration | Extract P2P routing → `p2p_routing.rs`; `run_cycle` → `cycle.rs`; `LoopContext::new` → `loop_context.rs` |
-| 46 | backon retry sweep | Replace manual backoff loops with `backon::ExponentialBuilder` throughout |
-
-### Phase C — Proof of Claim
-| 47 | Cross-process P2P integration test | Two-node E2E: discover, route, execute, assert both ledgers settle correctly |
-| 48 | Multi-attestation completion | `IndependentValidator` threshold logic; remove TODO markers; 2-of-3 E2E test |
-
-### Phase D — Operational Completeness
-| 49 | MCP in-process runtime bridge | `RuntimeHandle` → MCP tools call live `LoopContext` instead of files only |
-| 50 | TUI live event subscription | `BroadcastSender<RuntimeEvent>` in loop; TUI renders live work queue + ledger |
-
----
-
-## Cycle 2 — Foundation Proof (Sprints 51–56)
-
-**Arc:** Each sprint closes a provable loop with a falsifiable `cargo test` or CLI command.
-No sprint adds infrastructure that depends on other missing infrastructure.
-
-### Gap closure status
-
-| Gap | Root cause | Sprint | Status |
-|-----|-----------|--------|--------|
-| G10: Authority gate untested adversarially | Regex phrase block; no forgery/encoding tests | 51 | ✅ |
-| G11-MCP: MCP bridge is read-only | RuntimeHandle has no executor handle | 52 | ✅ |
-| G12: Operational blindness | RuntimeEvent has only 2 variants | 53 | ✅ |
-| G13: No default settlement path | All rails require external infra; silent no-op | 54 | ✅ |
-| G14: Cost savings are formula-only | 50% claim never measured on real P2P routing | 55 | ✅ |
-| G15: Executor default is a silent mock | No CLI configure, no doctor check | 56 | ✅ |
-
-### Cycle completion criteria — ✅ COMPLETE
-
-After Sprint 56, URACE can claim:
-- §62z authority gate is adversarially hardened with a revocation path
-- MCP can invoke the executor, closing the autonomous execution path
-- Operators have full visibility into authority denials, task lifecycle, and settlement skips
-- UCR accumulation is never silent — operators always know their settlement status
-- The 50% cost savings claim is empirically testable on real P2P routing
-- OpenHands integration has a first-run setup path and integration test
-
-### Sprint archive
-
-| Sprint | Title | Key deliverable |
-|--------|-------|-----------------|
-| 51 | Authority adversarial hardening | Forgery/encoding tests; revocation path; `phrase_blocked_with_base64_encoding` test |
-| 52 | MCP executor bridge | `RuntimeHandle` wired to live executor; `mcp_execute_task` tool calls OpenHands |
-| 53 | RuntimeEvent expansion | `TaskDispatched`, `TaskCompleted`, `AuthorityDenied`, `SettlementSkipped` variants |
-| 54 | Settlement default path | `NoneConfirmed` rail accumulates internally; `urace settle status` reports rail |
-| 55 | Empirical cost savings | `real_p2p_savings` benchmark; `P2PRoutingCounters` on `LoopContext`; CI floor 30% |
-| 56 | Executor first-run path | `NativeBootstrapExecutor` doctor check; `urace configure executor` wizard |
-
----
+No sprints are currently planned.
