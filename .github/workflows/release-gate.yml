@@ -356,3 +356,66 @@ jobs:
           [[ "${{ needs.self-improvement-proof.result }}" == "success" ]] || exit 1
           [[ "${{ needs.economic-feedback-proof.result }}" == "success" ]] || exit 1
           echo "Cycle 17 release gate: PASS"
+
+  ux-daemon-mutations:
+    name: UX daemon mutation proofs
+    runs-on: ubuntu-latest
+    needs: [cycle-17-gate]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Run daemon mutation and work market CLI tests
+        run: |
+          cargo test -p urace --test cli_daemon_mutations
+          cargo test -p urace --test work_market_cli -- work_list_returns_live_queue
+        working-directory: core
+
+  ux-live-events:
+    name: UX live event proofs (TUI + web)
+    runs-on: ubuntu-latest
+    needs: [ux-daemon-mutations]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Run TUI live events and web live tests
+        run: |
+          cargo test -p urace --test tui_live_events
+          cargo test -p urace --test web_live
+        working-directory: core
+
+  ux-cli-help:
+    name: UX CLI help authority annotations
+    runs-on: ubuntu-latest
+    needs: [cycle-17-gate]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Run CLI help authority tests
+        run: |
+          cargo test -p urace --test cli_help_authority
+        working-directory: core
+
+  cycle-18-gate:
+    name: Cycle 18 release gate
+    runs-on: ubuntu-latest
+    needs: [ux-daemon-mutations, ux-live-events, ux-cli-help]
+    if: always()
+    steps:
+      - name: Check Cycle 18 gate passed
+        run: |
+          [[ "${{ needs.ux-daemon-mutations.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.ux-live-events.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.ux-cli-help.result }}" == "success" ]] || exit 1
+          echo "Cycle 18 release gate: PASS"

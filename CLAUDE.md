@@ -176,10 +176,11 @@ URACE achieves up to ~50% cost savings under P2P cache-optimal conditions (60–
 | G136: WorkList/WorkBid unreachable from CLI without live daemon | `urace-mcp/src/server.rs` `urace/src/cli_integration.rs` | Early-dispatch bypasses goal_store check; `handle_work_with_handle()` (Sprint 185) |
 | G137: web UI reads state files rather than querying the live daemon | `urace-web/src/routes/vitals.rs` | `live_goal_count` from `VitalsQuery` via RuntimeHandle; `live: true` flag (Sprint 187) |
 | G138: §62z failures undocumented in CLI help; Python fallback ambiguity | `urace/src/cli.rs` `urace/src/lib.rs` `urace/tests/cli_help_authority.rs` | `long_about` on `Propose`/`Settle`/`Run`/`Github` variants; `cli_help_shows_authority_scope` test (Sprint 188) |
+| G139: Cycle 18 not in CI release gate; UX wiring proofs unenforced | `.github/workflows/release-gate.yml` | `ux-daemon-mutations`, `ux-live-events`, `ux-cli-help`, `cycle-18-gate` jobs added (Sprint 189) |
 
 ---
 
-## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114, 117, 119, 120, 127, 132, 140, 147, 153, 174, 183)
+## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114, 117, 119, 120, 127, 132, 140, 147, 153, 174, 183, 189)
 
 A green `.github/workflows/release-gate.yml` run is the URACE OSS release criterion.
 
@@ -200,5 +201,8 @@ A green `.github/workflows/release-gate.yml` run is the URACE OSS release criter
 | Cycle 17 | `cargo test -p urace --test propose_intent` | 5 min |
 | Cycle 17 | `cargo test -p urace --test outcome_synthesis && cargo test -p urace --test failure_mining && cargo test -p urace --test goal_learning` | 5 min |
 | Cycle 17 | `cargo test -p urace --test economic_feedback && cargo test -p urace --test equity_goal_priority && cargo test -p urace-work -- single_node_market_price_fallback` | 5 min |
+| Cycle 18 | `cargo test -p urace --test cli_daemon_mutations && cargo test -p urace --test work_market_cli -- work_list_returns_live_queue` | 5 min |
+| Cycle 18 | `cargo test -p urace --test tui_live_events && cargo test -p urace --test web_live` | 5 min |
+| Cycle 18 | `cargo test -p urace --test cli_help_authority` | 5 min |
 | Docs | `cargo doc --no-deps` (zero warnings) | — |
 | Package | `cargo package --list --allow-dirty -p urace` | — |
