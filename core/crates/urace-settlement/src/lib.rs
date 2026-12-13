@@ -44,6 +44,9 @@ pub enum SettlementError {
     /// Transient failure — safe to retry (network hiccup, nonce conflict, rate limit).
     #[error("transient settlement error: {0}")]
     Transient(String),
+    /// API key was rejected by the upstream service (401 / 403).
+    #[error("authentication failed: {0}")]
+    AuthFailed(String),
 }
 
 impl SettlementError {

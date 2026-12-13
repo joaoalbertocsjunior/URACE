@@ -64,6 +64,11 @@ impl EvmSettlementAdapter {
         }
     }
 
+    /// Return the configured RPC URL, if any.
+    pub fn rpc_url(&self) -> Option<&str> {
+        self.config.rpc_url.as_deref()
+    }
+
     /// Fetch the current account nonce from the chain via `eth_getTransactionCount`
     /// and seed the nonce cache for `address`. Subsequent calls within the same session
     /// for the same address are no-ops (the in-memory cache is authoritative after seeding).

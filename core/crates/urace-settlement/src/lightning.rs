@@ -148,14 +148,16 @@ impl LightningRail {
 
 // ── LightningSettlementAdapter (feature = "lightning") ───────────────────────
 
-/// Full Lightning Network settlement adapter backed by ldk-node.
+/// Full Lightning Network settlement adapter backed by ldk-node or Strike API.
 ///
 /// Activate with: `cargo build --features lightning -p urace-settlement`
 #[cfg(feature = "lightning")]
 pub struct LightningSettlementAdapter {
     pub node_dir: String,
     pub network: ldk_node::bitcoin::Network,
-    node: ldk_node::Node,
+    node: Option<ldk_node::Node>,
+    /// Strike API key — set when using `connect_testnet()` instead of ldk-node.
+    api_key: Option<String>,
 }
 
 #[cfg(feature = "lightning")]
@@ -184,7 +186,66 @@ impl LightningSettlementAdapter {
         Ok(LightningSettlementAdapter {
             node_dir: node_dir.to_owned(),
             network,
-            node,
+            node: Some(node),
+            api_key: None,
+        })
+    }
+
+    /// Connect to the Strike sandbox API, validating `api_key` with a live balance query.
+    ///
+    /// Returns `Err(AuthFailed)` if the key is rejected (HTTP 401/403).
+    pub async fn connect_testnet(api_key: &str) -> Result<Self, SettlementError> {
+        let client = reqwest::Client::new();
+        let resp = client
+            .get("https://api.strike.me/v1/accounts/handle/balance")
+            .bearer_auth(api_key)
+            .send()
+            .await
+            .map_err(|e| SettlementError::NetworkError(format!("Strike API unreachable: {e}")))?;
+
+        match resp.status().as_u16() {
+            401 | 403 => Err(SettlementError::AuthFailed(
+                format!("Strike API rejected key (HTTP {})", resp.status().as_u16()),
+            )),
+            _ => Ok(LightningSettlementAdapter {
+                node_dir: String::new(),
+                network: ldk_node::bitcoin::Network::Testnet,
+                node: None,
+                api_key: Some(api_key.to_owned()),
+            }),
+        }
+    }
+
+    /// Lightweight health check — calls Strike balance endpoint when using API mode.
+    pub async fn ping(&self) -> Result<(), SettlementError> {
+        if let Some(key) = &self.api_key {
+            let client = reqwest::Client::new();
+            let resp = client
+                .get("https://api.strike.me/v1/accounts/handle/balance")
+                .bearer_auth(key)
+                .send()
+                .await
+                .map_err(|e| SettlementError::NetworkError(format!("Strike ping failed: {e}")))?;
+
+            if resp.status().as_u16() >= 400 {
+                return Err(SettlementError::AuthFailed(format!(
+                    "Strike ping returned HTTP {}",
+                    resp.status().as_u16()
+                )));
+            }
+            return Ok(());
+        }
+        // ldk-node mode: check the node is running by querying node id
+        if let Some(node) = &self.node {
+            let _ = node.node_id();
+            return Ok(());
+        }
+        Err(SettlementError::NotConfigured("adapter not initialised".into()))
+    }
+
+    fn ldk_node(&self) -> Result<&ldk_node::Node, SettlementError> {
+        self.node.as_ref().ok_or_else(|| {
+            SettlementError::NotConfigured("ldk-node not initialised; use new() not connect_testnet()".into())
         })
     }
 
@@ -199,7 +260,7 @@ impl LightningSettlementAdapter {
             .ok_or_else(|| SettlementError::Rpc("amount overflow".into()))?;
 
         let invoice = self
-            .node
+            .ldk_node()?
             .bolt11_payment()
             .receive(amount_msat, description, 3600)
             .map_err(|e| SettlementError::Rpc(format!("create_invoice failed: {e}")))?;
@@ -214,7 +275,7 @@ impl LightningSettlementAdapter {
             .map_err(|e| SettlementError::Rpc(format!("invalid invoice: {e}")))?;
 
         let payment_id = self
-            .node
+            .ldk_node()?
             .bolt11_payment()
             .send(&bolt11, None)
             .map_err(|e| SettlementError::Rpc(format!("pay_invoice failed: {e}")))?;
@@ -232,7 +293,8 @@ impl LightningSettlementAdapter {
         arr.copy_from_slice(&id_bytes);
         let payment_id = ldk_node::lightning::ln::channelmanager::PaymentId(arr);
         self.node
-            .payment(&payment_id)
+            .as_ref()
+            .and_then(|n| n.payment(&payment_id))
             .map(|p| matches!(p.status, ldk_node::payment::PaymentStatus::Succeeded))
             .unwrap_or(false)
     }

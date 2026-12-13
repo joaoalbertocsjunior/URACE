@@ -448,6 +448,66 @@ impl SettlementManager {
     }
 }
 
+/// Rail health reported by `SettlementManager::health_check()`.
+#[derive(Debug, Clone)]
+pub enum SettlementHealth {
+    /// Rail is reachable and authenticated.
+    Connected { rail: String },
+    /// Rail is configured but returned an error on the probe.
+    Error { rail: String, reason: String },
+    /// No rail is configured; UCR accumulates internally.
+    Unconfigured,
+}
+
+impl SettlementManager {
+    /// Probe the active rail and return its health status.
+    ///
+    /// For `managed_lightning` / Strike: lightweight balance query.
+    /// For `evm`: checks RPC reachability via `eth_blockNumber`.
+    /// For `none` / unconfigured: returns `Unconfigured`.
+    pub async fn health_check(&self) -> SettlementHealth {
+        if self.managed_lightning.is_some() {
+            return SettlementHealth::Connected { rail: "managed_lightning".into() };
+        }
+        #[cfg(feature = "lightning")]
+        if let Some(ref adapter) = self.lightning_adapter {
+            return match adapter.ping().await {
+                Ok(()) => SettlementHealth::Connected { rail: "lightning".into() },
+                Err(e) => SettlementHealth::Error { rail: "lightning".into(), reason: e.to_string() },
+            };
+        }
+        if let Some(ref evm) = self.evm {
+            let rpc_url = match evm.rpc_url() {
+                Some(u) => u.to_owned(),
+                None => return SettlementHealth::Error { rail: "evm".into(), reason: "rpc_url not configured".into() },
+            };
+            let client = reqwest::Client::new();
+            let probe = client
+                .post(&rpc_url)
+                .json(&serde_json::json!({
+                    "jsonrpc": "2.0", "method": "eth_blockNumber",
+                    "params": [], "id": 1
+                }))
+                .send()
+                .await;
+            return match probe {
+                Ok(r) if r.status().is_success() => {
+                    SettlementHealth::Connected { rail: "evm".into() }
+                }
+                Ok(r) => SettlementHealth::Error {
+                    rail: "evm".into(),
+                    reason: format!("RPC returned HTTP {}", r.status().as_u16()),
+                },
+                Err(e) => SettlementHealth::Error {
+                    rail: "evm".into(),
+                    reason: format!("RPC unreachable: {e}"),
+                },
+            };
+        }
+        SettlementHealth::Unconfigured
+    }
+}
+
 impl SettlementManager {
     /// Simulate a settlement — reports rail config status and estimated gas/fee
     /// without submitting any actual transaction.

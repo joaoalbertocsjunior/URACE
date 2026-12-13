@@ -177,6 +177,7 @@ URACE achieves up to ~50% cost savings under P2P cache-optimal conditions (60–
 | G137: web UI reads state files rather than querying the live daemon | `urace-web/src/routes/vitals.rs` | `live_goal_count` from `VitalsQuery` via RuntimeHandle; `live: true` flag (Sprint 187) |
 | G138: §62z failures undocumented in CLI help; Python fallback ambiguity | `urace/src/cli.rs` `urace/src/lib.rs` `urace/tests/cli_help_authority.rs` | `long_about` on `Propose`/`Settle`/`Run`/`Github` variants; `cli_help_shows_authority_scope` test (Sprint 188) |
 | G139: Cycle 18 not in CI release gate; UX wiring proofs unenforced | `.github/workflows/release-gate.yml` | `ux-daemon-mutations`, `ux-live-events`, `ux-cli-help`, `cycle-18-gate` jobs added (Sprint 189) |
+| G140: Lightning testnet credentials never validated; `connect_testnet()` and `health_check()` absent | `urace-settlement/src/lightning.rs` `urace-settlement/src/settlement_manager.rs` | `connect_testnet()` + `ping()` on `LightningSettlementAdapter`; `SettlementHealth` + `health_check()` on `SettlementManager` (Sprint 190) |
 
 ---
 
