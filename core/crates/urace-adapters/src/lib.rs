@@ -10,3 +10,10 @@ pub mod provenance;
 pub mod p2p_transport;
 pub mod settlement;
 pub mod inference;
+pub mod cedar_policy;
+pub mod opa_policy;
+pub mod policy_switcher;
+
+pub use cedar_policy::CedarPolicyAdapter;
+pub use opa_policy::{OpaDecision, OpaPolicyAdapter, OpaQuery};
+pub use policy_switcher::{PolicyBackend, PolicySwitcher};

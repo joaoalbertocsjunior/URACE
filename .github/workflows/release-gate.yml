@@ -1113,3 +1113,35 @@ jobs:
           [[ "${{ needs.cycle-31-gate.result }}"              == "success" ]] || exit 1
           [[ "${{ needs.openhands-hardening-proof.result }}"  == "success" ]] || exit 1
           echo "Cycle 32 release gate: PASS"
+
+  policy-adapter-proof:
+    name: Cedar/OPA Policy Adapter
+    runs-on: ubuntu-latest
+    needs: [cycle-32-gate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('core/Cargo.lock') }}
+      - name: Policy adapter tests
+        run: cargo test -p urace --test policy_adapter
+        working-directory: core
+        timeout-minutes: 5
+
+  cycle-33-gate:
+    name: Cycle 33 Cedar/OPA Policy Adapter release gate
+    runs-on: ubuntu-latest
+    needs: [cycle-32-gate, policy-adapter-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 33 gate passed
+        run: |
+          [[ "${{ needs.cycle-32-gate.result }}"          == "success" ]] || exit 1
+          [[ "${{ needs.policy-adapter-proof.result }}"   == "success" ]] || exit 1
+          echo "Cycle 33 release gate: PASS"
