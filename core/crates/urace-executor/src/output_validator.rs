@@ -5,7 +5,11 @@
 //! required-field / type constraints.
 
 use serde_json::Value;
+use crate::executor_class::ExecutorClass;
 use thiserror::Error;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ValidationWarning { PossibleInjection { patterns: Vec<String> } }
 
 // ── Errors ────────────────────────────────────────────────────────────────────
 
@@ -144,6 +148,25 @@ pub fn validate_output(raw: &str, schema: &OutputSchema) -> Result<Value, Valida
     Ok(val)
 }
 
+
+/// Validate output according to the executor class transport contract.
+pub fn validate_for_class(raw: &str, class: ExecutorClass, schema: &OutputSchema) -> Result<(Value, Vec<ValidationWarning>), ValidationError> {
+    let (text, max, json) = match class {
+        ExecutorClass::NativeProcess => (strip_ansi(raw), 512 * 1024, false),
+        ExecutorClass::LLMApi => (raw.replace('\0', ""), 256 * 1024, false),
+        ExecutorClass::AIAgent => (raw.to_string(), 1024 * 1024, true),
+        ExecutorClass::McpServer | ExecutorClass::ExternalApi => (raw.to_string(), 256 * 1024, true),
+        ExecutorClass::P2PPeer => (raw.to_string(), 512 * 1024, true),
+    };
+    if text.len() > max { return Err(ValidationError::TooLong { actual:text.len(), max }); }
+    let value = if json { let mut bounded = OutputSchema { required_fields:schema.required_fields.clone(), field_types:schema.field_types.clone(), max_bytes:schema.max_bytes.min(max) }; validate_output(&text, &bounded)? } else { Value::String(text) };
+    Ok((value, vec![]))
+}
+fn strip_ansi(input: &str) -> String {
+    let mut out=String::with_capacity(input.len()); let mut chars=input.chars().peekable();
+    while let Some(ch)=chars.next() { if ch=='\x1b' { if chars.peek()==Some(&'[') { chars.next(); while let Some(c)=chars.next() { if ('@'..='~').contains(&c) { break; } } } } else { out.push(ch); } } out
+}
+
 // ── M74 — Output content sanitisation ────────────────────────────────────────
 
 /// M74 — Sanitise executor output by detecting injection patterns.
@@ -190,6 +213,33 @@ mod tests {
 
     fn schema() -> OutputSchema {
         OutputSchema::default_work_output()
+    }
+
+    #[test]
+    fn per_class_validation_routes_by_executor_class() {
+        assert!(validate_for_class("plain text", ExecutorClass::NativeProcess, &schema()).is_ok());
+        assert!(matches!(validate_for_class("not json", ExecutorClass::AIAgent, &schema()), Err(ValidationError::NotJson(_))));
+        assert!(validate_for_class("plain text", ExecutorClass::LLMApi, &schema()).is_ok());
+    }
+
+    #[test]
+    fn native_process_output_accepts_plaintext() {
+        let (v, _) = validate_for_class("\x1b[31mhello\x1b[0m", ExecutorClass::NativeProcess, &schema()).expect("plaintext accepted");
+        assert_eq!(v, Value::String("hello".into()));
+    }
+    #[test]
+    fn llm_api_output_rejects_oversized() {
+        let raw = "x".repeat(256 * 1024 + 1);
+        assert!(matches!(validate_for_class(&raw, ExecutorClass::LLMApi, &schema()), Err(ValidationError::TooLong { .. })));
+    }
+    #[test]
+    fn ai_agent_output_requires_valid_json() {
+        assert!(matches!(validate_for_class("plain", ExecutorClass::AIAgent, &schema()), Err(ValidationError::NotJson(_))));
+    }
+    #[test]
+    fn return_type_includes_warning_vec() {
+        let result: Result<(Value, Vec<ValidationWarning>), ValidationError> = validate_for_class("plain", ExecutorClass::LLMApi, &schema());
+        assert!(result.is_ok());
     }
 
     #[test]

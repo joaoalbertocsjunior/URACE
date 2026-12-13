@@ -1432,3 +1432,38 @@ jobs:
           [[ "${{ needs.bypass-prevention-proof.result }}"      == "success" ]] || exit 1
           [[ "${{ needs.production-scenarios-proof.result }}"   == "success" ]] || exit 1
           echo "Cycle 40 PRODUCTION RELEASE GATE: PASS — all 60 sprints (Cycles 26–40) complete"
+
+
+  # Advisory until Sprint 312 creates the shared urace-config crate.
+  urace-config-crate-proof:
+    name: Advisory — urace-config crate proof (Sprint 312 prerequisite)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Config crate proof (advisory until Sprint 312)
+        run: cargo test -p urace-config -- urace_config_deserializes_with_all_defaults && cargo build -p urace-executor -p urace-goals -p urace-work
+        working-directory: core
+
+  executor-taxonomy:
+    name: Cycle 41 executor taxonomy and I/O safety
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Executor taxonomy tests
+        run: cargo test -p urace-executor -- executor_class trust_level injection_fix per_class_validation input_schema
+        working-directory: core
+
+  cycle-41-gate:
+    name: Cycle 41 Executor Taxonomy & I/O Safety release gate
+    runs-on: ubuntu-latest
+    needs: [release-gate, executor-taxonomy]
+    if: always()
+    steps:
+      - name: Check Cycle 41 gate passed
+        run: |
+          [[ "${{ needs.release-gate.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.executor-taxonomy.result }}" == "success" ]] || exit 1
+          echo "Cycle 41 release gate: PASS"

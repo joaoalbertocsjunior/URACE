@@ -91,6 +91,7 @@ fn is_isolated_true_only_when_clean() {
 fn native_fallback_runs_echo_command() {
     let task = NativeTask {
         task_id: "test-echo".into(),
+        argv: vec![],
         command: "echo hello".into(),
         working_dir: None,
         timeout_secs: 10,
@@ -105,6 +106,7 @@ fn native_fallback_runs_echo_command() {
 fn native_fallback_captures_exit_code() {
     let task = NativeTask {
         task_id: "test-exit1".into(),
+        argv: vec![],
         command: "exit 1".into(),
         working_dir: None,
         timeout_secs: 10,

@@ -95,6 +95,8 @@ pub struct LoopContext {
     pub reconciliation_gateway: Arc<urace_governance::PeerReconciliationGateway>,
     /// OpenHands executor — `Some` when `config.executor.openhands_base_url` is set.
     pub openhands_adapter: Option<Arc<OpenHandsAdapter>>,
+    /// Trust taxonomy for the concrete runtime executor adapters.
+    pub executor_registry: urace_executor::ExecutorRegistry,
     /// Budget reservation store — pre-dispatch cost ceiling with exact-decimal accounting.
     pub budget_store: Arc<BudgetReservationStore>,
     /// Lifecycle failure handler — prescribes recovery actions for deterministic failure modes.
@@ -641,6 +643,7 @@ impl LoopContext {
             quality_scorer,
             reconciliation_gateway,
             openhands_adapter,
+            executor_registry: urace_executor::ExecutorRegistry::new(),
             budget_store: Arc::new(BudgetReservationStore::new()),
             failure_handler: LifecycleFailureHandler::default(),
             p2p_failure_counts: Arc::new(Mutex::new(HashMap::new())),

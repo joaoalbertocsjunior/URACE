@@ -18,7 +18,10 @@ pub struct NativeResult {
 #[derive(Debug, Clone)]
 pub struct NativeTask {
     pub task_id: String,
-    /// Shell command to execute (run via sh -c).
+    /// Preferred executable and arguments; executed directly without a shell.
+    pub argv: Vec<String>,
+    /// Deprecated single-string executable fallback. Shell metacharacters are removed.
+    #[deprecated(note = "use argv to pass executable and arguments separately")]
     pub command: String,
     /// Working directory (None = inherit).
     pub working_dir: Option<std::path::PathBuf>,
@@ -33,9 +36,13 @@ impl NativeFallbackExecutor {
     pub fn execute(task: &NativeTask) -> NativeResult {
         use std::process::{Command, Stdio};
 
-        let mut cmd = Command::new("sh");
-        cmd.arg("-c")
-            .arg(&task.command)
+        let argv = if task.argv.is_empty() {
+            let cleaned: String = task.command.chars().filter(|c| !"|;&`$()<>\\".contains(*c)).collect();
+            vec![cleaned]
+        } else { task.argv.clone() };
+        if argv.is_empty() { return NativeResult { task_id: task.task_id.clone(), exit_code: 1, stdout: String::new(), stderr: "empty command".into(), success: false }; }
+        let mut cmd = Command::new(&argv[0]);
+        cmd.args(&argv[1..])
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .stdin(Stdio::null());
@@ -77,11 +84,13 @@ impl NativeFallbackExecutor {
 mod tests {
     use super::*;
 
+    #[allow(deprecated)]
     #[test]
     fn execute_echo_command() {
         let task = NativeTask {
             task_id: "t1".into(),
-            command: "echo hello".into(),
+            argv: vec!["echo".into(), "hello".into()],
+            command: String::new(),
             working_dir: None,
             timeout_secs: 10,
         };
@@ -92,10 +101,35 @@ mod tests {
     }
 
     #[test]
+    fn injection_fix_argv_uses_arg_array_not_shell() {
+        let task = NativeTask {
+            task_id: "injection_fix".into(),
+            argv: vec!["echo".into(), "safe".into()],
+            command: String::new(),
+            working_dir: None,
+            timeout_secs: 10,
+        };
+        let result = NativeFallbackExecutor::execute(&task);
+        assert!(result.success);
+    }
+
+    #[allow(deprecated)]
+    #[allow(deprecated)]
+    #[test]
+    fn injection_attempt_does_not_execute_shell_metacharacters() {
+        let probe = std::env::temp_dir().join(format!("urace-injection-probe-{}", std::process::id()));
+        let _ = std::fs::remove_file(&probe);
+        let task = NativeTask { task_id: "injection".into(), argv: vec![], command: format!("touch {} ; touch {}", probe.display(), probe.display()), working_dir: None, timeout_secs: 10 };
+        let _ = NativeFallbackExecutor::execute(&task);
+        assert!(!probe.exists());
+    }
+
+    #[test]
     fn execute_captures_exit_code_one() {
         let task = NativeTask {
             task_id: "t2".into(),
-            command: "exit 1".into(),
+            argv: vec!["false".into()],
+            command: String::new(),
             working_dir: None,
             timeout_secs: 10,
         };

@@ -7,7 +7,7 @@ use urace_audit::{AuditEvent, AuditKind};
 use urace_authority::authority::{Objective, resolve_with_config};
 use urace_authority::GovernanceGuard;
 use urace_cost::{DirectCallBaseline, SavingsStack};
-use urace_executor::{ExecutionRequest, LifecycleFailureAction, LifecycleFailureError, LifecycleFailureMode, ResourceLimits};
+use urace_executor::{ExecutionRequest, LifecycleFailureAction, LifecycleFailureError, LifecycleFailureMode, ResourceLimits, ExecutorClass, validate_task_spec};
 use urace_goals::TelemetryEvent;
 use urace_qualification::{QualityScorer, QualityScoringInput};
 use urace_types::{BoundedWorkRequestBuilder, ExecutorAdapter, AuthorityOutcome};
@@ -146,6 +146,17 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
     let pending = ctx.work_market.list_active();
     for task in pending {
         let capability = task.required_capabilities.first().cloned().unwrap_or_else(|| "general".into());
+        let mut task_extra = serde_json::Map::new();
+        task_extra.insert("goal_id".into(), serde_json::Value::String(task.task_id.strip_prefix("goal-").unwrap_or(&task.task_id).to_string()));
+        task_extra.insert("task_id".into(), serde_json::Value::String(task.task_id.clone()));
+        task_extra.insert("scope".into(), serde_json::Value::String(capability.clone()));
+        task_extra.insert("title".into(), serde_json::Value::String(task.task_id.clone()));
+        task_extra.insert("description".into(), serde_json::Value::String(task.task_id.clone()));
+        let task_spec = urace_executor::routing::TaskSpec { capability: capability.clone(), context_tokens: None, version_hint: None, sla_ms: None, extra: task_extra.into_iter().collect() };
+        if let Err(err) = validate_task_spec(&task_spec, ExecutorClass::AIAgent) {
+            warn!(task_id = %task.task_id, error = %err, "executor input schema validation rejected task");
+            continue;
+        }
 
         // F2: build a meaningful code string for token estimation.
         let code = if let Some(goal_id) = task.task_id.strip_prefix("goal-") {

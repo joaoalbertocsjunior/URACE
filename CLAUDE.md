@@ -5,6 +5,12 @@ NOT a coding agent, LLM framework, workflow engine, IAM system, or sandbox.
 
 ---
 
+## Sprint execution order note
+
+Sprint 312 (`urace-config` shared crate) is numbered in Cycle 46 but **must be merged immediately after Sprint 287** (end of Cycle 41) and before Cycle 43 begins. It unblocks Sprints 298, 300, 305, 307 which reference types it defines. The `cycle-41-gate` CI job includes an advisory check for it.
+
+---
+
 ## Hard invariants — read before touching anything
 
 - **§62z / Authority boundary** — no automated path takes a qualifying action (spend, transfer, goal creation) without a confirmation gate. `urace-authority::authority` owns this. Reserved phrases (`override authority`, `bypass authority`, `ignore authority`) trigger hard rejection. Outcomes: `AUTONOMOUSLY_AUTHORIZED` / `DENIED` / `REQUIRES_AUTHORITATIVE_DECISION` / `UNRESOLVED` (treat as DENIED).
@@ -209,10 +215,60 @@ URACE achieves up to ~50% cost savings under P2P cache-optimal conditions (60–
 | G169: Executor output has no layer boundary enforcement | `urace-executor/src/layer_diff.rs` | `LayerDiffEnforcer` with `allowed_prefixes`; `enforce()` partitions changes; `touches_protected_layer()` guards docs/, .github/, state/, scripts/ (Sprint 246) |
 | G170: Executor work starts from arbitrary git state; no isolation check | `urace-executor/src/baseline_isolation.rs` | `BaselineBranchIsolator`; `check()` detects DirtyWorkingTree/BaselineMismatch/Clean; `is_isolated()` gate (Sprint 247) |
 | G171: No fallback when OpenHands unavailable; tasks silently dropped | `urace-executor/src/native_fallback.rs` | `NativeFallbackExecutor::execute()` runs `sh -c` with stdout/stderr capture; `should_fallback()` gates on OPENHANDS_URL (Sprint 248) |
+| G172: No ExecutorClass enum or per-class safety profiles | `urace-executor/src/executor_class.rs` | `ExecutorClass` enum (AIAgent/LLMApi/NativeProcess/McpServer/P2PPeer/ExternalApi); `TrustLevel`; per-class `RetryPolicy` reference; `ExecutorRegistry` (Sprint 283) |
+| G173: NativeProcess shell injection — `sh -c` with unsanitized command string | `urace-executor/src/native_fallback.rs` | `NativeTask.argv: Vec<String>`; `Command::new(argv[0]).args(argv[1..])` replaces `sh -c`; metachar strip on deprecated `command: String` path (Sprint 284) |
+| G174: No per-class output validation — NativeProcess and LLMApi bypass JSON validator | `urace-executor/src/output_validator.rs` | `validate_for_class(raw, class, schema)` routes: NativeProcess→plaintext 512KB, LLMApi→text 256KB, AIAgent→JSON 1MB, ExternalApi→JSON 256KB (Sprint 285) |
+| G175: No executor input schema validation at dispatch boundary | `urace-executor/src/input_validator.rs` | `validate_task_spec(spec, class)` required fields, size limits; `NativeProcess` metachar strip with `InputSanitized` telemetry warning (Sprint 286) |
+| G176: Cycle 41 not in CI release gate | `.github/workflows/release-gate.yml` | `executor-taxonomy` job + `cycle-41-gate` hard gate (Sprint 287) |
+| G177: `CostRecord` has no `cost_type`, `executor_class`, or `goal_id` | `urace-cost/src/cost_type.rs` `urace-cost/src/cost_tracker.rs` | `CostType` enum (Inference/Execution/Settlement/P2PRouting/Overhead); provenance fields on `CostRecord` (Sprint 288) |
+| G178: `SavingsRecord` has no `goal_id` or `executor_class` | `urace-benchmarking/src/cost_savings.rs` | `goal_id`, `executor_class`, `trigger_id` added to `SavingsRecord` (Sprint 289) |
+| G179: `CreditEntry` has no structured `cost_type` or `trigger_chain_id` | `urace-ledger/src/credit_ledger.rs` | `cost_type: CostType` + `trigger_chain_id` in JSONL payload; `JournalEventKind::CostComparison` gains `goal_id`/`executor_class`/`cost_type` (Sprint 289) |
+| G180: `Goal` has no `TriggerChain` or `market_signal_id` | `urace-goals/src/goal.rs` | `trigger_chain: Vec<String>` + `market_signal_id: Option<String>`; populated by auto_goals, outcome_miner, failure_detector (Sprint 290) |
+| G181: Provenance not threaded through settlement and reputation | `urace-settlement/src/settlement_manager.rs` `urace-ledger/src/ledger_reputation.rs` | `SettlementRecord.goal_id`; `update_reputation_from_outcome()` takes `goal_id` (Sprint 291) |
+| G182: No `urace goals trace` command | `urace/src/cli_work.rs` `urace-cost/src/cost_tracker.rs` | `urace goals trace <goal_id>` walks TriggerChain, queries costs_for_goal, prints provenance table (Sprint 292) |
+| G183: No KPI ROI queries from provenance data | `urace/src/cli_metrics.rs` | `urace kpi roi`, `urace kpi savings-by-class`, `urace kpi goal-completion-rate` using goal_id provenance links (Sprint 293) |
+| G184: Cycle 42 not in CI release gate | `.github/workflows/release-gate.yml` | `cost-provenance-proof`, `goal-provenance-proof`, `kpi-queries-proof` jobs + `cycle-42-gate` (Sprint 294) |
+| G185: OpenHands adapter has no request timeout; hung tasks hold dispatch slots | `urace-executor/src/openhands_adapter.rs` | `reqwest` client built with `.timeout(config.request_timeout_secs)`; `ExecutorConfig.request_timeout_secs` (default 120) (Sprint 295) |
+| G186: Token budget not checked proactively before dispatch; reactive 429 only | `urace-cost/src/token_budget.rs` `urace/src/runtime_loop/work_dispatch.rs` | `TokenBudgetTracker` JSONL-backed; `remaining_budget()` checked before AIAgent/LLMApi dispatch; doctor reports usage (Sprint 296) |
+| G187: ExecutorUnavailable events not emitted per class | `urace/src/runtime_event.rs` `urace-tui/src/app.rs` | `RuntimeEvent::ExecutorUnavailable { class, reason, retry_in_secs }`; TUI per-class status indicator; telemetry append (Sprint 297) |
+| G188: Circuit breaker threshold and retry stages hardcoded, not in config | `urace/src/config.rs` `urace/src/circuit_breaker.rs` `urace-executor/src/retry_engine.rs` | `ResilienceConfig` block; `CircuitBreaker::new_with_config()`; `RetryPolicy::for_class_with_config()` (Sprint 298) |
+| G189: Cycle 43 not in CI release gate | `.github/workflows/release-gate.yml` | `executor-hardening-proof`, `token-budget-proof`, `resilience-config-proof` jobs + `cycle-43-gate` (Sprint 299) |
+| G190: `AutoTuneConfig` block absent; no per-axis toggles for adaptive parameters | `urace/src/config.rs` `urace/src/cli.rs` | `AutoTuneConfig` struct (quality_threshold, stuck_goal_timeout, max_concurrent_tasks, mint_rate, model_selection, market_priority_boost booleans); `urace configure auto-tune` (Sprint 300) |
+| G191: `quality_threshold` is static; not adaptive to observed score distribution | `urace-goals/src/goal_learner.rs` `urace/src/runtime_loop/cycle.rs` | `observe_quality_score()`; `auto_adjusted_quality_threshold()` returns p25 of last-50 window clamped [0.4, 0.9] (Sprint 301) |
+| G192: `stuck_goal_timeout` and `max_concurrent_tasks` are static defaults | `urace-goals/src/goal_learner.rs` `urace/src/runtime_loop/loop_context.rs` | `observe_completion_time_ms()`; timeout → p90×1.5; concurrency → backlog/latency adaptive (Sprint 302) |
+| G193: WorkMarket market price not wired into goal priority | `urace-work/src/work_market.rs` `urace-goals/src/goal.rs` `urace/src/runtime_loop/cycle.rs` | `market_priority_signal()` → [0,30] boost; `apply_market_signal()` on Goal; per-cycle application (Sprint 303) |
+| G194: AutoTuner decay and prior_weight hardcoded, not configurable | `urace-cost/src/auto_tuner.rs` `urace/src/runtime_loop/loop_context.rs` | `AutoTuner::new_with_config(decay, prior_weight)` from `AutoTuneConfig`; decay clamped [0.90, 0.9999] (Sprint 304) |
+| G195: Hardcoded constants not in config: output max_bytes, bid rate, intent confidence threshold, forbidden patterns | `urace-executor/src/output_validator.rs` `urace-work/src/work_market.rs` `urace-goals/src/claude_intent_parser.rs` | `ExecutorConfig.max_output_bytes`, `extra_forbidden_patterns`, `intent_confidence_threshold`; `NetworkConfig.max_bids_per_peer_per_window`, `bid_rate_window_secs` (Sprint 305) |
+| G196: Cycle 44 not in CI release gate | `.github/workflows/release-gate.yml` | `auto-tune-proof`, `market-intelligence-proof`, `config-completeness-proof` jobs + `cycle-44-gate` (Sprint 306) |
+| G197: Intent parser falls directly to heuristic on API failure; no fallback LLM endpoint | `urace-goals/src/claude_intent_parser.rs` | `fallback_llm_endpoint` in `ExecutorConfig`; parse chain: Anthropic API → OpenAI-compatible fallback → heuristic; each step 10s timeout (Sprint 307) |
+| G198: `ExecutorClass::LLMApi` has no live adapter registered | `urace-adapters/src/llm_api.rs` | `LlmApiAdapter` OpenAI-compatible `/v1/chat/completions`; used for clarification escalation, capability tag matching, outcome summarization (Sprint 308) |
+| G199: Semantic injection not detected in string field values of executor outputs | `urace-executor/src/output_validator.rs` | `scan_string_values()` walks JSON tree; `ValidationWarning::PossibleInjection` non-fatal; gated by `ExecutorConfig.semantic_injection_check` (Sprint 309) |
+| G200: Goal-derived executor inputs not sanitized per class before dispatch | `urace-executor/src/input_sanitizer.rs` | `sanitize_for_class(spec, class)` per-class field sanitization; NativeProcess metachar strip, AIAgent 8KB truncation, LLMApi null-byte strip, P2PPeer UUID validation (Sprint 310) |
+| G201: Cycle 45 not in CI release gate | `.github/workflows/release-gate.yml` | `intent-resilience-proof`, `llm-api-adapter-proof`, `io-safety-proof` jobs + `cycle-45-gate` (Sprint 311) |
+| G202: `urace-config` shared crate absent — `ResilienceConfig`/`AutoTuneConfig`/`ExecutorParams`/`NetworkParams` inaccessible to `urace-executor`, `urace-goals`, `urace-work` | `core/crates/urace-config/` | new leaf crate; re-exported by `urace`; added to downstream deps (Sprint 312) |
+| G203: `SettlementJournalReader` absent — `urace goals trace` cannot query settlements by `goal_id` | `urace-settlement/src/journal_reader.rs` | `SettlementJournalReader::settlements_for_goal()` scans `state/settlement_records.jsonl` (Sprint 292 patched, Sprint 312 unblocks) |
+| G204: No journal-driven replayability — cannot reconstruct system state from epoch range | `urace-ledger/src/replay.rs` | `JournalReplayer::replay_range(from, to)`; `urace replay --from --to` timeline command (Sprint 313) |
+| G205: No audit log export — `urace goals trace` is single-goal debug, not compliance audit | `urace-ledger/src/audit_exporter.rs` | `AuditExporter::export(from, to, format)`; `urace audit export` with JSON/CSV/text output (Sprint 314) |
+| G206: OTel spans not enriched with provenance fields (`goal_id`, `CostType`, `TriggerChain`, `executor_class`) | `urace-adapters/src/otel.rs` | span attributes: `urace.goal_id`, `urace.cost_type`, `urace.executor_class`, `urace.trigger_chain_depth`, `urace.authority_grant_id` (Sprint 315) |
+| G207: `TriggerChain` not bridged to in-toto supply chain link sequence | `urace-adapters/src/intoto.rs` | `generate_link_record()` accepts `trigger_chain`; each element is a material entry; Sigstore attestation gains `urace.trigger_chain_root` claim (Sprint 316) |
+| G208: LangGraph/Mesh-LLM/Olas adapters not registered in `ExecutorRegistry` (feature-gated gap) | `urace/src/runtime_loop/loop_context.rs` | `#[cfg(feature = "...")]` conditional registration; LangGraph→AIAgent, Mesh-LLM→LLMApi, Olas→P2PPeer (Sprint 317) |
+| G209: Auto-tune has no anti-thrashing mechanism — no dampening, hysteresis, or configurable `min_observations` | `urace-config` crate `AutoTuneConfig` `urace-goals/src/goal_learner.rs` | `min_observations`, `adjustment_interval_cycles`, `change_threshold_pct` in `AutoTuneConfig`; `should_adjust()` gate in `GoalLearner` (Sprint 318) |
+| G210: No P2P market KPI command — bid volume, clearing price trends, peer reputation distribution absent | `urace-work/src/work_market.rs` `urace-ledger/src/ledger_reputation.rs` | `urace kpi market [--capability] [--window]`; `bid_volume_last_n_secs`, `clearing_price_history`, `peer_count_by_reputation_tier`, `borrow_supply_ratio` (Sprint 319) |
+| G211: JSONL schema versioning absent — no migration path, no doctor warning on version mismatch | `urace-ledger/src/schema_version.rs` | `SchemaVersionStore`; `urace migrate [--dry-run]`; doctor warns on stale schema (Sprint 320) |
+| G212: New `RuntimeConfig` blocks lack explicit `#[serde(default)]` audit — startup fails on old configs | `urace-config` crate all structs | all fields have named `#[serde(default = "fn")]`; CI test `all_config_fields_have_serde_defaults` (Sprint 320) |
+| G213: No agnostic `Executor` trait — concrete adapters not interchangeable per class | `urace-executor/src/executor_trait.rs` | `Executor` trait with `execute(&TaskSpec) -> ExecutorResult`; `ExecutorOutput` enum; dispatch holds `Arc<dyn Executor>` (Sprint 322) |
+| G214: `ClaudeAgentAdapter` absent — Claude agentic mode (tool_use, extended thinking) not available as AIAgent class | `urace-executor/src/claude_agent_adapter.rs` | Anthropic Messages API agentic mode; `claude_agent` Cargo feature (default on); best for planning/reasoning/review/docs/architecture (Sprint 323) |
+| G215: `CodexAdapter` absent — Codex/GPT-4o not available as AIAgent class | `urace-executor/src/codex_adapter.rs` | OpenAI-compatible `/v1/chat/completions`; `codex` Cargo feature (default off); best for code_generation/completion/quick_fix (Sprint 324) |
+| G216: No `AgentCapabilityProfile` — routing blind to agent strengths; AutoTuner lacks static priors per agent | `urace-executor/src/capability_profile.rs` | `CapabilityDimension` enum; static profiles for OpenHands/Claude/Codex/LangGraph/Mesh-LLM; AutoTuner uses `(agent_id, dimension)` as observation key (Sprint 325) |
+| G217: `HybridAIAgentRouter` absent — no capability-aware multi-agent routing with subtask-level dispatch | `urace-executor/src/hybrid_router.rs` | scores agents by `CapabilityDimension` match + AutoTuner; routes whole tasks or individual `SubtaskSpec` entries; failed agent re-routes to next best (Sprint 326) |
+| G218: No per-scope executor class pinning — operators cannot bind a scope to a specific agent | `urace-config` crate `ScopeExecutorPin` `urace/src/cli.rs` | `scope_executor_pins` in `RuntimeConfig`; `urace configure executor-pin add/list/remove`; glob pattern matching (Sprint 327) |
+| G219: LLMApi class has no agnostic multi-backend adapter — Mesh-LLM/OpenAI-compat not unified | `urace-adapters/src/llm_api_router.rs` | `LlmApiRouter` priority chain: Anthropic → OpenAI-compat → Mesh-LLM (feature-gated); `ClaudeIntentParser` refactored to use router (Sprint 328) |
+| G220: Cycle 46 not in CI release gate | `.github/workflows/release-gate.yml` | 9 proof jobs + `cycle-46-gate` hard gate (Sprint 321) |
+| G221: Cycle 47 not in CI release gate | `.github/workflows/release-gate.yml` | 7 proof jobs + `cycle-47-gate` hard gate (Sprint 329) |
 
 ---
 
-## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114, 117, 119, 120, 127, 132, 140, 147, 153, 174, 183, 189, 196, 200, 204, 222, 248)
+## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114, 117, 119, 120, 127, 132, 140, 147, 153, 174, 183, 189, 196, 200, 204, 222, 248, 287, 294, 299, 306, 311, 321, 329)
 
 A green `.github/workflows/release-gate.yml` run is the URACE OSS release criterion.
 
@@ -243,5 +299,12 @@ A green `.github/workflows/release-gate.yml` run is the URACE OSS release criter
 | Cycle 24 | `cargo test -p urace --lib -- stake` | 5 min |
 | Cycle 24 | `cargo test -p urace-settlement -- mainnet_lightning_health_check_returns_ready lightning_network` | 5 min |
 | Cycle 32 | `cargo test -p urace-executor -- layer_diff baseline_isolation native_fallback && cargo test -p urace --test openhands_hardening` | 5 min |
+| Cycle 41 | `cargo test -p urace-executor -- executor_class trust_level injection_fix per_class_validation input_schema` | 5 min |
+| Cycle 42 | `cargo test -p urace-cost -- cost_type provenance && cargo test -p urace-goals -- trigger_chain market_signal && cargo test -p urace -- goals_trace kpi_roi savings_by_class` | 5 min |
+| Cycle 43 | `cargo test -p urace-executor -- timeout && cargo test -p urace-cost -- token_budget && cargo test -p urace -- executor_unavailable_event circuit_breaker_config retry_config` | 5 min |
+| Cycle 44 | `cargo test -p urace-work -- market_signal && cargo test -p urace -- auto_tune_config adaptive_quality adaptive_timeout market_priority && cargo test -p urace-executor -- output_validator_config` | 5 min |
+| Cycle 45 | `cargo test -p urace-goals -- fallback_llm intent_heuristic_last_resort && cargo test -p urace-adapters -- llm_api && cargo test -p urace-executor -- semantic_injection input_sanitizer` | 5 min |
+| Cycle 46 | `cargo test -p urace-config -- all_config_fields_have_serde_defaults && cargo build -p urace-executor -p urace-goals -p urace-work && cargo test -p urace-ledger -- replay_range migrate_adds_missing_fields && cargo test -p urace-adapters -- dispatch_span_carries_goal_id link_record_includes_trigger_chain && cargo test -p urace-work -- bid_volume clearing_price_history` | 10 min |
+| Cycle 47 | `cargo test -p urace-executor -- executor_trait profile_registry hybrid_router_selects_correctly subtask_routes_independently && cargo test -p urace -- executor_pin_overrides_router && cargo test -p urace-adapters -- llm_router_uses_first_available` | 5 min |
 | Docs | `cargo doc --no-deps` (zero warnings) | — |
 | Package | `cargo package --list --allow-dirty -p urace` | — |

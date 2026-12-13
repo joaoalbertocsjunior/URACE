@@ -8,6 +8,8 @@
 //! - Executors must not persist state beyond their declared session.
 //! - Parent process environment variables are NEVER forwarded to child processes.
 
+pub mod executor_class;
+pub mod input_validator;
 pub mod baseline_isolation;
 pub mod capabilities;
 pub mod codex_executor;
@@ -67,9 +69,11 @@ pub use multi_executor::{
 };
 pub use context_guard::{is_safe_context, scan_context, ContextGuardResult};
 pub use output_validator::{
-    assert_output_clean, scan_output_for_injections, validate_output, OutputSchema, ValidationError,
+    assert_output_clean, scan_output_for_injections, validate_output, validate_for_class, OutputSchema, ValidationError, ValidationWarning,
     MAX_OUTPUT_BYTES,
 };
+pub use executor_class::{ExecutorClass, ExecutorRegistration, ExecutorRegistry, TrustLevel};
+pub use input_validator::{validate_task_spec, InputValidationError};
 pub use prompt_sandbox::{safe_prompt, sanitise_prompt, wrap_task_content, SandboxResult};
 pub use retry_engine::{parse_retry_after, RetryEngine, RetryOutcome, RetryPolicy};
 pub use seccomp::{

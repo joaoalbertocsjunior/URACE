@@ -1,6 +1,6 @@
 # URACE Sprint Progress
 
-222 sprints complete across 25 cycles as of 2026-12-13. 60 more sprints planned across Cycles 26–40.
+282 sprints complete across 40 cycles as of 2026-12-13. 47 more sprints planned across Cycles 41–47.
 
 ---
 
@@ -36,6 +36,13 @@
 | 24 | 219–222 | Network Effects Activation — market browse, staking, mainnet Lightning | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) | ✅ Complete |
 
 † Cycle 25 was inserted before Cycle 24 by design; sprints run 215–218 then 219–222.
+| 41 | 283–287 | Executor Taxonomy & I/O Safety — ExecutorClass enum, NativeProcess injection fix, per-class validation, input schema enforcement | — | 🔲 Planned |
+| 42 | 288–294 | Cost & Goal Provenance — CostType enum, TriggerChain, market_signal_id, `urace goals trace`, KPI ROI queries | — | 🔲 Planned |
+| 43 | 295–299 | Executor Unavailability Hardening — request timeout, proactive token budget, per-class events, resilience config block | — | 🔲 Planned |
+| 44 | 300–306 | Auto-tuning & Market Intelligence — AutoTuneConfig, adaptive quality/timeout/concurrency, market price → goal priority | — | 🔲 Planned |
+| 45 | 307–311 | Intent Resilience & Semantic Safety — fallback LLM, LLMApi adapter, semantic injection detection, per-class input sanitization | — | 🔲 Planned |
+| 46 | 312–321 | Infrastructure Gaps — urace-config crate, replayability, audit export, OTel bridge, in-toto chain, feature registration, anti-thrashing, P2P market KPI, schema migration | — | 🔲 Planned |
+| 47 | 322–329 | Agnostic Executor + AIAgent Hybrid — Executor trait, ClaudeAgentAdapter, CodexAdapter, capability profiles, HybridAIAgentRouter, scope pinning, LLMApi agnostic router | — | 🔲 Planned |
 | 26 | 223–226 | Governance Kernel Activation — ReconciliationEngine, AcceptedStateResolver, EvidenceAdmissibility wired into all execution paths | — | 🔲 Planned |
 | 27 | 227–229 | Crash Recovery & Lifecycle Completeness — in-flight checkpoint, 10 LifecycleFailureMode variants, GoalStore idempotency | — | 🔲 Planned |
 | 28 | 230–232 | Goal Provenance — provenance fields, journal events, `urace goals trace` command | — | 🔲 Planned |
