@@ -1049,3 +1049,35 @@ jobs:
           [[ "${{ needs.cycle-29-gate.result }}"                == "success" ]] || exit 1
           [[ "${{ needs.product-intelligence-proof.result }}"   == "success" ]] || exit 1
           echo "Cycle 30 release gate: PASS"
+
+  otel-spans-proof:
+    name: OpenTelemetry span recording (lifecycle + P2P + settlement + traces CLI)
+    runs-on: ubuntu-latest
+    needs: [cycle-30-gate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('core/Cargo.lock') }}
+      - name: OTel span tests
+        run: cargo test -p urace --lib span_recorder && cargo test -p urace --test otel_spans
+        working-directory: core
+        timeout-minutes: 5
+
+  cycle-31-gate:
+    name: Cycle 31 OpenTelemetry Activation release gate
+    runs-on: ubuntu-latest
+    needs: [cycle-30-gate, otel-spans-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 31 gate passed
+        run: |
+          [[ "${{ needs.cycle-30-gate.result }}"    == "success" ]] || exit 1
+          [[ "${{ needs.otel-spans-proof.result }}" == "success" ]] || exit 1
+          echo "Cycle 31 release gate: PASS"

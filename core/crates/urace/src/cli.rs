@@ -259,6 +259,9 @@ pub enum Commands {
 
     /// Inspect current product state (goals, KPIs, ROI) as a live snapshot
     Inspect(InspectArgs),
+
+    /// Show OTel-style trace spans recorded in state/traces.jsonl
+    Traces(TracesArgs),
 }
 
 // ── withdraw ──────────────────────────────────────────────────────────────────
@@ -399,6 +402,23 @@ pub struct TelemetryArgs {
     /// Number of recent events to display (default: 20)
     #[arg(long, default_value = "20")]
     pub tail: usize,
+}
+
+// ── traces ────────────────────────────────────────────────────────────────────
+
+#[derive(Args)]
+pub struct TracesArgs {
+    /// Filter by domain: lifecycle, p2p, settlement, authority
+    #[arg(long)]
+    pub domain: Option<String>,
+
+    /// Show only the most recent N spans (default: 20)
+    #[arg(long, default_value = "20")]
+    pub last: usize,
+
+    /// Output raw JSON
+    #[arg(long, short = 'j')]
+    pub json: bool,
 }
 
 // ── inspect ───────────────────────────────────────────────────────────────────

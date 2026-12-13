@@ -2,6 +2,7 @@
 //! integration tests that cannot link against the binary entry point.
 
 pub mod bootstrap;
+pub mod span_recorder;
 pub mod telemetry;
 pub mod source_adapter;
 pub mod source_boundary;

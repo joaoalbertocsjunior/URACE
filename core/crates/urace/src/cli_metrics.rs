@@ -950,6 +950,39 @@ pub async fn handle_trace(root: &Path, args: &TraceArgs, json_mode: bool) -> Res
     Ok(())
 }
 
+// ── traces ────────────────────────────────────────────────────────────────────
+
+pub async fn handle_traces(root: &Path, domain_filter: Option<&str>, last: usize, json_out: bool) -> Result<()> {
+    use crate::span_recorder::SpanStore;
+    let state_dir = root.join("state");
+    let store = SpanStore::open(&state_dir);
+    let mut spans = store.entries();
+
+    if let Some(d) = domain_filter {
+        spans.retain(|s| s.domain == d);
+    }
+    // Show most recent N (file is append-only so last entries are most recent).
+    let start = spans.len().saturating_sub(last);
+    let spans = &spans[start..];
+
+    if json_out {
+        println!("{}", serde_json::to_string_pretty(spans)?);
+    } else if spans.is_empty() {
+        println!("No trace spans recorded.");
+    } else {
+        println!("{:<12} {:<10} {:<30} {:<12}", "TRACE_ID", "DOMAIN", "NAME", "DURATION");
+        for s in spans {
+            let duration = match (s.start_ms, s.end_ms) {
+                (start, Some(end)) => format!("{}ms", end.saturating_sub(start)),
+                _ => "ongoing".to_string(),
+            };
+            let trace_short = &s.trace_id[..s.trace_id.len().min(10)];
+            println!("{:<12} {:<10} {:<30} {:<12}", trace_short, s.domain, s.name, duration);
+        }
+    }
+    Ok(())
+}
+
 // ── inspect ───────────────────────────────────────────────────────────────────
 
 pub async fn handle_inspect(root: &Path, json_out: bool) -> Result<()> {

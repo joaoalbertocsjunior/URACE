@@ -10,6 +10,7 @@
 //! - `urace status` reads state from `~/.urace/state.json`.
 
 pub mod bootstrap;
+pub mod span_recorder;
 pub mod telemetry;
 pub mod source_adapter;
 pub mod source_boundary;
@@ -255,6 +256,14 @@ async fn main() -> Result<()> {
         }
         Commands::Inspect(args) => {
             cli_metrics::handle_inspect(&root, args.json || cli.json).await?;
+        }
+        Commands::Traces(args) => {
+            cli_metrics::handle_traces(
+                &root,
+                args.domain.as_deref(),
+                args.last,
+                args.json || cli.json,
+            ).await?;
         }
         Commands::Configure { cmd } => {
             use crate::cli::ConfigureCommands;

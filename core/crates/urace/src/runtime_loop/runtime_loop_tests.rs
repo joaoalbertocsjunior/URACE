@@ -247,6 +247,7 @@ async fn auto_goals_derive_work_on_empty_queue() {
         updated_at_secs: 0,
             pass_count: 0,
             priority: 0,
+    ..Default::default()
     }).unwrap();
     assert_eq!(ctx.work_market.pending_task_count(), 0, "queue must start empty");
     run_one_cycle(&ctx).await.unwrap();
@@ -361,6 +362,7 @@ async fn goal_completion_retires_goal() {
         updated_at_secs: 0,
             pass_count: 0,
             priority: 0,
+    ..Default::default()
     }).unwrap();
     // Verify advance_goal_from_task recognises both prefixes.
     // "auto-goal-retire-me" → strips "auto-goal-" → goal_id "retire-me"
@@ -414,6 +416,7 @@ fn stuck_goal_is_reset_to_pending() {
         updated_at_secs: 0,
             pass_count: 0,
             priority: 0,
+    ..Default::default()
     };
     ctx.goal_store.create(g).unwrap();
     check_stuck_goals(&ctx);
@@ -443,6 +446,7 @@ fn non_stuck_goal_is_not_reset() {
         updated_at_secs: now,
         pass_count: 0,
         priority: 0,
+    ..Default::default()
     };
     ctx.goal_store.create(g).unwrap();
     check_stuck_goals(&ctx);
@@ -472,6 +476,7 @@ async fn active_goal_timestamp_not_bumped_by_cycle() {
         updated_at_secs: now,
         pass_count: 0,
         priority: 0,
+    ..Default::default()
     };
     ctx.goal_store.create(g).unwrap();
     run_one_cycle(&ctx).await.unwrap();
@@ -529,6 +534,7 @@ async fn two_pending_goals_both_get_tasks() {
             updated_at_secs: 0,
             pass_count: 0,
             priority: 0,
+        ..Default::default()
         }).unwrap();
     }
 
@@ -565,6 +571,7 @@ async fn no_duplicate_tasks_for_active_goal() {
         updated_at_secs: 0,
             pass_count: 0,
             priority: 0,
+    ..Default::default()
     }).unwrap();
 
     run_one_cycle(&ctx).await.unwrap();
@@ -600,6 +607,7 @@ async fn stub_cycle_does_not_complete_goal() {
         updated_at_secs: 0,
             pass_count: 0,
             priority: 0,
+    ..Default::default()
     }).unwrap();
 
     run_one_cycle(&ctx).await.unwrap();
@@ -657,6 +665,7 @@ async fn max_concurrent_tasks_caps_fan_out() {
             updated_at_secs: 0,
             pass_count: 0,
             priority: 0,
+        ..Default::default()
         }).unwrap();
     }
 
@@ -691,6 +700,7 @@ async fn max_concurrent_tasks_cap_respected_across_goals() {
             updated_at_secs: 0,
             pass_count: 0,
             priority: 0,
+        ..Default::default()
         }).unwrap();
     }
 
@@ -990,6 +1000,7 @@ async fn e2e_goal_seeds_task_and_acceptance_advances_state() {
         updated_at_secs: 0,
             pass_count: 0,
             priority: 0,
+    ..Default::default()
     }).unwrap();
 
     // Run one cycle — planning should post at least one task.
@@ -1277,6 +1288,7 @@ async fn quality_threshold_requeue() {
         updated_at_secs: 0,
             pass_count: 0,
             priority: 0,
+    ..Default::default()
     }).unwrap();
 
     // Simulate what requeue_goal_below_threshold does.
@@ -1312,6 +1324,7 @@ async fn quality_threshold_always_requeue() {
         updated_at_secs: 0,
             pass_count: 0,
             priority: 0,
+    ..Default::default()
     }).unwrap();
 
     // Calling reset_to_dormant is the mechanism; prove goal never completes.
@@ -1352,6 +1365,7 @@ async fn stub_planner_does_not_mint() {
         updated_at_secs: 0,
             pass_count: 0,
             priority: 0,
+    ..Default::default()
     }).unwrap();
 
     // Call with real_work=false (simulates stub-planner dispatch).
@@ -1391,6 +1405,7 @@ fn max_passes_integration() {
         updated_at_secs: 0,
         pass_count: 0,
         priority: 0,
+    ..Default::default()
     }).unwrap();
 
     let p1 = ctx.goal_store.increment_pass_count("mp-g1").unwrap();
@@ -1463,6 +1478,7 @@ async fn openhands_dispatch_goal_advances() {
                 updated_at_secs: 0,
                 pass_count: 0,
                 priority: 0,
+            ..Default::default()
             }).unwrap();
 
             ctx.work_market.post_task(urace_work::WorkTask {
@@ -1513,6 +1529,7 @@ async fn stub_mode_no_derive_work() {
         updated_at_secs: 0,
         pass_count: 0,
         priority: 0,
+    ..Default::default()
     }).unwrap();
 
     run_one_cycle(&ctx).await.unwrap();
@@ -1547,6 +1564,7 @@ async fn advance_goal_real_work() {
         updated_at_secs: 0,
         pass_count: 0,
         priority: 0,
+    ..Default::default()
     }).unwrap();
     ctx.goal_store.mark_active("g1").unwrap();
     advance_goal_from_task(&ctx, "goal-g1", true).await;
@@ -1573,6 +1591,7 @@ async fn advance_goal_stub_suppressed() {
         updated_at_secs: 0,
         pass_count: 0,
         priority: 0,
+    ..Default::default()
     }).unwrap();
     ctx.goal_store.mark_active("g2").unwrap();
     let before = ctx.stub_mint_suppressed_total.load(std::sync::atomic::Ordering::Relaxed);
@@ -2068,6 +2087,7 @@ fn full_value_chain_smoke() {
                     updated_at_secs: 0,
                     pass_count: 0,
                     priority: 0,
+                ..Default::default()
                 }).unwrap();
                 id
             };
