@@ -47,6 +47,130 @@ pub struct RuntimeHandle {
     pub executor_pool: Option<Arc<std::sync::Mutex<urace_executor::ExecutorPool>>>,
 }
 
+// ── Daemon request/response ───────────────────────────────────────────────────
+
+/// Typed requests that can be dispatched to the in-process daemon via `handle_daemon_request`.
+#[derive(Debug, Clone)]
+pub enum DaemonRequest {
+    ProductCreate { name: String, description: String },
+    ProductActivate { product_id: String },
+    ProductSwitch { product_id: String },
+    BlockerResolve { blocker_id: String },
+    MilestoneAdd { goal_id: String, title: String, due_date: Option<String> },
+    InboxList,
+}
+
+/// Response from an in-process daemon request.
+#[derive(Debug, Clone)]
+pub enum DaemonResponse {
+    Ok { data: serde_json::Value },
+    NotAvailable { reason: String },
+    Error { reason: String },
+}
+
+/// Dispatch a typed request against the stores held in `handle`.
+///
+/// Returns `NotAvailable` when the required store is absent (CLI running without daemon).
+pub fn handle_daemon_request(handle: &RuntimeHandle, req: DaemonRequest) -> DaemonResponse {
+    use urace_goals::goal::{Goal, GoalStatus, current_unix_secs};
+
+    let store = match &handle.goal_store {
+        Some(s) => s,
+        None => return DaemonResponse::NotAvailable {
+            reason: "goal store not available; start urace with --mcp to enable mutations".into(),
+        },
+    };
+
+    match req {
+        DaemonRequest::ProductCreate { name, description } => {
+            let goal_id = format!("product-{}-{}", name.replace(' ', "-"), uuid::Uuid::new_v4());
+            let goal = Goal {
+                goal_id: goal_id.clone(),
+                title: format!("product: {name}"),
+                scope: "product".to_owned(),
+                status: GoalStatus::Pending,
+                created_at: format!("epoch-{}", current_unix_secs()),
+                completed_at: None,
+                score_delta: None,
+                updated_at_secs: current_unix_secs(),
+                pass_count: 0,
+                priority: 0,
+            };
+            match store.create(goal) {
+                Ok(()) => DaemonResponse::Ok {
+                    data: serde_json::json!({ "goal_id": goal_id, "name": name, "description": description, "status": "created" }),
+                },
+                Err(e) => DaemonResponse::Error { reason: e.to_string() },
+            }
+        }
+
+        DaemonRequest::ProductActivate { product_id } => {
+            match store.mark_active(&product_id) {
+                Ok(()) => DaemonResponse::Ok {
+                    data: serde_json::json!({ "product_id": product_id, "status": "activated" }),
+                },
+                Err(e) => DaemonResponse::Error { reason: e.to_string() },
+            }
+        }
+
+        DaemonRequest::ProductSwitch { product_id } => {
+            // Deactivate any currently active product goals, then activate the target.
+            for g in store.active_goals() {
+                if g.scope == "product" && g.goal_id != product_id {
+                    let _ = store.reset_to_dormant(&g.goal_id);
+                }
+            }
+            match store.mark_active(&product_id) {
+                Ok(()) => DaemonResponse::Ok {
+                    data: serde_json::json!({ "product_id": product_id, "status": "switched" }),
+                },
+                Err(e) => DaemonResponse::Error { reason: e.to_string() },
+            }
+        }
+
+        DaemonRequest::BlockerResolve { blocker_id } => {
+            match store.cancel(&blocker_id) {
+                Ok(()) => DaemonResponse::Ok {
+                    data: serde_json::json!({ "blocker_id": blocker_id, "status": "resolved" }),
+                },
+                Err(e) => DaemonResponse::Error { reason: e.to_string() },
+            }
+        }
+
+        DaemonRequest::MilestoneAdd { goal_id, title, due_date } => {
+            let new_id = format!("milestone-{}-{}", goal_id, uuid::Uuid::new_v4());
+            let goal = Goal {
+                goal_id: new_id.clone(),
+                title: title.clone(),
+                scope: "milestone".to_owned(),
+                status: GoalStatus::Pending,
+                created_at: format!("epoch-{}", current_unix_secs()),
+                completed_at: due_date,
+                score_delta: None,
+                updated_at_secs: current_unix_secs(),
+                pass_count: 0,
+                priority: 0,
+            };
+            match store.create(goal) {
+                Ok(()) => DaemonResponse::Ok {
+                    data: serde_json::json!({ "milestone_id": new_id, "goal_id": goal_id, "title": title, "status": "added" }),
+                },
+                Err(e) => DaemonResponse::Error { reason: e.to_string() },
+            }
+        }
+
+        DaemonRequest::InboxList => {
+            let goals = store.goals_by_status(GoalStatus::Pending);
+            let inbox: Vec<serde_json::Value> = goals
+                .iter()
+                .filter(|g| g.scope == "inbox")
+                .map(|g| serde_json::json!({ "goal_id": g.goal_id, "title": g.title, "scope": g.scope }))
+                .collect();
+            DaemonResponse::Ok { data: serde_json::json!(inbox) }
+        }
+    }
+}
+
 // ── Server configuration ──────────────────────────────────────────────────────
 
 /// Configuration for the MCP server.

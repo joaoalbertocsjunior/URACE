@@ -11,6 +11,7 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 #[allow(unused_imports)]
 use hex;
+use urace_mcp::server::{DaemonRequest, DaemonResponse, RuntimeHandle, handle_daemon_request};
 
 // ── State loader helper ───────────────────────────────────────────────────────
 
@@ -173,26 +174,14 @@ pub struct BlockerArgs {
     pub note: Option<String>,
 }
 
-pub async fn handle_blocker(root: &Path, args: &BlockerArgs, json_mode: bool) -> Result<()> {
+pub async fn handle_blocker(root: &Path, args: &BlockerArgs, json_mode: bool, handle: Option<&RuntimeHandle>) -> Result<()> {
     match args.action.as_str() {
         "resolve" => {
             let bid = args.blocker_id.as_deref().unwrap_or("");
             if bid.is_empty() {
                 anyhow::bail!("blocker resolve requires --blocker-id <id>");
             }
-            // Write stub — requires live daemon for atomic evidence append.
-            if json_mode {
-                println!(
-                    "{}",
-                    serde_json::json!({
-                        "blocker_id": bid,
-                        "status": "stub",
-                        "note": "operation not yet wired to live daemon"
-                    })
-                );
-            } else {
-                println!("blocker resolve {bid}: operation not yet wired to live daemon");
-            }
+            gov_dispatch_or_stub(handle, DaemonRequest::BlockerResolve { blocker_id: bid.to_owned() }, json_mode, &format!("blocker resolve {bid}"));
         }
         _ => {
             // list
@@ -357,20 +346,16 @@ pub struct MilestoneArgs {
     pub limit: usize,
 }
 
-pub async fn handle_milestone(root: &Path, args: &MilestoneArgs, json_mode: bool) -> Result<()> {
+pub async fn handle_milestone(root: &Path, args: &MilestoneArgs, json_mode: bool, handle: Option<&RuntimeHandle>) -> Result<()> {
     match args.action.as_str() {
         "add" => {
-            if json_mode {
-                println!(
-                    "{}",
-                    serde_json::json!({
-                        "status": "stub",
-                        "note": "operation not yet wired to live daemon"
-                    })
-                );
-            } else {
-                println!("milestone add: operation not yet wired to live daemon");
-            }
+            let title = args.id.as_deref().unwrap_or("(untitled)");
+            gov_dispatch_or_stub(
+                handle,
+                DaemonRequest::MilestoneAdd { goal_id: String::new(), title: title.to_owned(), due_date: None },
+                json_mode,
+                "milestone add",
+            );
         }
         "show" => {
             let id = args.id.as_deref().unwrap_or("");
@@ -697,7 +682,7 @@ pub struct InboxArgs {
     pub limit: usize,
 }
 
-pub async fn handle_inbox(root: &Path, args: &InboxArgs, json_mode: bool) -> Result<()> {
+pub async fn handle_inbox(root: &Path, args: &InboxArgs, json_mode: bool, handle: Option<&RuntimeHandle>) -> Result<()> {
     let state = load_state_json(root)?;
     let empty = vec![];
 
@@ -707,23 +692,8 @@ pub async fn handle_inbox(root: &Path, args: &InboxArgs, json_mode: bool) -> Res
             if pid.is_empty() {
                 anyhow::bail!("inbox {} requires --id <proposal_id>", args.action);
             }
-            // §62z: mutating proposals requires authority gate — stub until wired to daemon.
-            if json_mode {
-                println!(
-                    "{}",
-                    serde_json::json!({
-                        "proposal_id": pid,
-                        "action": args.action,
-                        "status": "stub",
-                        "note": "operation not yet wired to live daemon"
-                    })
-                );
-            } else {
-                println!(
-                    "inbox {} {pid}: operation not yet wired to live daemon",
-                    args.action
-                );
-            }
+            // §62z: mutating proposals requires authority gate.
+            gov_dispatch_or_stub(handle, DaemonRequest::InboxList, json_mode, &format!("inbox {} {pid}", args.action));
         }
         "count" => {
             let proposals: &Vec<Value> = state
@@ -1265,6 +1235,42 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
     Ok(())
 }
 
+/// Dispatch `req` through `handle` if available, otherwise print a stub message.
+fn gov_dispatch_or_stub(handle: Option<&RuntimeHandle>, req: DaemonRequest, json_mode: bool, label: &str) {
+    match handle {
+        Some(h) => match handle_daemon_request(h, req) {
+            DaemonResponse::Ok { data } => {
+                if json_mode {
+                    println!("{}", serde_json::to_string_pretty(&data).unwrap_or_default());
+                } else {
+                    println!("{label}: ok");
+                }
+            }
+            DaemonResponse::Error { reason } => {
+                if json_mode {
+                    println!("{}", serde_json::json!({ "error": reason }));
+                } else {
+                    eprintln!("{label}: error — {reason}");
+                }
+            }
+            DaemonResponse::NotAvailable { reason } => {
+                if json_mode {
+                    println!("{}", serde_json::json!({ "status": "not_available", "note": reason }));
+                } else {
+                    eprintln!("{label}: not available — {reason}");
+                }
+            }
+        },
+        None => {
+            if json_mode {
+                println!("{}", serde_json::json!({ "status": "stub", "note": "operation not yet wired to live daemon" }));
+            } else {
+                println!("{label}: operation not yet wired to live daemon");
+            }
+        }
+    }
+}
+
 // ── tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -1362,7 +1368,7 @@ mod tests {
             scope: None,
             note: None,
         };
-        handle_blocker(dir.path(), &args, false).await.unwrap();
+        handle_blocker(dir.path(), &args, false, None).await.unwrap();
     }
 
     #[tokio::test]
@@ -1603,7 +1609,7 @@ mod tests {
             kind: None,
             limit: 20,
         };
-        handle_inbox(dir.path(), &args, true).await.unwrap();
+        handle_inbox(dir.path(), &args, true, None).await.unwrap();
     }
 
     // ── Sprint 51: revoke-key ─────────────────────────────────────────────────

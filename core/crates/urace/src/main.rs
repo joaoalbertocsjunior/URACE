@@ -116,7 +116,7 @@ async fn main() -> Result<()> {
         }
 
         Commands::Blocker(args) => {
-            cli_governance::handle_blocker(&root, &args, cli.json).await?;
+            cli_governance::handle_blocker(&root, &args, cli.json, None).await?;
         }
 
         Commands::Decision(args) => {
@@ -124,7 +124,7 @@ async fn main() -> Result<()> {
         }
 
         Commands::Milestone(args) => {
-            cli_governance::handle_milestone(&root, &args, cli.json).await?;
+            cli_governance::handle_milestone(&root, &args, cli.json, None).await?;
         }
 
         Commands::Compliance(args) => {
@@ -136,7 +136,7 @@ async fn main() -> Result<()> {
         }
 
         Commands::Inbox(args) => {
-            cli_governance::handle_inbox(&root, &args, cli.json).await?;
+            cli_governance::handle_inbox(&root, &args, cli.json, None).await?;
         }
 
         Commands::Governance(args) => {
@@ -196,7 +196,7 @@ async fn main() -> Result<()> {
         Commands::Crc(args) => cli_runtime::handle_crc(&root, &args, cli.json).await?,
 
         // ── Product management ────────────────────────────────────────────────
-        Commands::Product(args) => cli_product::handle_product(&root, &args, cli.json).await?,
+        Commands::Product(args) => cli_product::handle_product(&root, &args, cli.json, None).await?,
         Commands::Content(args) => cli_product::handle_content(&root, &args, cli.json).await?,
         Commands::Rollback(args) => cli_product::handle_rollback(&root, &args, cli.json).await?,
         Commands::PeerReview(args) => {

@@ -11,6 +11,7 @@ use serde_json::Value;
 use std::path::Path;
 
 use crate::cli_governance::load_state_json;
+use urace_mcp::server::{DaemonRequest, DaemonResponse, RuntimeHandle, handle_daemon_request};
 
 // ── product ───────────────────────────────────────────────────────────────────
 
@@ -26,7 +27,7 @@ pub struct ProductArgs {
     pub name: Option<String>,
 }
 
-pub async fn handle_product(root: &Path, args: &ProductArgs, json_mode: bool) -> Result<()> {
+pub async fn handle_product(root: &Path, args: &ProductArgs, json_mode: bool, handle: Option<&RuntimeHandle>) -> Result<()> {
     let state = load_state_json(root)?;
     let config = load_config_json(root);
     let empty = vec![];
@@ -168,19 +169,12 @@ pub async fn handle_product(root: &Path, args: &ProductArgs, json_mode: bool) ->
             if name.is_empty() {
                 anyhow::bail!("product create requires --name <name>");
             }
-            eprintln!("not yet wired: product create requires a running daemon");
-            if json_mode {
-                println!(
-                    "{}",
-                    serde_json::json!({
-                        "status": "stub",
-                        "name": name,
-                        "note": "operation not yet wired to live daemon"
-                    })
-                );
-            } else {
-                println!("product create {name}: operation not yet wired to live daemon");
-            }
+            dispatch_or_stub(
+                handle,
+                DaemonRequest::ProductCreate { name: name.to_owned(), description: String::new() },
+                json_mode,
+                &format!("product create {name}"),
+            );
         }
 
         "activate" => {
@@ -188,19 +182,12 @@ pub async fn handle_product(root: &Path, args: &ProductArgs, json_mode: bool) ->
             if name.is_empty() {
                 anyhow::bail!("product activate requires --name <name>");
             }
-            eprintln!("not yet wired: product activate requires a running daemon");
-            if json_mode {
-                println!(
-                    "{}",
-                    serde_json::json!({
-                        "status": "stub",
-                        "name": name,
-                        "note": "operation not yet wired to live daemon"
-                    })
-                );
-            } else {
-                println!("product activate {name}: operation not yet wired to live daemon");
-            }
+            dispatch_or_stub(
+                handle,
+                DaemonRequest::ProductActivate { product_id: name.to_owned() },
+                json_mode,
+                &format!("product activate {name}"),
+            );
         }
 
         "switch" => {
@@ -208,19 +195,12 @@ pub async fn handle_product(root: &Path, args: &ProductArgs, json_mode: bool) ->
             if name.is_empty() {
                 anyhow::bail!("product switch requires --name <name>");
             }
-            eprintln!("not yet wired: product switch requires a running daemon");
-            if json_mode {
-                println!(
-                    "{}",
-                    serde_json::json!({
-                        "status": "stub",
-                        "name": name,
-                        "note": "operation not yet wired to live daemon"
-                    })
-                );
-            } else {
-                println!("product switch {name}: operation not yet wired to live daemon");
-            }
+            dispatch_or_stub(
+                handle,
+                DaemonRequest::ProductSwitch { product_id: name.to_owned() },
+                json_mode,
+                &format!("product switch {name}"),
+            );
         }
 
         other => {
@@ -235,6 +215,42 @@ pub async fn handle_product(root: &Path, args: &ProductArgs, json_mode: bool) ->
         }
     }
     Ok(())
+}
+
+/// Dispatch `req` through `handle` if available, otherwise print a stub message.
+fn dispatch_or_stub(handle: Option<&RuntimeHandle>, req: DaemonRequest, json_mode: bool, label: &str) {
+    match handle {
+        Some(h) => match handle_daemon_request(h, req) {
+            DaemonResponse::Ok { data } => {
+                if json_mode {
+                    println!("{}", serde_json::to_string_pretty(&data).unwrap_or_default());
+                } else {
+                    println!("{label}: ok");
+                }
+            }
+            DaemonResponse::Error { reason } => {
+                if json_mode {
+                    println!("{}", serde_json::json!({ "error": reason }));
+                } else {
+                    eprintln!("{label}: error — {reason}");
+                }
+            }
+            DaemonResponse::NotAvailable { reason } => {
+                if json_mode {
+                    println!("{}", serde_json::json!({ "status": "not_available", "note": reason }));
+                } else {
+                    eprintln!("{label}: not available — {reason}");
+                }
+            }
+        },
+        None => {
+            if json_mode {
+                println!("{}", serde_json::json!({ "status": "stub", "note": "operation not yet wired to live daemon" }));
+            } else {
+                println!("{label}: operation not yet wired to live daemon");
+            }
+        }
+    }
 }
 
 // ── content ───────────────────────────────────────────────────────────────────
@@ -535,7 +551,7 @@ mod tests {
             action: "list".into(),
             name: None,
         };
-        handle_product(dir.path(), &args, false).await.unwrap();
+        handle_product(dir.path(), &args, false, None).await.unwrap();
     }
 
     #[tokio::test]
@@ -553,7 +569,7 @@ mod tests {
             action: "status".into(),
             name: None,
         };
-        handle_product(dir.path(), &args, true).await.unwrap();
+        handle_product(dir.path(), &args, true, None).await.unwrap();
     }
 
     #[tokio::test]
