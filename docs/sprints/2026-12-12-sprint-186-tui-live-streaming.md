@@ -1,7 +1,7 @@
 # Sprint 186 — TUI live event streaming
 
 **Date:** 2026-12-12
-**Status:** 🔲 Planned
+**Status:** ✅ Done
 
 ## Goal
 
