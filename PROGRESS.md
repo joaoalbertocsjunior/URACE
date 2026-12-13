@@ -1,6 +1,6 @@
 # URACE Sprint Progress
 
-222 sprints across 25 cycles, all complete as of 2026-12-13.
+222 sprints complete across 25 cycles as of 2026-12-13. 60 more sprints planned across Cycles 26–40.
 
 ---
 
@@ -36,6 +36,21 @@
 | 24 | 219–222 | Network Effects Activation — market browse, staking, mainnet Lightning | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) | ✅ Complete |
 
 † Cycle 25 was inserted before Cycle 24 by design; sprints run 215–218 then 219–222.
+| 26 | 223–226 | Governance Kernel Activation — ReconciliationEngine, AcceptedStateResolver, EvidenceAdmissibility wired into all execution paths | — | 🔲 Planned |
+| 27 | 227–229 | Crash Recovery & Lifecycle Completeness — in-flight checkpoint, 10 LifecycleFailureMode variants, GoalStore idempotency | — | 🔲 Planned |
+| 28 | 230–232 | Goal Provenance — provenance fields, journal events, `urace goals trace` command | — | 🔲 Planned |
+| 29 | 233–236 | KPI, Metrics & ROI — auto-ingestion pipeline, KPI-bound templates, ROI ledger | — | 🔲 Planned |
+| 30 | 237–241 | Autonomous Product Intelligence — product state inspector, signal ingestion, accepted-state→goal feedback | — | 🔲 Planned |
+| 31 | 242–245 | OpenTelemetry Activation — lifecycle, P2P, settlement, authority spans + `urace traces` | — | 🔲 Planned |
+| 32 | 246–248 | OpenHands Hardening — layer-diff enforcement, baseline branch isolation, native fallback executor | — | 🔲 Planned |
+| 33 | 249–251 | Cedar/OPA Policy Adapter — Cedar adapter, OPA adapter, runtime switcher | — | 🔲 Planned |
+| 34 | 252–254 | in-toto + Sigstore Provenance — attestation generator, Sigstore verifier, provenance chain proof | — | 🔲 Planned |
+| 35 | 255–259 | CLI Completion & Dead Code — duplicate command removal, `urace trial`, `urace update`, market price instance | — | 🔲 Planned |
+| 36 | 260–263 | Coherence & Config Consolidation — TunnelManager removal, chain-units dedup, config consolidation, timestamp consistency | — | 🔲 Planned |
+| 37 | 264–266 | Temporal Lifecycle Durability — workflow adapter, crash recovery proof, disabled verification | — | 🔲 Planned |
+| 38 | 267–269 | Mesh-LLM + LangGraph + Olas — three Tier 3 inference/coordination adapters + CI gate | — | 🔲 Planned |
+| 39 | 270–272 | SPIFFE/SPIRE + immudb + OpenBao — workload identity, immutable ledger, secrets vault + CI gate | — | 🔲 Planned |
+| 40 | 273–282 | Production Release Gate — module audit, doc sync, plan.md DoD proof, compile-time bypass prevention, production scenario suite | — | 🔲 Planned |
 
 ---
 
@@ -1146,4 +1161,347 @@ These items were scoped, discussed, or partially built but are explicitly deferr
 
 ## Planned
 
-No sprints are currently planned.
+<details>
+<summary>Cycle 26 — Governance Kernel Activation (Sprints 223–226) 🔲 Planned</summary>
+
+**Arc:** `ReconciliationEngine`, `AcceptedStateResolver`, and `EvidenceAdmissibilityPipeline` exist as polished libraries with zero call sites in the production execution path. P2P and OpenHands paths in `work_dispatch.rs` bypass acceptance entirely. This cycle wires all three into every execution path and proves them adversarially. Without this, URACE's governance-first architectural claim is never exercised.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G169 — ReconciliationEngine not wired in work_dispatch.rs (all paths) | 223 |
+| G170 — AcceptedStateResolver skipped on P2P and OpenHands paths | 224 |
+| G171 — EvidenceAdmissibilityPipeline unreachable from P2P/OpenHands | 225 |
+| G172 — Governance kernel adversarial E2E proof + CI gate | 226 |
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S223: Wire ReconciliationEngine | [docs/sprints/2026-12-13-sprint-223-reconciliation-engine-wired.md](docs/sprints/2026-12-13-sprint-223-reconciliation-engine-wired.md) | — |
+| S224: Wire AcceptedStateResolver (all paths) | [docs/sprints/2026-12-13-sprint-224-accepted-state-all-paths.md](docs/sprints/2026-12-13-sprint-224-accepted-state-all-paths.md) | — |
+| S225: Wire EvidenceAdmissibilityPipeline (all paths) | [docs/sprints/2026-12-13-sprint-225-evidence-admissibility-all-paths.md](docs/sprints/2026-12-13-sprint-225-evidence-admissibility-all-paths.md) | — |
+| S226: Governance kernel adversarial proof + CI gate | [docs/sprints/2026-12-13-sprint-226-governance-kernel-adversarial-proof.md](docs/sprints/2026-12-13-sprint-226-governance-kernel-adversarial-proof.md) | — |
+
+</details>
+
+<details>
+<summary>Cycle 27 — Crash Recovery & Lifecycle Completeness (Sprints 227–229) 🔲 Planned</summary>
+
+**Arc:** The daemon has no mechanism to resume an in-flight cycle after a crash. `LifecycleFailureMode` has 6 of 10 required variants from plan.md. `GoalStore` can produce duplicate goals from a replayed journal on restart. This cycle makes the daemon crash-safe and the lifecycle failure model complete.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G173 — No crash recovery; LoopContext.new() reads cycle_count only | 227 |
+| G174 — LifecycleFailureMode has 6/10 variants; 4 missing from plan.md | 228 |
+| G175 — GoalStore not idempotent on restart; duplicate goals possible | 229 |
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S227: In-flight cycle checkpoint + daemon restart recovery | [docs/sprints/2026-12-13-sprint-227-crash-recovery-checkpoint.md](docs/sprints/2026-12-13-sprint-227-crash-recovery-checkpoint.md) | — |
+| S228: Complete LifecycleFailureMode to 10 variants | [docs/sprints/2026-12-13-sprint-228-lifecycle-failure-10-variants.md](docs/sprints/2026-12-13-sprint-228-lifecycle-failure-10-variants.md) | — |
+| S229: GoalStore idempotency on restart | [docs/sprints/2026-12-13-sprint-229-goalstore-idempotency.md](docs/sprints/2026-12-13-sprint-229-goalstore-idempotency.md) | — |
+
+</details>
+
+<details>
+<summary>Cycle 28 — Goal Provenance (Sprints 230–232) 🔲 Planned</summary>
+
+**Arc:** `Goal` struct at `urace-goals/src/goal.rs:53` has no provenance fields. No goal can be traced to its creating intent, authorizing authority grant, or accepting evidence record. This cycle adds full provenance tracing from goal creation through acceptance, plus a `urace goals trace` command.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G176 — Goal struct missing created_by, intent_id, parent_goal_id, evidence_record_ids, authority_grant_id | 230 |
+| G177 — No GoalCreatedByIntent / GoalAcceptedByEvidence journal events | 231 |
+| G178 — No `urace goals trace` provenance command | 232 |
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S230: Goal struct provenance fields + journal migration | [docs/sprints/2026-12-13-sprint-230-goal-provenance-fields.md](docs/sprints/2026-12-13-sprint-230-goal-provenance-fields.md) | — |
+| S231: Goal provenance journal events | [docs/sprints/2026-12-13-sprint-231-goal-provenance-journal-events.md](docs/sprints/2026-12-13-sprint-231-goal-provenance-journal-events.md) | — |
+| S232: `urace goals trace` command | [docs/sprints/2026-12-13-sprint-232-goals-trace-command.md](docs/sprints/2026-12-13-sprint-232-goals-trace-command.md) | — |
+
+</details>
+
+<details>
+<summary>Cycle 29 — KPI, Metrics & ROI (Sprints 233–236) 🔲 Planned</summary>
+
+**Arc:** `AutoGoalEngine::suggest_goals()` takes only `sources_count`, `failed_syncs`, `pending_work` — no product metrics. `KpiDashboard` exists but is never auto-populated from attached sources. No ROI tracking exists. This cycle makes URACE's improvement loop demonstrably value-producing with real KPI data.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G179 — AutoGoalEngine takes no product metrics; KpiDashboard never auto-populated | 233 |
+| G180 — GoalTemplate.target_metric is an unbound string; no KPI validation | 234 |
+| G181 — No ROI ledger; no before/after cost or quality tracking | 235 |
+| G182 — Cycle 29 not in CI release gate | 236 |
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S233: KPI auto-ingestion pipeline | [docs/sprints/2026-12-13-sprint-233-kpi-auto-ingestion.md](docs/sprints/2026-12-13-sprint-233-kpi-auto-ingestion.md) | — |
+| S234: Goal template KPI binding | [docs/sprints/2026-12-13-sprint-234-goal-template-kpi-binding.md](docs/sprints/2026-12-13-sprint-234-goal-template-kpi-binding.md) | — |
+| S235: ROI ledger | [docs/sprints/2026-12-13-sprint-235-roi-ledger.md](docs/sprints/2026-12-13-sprint-235-roi-ledger.md) | — |
+| S236: Metrics command suite + Cycle 29 CI gate | [docs/sprints/2026-12-13-sprint-236-metrics-command-suite-cycle29-gate.md](docs/sprints/2026-12-13-sprint-236-metrics-command-suite-cycle29-gate.md) | — |
+
+</details>
+
+<details>
+<summary>Cycle 30 — Autonomous Product Intelligence (Sprints 237–241) 🔲 Planned</summary>
+
+**Arc:** URACE should autonomously and continuously improve an attached product without operator intent input. This cycle wires product state inspection, external signal ingestion, and an accepted-state→goal feedback loop so the daemon generates meaningful improvement goals entirely from product data.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G183 — No product state inspector; AutoGoalEngine blind to accepted state | 237 |
+| G184 — AutoGoalEngine does not read product state to generate goals | 238 |
+| G185 — No external signal ingestion (error rates, latency, test failures) | 239 |
+| G186 — Accepted state changes do not generate follow-on goals | 240 |
+| G187 — Autonomous daemon E2E proof + Cycle 30 CI gate | 241 |
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S237: Product state inspector | [docs/sprints/2026-12-13-sprint-237-product-state-inspector.md](docs/sprints/2026-12-13-sprint-237-product-state-inspector.md) | — |
+| S238: AutoGoalEngine reads product state | [docs/sprints/2026-12-13-sprint-238-auto-goals-from-product-state.md](docs/sprints/2026-12-13-sprint-238-auto-goals-from-product-state.md) | — |
+| S239: External signal ingestion | [docs/sprints/2026-12-13-sprint-239-external-signal-ingestion.md](docs/sprints/2026-12-13-sprint-239-external-signal-ingestion.md) | — |
+| S240: Accepted-state → auto-goal feedback | [docs/sprints/2026-12-13-sprint-240-accepted-state-auto-goal-feedback.md](docs/sprints/2026-12-13-sprint-240-accepted-state-auto-goal-feedback.md) | — |
+| S241: Autonomous daemon E2E proof + Cycle 30 CI gate | [docs/sprints/2026-12-13-sprint-241-autonomous-daemon-e2e-proof-cycle30-gate.md](docs/sprints/2026-12-13-sprint-241-autonomous-daemon-e2e-proof-cycle30-gate.md) | — |
+
+</details>
+
+<details>
+<summary>Cycle 31 — OpenTelemetry Activation (Sprints 242–245) 🔲 Planned</summary>
+
+**Arc:** OTel crates are declared in `core/Cargo.toml:100–103` and `urace/Cargo.toml:29–32` but wired to nothing. No lifecycle transition emits a span. This cycle wires OTel spans through all production paths: lifecycle, P2P, settlement, and governance/authority.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G188 — OTel declared but not wired; dispatch/quality/acceptance/settlement have no spans | 242 |
+| G189 — P2P routing and settlement paths have no OTel spans | 243 |
+| G190 — Governance and §62z authority paths have no OTel spans | 244 |
+| G191 — No `urace traces` command; no OTel export CLI + Cycle 31 CI gate | 245 |
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S242: OTel lifecycle spans | [docs/sprints/2026-12-13-sprint-242-otel-lifecycle-spans.md](docs/sprints/2026-12-13-sprint-242-otel-lifecycle-spans.md) | — |
+| S243: OTel P2P and settlement spans | [docs/sprints/2026-12-13-sprint-243-otel-p2p-settlement-spans.md](docs/sprints/2026-12-13-sprint-243-otel-p2p-settlement-spans.md) | — |
+| S244: OTel governance and authority spans | [docs/sprints/2026-12-13-sprint-244-otel-governance-authority-spans.md](docs/sprints/2026-12-13-sprint-244-otel-governance-authority-spans.md) | — |
+| S245: `urace traces` command + Cycle 31 CI gate | [docs/sprints/2026-12-13-sprint-245-urace-traces-command-cycle31-gate.md](docs/sprints/2026-12-13-sprint-245-urace-traces-command-cycle31-gate.md) | — |
+
+</details>
+
+<details>
+<summary>Cycle 32 — OpenHands Hardening (Sprints 246–248) 🔲 Planned</summary>
+
+**Arc:** plan.md Tier 1 requires OpenHands adapter to enforce layer-diff rules, baseline branch isolation, and a working native fallback executor. `urace trial` is a stub. This cycle completes the plan.md Tier 1 OpenHands contract.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G192 — OpenHands adapter does not enforce URACE layer-diff rules | 246 |
+| G193 — No baseline branch isolation; executor can modify governance layer files | 247 |
+| G194 — Native fallback executor is an echo stub; `urace trial` is a stub + Cycle 32 CI gate | 248 |
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S246: URACE layer-diff enforcement | [docs/sprints/2026-12-13-sprint-246-urace-layer-diff-enforcement.md](docs/sprints/2026-12-13-sprint-246-urace-layer-diff-enforcement.md) | — |
+| S247: Baseline branch isolation | [docs/sprints/2026-12-13-sprint-247-baseline-branch-isolation.md](docs/sprints/2026-12-13-sprint-247-baseline-branch-isolation.md) | — |
+| S248: Native fallback executor + Cycle 32 CI gate | [docs/sprints/2026-12-13-sprint-248-native-fallback-executor-cycle32-gate.md](docs/sprints/2026-12-13-sprint-248-native-fallback-executor-cycle32-gate.md) | — |
+
+</details>
+
+<details>
+<summary>Cycle 33 — Cedar/OPA Policy Adapter (Sprints 249–251) 🔲 Planned</summary>
+
+**Arc:** plan.md Tier 2 specifies Cedar and OPA as the two policy engine adapters for the `PolicyStore` trait. Neither is implemented. This cycle delivers both adapters, a runtime switcher, and CI verification that both pass the §62z authority gate tests.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G195 — Cedar policy adapter for PolicyStore trait not implemented | 249 |
+| G196 — OPA policy adapter not implemented | 250 |
+| G197 — No runtime policy engine switcher + Cycle 33 CI gate | 251 |
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S249: Cedar policy adapter | [docs/sprints/2026-12-13-sprint-249-cedar-policy-adapter.md](docs/sprints/2026-12-13-sprint-249-cedar-policy-adapter.md) | — |
+| S250: OPA policy adapter | [docs/sprints/2026-12-13-sprint-250-opa-policy-adapter.md](docs/sprints/2026-12-13-sprint-250-opa-policy-adapter.md) | — |
+| S251: Policy engine switcher + Cycle 33 CI gate | [docs/sprints/2026-12-13-sprint-251-policy-engine-switcher-cycle33-gate.md](docs/sprints/2026-12-13-sprint-251-policy-engine-switcher-cycle33-gate.md) | — |
+
+</details>
+
+<details>
+<summary>Cycle 34 — in-toto + Sigstore Provenance (Sprints 252–254) 🔲 Planned</summary>
+
+**Arc:** plan.md Tier 2 specifies in-toto attestation and Sigstore as the cryptographic provenance layer. Neither is implemented. This cycle delivers both, wired into the evidence admissibility pipeline so that in-toto attestations count as `DeterministicTest`-level evidence.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G198 — in-toto attestation generator not implemented | 252 |
+| G199 — Sigstore verifier not implemented | 253 |
+| G200 — Provenance chain proof + Cycle 34 CI gate | 254 |
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S252: in-toto attestation generator | [docs/sprints/2026-12-13-sprint-252-intoto-attestation-generator.md](docs/sprints/2026-12-13-sprint-252-intoto-attestation-generator.md) | — |
+| S253: Sigstore verifier | [docs/sprints/2026-12-13-sprint-253-sigstore-verifier.md](docs/sprints/2026-12-13-sprint-253-sigstore-verifier.md) | — |
+| S254: Provenance chain proof + Cycle 34 CI gate | [docs/sprints/2026-12-13-sprint-254-provenance-chain-proof-cycle34-gate.md](docs/sprints/2026-12-13-sprint-254-provenance-chain-proof-cycle34-gate.md) | — |
+
+</details>
+
+<details>
+<summary>Cycle 35 — CLI Completion & Dead Code (Sprints 255–259) 🔲 Planned</summary>
+
+**Arc:** Duplicate CLI commands (`Commands::Balance`, `Commands::Withdraw` duplicate `urace token`; `urace work price` duplicates `urace market price`), stub commands that do nothing (`urace trial`, `urace update`, `urace work list`), and unreachable web POST mutations must be resolved. No partial fixes — every stub either ships or is removed.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G201 — Duplicate CLI commands: Commands::Balance, Commands::Withdraw, urace work price | 255 |
+| G202 — `urace trial` is a stub; must implement E2E governance harness or remove | 256 |
+| G203 — `urace update` is a stub; must implement version check + binary download or remove | 257 |
+| G204 — `urace work list` stub; WorkMarket::market_clearing_price() not persistent instance | 258 |
+| G205 — Web POST mutations unreachable from operator shell + Cycle 35 CI gate | 259 |
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S255: Remove duplicate CLI commands | [docs/sprints/2026-12-13-sprint-255-remove-duplicate-cli-commands.md](docs/sprints/2026-12-13-sprint-255-remove-duplicate-cli-commands.md) | — |
+| S256: `urace trial` DoD governance harness | [docs/sprints/2026-12-13-sprint-256-urace-trial-dod-harness.md](docs/sprints/2026-12-13-sprint-256-urace-trial-dod-harness.md) | — |
+| S257: `urace update` version check + binary download | [docs/sprints/2026-12-13-sprint-257-urace-update-version-check.md](docs/sprints/2026-12-13-sprint-257-urace-update-version-check.md) | — |
+| S258: Market price persistent instance | [docs/sprints/2026-12-13-sprint-258-market-price-persistent-instance.md](docs/sprints/2026-12-13-sprint-258-market-price-persistent-instance.md) | — |
+| S259: Web POST mutations + Cycle 35 CI gate | [docs/sprints/2026-12-13-sprint-259-web-post-mutations-cycle35-gate.md](docs/sprints/2026-12-13-sprint-259-web-post-mutations-cycle35-gate.md) | — |
+
+</details>
+
+<details>
+<summary>Cycle 36 — Coherence & Config Consolidation (Sprints 260–263) 🔲 Planned</summary>
+
+**Arc:** `TunnelManager` is dead code (unreferenced from runtime). `to_chain_units`/`from_chain_units` duplicated between `urace-economics` and `urace-ledger`. Two config stores for the same executor (`RuntimeConfig.executor.openhands_base_url` and `openhands_config.json`). `Goal.created_at` is `String` while all other timestamps are `u64 _secs`. `logging.m2m_diagnostic` and `network.relay_only` are parsed but never used. This cycle removes all incoherence.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G206 — TunnelManager dead code at urace-net/src/tunnel.rs:80–129 | 260 |
+| G207 — to_chain_units/from_chain_units duplicated; urace-economics stubs | 261 |
+| G208 — Two config stores for openhands_base_url; relay_only/m2m_diagnostic parsed but unused | 262 |
+| G209 — Goal.created_at is String; all other timestamps are u64 _secs + Cycle 36 CI gate | 263 |
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S260: Remove TunnelManager dead code | [docs/sprints/2026-12-13-sprint-260-remove-tunnel-stub.md](docs/sprints/2026-12-13-sprint-260-remove-tunnel-stub.md) | — |
+| S261: Consolidate chain-units; remove urace-economics duplicate | [docs/sprints/2026-12-13-sprint-261-consolidate-chain-units.md](docs/sprints/2026-12-13-sprint-261-consolidate-chain-units.md) | — |
+| S262: Config consolidation; remove unused config fields | [docs/sprints/2026-12-13-sprint-262-config-consolidation.md](docs/sprints/2026-12-13-sprint-262-config-consolidation.md) | — |
+| S263: Goal timestamp consistency + Cycle 36 CI gate | [docs/sprints/2026-12-13-sprint-263-goal-timestamp-consistency-cycle36-gate.md](docs/sprints/2026-12-13-sprint-263-goal-timestamp-consistency-cycle36-gate.md) | — |
+
+</details>
+
+<details>
+<summary>Cycle 37 — Temporal Lifecycle Durability (Sprints 264–266) 🔲 Planned</summary>
+
+**Arc:** plan.md Tier 2 specifies Temporal as the durable lifecycle persistence backend. The `temporal.rs` adapter in `urace-adapters` exists as a trait stub with no implementation. This cycle implements the Temporal workflow adapter, proves crash recovery with Temporal as backend, and verifies graceful degradation when Temporal is not configured.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G210 — Temporal workflow adapter is a trait stub; no implementation | 264 |
+| G211 — Crash recovery not proven with Temporal as backend | 265 |
+| G212 — No verification that daemon works correctly when Temporal is disabled | 266 |
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S264: Temporal workflow adapter | [docs/sprints/2026-12-13-sprint-264-temporal-workflow-adapter.md](docs/sprints/2026-12-13-sprint-264-temporal-workflow-adapter.md) | — |
+| S265: Temporal crash recovery proof | [docs/sprints/2026-12-13-sprint-265-temporal-crash-recovery-proof.md](docs/sprints/2026-12-13-sprint-265-temporal-crash-recovery-proof.md) | — |
+| S266: Temporal config-disabled verification | [docs/sprints/2026-12-13-sprint-266-temporal-config-disabled-verification.md](docs/sprints/2026-12-13-sprint-266-temporal-config-disabled-verification.md) | — |
+
+</details>
+
+<details>
+<summary>Cycle 38 — Mesh-LLM + LangGraph + Olas (Sprints 267–269) 🔲 Planned</summary>
+
+**Arc:** plan.md Tier 3 specifies Mesh-LLM (multi-model inference routing), LangGraph (multi-agent graph orchestration), and Olas (on-chain autonomous service coordination) as optional adapters. All three exist as `default = []` stubs in `urace-adapters`. This cycle delivers all three with feature-flag gating and CI verification.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G213 — Mesh-LLM inference adapter not implemented | 267 |
+| G214 — LangGraph multi-agent orchestration adapter not implemented | 268 |
+| G215 — Olas on-chain coordination adapter not implemented + Cycle 38 CI gate | 269 |
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S267: Mesh-LLM inference adapter | [docs/sprints/2026-12-13-sprint-267-mesh-llm-adapter.md](docs/sprints/2026-12-13-sprint-267-mesh-llm-adapter.md) | — |
+| S268: LangGraph multi-agent adapter | [docs/sprints/2026-12-13-sprint-268-langgraph-adapter.md](docs/sprints/2026-12-13-sprint-268-langgraph-adapter.md) | — |
+| S269: Olas coordination adapter + Cycle 38 CI gate | [docs/sprints/2026-12-13-sprint-269-olas-adapter-cycle38-gate.md](docs/sprints/2026-12-13-sprint-269-olas-adapter-cycle38-gate.md) | — |
+
+</details>
+
+<details>
+<summary>Cycle 39 — SPIFFE/SPIRE + immudb + OpenBao (Sprints 270–272) 🔲 Planned</summary>
+
+**Arc:** plan.md Tier 3 specifies SPIFFE/SPIRE (workload identity), immudb (immutable ledger backend), and OpenBao (secrets vault) as optional adapters. All three exist as `default = []` stubs. This cycle delivers all three with feature-flag gating and CI verification.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G216 — SPIFFE/SPIRE workload identity adapter not implemented | 270 |
+| G217 — immudb immutable ledger adapter not implemented | 271 |
+| G218 — OpenBao secrets vault adapter not implemented + Cycle 39 CI gate | 272 |
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S270: SPIFFE/SPIRE workload identity adapter | [docs/sprints/2026-12-13-sprint-270-spiffe-workload-identity.md](docs/sprints/2026-12-13-sprint-270-spiffe-workload-identity.md) | — |
+| S271: immudb immutable ledger adapter | [docs/sprints/2026-12-13-sprint-271-immudb-ledger-adapter.md](docs/sprints/2026-12-13-sprint-271-immudb-ledger-adapter.md) | — |
+| S272: OpenBao secrets vault adapter + Cycle 39 CI gate | [docs/sprints/2026-12-13-sprint-272-openbao-secrets-adapter-cycle39-gate.md](docs/sprints/2026-12-13-sprint-272-openbao-secrets-adapter-cycle39-gate.md) | — |
+
+</details>
+
+<details>
+<summary>Cycle 40 — Production Release Gate (Sprints 273–282) 🔲 Planned</summary>
+
+**Arc:** Final cycle before 100% production readiness. Covers module classification audit, documentation sync, proof of all 7 plan.md DoD criteria, stubs removed (`is_paid()`, `TopologyLock`, `ArchitectureCertificate`, `deploy_contract()` real bytecode), compile-time enforcement preventing governance bypass, and a production scenario suite proving URACE in realistic deployment conditions.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G219 — `urace work list` and `urace crc apply` are stubs | 277 |
+| G220 — Exit code 75/76 in `launcher.rs` have no branch logic; settlement stubs exist | 278 |
+| G221 — `is_paid()` always returns false; `deploy_contract()` deploys stub bytecode | 279 |
+| G222 — Unused config fields remain; `TopologyLock`/`ArchitectureCertificate` are Phase X3 stubs | 280 |
+| G223 — Module classification audit (plan.md Phase 1) never formally done | 273 |
+| G224 — Documentation sync: CLAUDE.md, plan.md gaps, all new Cycle 26–39 invariants | 274 |
+| G225 — plan.md DoD: all 7 criteria not simultaneously verified in a single gate | 275 |
+| G226 — Final production release gate with all Cycle 26–40 jobs | 276 |
+| G227 — Governance bypass is preventable at compile time; no enforcement exists | 281 |
+| G228 — No production scenario suite (multi-node, adversarial, 24h, cold-start, recovery) | 282 |
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S273: Module classification audit | [docs/sprints/2026-12-13-sprint-273-module-classification-audit.md](docs/sprints/2026-12-13-sprint-273-module-classification-audit.md) | — |
+| S274: Documentation sync | [docs/sprints/2026-12-13-sprint-274-documentation-sync.md](docs/sprints/2026-12-13-sprint-274-documentation-sync.md) | — |
+| S275: plan.md DoD all 7 criteria proof | [docs/sprints/2026-12-13-sprint-275-plan-dod-all-7-criteria.md](docs/sprints/2026-12-13-sprint-275-plan-dod-all-7-criteria.md) | — |
+| S276: Final production release gate | [docs/sprints/2026-12-13-sprint-276-final-production-release-gate.md](docs/sprints/2026-12-13-sprint-276-final-production-release-gate.md) | — |
+| S277: `urace work list` + `urace crc apply` wired | [docs/sprints/2026-12-13-sprint-277-work-list-crc-apply-wired.md](docs/sprints/2026-12-13-sprint-277-work-list-crc-apply-wired.md) | — |
+| S278: Exit codes + settlement stubs removed | [docs/sprints/2026-12-13-sprint-278-exit-codes-settlement-stubs-removed.md](docs/sprints/2026-12-13-sprint-278-exit-codes-settlement-stubs-removed.md) | — |
+| S279: `is_paid()` + EVM real bytecode | [docs/sprints/2026-12-13-sprint-279-is-paid-evm-real-bytecode.md](docs/sprints/2026-12-13-sprint-279-is-paid-evm-real-bytecode.md) | — |
+| S280: Unused config cleanup + crate removal | [docs/sprints/2026-12-13-sprint-280-unused-config-cleanup-crate-removal.md](docs/sprints/2026-12-13-sprint-280-unused-config-cleanup-crate-removal.md) | — |
+| S281: Governance bypass compile-time enforcement | [docs/sprints/2026-12-13-sprint-281-governance-bypass-compile-enforcement.md](docs/sprints/2026-12-13-sprint-281-governance-bypass-compile-enforcement.md) | — |
+| S282: Production scenario suite | [docs/sprints/2026-12-13-sprint-282-production-scenario-suite.md](docs/sprints/2026-12-13-sprint-282-production-scenario-suite.md) | — |
+
+</details>
