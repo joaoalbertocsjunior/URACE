@@ -15,6 +15,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use thiserror::Error;
 
 /// Errors that occur during settlement configuration validation.
@@ -152,7 +156,9 @@ pub struct SettlementManager {
     pub mesh_llm: Option<MeshLlmPassthrough>,
     pub managed_lightning: Option<ManagedLightningClient>,
     #[cfg(feature = "lightning")]
-    pub lightning_adapter: Option<std::sync::Arc<crate::lightning::LightningSettlementAdapter>>,
+    pub lightning_adapter: Option<Arc<crate::lightning::LightningSettlementAdapter>>,
+    /// Concurrency guard: prevents double-spend from concurrent `try_settle()` calls.
+    pub settling: Arc<AtomicBool>,
 }
 
 impl SettlementManager {
@@ -202,6 +208,7 @@ impl SettlementManager {
                     managed_lightning: Some(client),
                     #[cfg(feature = "lightning")]
                     lightning_adapter: None,
+                    settling: Arc::new(AtomicBool::new(false)),
                 };
             }
         }
@@ -213,6 +220,7 @@ impl SettlementManager {
             managed_lightning: None,
             #[cfg(feature = "lightning")]
             lightning_adapter: None,
+            settling: Arc::new(AtomicBool::new(false)),
         }
     }
 }
@@ -263,6 +271,7 @@ impl SettlementManager {
                     managed_lightning: None,
                     #[cfg(feature = "lightning")]
                     lightning_adapter: None,
+                    settling: Arc::new(AtomicBool::new(false)),
                 }
             }
             MANAGED_LIGHTNING_RAIL => {
@@ -286,6 +295,7 @@ impl SettlementManager {
                     managed_lightning: client,
                     #[cfg(feature = "lightning")]
                     lightning_adapter: None,
+                    settling: Arc::new(AtomicBool::new(false)),
                 }
             }
             #[cfg(feature = "lightning")]
@@ -311,6 +321,7 @@ impl SettlementManager {
                     mesh_llm: None,
                     managed_lightning: None,
                     lightning_adapter: adapter,
+                    settling: Arc::new(AtomicBool::new(false)),
                 }
             }
             "evm" => {
@@ -343,6 +354,7 @@ impl SettlementManager {
                     managed_lightning: None,
                     #[cfg(feature = "lightning")]
                     lightning_adapter: None,
+                    settling: Arc::new(AtomicBool::new(false)),
                 }
             }
             "none-confirmed" => SettlementManager {
@@ -352,6 +364,7 @@ impl SettlementManager {
                 managed_lightning: None,
                 #[cfg(feature = "lightning")]
                 lightning_adapter: None,
+                settling: Arc::new(AtomicBool::new(false)),
             },
             _ => {
                 // "none" or unknown — internal UCR accounting only.
@@ -362,6 +375,7 @@ impl SettlementManager {
                     managed_lightning: None,
                     #[cfg(feature = "lightning")]
                     lightning_adapter: None,
+                    settling: Arc::new(AtomicBool::new(false)),
                 }
             }
         }
@@ -445,6 +459,31 @@ impl SettlementManager {
             error: Some("no settlement rail configured; amount recorded internally".into()),
             rail: SettlementRail::None,
         }
+    }
+
+    /// Concurrency-safe settlement: returns `Err(AlreadySettling)` if a settlement is
+    /// already in-flight on this manager instance. Only one caller wins the atomic lock;
+    /// the lock is released when this method returns (success or error).
+    pub fn try_settle(
+        &self,
+        amount_ucr: i64,
+        recipient: &str,
+        work_ref: &str,
+    ) -> Result<SettlementResult, SettlementError> {
+        if self.settling
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
+            return Err(SettlementError::AlreadySettling);
+        }
+        struct SettlingGuard<'a>(&'a AtomicBool);
+        impl<'a> Drop for SettlingGuard<'a> {
+            fn drop(&mut self) {
+                self.0.store(false, Ordering::Release);
+            }
+        }
+        let _guard = SettlingGuard(&self.settling);
+        Ok(self.settle(amount_ucr, recipient, work_ref))
     }
 }
 
@@ -869,6 +908,7 @@ mod tests {
             managed_lightning: Some(client),
             #[cfg(feature = "lightning")]
             lightning_adapter: None,
+            settling: Arc::new(AtomicBool::new(false)),
         };
         // `recipient` is the BOLT-11 invoice when using managed_lightning.
         let result = manager.settle(500, "lnbc1payee", "work-ref-1");
@@ -902,6 +942,7 @@ mod tests {
             managed_lightning: None,
             #[cfg(feature = "lightning")]
             lightning_adapter: None,
+            settling: Arc::new(AtomicBool::new(false)),
         };
         assert_eq!(manager.payment_type(), "none-confirmed");
         let result = manager.settle(500, "peer-x", "work-1");
@@ -927,6 +968,7 @@ mod tests {
             managed_lightning: None,
             #[cfg(feature = "lightning")]
             lightning_adapter: None,
+            settling: Arc::new(AtomicBool::new(false)),
         };
         let sim = manager.simulate_settle(1000);
         assert_eq!(sim.rail, "none-confirmed");

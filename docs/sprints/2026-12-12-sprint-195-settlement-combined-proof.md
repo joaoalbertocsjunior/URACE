@@ -1,7 +1,7 @@
 # Sprint 195 — Combined settlement proof: §62z + adversarial
 
 **Date:** 2026-12-12
-**Status:** 🔲 Planned
+**Status:** ✅ Done
 
 ## Goal
 

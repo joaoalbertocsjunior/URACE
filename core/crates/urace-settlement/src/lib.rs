@@ -53,6 +53,9 @@ pub enum SettlementError {
     /// Wallet balance is below the estimated gas cost for the transaction.
     #[error("insufficient funds: balance {balance_wei} wei < required {required_wei} wei")]
     InsufficientFunds { balance_wei: u64, required_wei: u64 },
+    /// A settlement is already in-flight; concurrent call rejected to prevent double-spend.
+    #[error("settlement already in progress — wait for the current cycle to complete")]
+    AlreadySettling,
 }
 
 impl SettlementError {

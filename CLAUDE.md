@@ -182,6 +182,7 @@ URACE achieves up to ~50% cost savings under P2P cache-optimal conditions (60–
 | G142: EVM deployment limited to hardhat local; no public testnet path | `scripts/deploy_evm_testnet.sh` `urace-settlement/src/evm.rs` `urace-settlement/tests/evm_deploy.rs` | `--network` flag (local/mumbai/sepolia); `deploy_contract()` on `EvmSettlementAdapter`; `evm_testnet_deploy_env_gated` #[ignore] test (Sprint 192) |
 | G143: EVM receipt polling has no retry; no gas price estimation; InsufficientFunds opaque | `urace-settlement/src/evm.rs` `urace-settlement/src/lib.rs` `urace-settlement/tests/evm_production.rs` | `poll_receipt_with_retry()`; `estimate_gas_price()` with 10% buffer; `check_sufficient_funds()`; `ReceiptTimeout`/`InsufficientFunds` error variants (Sprint 193) |
 | G144: No operator UI for settlement rail selection; manual TOML edit required | `urace/src/cli_settlement.rs` `urace/src/config.rs` `urace-web/src/routes/config.rs` `config.html` | `urace settle configure --rail`; `configure_settlement_rail_to_file()`; web `/api/config/settlement` POST; Settlement section in config template (Sprint 194) |
+| G145: Settlement trust surface had no combined adversarial proof | `urace-settlement/src/settlement_manager.rs` `urace/tests/settlement_combined_proof.rs` | `try_settle()` with `Arc<AtomicBool>` lock → `AlreadySettling`; 5-test file: §62z happy/denial, fingerprint abort, concurrent winner (Sprint 195) |
 
 ---
 
