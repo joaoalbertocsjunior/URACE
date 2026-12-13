@@ -11,6 +11,7 @@ use crate::state::RuntimeState;
 #[allow(unused_imports)]
 use urace_tui::{App, Panel, SettlementEntry, SourceEntry, WorkTask as TuiWorkTask};
 use crate::runtime_loop;
+use urace_mcp::server::{DaemonRequest, DaemonResponse, RuntimeHandle, handle_daemon_request};
 
 fn uuid_v4() -> String {
     uuid::Uuid::new_v4().to_string()
@@ -100,25 +101,69 @@ pub async fn handle_source(root: &Path, cmd: SourceCommands, json_mode: bool) ->
 // ── work ──────────────────────────────────────────────────────────────────────
 
 pub async fn handle_work(root: &Path, cmd: WorkCommands, json_mode: bool) -> Result<()> {
+    handle_work_with_handle(root, cmd, json_mode, None).await
+}
+
+pub async fn handle_work_with_handle(root: &Path, cmd: WorkCommands, json_mode: bool, handle: Option<&RuntimeHandle>) -> Result<()> {
     match cmd {
         WorkCommands::List { status } => {
             let filter = status.as_deref().unwrap_or("open");
+            let capability = if filter == "open" { None } else { Some(filter.to_owned()) };
+            if let Some(h) = handle {
+                match handle_daemon_request(h, DaemonRequest::WorkList { capability }) {
+                    DaemonResponse::Ok { data } => {
+                        if json_mode {
+                            println!("{}", serde_json::to_string_pretty(&data).unwrap_or_default());
+                        } else {
+                            let items = data.as_array().map(|a| a.len()).unwrap_or(0);
+                            println!("work items (filter={filter}): {items} open");
+                            if let Some(arr) = data.as_array() {
+                                for t in arr {
+                                    let id = t.get("task_id").and_then(|v| v.as_str()).unwrap_or("?");
+                                    let caps = t.get("required_capabilities").and_then(|v| v.as_array())
+                                        .map(|a| a.iter().filter_map(|c| c.as_str()).collect::<Vec<_>>().join(", "))
+                                        .unwrap_or_default();
+                                    let budget = t.get("budget_ucr").and_then(|v| v.as_i64()).unwrap_or(0);
+                                    println!("  {id}: caps=[{caps}] budget={budget}");
+                                }
+                            }
+                        }
+                        return Ok(());
+                    }
+                    _ => {}
+                }
+            }
             if json_mode {
-                println!(
-                    "{}",
-                    serde_json::json!({"work_items": [], "filter": filter})
-                );
+                println!("{}", serde_json::json!({"work_items": [], "filter": filter}));
             } else {
                 println!("work items (filter={filter}): (none — work market not yet wired)");
             }
         }
 
         WorkCommands::Bid { id, amount } => {
+            if let Some(h) = handle {
+                match handle_daemon_request(h, DaemonRequest::WorkBid { task_id: id.clone(), price_ucr: amount }) {
+                    DaemonResponse::Ok { data } => {
+                        if json_mode {
+                            println!("{}", serde_json::to_string_pretty(&data).unwrap_or_default());
+                        } else {
+                            println!("bid submitted: id={id} amount={amount} UCR");
+                        }
+                        return Ok(());
+                    }
+                    DaemonResponse::Error { reason } => {
+                        if json_mode {
+                            println!("{}", serde_json::json!({"error": reason}));
+                        } else {
+                            eprintln!("bid error: {reason}");
+                        }
+                        return Ok(());
+                    }
+                    _ => {}
+                }
+            }
             if json_mode {
-                println!(
-                    "{}",
-                    serde_json::json!({"status": "bid_submitted", "id": id, "amount": amount})
-                );
+                println!("{}", serde_json::json!({"status": "bid_submitted", "id": id, "amount": amount}));
             } else {
                 println!("bid submitted: id={id} amount={amount} UCR");
             }

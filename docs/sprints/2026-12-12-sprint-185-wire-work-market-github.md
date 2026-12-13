@@ -1,7 +1,7 @@
 # Sprint 185 — Wire work market RPC + GitHub webhook
 
 **Date:** 2026-12-12
-**Status:** 🔲 Planned
+**Status:** ✅ Done
 
 ## Goal
 

@@ -58,6 +58,8 @@ pub enum DaemonRequest {
     BlockerResolve { blocker_id: String },
     MilestoneAdd { goal_id: String, title: String, due_date: Option<String> },
     InboxList,
+    WorkList { capability: Option<String> },
+    WorkBid { task_id: String, price_ucr: u64 },
 }
 
 /// Response from an in-process daemon request.
@@ -68,11 +70,68 @@ pub enum DaemonResponse {
     Error { reason: String },
 }
 
+fn dispatch_work_request(handle: &RuntimeHandle, req: DaemonRequest) -> DaemonResponse {
+    match req {
+        DaemonRequest::WorkList { capability } => {
+            match &handle.work_market {
+                None => DaemonResponse::NotAvailable {
+                    reason: "work market not available; start urace with --mcp to wire it".into(),
+                },
+                Some(market) => {
+                    let tasks = market.list_open_tasks(capability.as_deref());
+                    let items: Vec<serde_json::Value> = tasks.iter().map(|t| serde_json::json!({
+                        "task_id": t.task_id,
+                        "required_capabilities": t.required_capabilities,
+                        "budget_ucr": t.budget_ucr,
+                        "posted_at": t.posted_at,
+                    })).collect();
+                    DaemonResponse::Ok { data: serde_json::json!(items) }
+                }
+            }
+        }
+        DaemonRequest::WorkBid { task_id, price_ucr } => {
+            match &handle.work_market {
+                None => DaemonResponse::NotAvailable {
+                    reason: "work market not available; start urace with --mcp to wire it".into(),
+                },
+                Some(market) => {
+                    let bid = urace_work::WorkBid {
+                        bid_id: format!("bid-{}-{}", task_id, uuid::Uuid::new_v4()),
+                        executor_peer_id: "cli-operator".to_owned(),
+                        task_id: task_id.clone(),
+                        bid_price_ucr: price_ucr as i64,
+                        capabilities: vec![],
+                        submitted_at: format!("epoch-{}", std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_secs()),
+                    };
+                    match market.submit_bid(bid) {
+                        Ok(()) => DaemonResponse::Ok {
+                            data: serde_json::json!({ "task_id": task_id, "price_ucr": price_ucr, "status": "bid_submitted" }),
+                        },
+                        Err(e) => DaemonResponse::Error { reason: e.to_string() },
+                    }
+                }
+            }
+        }
+        _ => unreachable!("dispatch_work_request called with non-work request"),
+    }
+}
+
 /// Dispatch a typed request against the stores held in `handle`.
 ///
 /// Returns `NotAvailable` when the required store is absent (CLI running without daemon).
 pub fn handle_daemon_request(handle: &RuntimeHandle, req: DaemonRequest) -> DaemonResponse {
     use urace_goals::goal::{Goal, GoalStatus, current_unix_secs};
+
+    // Work-market requests don't require goal_store — handle them first.
+    match &req {
+        DaemonRequest::WorkList { .. } | DaemonRequest::WorkBid { .. } => {
+            return dispatch_work_request(handle, req);
+        }
+        _ => {}
+    }
 
     let store = match &handle.goal_store {
         Some(s) => s,
@@ -168,6 +227,9 @@ pub fn handle_daemon_request(handle: &RuntimeHandle, req: DaemonRequest) -> Daem
                 .collect();
             DaemonResponse::Ok { data: serde_json::json!(inbox) }
         }
+
+        // WorkList and WorkBid are handled before the goal_store check above.
+        DaemonRequest::WorkList { .. } | DaemonRequest::WorkBid { .. } => unreachable!(),
     }
 }
 

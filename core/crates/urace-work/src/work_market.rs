@@ -405,6 +405,17 @@ impl WorkMarket {
             .collect()
     }
 
+    /// Return open tasks, optionally filtered by required capability.
+    pub fn list_open_tasks(&self, capability: Option<&str>) -> Vec<WorkTask> {
+        self.pending_tasks
+            .iter()
+            .map(|e| e.value().clone())
+            .filter(|t| {
+                capability.map_or(true, |cap| t.required_capabilities.iter().any(|c| c == cap))
+            })
+            .collect()
+    }
+
     pub fn pending_task_count(&self) -> usize {
         self.pending_tasks.len()
     }
