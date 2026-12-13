@@ -72,6 +72,7 @@ pub struct Cli {
 #[derive(Subcommand)]
 pub enum Commands {
     /// Start the autonomous daemon loop
+    #[command(long_about = "Start the autonomous daemon loop.\n\n[authority-gated: requires runtime delegation for goal creation and spending]")]
     Run(RunArgs),
 
     /// Show runtime status (reads ~/.urace/state.json)
@@ -155,6 +156,7 @@ pub enum Commands {
 
     // ── Work / plan / quality ─────────────────────────────────────────────────
     /// GitHub integration (status / connect / push-goals / trigger-workflow)
+    #[command(long_about = "GitHub integration.\n\npush-goals: [authority-gated: requires implementation delegation]")]
     Github(GithubArgs),
     /// Work planning (show / create / status)
     Plan(PlanArgs),
@@ -169,6 +171,7 @@ pub enum Commands {
     /// Derive system manifest from patterns
     Derive(DeriveArgs),
     /// Propose a change (requires authority)
+    #[command(long_about = "Propose a change.\n\n[authority-gated: requires implementation delegation]")]
     Propose(ProposeArgs),
     /// Export qualified capabilities as SKILL.md
     Skills(SkillsArgs),
@@ -195,6 +198,7 @@ pub enum Commands {
 
     // ── Settlement ────────────────────────────────────────────────────────────
     /// Trigger or simulate a settlement cycle
+    #[command(long_about = "Trigger or simulate a settlement cycle.\n\n[authority-gated: requires financial delegation]")]
     Settle(SettleArgs),
 
     /// Show current UCR balance and estimated USD value
@@ -483,6 +487,7 @@ pub enum NetworkCommands {
 // ── settle ────────────────────────────────────────────────────────────────────
 
 #[derive(Args)]
+#[command(long_about = "Trigger or simulate a settlement cycle.\n\n[authority-gated: requires financial delegation]")]
 pub struct SettleArgs {
     /// Show settlement status (rail, pending balance, next steps).
     #[command(subcommand)]

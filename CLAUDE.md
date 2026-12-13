@@ -171,6 +171,11 @@ URACE achieves up to ~50% cost savings under P2P cache-optimal conditions (60–
 | G131: Cost savings and quality score not wired to mint | `urace-ledger/src/credit_ledger.rs` `urace-ledger/src/tokenomics.rs` | `adjust_mint_rate(savings_pct)` + `mint_amount_with_quality(delta, score)` (Sprint 181) |
 | G132: Feature equity adoption disconnected from goal priority; single-node market price degrades silently | `urace-exchange/src/set_equity.rs` `urace-goals/src/auto_goals.rs` `urace-work/src/work_market.rs` | `FeatureBorrowed` event boosts goal priority; geometric mean fallback for <3 bids (Sprint 182) |
 | G133: Cycle 17 not in CI release gate | `.github/workflows/release-gate.yml` | `intent-proof`, `self-improvement-proof`, `economic-feedback-proof`, `cycle-17-gate` jobs added (Sprint 183) |
+| G134: RuntimeHandle not wired into Axum state; web UI reads stale files | `urace-web/src/lib.rs` `urace-web/src/routes/vitals.rs` `urace-web/src/routes/events.rs` | `AppState::runtime_handle`; `/api/vitals` queries live store; `/api/events` SSE stream (Sprint 187) |
+| G135: TUI has no live event bridge from RuntimeHandle | `urace-tui/src/app.rs` | `TuiEvent` enum; `App::handle_runtime_event()`; work queue bounded at 100 (Sprint 186) |
+| G136: WorkList/WorkBid unreachable from CLI without live daemon | `urace-mcp/src/server.rs` `urace/src/cli_integration.rs` | Early-dispatch bypasses goal_store check; `handle_work_with_handle()` (Sprint 185) |
+| G137: web UI reads state files rather than querying the live daemon | `urace-web/src/routes/vitals.rs` | `live_goal_count` from `VitalsQuery` via RuntimeHandle; `live: true` flag (Sprint 187) |
+| G138: §62z failures undocumented in CLI help; Python fallback ambiguity | `urace/src/cli.rs` `urace/src/lib.rs` `urace/tests/cli_help_authority.rs` | `long_about` on `Propose`/`Settle`/`Run`/`Github` variants; `cli_help_shows_authority_scope` test (Sprint 188) |
 
 ---
 

@@ -11,6 +11,10 @@ repository.workspace = true
 name = "urace"
 path = "src/main.rs"
 
+[lib]
+name = "urace"
+path = "src/lib.rs"
+
 [dependencies]
 serde.workspace       = true
 serde_json.workspace  = true
