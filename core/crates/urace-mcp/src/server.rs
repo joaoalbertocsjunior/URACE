@@ -60,6 +60,9 @@ pub enum DaemonRequest {
     InboxList,
     WorkList { capability: Option<String> },
     WorkBid { task_id: String, price_ucr: u64 },
+    VitalsQuery,
+    GoalList,
+    TelemetryTail { n: usize },
 }
 
 /// Response from an in-process daemon request.
@@ -131,6 +134,11 @@ pub fn handle_daemon_request(handle: &RuntimeHandle, req: DaemonRequest) -> Daem
             return dispatch_work_request(handle, req);
         }
         _ => {}
+    }
+
+    // TelemetryTail can run without goal_store (returns empty).
+    if let DaemonRequest::TelemetryTail { .. } = &req {
+        return DaemonResponse::Ok { data: serde_json::json!([]) };
     }
 
     let store = match &handle.goal_store {
@@ -228,8 +236,31 @@ pub fn handle_daemon_request(handle: &RuntimeHandle, req: DaemonRequest) -> Daem
             DaemonResponse::Ok { data: serde_json::json!(inbox) }
         }
 
-        // WorkList and WorkBid are handled before the goal_store check above.
-        DaemonRequest::WorkList { .. } | DaemonRequest::WorkBid { .. } => unreachable!(),
+        DaemonRequest::VitalsQuery => {
+            let pending = store.goals_by_status(GoalStatus::Pending).len();
+            let active  = store.active_goals().len();
+            DaemonResponse::Ok { data: serde_json::json!({
+                "goal_count": pending + active,
+                "pending_goals": pending,
+                "active_goals": active,
+                "live": true,
+            }) }
+        }
+
+        DaemonRequest::GoalList => {
+            let goals = store.goals_by_status(GoalStatus::Pending);
+            let items: Vec<serde_json::Value> = goals.iter().map(|g| serde_json::json!({
+                "goal_id": g.goal_id,
+                "title": g.title,
+                "scope": g.scope,
+                "status": "pending",
+            })).collect();
+            DaemonResponse::Ok { data: serde_json::json!(items) }
+        }
+
+        // WorkList, WorkBid, and TelemetryTail are routed before this match.
+        DaemonRequest::WorkList { .. } | DaemonRequest::WorkBid { .. }
+        | DaemonRequest::TelemetryTail { .. } => unreachable!(),
     }
 }
 

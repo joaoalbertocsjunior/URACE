@@ -87,3 +87,5 @@ urace-types       = { path = "../urace-types" }
 urace-cost        = { path = "../urace-cost" }
 axum.workspace    = true
 proptest.workspace = true
+tower             = { version = "0.4", features = ["util"] }
+urace-web         = { path = "../urace-web" }

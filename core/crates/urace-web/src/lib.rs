@@ -13,11 +13,28 @@ pub struct AppState {
     pub token: String,
     pub root: PathBuf,
     pub env: Arc<Environment<'static>>,
+    /// Live runtime handle — when set, API routes query in-process stores.
+    pub runtime_handle: Option<Arc<urace_mcp::server::RuntimeHandle>>,
+    /// Broadcast sender for SSE `/api/events` stream (JSON-encoded strings).
+    pub event_tx: Option<tokio::sync::broadcast::Sender<String>>,
+}
+
+/// Build a minimal `AppState` for use in integration tests.
+///
+/// Uses an empty MiniJinja environment (no templates needed for API tests).
+pub fn make_test_state(handle: Arc<urace_mcp::server::RuntimeHandle>) -> AppState {
+    AppState {
+        token: "test".to_owned(),
+        root: std::path::PathBuf::from("/tmp/urace-web-test"),
+        env: Arc::new(minijinja::Environment::new()),
+        runtime_handle: Some(handle),
+        event_tx: None,
+    }
 }
 
 pub async fn serve(root: PathBuf, port: u16, bind: &str, token: String) -> Result<()> {
     let env = Arc::new(build_env());
-    let state = AppState { token, root, env };
+    let state = AppState { token, root, env, runtime_handle: None, event_tx: None };
 
     let static_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("static");
 
@@ -61,6 +78,7 @@ pub async fn serve(root: PathBuf, port: u16, bind: &str, token: String) -> Resul
         .nest("/api/skills", routes::skills::router())
         .nest("/api/tasks", routes::tasks::router())
         .nest("/api/shell", routes::shell::router())
+        .route("/api/events", axum::routing::get(routes::events::sse_events))
         // static files
         .nest_service("/static", ServeDir::new(static_dir))
         .with_state(state);
@@ -174,6 +192,8 @@ mod tests {
             token: "test-token".to_string(),
             root: std::path::PathBuf::from("/tmp/urace-test"),
             env: Arc::new(build_env()),
+            runtime_handle: None,
+            event_tx: None,
         };
         let cloned = state.clone();
         // Token and root are independent after clone.

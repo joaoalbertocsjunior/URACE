@@ -5,6 +5,7 @@
 
 use crate::{auth::BearerToken, state_reader, AppState};
 use axum::{extract::State, routing::get, Json, Router};
+use urace_mcp::server::{DaemonRequest, DaemonResponse, handle_daemon_request};
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/", get(get_vitals))
@@ -56,6 +57,14 @@ async fn get_vitals(State(s): State<AppState>, _auth: BearerToken) -> Json<serde
         .map(|a| a.len())
         .unwrap_or(0);
 
+    // Augment with live goal count from RuntimeHandle when available.
+    let live_goal_count = s.runtime_handle.as_ref().and_then(|h| {
+        match handle_daemon_request(h, DaemonRequest::VitalsQuery) {
+            DaemonResponse::Ok { data } => data.get("goal_count").and_then(|v| v.as_u64()),
+            _ => None,
+        }
+    });
+
     Json(serde_json::json!({
         "lifecycle_state": lifecycle_state,
         "last_cycle_at": last_cycle_at,
@@ -63,5 +72,7 @@ async fn get_vitals(State(s): State<AppState>, _auth: BearerToken) -> Json<serde
         "cycle_count": cycle_count,
         "objectives_count": objectives_count,
         "evidence_count": evidence_count,
+        "live_goal_count": live_goal_count,
+        "live": live_goal_count.is_some(),
     }))
 }
