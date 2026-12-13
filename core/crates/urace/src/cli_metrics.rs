@@ -950,6 +950,50 @@ pub async fn handle_trace(root: &Path, args: &TraceArgs, json_mode: bool) -> Res
     Ok(())
 }
 
+// ── inspect ───────────────────────────────────────────────────────────────────
+
+pub async fn handle_inspect(root: &Path, json_out: bool) -> Result<()> {
+    use std::collections::HashMap;
+    use urace_benchmarking::KpiIngester;
+    use urace_goals::{GoalStore, ProductStateInspector};
+
+    let state_dir = root.join("state");
+    let goals_path = state_dir.join("goals.jsonl");
+    let roi_path = state_dir.join("roi.jsonl");
+    let hmac_key = [0u8; 32];
+
+    let store = GoalStore::open(&goals_path, hmac_key)
+        .map_err(|e| anyhow::anyhow!("GoalStore open failed: {e}"))?;
+
+    let dashboard = KpiIngester::ingest_from_sources(&[state_dir.clone()]);
+    let snapshot = ProductStateInspector::inspect(&store, dashboard.metrics.clone(), &roi_path);
+
+    if json_out {
+        println!("{}", serde_json::to_string_pretty(&snapshot)?);
+    } else {
+        println!("Product State Snapshot");
+        println!("  Active goals:        {}", snapshot.active_goals);
+        println!("  Completed goals:     {}", snapshot.completed_goals);
+        println!("  Contributions (ROI): {}", snapshot.contribution_count);
+        if let Some(roi) = snapshot.total_roi {
+            println!("  Total ROI:           {roi:.2}x");
+        } else {
+            println!("  Total ROI:           n/a");
+        }
+        if snapshot.kpi_metrics.is_empty() {
+            println!("  KPI metrics:         none");
+        } else {
+            println!("  KPI metrics:");
+            let mut kpis: Vec<_> = snapshot.kpi_metrics.iter().collect();
+            kpis.sort_by_key(|(k, _)| k.as_str());
+            for (k, v) in kpis {
+                println!("    {k}: {v:.4}");
+            }
+        }
+    }
+    Ok(())
+}
+
 // ── tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]

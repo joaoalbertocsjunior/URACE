@@ -256,6 +256,9 @@ pub enum Commands {
         #[command(subcommand)]
         cmd: ConfigureCommands,
     },
+
+    /// Inspect current product state (goals, KPIs, ROI) as a live snapshot
+    Inspect(InspectArgs),
 }
 
 // ── withdraw ──────────────────────────────────────────────────────────────────
@@ -396,6 +399,15 @@ pub struct TelemetryArgs {
     /// Number of recent events to display (default: 20)
     #[arg(long, default_value = "20")]
     pub tail: usize,
+}
+
+// ── inspect ───────────────────────────────────────────────────────────────────
+
+#[derive(Args)]
+pub struct InspectArgs {
+    /// Output raw JSON snapshot instead of human table
+    #[arg(long, short = 'j')]
+    pub json: bool,
 }
 
 // ── status ────────────────────────────────────────────────────────────────────

@@ -1017,3 +1017,35 @@ jobs:
           [[ "${{ needs.cycle-28-gate.result }}" == "success" ]] || exit 1
           [[ "${{ needs.kpi-proof.result }}"      == "success" ]] || exit 1
           echo "Cycle 29 release gate: PASS"
+
+  product-intelligence-proof:
+    name: Autonomous Product Intelligence (inspector + signals + feedback + inspect CLI)
+    runs-on: ubuntu-latest
+    needs: [cycle-29-gate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('core/Cargo.lock') }}
+      - name: Product intelligence tests
+        run: cargo test -p urace --test product_intelligence
+        working-directory: core
+        timeout-minutes: 5
+
+  cycle-30-gate:
+    name: Cycle 30 Autonomous Product Intelligence release gate
+    runs-on: ubuntu-latest
+    needs: [cycle-29-gate, product-intelligence-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 30 gate passed
+        run: |
+          [[ "${{ needs.cycle-29-gate.result }}"                == "success" ]] || exit 1
+          [[ "${{ needs.product-intelligence-proof.result }}"   == "success" ]] || exit 1
+          echo "Cycle 30 release gate: PASS"

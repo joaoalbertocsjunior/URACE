@@ -6,6 +6,9 @@
 
 pub mod text_extractor;
 pub mod analytics;
+pub mod product_state_inspector;
+pub mod signal_ingester;
+pub mod accepted_state_feedback;
 pub mod cost_pacer;
 pub mod auto_goals;
 pub mod intent_parser;
@@ -42,3 +45,6 @@ pub use claude_intent_parser::ClaudeIntentParser;
 pub use outcome_miner::{GoalSuggestion, OutcomeMiner};
 pub use failure_detector::{FailurePatternDetector, DEFAULT_THRESHOLD};
 pub use goal_learner::GoalLearner;
+pub use product_state_inspector::{ProductStateInspector, ProductStateSnapshot};
+pub use signal_ingester::{ProductSignal, SignalIngester};
+pub use accepted_state_feedback::AcceptedStateFeedback;

@@ -253,6 +253,9 @@ async fn main() -> Result<()> {
             println!("Shutdown sentinel written to {}.", sentinel.display());
             println!("The daemon will stop on its next cycle.");
         }
+        Commands::Inspect(args) => {
+            cli_metrics::handle_inspect(&root, args.json || cli.json).await?;
+        }
         Commands::Configure { cmd } => {
             use crate::cli::ConfigureCommands;
             match cmd {
