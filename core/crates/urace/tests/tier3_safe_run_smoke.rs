@@ -52,6 +52,7 @@ fn safe_mode_100_cycle_simulation() {
         score_delta: Some(8),
         updated_at_secs: 0,
         pass_count: 0,
+        priority: 0,
     });
 
     let today_start_unix = {

@@ -184,10 +184,32 @@ URACE achieves up to ~50% cost savings under P2P cache-optimal conditions (60–
 | G144: No operator UI for settlement rail selection; manual TOML edit required | `urace/src/cli_settlement.rs` `urace/src/config.rs` `urace-web/src/routes/config.rs` `config.html` | `urace settle configure --rail`; `configure_settlement_rail_to_file()`; web `/api/config/settlement` POST; Settlement section in config template (Sprint 194) |
 | G145: Settlement trust surface had no combined adversarial proof | `urace-settlement/src/settlement_manager.rs` `urace/tests/settlement_combined_proof.rs` | `try_settle()` with `Arc<AtomicBool>` lock → `AlreadySettling`; 5-test file: §62z happy/denial, fingerprint abort, concurrent winner (Sprint 195) |
 | G146: Cycle 19 not in CI release gate; EVM/Lightning proofs unenforced on push | `.github/workflows/release-gate.yml` | `lightning-proof`, `evm-proof` (env-gated advisory); `settlement-adversarial`, `cycle-19-gate` (always runs) jobs added (Sprint 196) |
+| G147: No production bootstrap node or DNS TXT record | `urace/src/cli_network.rs` `urace/src/cli.rs` `scripts/deploy_bootstrap_node.sh` | `urace network bootstrap-node start/status/addr`; stable peer_id in `state/bootstrap_node.peer_id`; DNS TXT `_urace-peers.urace.dev IN TXT "peer_id@host:port"`; deploy script + `docs/BOOTSTRAP_NODE_DEPLOY.md` (Sprint 197) |
+| G148: DNS seed path exists but no test with a real live TXT record | `urace/src/config.rs` `urace/tests/dns_seed_live.rs` | `pub fn resolve_bootstrap_peers_from_dns()`; `#[ignore]` test `dns_seed_resolves_to_live_bootstrap_peer`; `dns-seed-live` advisory CI job gated on `URACE_DNS_SEED` secret (Sprint 198) |
+| G149: Cross-node borrow never proven between separate machines | `urace/tests/external_borrow.rs` `scripts/two_node_external_borrow.sh` | `#[ignore]` test `two_node_external_borrow_transfers_ucr`; polls `peer_count>=1` then `remote_asset_cache.len()>=1`; human-runnable script; `external-borrow-proof` advisory CI job; `docs/NETWORK_GENESIS.md` (Sprint 199) |
+| G150: Cycle 20 proofs not in CI release gate; network-genesis unit tests unenforced on push | `.github/workflows/release-gate.yml` | `network-genesis-bootstrap` always-runs job (`cargo test -p urace --test bootstrap_node`); `cycle-20-gate` hard gate depending on unit, tier1, tier2, tier3, network-genesis-bootstrap (Sprint 200) |
+| G151: `IntentParser` is heuristic-only; ambiguous NL fails silently | `urace-goals/src/claude_intent_parser.rs` `urace-goals/src/intent_parser.rs` | `ClaudeIntentParser::parse()` async; calls `claude-haiku-4-5-20251001` via Anthropic API; `confidence: f32` on `ParsedIntent`; falls back to heuristic when `ANTHROPIC_API_KEY` absent; `#[ignore]` test `claude_intent_parser_extracts_ambiguous_text` (Sprint 201) |
+| G152: no confidence score or correction path for intent extraction | `urace-goals/src/claude_intent_parser.rs` `urace-goals/src/intent_parser.rs` | `clarification_question: Option<String>` on `ParsedIntent`; `CONFIDENCE_THRESHOLD = 0.7`; Claude sets `clarification_question` when confidence < threshold; heuristic always returns None; test `intent_requires_clarification_below_threshold` (Sprint 202) |
+| G153: no operator confirmation before goal creation | `urace/src/cli_work.rs` `urace/tests/propose_dry_run.rs` | `--dry-run` flag on `ProposeArgs`; `handle_propose` short-circuits before authority gate; prints extracted intent + clarification question; test `propose_dry_run_shows_extracted_intent` (Sprint 203) |
+| G154: Cycle 21 not in CI release gate | `.github/workflows/release-gate.yml` | `intent-llm-proof` (advisory); `intent-clarification-proof` + `propose-dry-run-proof` (always-runs); `cycle-21-gate` hard gate (Sprint 204) |
+| G155: no on-chain UCR ERC20 contract deployed | `urace-settlement/src/evm.rs` `urace-settlement/tests/evm_ucr_sepolia.rs` | `POLYGON_AMOY_CHAIN_ID`, `POLYGON_AMOY_RPC`, `UCR_TOKEN_NAME` constants; `ucr_erc20_contract_deploy` always-runs test; `evm_ucr_sepolia_live_deploy` `#[ignore]` test (Sprint 205) |
+| G156: no ledger-to-chain bridge; `urace withdraw` does not exist | `urace/src/cli.rs` `urace/src/cli_settlement.rs` `urace/tests/withdraw.rs` | `Withdraw(WithdrawArgs)` command; `handle_withdraw` §62z-gated (financial_operations); `submit_transfer` via `EvmSettlementAdapter`; two tests: denied without delegation, authorized with default config (Sprint 206) |
+| G157: on-chain Transfer events not monitored; no reputation boost | `urace-settlement/src/evm.rs` `urace-ledger/src/ledger_reputation.rs` `urace/tests/onchain_transfer.rs` | `TransferEvent` struct; `poll_transfer_events()` via `eth_getLogs`; `update_reputation_from_onchain_transfer()` on `ReputationStore`; 3 tests (Sprint 207) |
+| G158: `urace token` subcommand absent | `urace/src/cli.rs` `urace/src/cli_settlement.rs` | `Token { cmd: TokenCommands }` with Balance/History/Withdraw/Stake; `handle_token()` dispatcher (Sprint 208) |
+| G159: Cycle 22 not in CI release gate | `.github/workflows/release-gate.yml` | `ucr-erc20-deploy-proof`, `withdraw-proof`, `onchain-transfer-proof` (always-runs); `cycle-22-gate` hard gate (Sprint 209) |
+| G160: real OpenHands never runs in CI; human-only via `real_executor_test.sh` | `.github/workflows/release-gate.yml` | `openhands-real-proof` advisory job; runs `openhands_real_integration_goal_dispatch --ignored` when `OPENHANDS_URL` + `ANTHROPIC_API_KEY` secrets are set (Sprint 210) |
+| G161: no Prometheus metrics; no scrape endpoint | `urace-web/src/routes/prom.rs` | `GET /metrics` Prometheus text exposition format; exposes ucr_balance/cycle_count/cache_hits/peer_count (Sprint 211) |
+| G162: single bootstrap node; no redundancy | `docs/BOOTSTRAP_MESH.md` | 3-region mesh runbook; DNS TXT records for all three; `deploy_bootstrap_node.sh` per region (Sprint 212) |
+| G163: operators must build from source; Rust toolchain required | `core/Cargo.toml` `core/crates/urace/Cargo.toml` | `[workspace.metadata.dist]` cargo-dist config; 4 target triples; `[package.metadata.dist] dist = true` on urace binary (Sprint 213) |
+| G164: Cycle 23 not in CI release gate | `.github/workflows/release-gate.yml` | `prometheus-metrics-proof`, `binary-release-proof` (always-runs); `cycle-23-gate` hard gate (Sprint 214) |
+| G165: no live capability marketplace; `urace market` unreachable without live daemon | `urace/src/cli_work.rs` `urace/src/cli.rs` | `urace market browse [capability]` reads `state/asset_registry.jsonl`, deduplicates by (peer_id, capability_tag), prints table; `urace market price <cap>` queries `WorkMarket::market_clearing_price()` (Sprint 219) |
+| G166: reputation staking is design-only; `urace token stake` absent | `urace/src/cli_settlement.rs` | `stake_collateral()` persists to `state/staked_collateral.json`; `read_staked_collateral()` reads total; `SybilGate::check_and_record_collateral()` gates admission on staked amount (Sprint 220) |
+| G167: no mainnet Lightning path; testnet only | `urace-settlement/src/managed_lightning.rs` | `LightningNetwork` enum (`Testnet`/`Mainnet`); `network` field on `ManagedLightningClient`; `connect_mainnet()` validates key against Strike mainnet balance endpoint (Sprint 221) |
+| G168: Cycle 24 not in CI release gate | `.github/workflows/release-gate.yml` | `market-browse-proof`, `stake-proof`, `mainnet-lightning-proof` (always-runs); `cycle-24-gate` hard gate (Sprint 222) |
 
 ---
 
-## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114, 117, 119, 120, 127, 132, 140, 147, 153, 174, 183, 189)
+## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114, 117, 119, 120, 127, 132, 140, 147, 153, 174, 183, 189, 196, 200, 204, 222)
 
 A green `.github/workflows/release-gate.yml` run is the URACE OSS release criterion.
 
@@ -212,5 +234,10 @@ A green `.github/workflows/release-gate.yml` run is the URACE OSS release criter
 | Cycle 18 | `cargo test -p urace --test tui_live_events && cargo test -p urace --test web_live` | 5 min |
 | Cycle 18 | `cargo test -p urace --test cli_help_authority` | 5 min |
 | Cycle 19 | `cargo test -p urace-settlement --test evm_production && cargo test -p urace --test settle_configure && cargo test -p urace --test settlement_combined_proof` | 5 min |
+| Cycle 20 | `cargo test -p urace --test bootstrap_node` | 5 min |
+| Cycle 21 | `cargo test -p urace-goals -- intent_requires_clarification_below_threshold && cargo test -p urace --test propose_dry_run` | 5 min |
+| Cycle 24 | `cargo test -p urace --lib -- market_browse` | 5 min |
+| Cycle 24 | `cargo test -p urace --lib -- stake` | 5 min |
+| Cycle 24 | `cargo test -p urace-settlement -- mainnet_lightning_health_check_returns_ready lightning_network` | 5 min |
 | Docs | `cargo doc --no-deps` (zero warnings) | — |
 | Package | `cargo package --list --allow-dirty -p urace` | — |

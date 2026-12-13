@@ -2,6 +2,8 @@
 //!
 //! No LLM dependency — keyword/regex heuristics only.
 
+use crate::text_extractor::{scope_for, truncate_title};
+
 /// A single subtask derived from a split clause in the input.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubtaskSpec {
@@ -14,7 +16,7 @@ pub struct SubtaskSpec {
 }
 
 /// Output of `IntentParser::parse`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ParsedIntent {
     /// Trimmed input text, capped at 120 chars.
     pub title: String,
@@ -24,21 +26,16 @@ pub struct ParsedIntent {
     pub priority: u8,
     /// Subtasks when split-connectors are found in the text; empty otherwise.
     pub subtasks: Vec<SubtaskSpec>,
+    /// Parser confidence in the extraction (0.0–1.0).
+    /// Heuristic path always returns 0.5; LLM path returns model's self-reported confidence.
+    pub confidence: f32,
+    /// Question to surface to the operator when confidence < threshold.
+    /// `None` from the heuristic path; `Some` when the LLM is uncertain.
+    pub clarification_question: Option<String>,
 }
 
 /// Stateless parser — construct once, call `parse` many times.
 pub struct IntentParser;
-
-const KNOWN_SCOPES: &[(&str, &[&str])] = &[
-    ("executor",      &["executor", "execution", "runner", "execute"]),
-    ("coverage",      &["coverage", "test coverage", "uncovered", "untested"]),
-    ("performance",   &["performance", "latency", "throughput", "slow", "speed", "fast"]),
-    ("memory",        &["memory", "heap", "allocation", "leak", "oom", "ram"]),
-    ("cost",          &["cost", "spend", "savings", "ucr", "budget", "expensive"]),
-    ("security",      &["security", "auth", "vulnerability", "cve", "exploit", "permission"]),
-    ("documentation", &["documentation", "docs", "readme", "comment", "explain"]),
-    ("testing",       &["testing", "test", "spec", "assertion", "fixture"]),
-];
 
 const URGENCY_KEYWORDS: &[&str] = &["urgent", "critical", "block", "blocking", "immediately", "asap"];
 
@@ -47,36 +44,13 @@ const SPLIT_CONNECTORS: &[&str] = &[" and ", " then ", " also ", " plus ", " as 
 
 impl IntentParser {
     pub fn parse(text: &str) -> ParsedIntent {
-        let trimmed = text.trim();
-        let title = if trimmed.len() > 120 {
-            trimmed[..120].trim_end().to_owned()
-        } else {
-            trimmed.to_owned()
-        };
-
-        let lower = trimmed.to_lowercase();
-
+        let lower = text.trim().to_lowercase();
+        let title = truncate_title(text);
         let scope = scope_for(&lower);
-
-        let priority = if URGENCY_KEYWORDS.iter().any(|kw| lower.contains(kw)) {
-            80
-        } else {
-            50
-        };
-
+        let priority = if URGENCY_KEYWORDS.iter().any(|kw| lower.contains(kw)) { 80 } else { 50 };
         let subtasks = split_into_subtasks(&lower);
-
-        ParsedIntent { title, scope, priority, subtasks }
+        ParsedIntent { title, scope, priority, subtasks, confidence: 0.5, clarification_question: None }
     }
-}
-
-/// Extract scope from lowercased text.
-fn scope_for(lower: &str) -> String {
-    KNOWN_SCOPES
-        .iter()
-        .find(|(_, keywords)| keywords.iter().any(|kw| lower.contains(kw)))
-        .map(|(scope, _)| scope.to_string())
-        .unwrap_or_else(|| "general".to_owned())
 }
 
 /// Split text at connectors and produce a `SubtaskSpec` per segment.

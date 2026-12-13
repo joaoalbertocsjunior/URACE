@@ -73,6 +73,7 @@ fn stability_1000_cycles() {
         score_delta: Some(1),
         updated_at_secs: 0,
         pass_count: 0,
+        priority: 0,
     });
 
     // Warm up allocator before measuring baseline to reduce noise.

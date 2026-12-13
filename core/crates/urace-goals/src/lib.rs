@@ -4,10 +4,12 @@
 //! `GoalStore::complete` only sets `should_mint = true` when `score_delta > 0`.
 //! Zero or negative deltas never trigger minting (§CLAUDE.md token economics).
 
+pub mod text_extractor;
 pub mod analytics;
 pub mod cost_pacer;
 pub mod auto_goals;
 pub mod intent_parser;
+pub mod claude_intent_parser;
 pub mod outcome_miner;
 pub mod failure_detector;
 pub mod goal_learner;
@@ -36,6 +38,7 @@ pub use work_prioritizer::{ActiveGoal, GoalAlignment, WorkPrioritizer, WorkPrior
 pub use template_store::{OperatorTemplate, TemplateStore};
 pub use cost_pacer::{CostPacer, DEFAULT_ALPHA, DEFAULT_MAX_RATIO_UCR_PER_DELTA};
 pub use intent_parser::{IntentParser, ParsedIntent, SubtaskSpec};
+pub use claude_intent_parser::ClaudeIntentParser;
 pub use outcome_miner::{GoalSuggestion, OutcomeMiner};
 pub use failure_detector::{FailurePatternDetector, DEFAULT_THRESHOLD};
 pub use goal_learner::GoalLearner;

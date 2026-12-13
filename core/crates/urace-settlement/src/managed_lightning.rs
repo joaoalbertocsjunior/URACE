@@ -72,11 +72,22 @@ pub struct ManagedLightningReceipt {
     pub provider: String,
 }
 
+/// Network selection for managed Lightning providers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LightningNetwork {
+    /// Testnet/sandbox — use provider sandbox endpoints where available.
+    Testnet,
+    /// Mainnet — real funds; uses production provider endpoints.
+    Mainnet,
+}
+
 /// ManagedLightningClient — connects to a managed Lightning provider.
 pub struct ManagedLightningClient {
     provider: LightningProvider,
     base_url: String,
     api_key: String,
+    pub network: LightningNetwork,
 }
 
 impl ManagedLightningClient {
@@ -95,6 +106,7 @@ impl ManagedLightningClient {
             provider,
             base_url,
             api_key,
+            network: LightningNetwork::Mainnet,
         })
     }
 
@@ -110,6 +122,7 @@ impl ManagedLightningClient {
             provider,
             base_url: base_url.into(),
             api_key: api_key.into(),
+            network: LightningNetwork::Mainnet,
         }
     }
 
@@ -243,6 +256,38 @@ impl ManagedLightningClient {
             .ok_or_else(|| SettlementError::RpcError("no bolt11 in response".into()))
     }
 
+    /// Connect to the Strike mainnet API, validating `api_key` with a balance query.
+    ///
+    /// Returns `Err(AuthFailed)` if the key is rejected (HTTP 401/403).
+    /// Unlike `from_env`, this sets `network = Mainnet` explicitly and validates
+    /// the key synchronously before returning.
+    pub fn connect_mainnet(api_key: impl Into<String>) -> Result<Self, SettlementError> {
+        let api_key = api_key.into();
+        let base_url = LightningProvider::Strike.default_base_url().to_owned();
+        // Validate key against the Strike mainnet balance endpoint.
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
+        let resp = client
+            .get(format!("{base_url}/v1/accounts/handle/balance"))
+            .bearer_auth(&api_key)
+            .send()
+            .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
+        match resp.status().as_u16() {
+            200..=299 => Ok(ManagedLightningClient {
+                provider: LightningProvider::Strike,
+                base_url,
+                api_key,
+                network: LightningNetwork::Mainnet,
+            }),
+            401 | 403 => Err(SettlementError::AuthFailed(
+                "Strike mainnet API key rejected (401/403)".into(),
+            )),
+            code => Err(SettlementError::RpcError(format!("unexpected HTTP {code}"))),
+        }
+    }
+
     pub fn provider(&self) -> &LightningProvider {
         &self.provider
     }
@@ -253,6 +298,18 @@ impl ManagedLightningClient {
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
+
+impl crate::RailHandler for ManagedLightningClient {
+    fn settle_amount(&self, amount_ucr: i64, recipient: &str, work_ref: &str) -> SettlementResult {
+        let _ = work_ref;
+        let amount_msat = amount_ucr.unsigned_abs() * 1_000;
+        self.pay_invoice_blocking(recipient, amount_msat)
+    }
+
+    fn rail_name(&self) -> &'static str {
+        MANAGED_LIGHTNING_RAIL
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -305,5 +362,43 @@ mod tests {
         let result = client.pay_invoice_blocking("lnbc1...", 1000);
         assert_eq!(result.status, "error");
         assert!(result.error.is_some());
+    }
+
+    #[test]
+    fn mainnet_lightning_health_check_returns_ready() {
+        // SettlementManager configured with managed_lightning returns Connected from health_check().
+        // Unit test — no live network call needed; managed_lightning health_check is structural.
+        use crate::settlement_manager::{SettlementHealth, SettlementManager};
+        use crate::SettlementRail;
+        use std::sync::{atomic::AtomicBool, Arc};
+        let client = ManagedLightningClient::with_config(
+            LightningProvider::Strike,
+            "https://api.strike.me",
+            "dummy-mainnet-key",
+        );
+        assert_eq!(client.network, LightningNetwork::Mainnet);
+        let manager = SettlementManager {
+            rail: SettlementRail::Lightning,
+            evm: None,
+            mesh_llm: None,
+            managed_lightning: Some(client),
+            #[cfg(feature = "lightning")]
+            lightning_adapter: None,
+            settling: Arc::new(AtomicBool::new(false)),
+        };
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let health = rt.block_on(manager.health_check());
+        assert!(
+            matches!(health, SettlementHealth::Connected { ref rail } if rail == "managed_lightning"),
+            "expected Connected(managed_lightning), got {health:?}"
+        );
+    }
+
+    #[test]
+    fn lightning_network_mainnet_is_default_for_from_env() {
+        std::env::set_var("STRIKE_API_KEY", "test-key");
+        let client = ManagedLightningClient::from_env(LightningProvider::Strike).unwrap();
+        assert_eq!(client.network, LightningNetwork::Mainnet);
+        std::env::remove_var("STRIKE_API_KEY");
     }
 }

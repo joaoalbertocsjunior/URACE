@@ -32,6 +32,7 @@ fn seed_templates(store: &GoalStore, templates: &[(&str, &str, f64)]) {
                 score_delta:     Some((priority * 10.0) as i64),
                 updated_at_secs: 0,
                 pass_count:      0,
+                priority:        0,
             };
             let _ = store.create(goal);
         }

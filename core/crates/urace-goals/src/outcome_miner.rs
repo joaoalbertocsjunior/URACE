@@ -4,7 +4,7 @@
 //! something worth following up on; URACE turns those signals into low-priority
 //! goals, §62z-gated before insertion.
 
-use std::sync::OnceLock;
+use crate::text_extractor::{scope_for, truncate_title};
 
 /// A candidate goal extracted from executor output.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,32 +29,6 @@ const HINT_PATTERNS: &[&str] = &[
     "would benefit",
 ];
 
-static KNOWN_SCOPES: OnceLock<Vec<(&'static str, Vec<&'static str>)>> = OnceLock::new();
-
-fn known_scopes() -> &'static Vec<(&'static str, Vec<&'static str>)> {
-    KNOWN_SCOPES.get_or_init(|| {
-        vec![
-            ("executor",      vec!["executor", "execution", "runner"]),
-            ("coverage",      vec!["coverage", "uncovered", "untested"]),
-            ("performance",   vec!["performance", "latency", "throughput", "slow", "speed"]),
-            ("memory",        vec!["memory", "heap", "allocation", "leak", "oom"]),
-            ("cost",          vec!["cost", "spend", "savings", "budget"]),
-            ("security",      vec!["security", "auth", "vulnerability", "permission"]),
-            ("documentation", vec!["documentation", "docs", "readme", "comment"]),
-            ("testing",       vec!["testing", "test", "spec", "assertion"]),
-            ("cache",         vec!["cache", "ttl", "evict", "hit rate"]),
-        ]
-    })
-}
-
-fn scope_for(lower: &str) -> String {
-    known_scopes()
-        .iter()
-        .find(|(_, kws)| kws.iter().any(|kw| lower.contains(kw)))
-        .map(|(s, _)| s.to_string())
-        .unwrap_or_else(|| "general".to_owned())
-}
-
 /// Stateless miner.
 pub struct OutcomeMiner;
 
@@ -76,11 +50,7 @@ impl OutcomeMiner {
             if !HINT_PATTERNS.iter().any(|pat| lower.contains(pat)) {
                 continue;
             }
-            let title = if sentence.len() > 120 {
-                sentence[..120].trim_end().to_owned()
-            } else {
-                sentence.trim().to_owned()
-            };
+            let title = truncate_title(sentence);
             if title.is_empty() || seen.contains(&title) {
                 continue;
             }

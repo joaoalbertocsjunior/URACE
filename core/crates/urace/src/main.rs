@@ -211,8 +211,20 @@ async fn main() -> Result<()> {
             cli_settlement::handle_balance(&root, cli.json)?;
         }
 
+        Commands::Withdraw(args) => {
+            cli_settlement::handle_withdraw(&root, args.amount, &args.to, &args.network, cli.json).await?;
+        }
+
+        Commands::Token { cmd } => {
+            cli_settlement::handle_token(&root, cmd, cli.json).await?;
+        }
+
         Commands::Executor { cmd } => {
             cli_integration::handle_executor(&root, cmd, config_path.as_deref(), boot.config).await?;
+        }
+
+        Commands::Market { cmd } => {
+            cli_work::handle_market(&root, cmd, cli.json).await?;
         }
 
         Commands::Network { cmd } => {

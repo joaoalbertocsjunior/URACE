@@ -10,6 +10,10 @@ repository.workspace = true
 [[bin]]
 name = "urace"
 path = "src/main.rs"
+# cargo-dist: include this binary in release artifacts (Sprint 213)
+
+[package.metadata.dist]
+dist = true
 
 [lib]
 name = "urace"

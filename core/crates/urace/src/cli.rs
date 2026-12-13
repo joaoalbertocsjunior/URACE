@@ -204,11 +204,28 @@ pub enum Commands {
     /// Show current UCR balance and estimated USD value
     Balance,
 
+    /// Withdraw UCR from local ledger to on-chain ERC20 (§62z-gated: requires financial delegation)
+    #[command(long_about = "Withdraw UCR from the local HMAC-chained ledger to an on-chain ERC20 balance.\n\n[authority-gated: requires financial_operations delegation]")]
+    Withdraw(WithdrawArgs),
+
+    /// UCR token management (balance / history / withdraw / stake)
+    Token {
+        #[command(subcommand)]
+        cmd: TokenCommands,
+    },
+
     // ── Executor ──────────────────────────────────────────────────────────────
     /// Executor configuration and status
     Executor {
         #[command(subcommand)]
         cmd: ExecutorCommands,
+    },
+
+    // ── Market ────────────────────────────────────────────────────────────────
+    /// Live capability marketplace (browse / price)
+    Market {
+        #[command(subcommand)]
+        cmd: MarketCommands,
     },
 
     // ── Network ───────────────────────────────────────────────────────────────
@@ -238,6 +255,45 @@ pub enum Commands {
     Configure {
         #[command(subcommand)]
         cmd: ConfigureCommands,
+    },
+}
+
+// ── withdraw ──────────────────────────────────────────────────────────────────
+
+#[derive(Debug, clap::Args)]
+pub struct WithdrawArgs {
+    /// Amount in UCR atomic units (1 UCR = 10^8 units)
+    #[arg(long)]
+    pub amount: u64,
+
+    /// Destination on-chain address (0x + 40 hex chars)
+    #[arg(long)]
+    pub to: String,
+
+    /// Target EVM network: sepolia | mainnet (default: sepolia)
+    #[arg(long, default_value = "sepolia")]
+    pub network: String,
+}
+
+// ── token ─────────────────────────────────────────────────────────────────────
+
+#[derive(Subcommand)]
+pub enum TokenCommands {
+    /// Show UCR balance (ledger + on-chain if EVM is configured)
+    Balance,
+    /// Show recent UCR transfer history from the ledger
+    History {
+        /// Number of recent entries to show (default: 20)
+        #[arg(long, default_value = "20")]
+        limit: usize,
+    },
+    /// Withdraw UCR to on-chain ERC20 (§62z-gated: requires financial_operations delegation)
+    Withdraw(WithdrawArgs),
+    /// Stake UCR as sybil-resistance collateral for P2P routing trust
+    Stake {
+        /// Amount in UCR atomic units to stake
+        #[arg(long)]
+        amount: u64,
     },
 }
 
@@ -467,6 +523,26 @@ pub enum WorkCommands {
     },
 }
 
+// ── market ────────────────────────────────────────────────────────────────────
+
+#[derive(Subcommand)]
+pub enum MarketCommands {
+    /// Browse live peers and their capabilities
+    Browse {
+        /// Filter by capability (optional)
+        #[arg(long)]
+        capability: Option<String>,
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show the market clearing price for a capability
+    Price {
+        /// Capability to query (e.g. "code-gen", "rust")
+        capability: String,
+    },
+}
+
 // ── network ───────────────────────────────────────────────────────────────────
 
 #[derive(Subcommand)]
@@ -482,6 +558,25 @@ pub enum NetworkCommands {
     Status,
     /// Show top peers by average quality score
     Reputation,
+    /// Manage a discovery-only bootstrap node for the URACE network
+    BootstrapNode {
+        #[command(subcommand)]
+        cmd: BootstrapNodeCmd,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum BootstrapNodeCmd {
+    /// Start a discovery-only bootstrap node (runs in the foreground; Ctrl-C to stop)
+    Start {
+        /// UDP port to listen on
+        #[arg(long, default_value = "9090")]
+        port: u16,
+    },
+    /// Show bootstrap node status (running, peer count, addr)
+    Status,
+    /// Print the peer address string for use in DNS TXT records and config files
+    Addr,
 }
 
 // ── settle ────────────────────────────────────────────────────────────────────

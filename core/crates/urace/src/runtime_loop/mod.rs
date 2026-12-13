@@ -29,6 +29,7 @@ use crate::config::RuntimeConfig;
 use crate::state::RuntimeState;
 
 mod work_dispatch;
+mod openhands_dispatch;
 mod settlement_trigger;
 mod cycle;
 mod p2p_routing;

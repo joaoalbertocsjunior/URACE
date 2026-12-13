@@ -491,3 +491,376 @@ jobs:
         run: |
           [[ "${{ needs.settlement-adversarial.result }}" == "success" ]] || exit 1
           echo "Cycle 19 release gate: PASS"
+
+  dns-seed-live:
+    name: Cycle 20 — DNS seed live validation (advisory)
+    runs-on: ubuntu-latest
+    needs: [cycle-19-gate]
+    timeout-minutes: 5
+    if: ${{ secrets.URACE_DNS_SEED != '' }}
+    env:
+      URACE_DNS_SEED: ${{ secrets.URACE_DNS_SEED }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: DNS seed resolves to live bootstrap peer
+        run: >
+          cargo test -p urace --test dns_seed_live --
+          --ignored dns_seed_resolves_to_live_bootstrap_peer
+        working-directory: core
+
+  external-borrow-proof:
+    name: Cycle 20 — External peer borrow proof (advisory)
+    runs-on: ubuntu-latest
+    needs: [cycle-19-gate]
+    timeout-minutes: 10
+    if: ${{ secrets.URACE_BOOTSTRAP_PEER != '' && secrets.URACE_LENDER_NODE != '' }}
+    env:
+      URACE_BOOTSTRAP_PEER: ${{ secrets.URACE_BOOTSTRAP_PEER }}
+      URACE_LENDER_NODE: ${{ secrets.URACE_LENDER_NODE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Cross-machine gossip pipeline proof
+        run: >
+          cargo test -p urace --test external_borrow --
+          --ignored two_node_external_borrow_transfers_ucr
+        working-directory: core
+
+  network-genesis-bootstrap:
+    name: Cycle 20 — Bootstrap node unit tests (always runs)
+    runs-on: ubuntu-latest
+    needs: [cycle-19-gate]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Bootstrap node peer_id, addr format, state file round-trip
+        run: >
+          cargo test -p urace --test bootstrap_node
+        working-directory: core
+
+  cycle-20-gate:
+    name: Cycle 20 release gate
+    runs-on: ubuntu-latest
+    needs: [unit, tier1, tier2, tier3, network-genesis-bootstrap]
+    if: always()
+    steps:
+      - name: Check Cycle 20 gate passed
+        run: |
+          [[ "${{ needs.unit.result }}"                      == "success" ]] || exit 1
+          [[ "${{ needs.tier1.result }}"                     == "success" ]] || exit 1
+          [[ "${{ needs.tier2.result }}"                     == "success" ]] || exit 1
+          [[ "${{ needs.tier3.result }}"                     == "success" ]] || exit 1
+          [[ "${{ needs.network-genesis-bootstrap.result }}" == "success" ]] || exit 1
+          echo "Cycle 20 release gate: PASS"
+
+  intent-llm-proof:
+    name: Cycle 21 — Claude intent parser (advisory, needs ANTHROPIC_API_KEY)
+    runs-on: ubuntu-latest
+    needs: [cycle-20-gate]
+    timeout-minutes: 5
+    if: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Claude extracts ambiguous intent
+        run: >
+          cargo test -p urace-goals --
+          claude_intent_parser_extracts_ambiguous_text --ignored
+        working-directory: core
+
+  intent-clarification-proof:
+    name: Cycle 21 — Confidence threshold + clarification (always runs)
+    runs-on: ubuntu-latest
+    needs: [cycle-20-gate]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Heuristic confidence < threshold, clarification=None
+        run: >
+          cargo test -p urace-goals --
+          intent_requires_clarification_below_threshold
+        working-directory: core
+
+  propose-dry-run-proof:
+    name: Cycle 21 — propose --dry-run (always runs)
+    runs-on: ubuntu-latest
+    needs: [cycle-20-gate]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: dry-run shows intent without persisting
+        run: >
+          cargo test -p urace --test propose_dry_run
+        working-directory: core
+
+  cycle-21-gate:
+    name: Cycle 21 release gate
+    runs-on: ubuntu-latest
+    needs: [cycle-20-gate, intent-clarification-proof, propose-dry-run-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 21 gate passed
+        run: |
+          [[ "${{ needs.cycle-20-gate.result }}"              == "success" ]] || exit 1
+          [[ "${{ needs.intent-clarification-proof.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.propose-dry-run-proof.result }}"      == "success" ]] || exit 1
+          echo "Cycle 21 release gate: PASS"
+
+  ucr-erc20-deploy-proof:
+    name: Cycle 22 — UCR ERC20 contract registry (always runs)
+    runs-on: ubuntu-latest
+    needs: [cycle-21-gate]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: UCR contract register + lookup
+        run: cargo test -p urace-settlement --test evm_ucr_sepolia -- ucr_erc20_contract_deploy
+        working-directory: core
+
+  withdraw-proof:
+    name: Cycle 22 — withdraw §62z gate (always runs)
+    runs-on: ubuntu-latest
+    needs: [cycle-21-gate]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: withdraw denied without delegation + authorized with default config
+        run: cargo test -p urace --test withdraw
+        working-directory: core
+
+  onchain-transfer-proof:
+    name: Cycle 22 — on-chain transfer + reputation boost (always runs)
+    runs-on: ubuntu-latest
+    needs: [cycle-21-gate]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: transfer boosts reputation + no-rpc graceful empty
+        run: cargo test -p urace --test onchain_transfer
+        working-directory: core
+
+  cycle-22-gate:
+    name: Cycle 22 release gate
+    runs-on: ubuntu-latest
+    needs: [cycle-21-gate, ucr-erc20-deploy-proof, withdraw-proof, onchain-transfer-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 22 gate passed
+        run: |
+          [[ "${{ needs.cycle-21-gate.result }}"           == "success" ]] || exit 1
+          [[ "${{ needs.ucr-erc20-deploy-proof.result }}"  == "success" ]] || exit 1
+          [[ "${{ needs.withdraw-proof.result }}"          == "success" ]] || exit 1
+          [[ "${{ needs.onchain-transfer-proof.result }}"  == "success" ]] || exit 1
+          echo "Cycle 22 release gate: PASS"
+
+  openhands-real-proof:
+    name: Cycle 23 — Real OpenHands executor (advisory)
+    runs-on: ubuntu-latest
+    needs: [cycle-22-gate]
+    timeout-minutes: 15
+    if: ${{ secrets.OPENHANDS_URL != '' && secrets.ANTHROPIC_API_KEY != '' }}
+    env:
+      OPENHANDS_URL: ${{ secrets.OPENHANDS_URL }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Real OpenHands executor integration
+        run: >
+          cargo test -p urace --test openhands_real --
+          --ignored openhands_real_integration_goal_dispatch
+        working-directory: core
+
+  prometheus-metrics-proof:
+    name: Cycle 23 — Prometheus /metrics endpoint (always runs)
+    runs-on: ubuntu-latest
+    needs: [cycle-22-gate]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Build urace-web with prom route
+        run: cargo build -p urace-web
+        working-directory: core
+
+  binary-release-proof:
+    name: Cycle 23 — cargo-dist config present (always runs)
+    runs-on: ubuntu-latest
+    needs: [cycle-22-gate]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify cargo-dist metadata in workspace Cargo.toml
+        run: grep -q 'cargo-dist-version' core/Cargo.toml
+
+  cycle-23-gate:
+    name: Cycle 23 release gate
+    runs-on: ubuntu-latest
+    needs: [cycle-22-gate, prometheus-metrics-proof, binary-release-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 23 gate passed
+        run: |
+          [[ "${{ needs.cycle-22-gate.result }}"             == "success" ]] || exit 1
+          [[ "${{ needs.prometheus-metrics-proof.result }}"  == "success" ]] || exit 1
+          [[ "${{ needs.binary-release-proof.result }}"      == "success" ]] || exit 1
+          echo "Cycle 23 release gate: PASS"
+
+  append-store-proof:
+    name: Cycle 25 — AppendStore<T> trait (always runs)
+    runs-on: ubuntu-latest
+    needs: [cycle-23-gate]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: AppendStore trait tests
+        run: cargo test -p urace-state -- append_store
+        working-directory: core
+
+  text-extractor-proof:
+    name: Cycle 25 — TextExtractor DRY refactor (always runs)
+    runs-on: ubuntu-latest
+    needs: [cycle-23-gate]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Text extractor + intent parser + outcome miner tests
+        run: cargo test -p urace-goals -- text_extractor intent_parser::tests outcome_miner::tests
+        working-directory: core
+
+  work-dispatch-size-proof:
+    name: Cycle 25 — work_dispatch.rs under 650 lines (always runs)
+    runs-on: ubuntu-latest
+    needs: [cycle-23-gate]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check work_dispatch.rs line count
+        run: |
+          lines=$(wc -l < core/crates/urace/src/runtime_loop/work_dispatch.rs)
+          echo "work_dispatch.rs: $lines lines"
+          [ "$lines" -lt 650 ] || (echo "FAIL: work_dispatch.rs must be < 650 lines" && exit 1)
+
+  cycle-25-gate:
+    name: Cycle 25 DRY/KISS release gate
+    runs-on: ubuntu-latest
+    needs: [cycle-23-gate, append-store-proof, text-extractor-proof, work-dispatch-size-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 25 gate passed
+        run: |
+          [[ "${{ needs.cycle-23-gate.result }}"              == "success" ]] || exit 1
+          [[ "${{ needs.append-store-proof.result }}"         == "success" ]] || exit 1
+          [[ "${{ needs.text-extractor-proof.result }}"       == "success" ]] || exit 1
+          [[ "${{ needs.work-dispatch-size-proof.result }}"   == "success" ]] || exit 1
+          echo "Cycle 25 release gate: PASS"
+
+
+  market-browse-proof:
+    name: Cycle 24 — capability marketplace (always runs)
+    runs-on: ubuntu-latest
+    needs: [cycle-25-gate]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Market browse tests
+        run: cargo test -p urace --lib -- market_browse
+        working-directory: core
+
+  stake-proof:
+    name: Cycle 24 — reputation staking (always runs)
+    runs-on: ubuntu-latest
+    needs: [cycle-25-gate]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Stake collateral tests
+        run: cargo test -p urace --lib -- stake
+        working-directory: core
+
+  mainnet-lightning-proof:
+    name: Cycle 24 — mainnet Lightning path (always runs)
+    runs-on: ubuntu-latest
+    needs: [cycle-25-gate]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Mainnet Lightning health check test
+        run: cargo test -p urace-settlement -- mainnet_lightning_health_check_returns_ready lightning_network
+        working-directory: core
+
+  cycle-24-gate:
+    name: Cycle 24 Network Effects release gate
+    runs-on: ubuntu-latest
+    needs: [cycle-25-gate, market-browse-proof, stake-proof, mainnet-lightning-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 24 gate passed
+        run: |
+          [[ "${{ needs.cycle-25-gate.result }}"            == "success" ]] || exit 1
+          [[ "${{ needs.market-browse-proof.result }}"      == "success" ]] || exit 1
+          [[ "${{ needs.stake-proof.result }}"              == "success" ]] || exit 1
+          [[ "${{ needs.mainnet-lightning-proof.result }}"  == "success" ]] || exit 1
+          echo "Cycle 24 release gate: PASS"

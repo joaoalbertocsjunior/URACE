@@ -30,6 +30,15 @@ fn evm_retry(min_delay_ms: u64) -> ExponentialBuilder {
         .with_max_times(2)
 }
 
+/// An ERC-20 Transfer event decoded from `eth_getLogs`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TransferEvent {
+    pub tx_hash: String,
+    pub from: String,
+    pub to: String,
+    pub amount: u128,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EvmConfig {
     pub rpc_url: Option<String>,
@@ -965,6 +974,74 @@ impl EvmSettlementAdapter {
         .when(|e| matches!(e, SettlementError::NetworkError(_)))
         .call()
     }
+
+    /// Poll ERC-20 Transfer events from `from_block` to latest.
+    ///
+    /// Returns a list of `(tx_hash, from, to, amount)` for each Transfer event found.
+    /// Returns `Ok(vec![])` when RPC is not configured — callers must handle gracefully.
+    pub fn poll_transfer_events(
+        &self,
+        from_block: u64,
+    ) -> Result<Vec<TransferEvent>, SettlementError> {
+        let rpc_url = match self.config.rpc_url.as_ref() {
+            Some(u) => u.clone(),
+            None => return Ok(vec![]),
+        };
+        let contract = match self.config.contract_address.as_ref() {
+            Some(c) => c.clone(),
+            None => return Ok(vec![]),
+        };
+
+        // ERC-20 Transfer event topic: keccak256("Transfer(address,address,uint256)")
+        let transfer_topic = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+        let from_hex = format!("0x{:x}", from_block);
+
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
+
+        let resp: serde_json::Value = client
+            .post(&rpc_url)
+            .json(&serde_json::json!({
+                "jsonrpc": "2.0",
+                "method": "eth_getLogs",
+                "params": [{
+                    "fromBlock": from_hex,
+                    "toBlock": "latest",
+                    "address": contract,
+                    "topics": [transfer_topic]
+                }],
+                "id": 1
+            }))
+            .send()
+            .map_err(|e| SettlementError::NetworkError(e.to_string()))?
+            .json()
+            .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
+
+        let logs = match resp["result"].as_array() {
+            Some(a) => a,
+            None => return Ok(vec![]),
+        };
+
+        let events = logs.iter().filter_map(|log| {
+            let tx_hash = log["transactionHash"].as_str()?.to_owned();
+            let topics = log["topics"].as_array()?;
+            let from = topics.get(1)?.as_str()
+                .and_then(|s| s.trim_start_matches("0x").get(24..))
+                .map(|a| format!("0x{a}"))
+                .unwrap_or_default();
+            let to = topics.get(2)?.as_str()
+                .and_then(|s| s.trim_start_matches("0x").get(24..))
+                .map(|a| format!("0x{a}"))
+                .unwrap_or_default();
+            let data = log["data"].as_str().unwrap_or("0x0");
+            let amount = u128::from_str_radix(data.trim_start_matches("0x"), 16).unwrap_or(0);
+            Some(TransferEvent { tx_hash, from, to, amount })
+        }).collect();
+
+        Ok(events)
+    }
 }
 
 // ── Standalone tx-building helper ─────────────────────────────────────────────
@@ -1239,6 +1316,13 @@ pub const POLYGON_ERC20_GAS_LIMIT: u64 = 65_000;
 /// Polygon typical gas price (Gwei) — conservative estimate.
 pub const POLYGON_GAS_PRICE_GWEI: u64 = 30;
 
+/// Polygon Amoy testnet (the official Polygon Sepolia equivalent) chain ID.
+pub const POLYGON_AMOY_CHAIN_ID: u64 = 80002;
+/// Polygon Amoy public RPC endpoint.
+pub const POLYGON_AMOY_RPC: &str = "https://rpc-amoy.polygon.technology";
+/// UCR ERC-20 token name used in `ContractRegistry`.
+pub const UCR_TOKEN_NAME: &str = "UCR";
+
 /// A named EVM contract on a specific network.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContractEntry {
@@ -1363,6 +1447,17 @@ impl EvmSettlementAdapter {
     /// Build adapter from environment variables — see `EvmConfig::from_env()`.
     pub fn from_env() -> Result<Self, SettlementError> {
         Ok(Self::new(EvmConfig::from_env()?))
+    }
+}
+
+impl crate::RailHandler for EvmSettlementAdapter {
+    fn settle_amount(&self, amount_ucr: i64, recipient: &str, work_ref: &str) -> SettlementResult {
+        let _ = work_ref;
+        self.submit_transfer(recipient, amount_ucr, None)
+    }
+
+    fn rail_name(&self) -> &'static str {
+        "evm"
     }
 }
 

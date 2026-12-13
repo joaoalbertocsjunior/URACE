@@ -1,7 +1,8 @@
 use std::collections::HashMap;
-use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+
+use crate::append_store::JsonlStore;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct FeatureIndexEntry {
@@ -14,22 +15,16 @@ pub struct FeatureIndexEntry {
 }
 
 pub struct FeatureIndex {
-    path: PathBuf,
+    store: JsonlStore<FeatureIndexEntry>,
 }
 
 impl FeatureIndex {
     pub fn open(path: PathBuf) -> Self {
-        Self { path }
+        Self { store: JsonlStore::open(path) }
     }
 
     pub fn append(&self, entry: &FeatureIndexEntry) -> Result<(), std::io::Error> {
-        let mut f = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.path)?;
-        let line = serde_json::to_string(entry)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        writeln!(f, "{line}")
+        self.store.append(entry)
     }
 
     pub fn increment_borrow_count(&self, feature_id: &str) -> Result<(), std::io::Error> {
@@ -39,12 +34,8 @@ impl FeatureIndex {
             .find(|e| e.feature_id == feature_id)
             .map(|e| e.borrow_count + 1)
             .unwrap_or(1);
-        // Build a minimal entry with the updated count; non-count fields carry forward.
         if let Some(existing) = current.iter().find(|e| e.feature_id == feature_id) {
-            let updated = FeatureIndexEntry {
-                borrow_count,
-                ..existing.clone()
-            };
+            let updated = FeatureIndexEntry { borrow_count, ..existing.clone() };
             self.append(&updated)
         } else {
             Err(std::io::Error::new(
@@ -57,7 +48,6 @@ impl FeatureIndex {
     /// Append an entry and, when `dht` is supplied, also store it in the Kademlia DHT.
     ///
     /// DHT key: `sha256("feature:" + feature_id)` hex string.
-    /// DHT value: JSON-serialized `FeatureIndexEntry`.
     pub fn append_with_dht(
         &self,
         entry: &FeatureIndexEntry,
@@ -77,22 +67,17 @@ impl FeatureIndex {
 
     /// Return the current state of each feature: last entry per feature_id wins.
     pub fn list(&self) -> Vec<FeatureIndexEntry> {
-        let raw = match std::fs::read_to_string(&self.path) {
-            Ok(r) => r,
-            Err(_) => return vec![],
-        };
+        let all = self.store.list();
         let mut by_id: HashMap<String, FeatureIndexEntry> = HashMap::new();
-        for line in raw.lines() {
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
-            }
-            if let Ok(entry) = serde_json::from_str::<FeatureIndexEntry>(line) {
-                by_id.insert(entry.feature_id.clone(), entry);
-            }
+        for entry in all {
+            by_id.insert(entry.feature_id.clone(), entry);
         }
         let mut out: Vec<FeatureIndexEntry> = by_id.into_values().collect();
-        out.sort_by(|a, b| a.registered_at_unix.partial_cmp(&b.registered_at_unix).unwrap_or(std::cmp::Ordering::Equal));
+        out.sort_by(|a, b| {
+            a.registered_at_unix
+                .partial_cmp(&b.registered_at_unix)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         out
     }
 }
@@ -165,12 +150,10 @@ mod tests {
         let dht = Arc::new(Mutex::new(KademliaTable::new("test-node")));
         idx.append_with_dht(&entry, Some(&dht)).unwrap();
 
-        // Local JSONL must have the entry.
         let listed = idx.list();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].feature_id, "feat-dht-1");
 
-        // DHT must have the entry under the correct key.
         let key = dht_key_for_feature("feat-dht-1");
         let stored = dht.lock().unwrap().get(&key).map(|s| s.to_owned());
         assert!(stored.is_some(), "DHT must contain the feature entry");

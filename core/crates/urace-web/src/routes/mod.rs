@@ -12,6 +12,7 @@ pub mod inbox;
 pub mod logs;
 pub mod metrics;
 pub mod pages;
+pub mod prom;
 pub mod portfolio;
 pub mod products;
 pub mod rules;

@@ -23,6 +23,7 @@ sha2.workspace        = true
 hex.workspace         = true
 reqwest.workspace     = true
 tokio.workspace       = true
+anyhow.workspace      = true
 urace-authority       = { path = "../urace-authority" }
 urace-types           = { path = "../urace-types" }
 urace-economics       = { path = "../urace-economics" }

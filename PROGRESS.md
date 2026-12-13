@@ -190,21 +190,47 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 179 | 2026-12-12 | [Failure-pattern mining](docs/sprints/2026-12-12-sprint-179-failure-pattern-mining.md) | ✅ Done |
 | 180 | 2026-12-12 | [Cross-cycle goal learning](docs/sprints/2026-12-12-sprint-180-cross-cycle-goal-learning.md) | ✅ Done |
 | 181 | 2026-12-12 | [Economic feedback: savings + quality yield](docs/sprints/2026-12-12-sprint-181-economic-feedback-savings-quality.md) | ✅ Done |
-| 182 | 2026-12-12 | [Feature equity → goal priority + market fallback](docs/sprints/2026-12-12-sprint-182-equity-goal-priority-market-fallback.md) | 🔲 Planned |
-| 183 | 2026-12-12 | [Cycle 17 CI gate](docs/sprints/2026-12-12-sprint-183-cycle17-ci-gate.md) | 🔲 Planned |
-| 184 | 2026-12-12 | [Wire daemon-dependent mutations](docs/sprints/2026-12-12-sprint-184-wire-daemon-mutations.md) | 🔲 Planned |
-| 185 | 2026-12-12 | [Wire work market RPC + GitHub webhook](docs/sprints/2026-12-12-sprint-185-wire-work-market-github.md) | 🔲 Planned |
-| 186 | 2026-12-12 | [TUI live event streaming](docs/sprints/2026-12-12-sprint-186-tui-live-streaming.md) | 🔲 Planned |
-| 187 | 2026-12-12 | [Web UI live daemon connection](docs/sprints/2026-12-12-sprint-187-web-ui-live-daemon.md) | 🔲 Planned |
-| 188 | 2026-12-12 | [CLI help §62z + remove Python fallback](docs/sprints/2026-12-12-sprint-188-cli-help-authority-python-removal.md) | 🔲 Planned |
-| 189 | 2026-12-12 | [Cycle 18 CI gate](docs/sprints/2026-12-12-sprint-189-cycle18-ci-gate.md) | 🔲 Planned |
-| 190 | 2026-12-12 | [Lightning persistent node testnet integration](docs/sprints/2026-12-12-sprint-190-lightning-persistent-node-testnet.md) | 🔲 Planned |
-| 191 | 2026-12-12 | [Lightning invoice → pay → ledger E2E](docs/sprints/2026-12-12-sprint-191-lightning-e2e-invoice-pay-ledger.md) | 🔲 Planned |
-| 192 | 2026-12-12 | [EVM contract deployment to testnet](docs/sprints/2026-12-12-sprint-192-evm-testnet-contract-deployment.md) | 🔲 Planned |
-| 193 | 2026-12-12 | [EVM production nonce + receipt + error handling](docs/sprints/2026-12-12-sprint-193-evm-production-nonce-receipt.md) | 🔲 Planned |
-| 194 | 2026-12-12 | [Settlement rail selection CLI + web UI](docs/sprints/2026-12-12-sprint-194-settlement-rail-selection-ui.md) | 🔲 Planned |
-| 195 | 2026-12-12 | [Combined settlement proof: §62z + adversarial](docs/sprints/2026-12-12-sprint-195-settlement-combined-proof.md) | 🔲 Planned |
-| 196 | 2026-12-12 | [Cycle 19 CI gate](docs/sprints/2026-12-12-sprint-196-cycle19-ci-gate.md) | 🔲 Planned |
+| 182 | 2026-12-12 | [Feature equity → goal priority + market fallback](docs/sprints/2026-12-12-sprint-182-equity-goal-priority-market-fallback.md) | ✅ Done |
+| 183 | 2026-12-12 | [Cycle 17 CI gate](docs/sprints/2026-12-12-sprint-183-cycle17-ci-gate.md) | ✅ Done |
+| 184 | 2026-12-12 | [Wire daemon-dependent mutations](docs/sprints/2026-12-12-sprint-184-wire-daemon-mutations.md) | ✅ Done |
+| 185 | 2026-12-12 | [Wire work market RPC + GitHub webhook](docs/sprints/2026-12-12-sprint-185-wire-work-market-github.md) | ✅ Done |
+| 186 | 2026-12-12 | [TUI live event streaming](docs/sprints/2026-12-12-sprint-186-tui-live-streaming.md) | ✅ Done |
+| 187 | 2026-12-12 | [Web UI live daemon connection](docs/sprints/2026-12-12-sprint-187-web-ui-live-daemon.md) | ✅ Done |
+| 188 | 2026-12-12 | [CLI help §62z + remove Python fallback](docs/sprints/2026-12-12-sprint-188-cli-help-authority-python-removal.md) | ✅ Done |
+| 189 | 2026-12-12 | [Cycle 18 CI gate](docs/sprints/2026-12-12-sprint-189-cycle18-ci-gate.md) | ✅ Done |
+| 190 | 2026-12-12 | [Lightning persistent node testnet integration](docs/sprints/2026-12-12-sprint-190-lightning-persistent-node-testnet.md) | ✅ Done |
+| 191 | 2026-12-12 | [Lightning invoice → pay → ledger E2E](docs/sprints/2026-12-12-sprint-191-lightning-e2e-invoice-pay-ledger.md) | ✅ Done |
+| 192 | 2026-12-12 | [EVM contract deployment to testnet](docs/sprints/2026-12-12-sprint-192-evm-testnet-contract-deployment.md) | ✅ Done |
+| 193 | 2026-12-12 | [EVM production nonce + receipt + error handling](docs/sprints/2026-12-12-sprint-193-evm-production-nonce-receipt.md) | ✅ Done |
+| 194 | 2026-12-12 | [Settlement rail selection CLI + web UI](docs/sprints/2026-12-12-sprint-194-settlement-rail-selection-ui.md) | ✅ Done |
+| 195 | 2026-12-12 | [Combined settlement proof: §62z + adversarial](docs/sprints/2026-12-12-sprint-195-settlement-combined-proof.md) | ✅ Done |
+| 196 | 2026-12-12 | [Cycle 19 CI gate](docs/sprints/2026-12-12-sprint-196-cycle19-ci-gate.md) | ✅ Done |
+| 197 | 2026-12-13 | [Bootstrap node deploy + DNS TXT record](docs/sprints/2026-12-13-sprint-197-bootstrap-node-deploy.md) | ✅ Done |
+| 198 | 2026-12-13 | [DNS seed live validation test](docs/sprints/2026-12-13-sprint-198-dns-seed-live-validation.md) | ✅ Done |
+| 199 | 2026-12-13 | [First real external peer borrow proof](docs/sprints/2026-12-13-sprint-199-external-peer-borrow-proof.md) | ✅ Done |
+| 200 | 2026-12-13 | [Cycle 20 CI gate](docs/sprints/2026-12-13-sprint-200-cycle20-ci-gate.md) | ✅ Done |
+| 201 | 2026-12-13 | [ClaudeIntentParser: LLM-backed freeform intent extraction](docs/sprints/2026-12-13-sprint-201-claude-intent-parser.md) | ✅ Done |
+| 202 | 2026-12-13 | [Multi-turn intent refinement + confidence threshold](docs/sprints/2026-12-13-sprint-202-intent-refinement.md) | ✅ Done |
+| 203 | 2026-12-13 | [urace propose --dry-run intent confirmation](docs/sprints/2026-12-13-sprint-203-propose-dry-run.md) | ✅ Done |
+| 204 | 2026-12-13 | [Cycle 21 CI gate](docs/sprints/2026-12-13-sprint-204-cycle21-ci-gate.md) | ✅ Done |
+| 205 | 2026-12-13 | [UCR ERC20 contract deploy to Polygon Sepolia](docs/sprints/2026-12-13-sprint-205-ucr-erc20-sepolia.md) | ✅ Done |
+| 206 | 2026-12-13 | [urace withdraw: ledger-to-chain bridge §62z-gated](docs/sprints/2026-12-13-sprint-206-urace-withdraw.md) | ✅ Done |
+| 207 | 2026-12-13 | [On-chain Transfer event listener + reputation boost](docs/sprints/2026-12-13-sprint-207-onchain-transfer-listener.md) | ✅ Done |
+| 208 | 2026-12-13 | [urace token subcommand: balance/history/withdraw/stake](docs/sprints/2026-12-13-sprint-208-urace-token-subcommand.md) | ✅ Done |
+| 209 | 2026-12-13 | [Cycle 22 CI gate](docs/sprints/2026-12-13-sprint-209-cycle22-ci-gate.md) | ✅ Done |
+| 210 | 2026-12-13 | [Real OpenHands CI advisory job](docs/sprints/2026-12-13-sprint-210-openhands-ci-advisory.md) | ✅ Done |
+| 211 | 2026-12-13 | [Prometheus /metrics endpoint](docs/sprints/2026-12-13-sprint-211-prometheus-metrics.md) | ✅ Done |
+| 212 | 2026-12-13 | [Multi-region bootstrap mesh (3 nodes)](docs/sprints/2026-12-13-sprint-212-multiregion-bootstrap.md) | ✅ Done |
+| 213 | 2026-12-13 | [Pre-compiled binary releases via cargo-dist](docs/sprints/2026-12-13-sprint-213-binary-releases.md) | ✅ Done |
+| 214 | 2026-12-13 | [Cycle 23 CI gate + production ops runbook](docs/sprints/2026-12-13-sprint-214-cycle23-ci-gate.md) | ✅ Done |
+| 215 | 2026-12-13 | [AppendStore<T> trait: unify storage backends](docs/sprints/2026-12-13-sprint-215-append-store-trait.md) | ✅ Done |
+| 216 | 2026-12-13 | [SettlementRail trait: unify Lightning/EVM/ManagedLightning](docs/sprints/2026-12-13-sprint-216-settlement-rail-trait.md) | ✅ Done |
+| 217 | 2026-12-13 | [TextExtractor abstraction: IntentParser + OutcomeMiner](docs/sprints/2026-12-13-sprint-217-text-extractor-abstraction.md) | ✅ Done |
+| 218 | 2026-12-13 | [work_dispatch.rs Step extraction + Cycle 25 CI gate](docs/sprints/2026-12-13-sprint-218-work-dispatch-step-extraction.md) | ✅ Done |
+| 219 | 2026-12-13 | [Capability marketplace: urace market browse](docs/sprints/2026-12-13-sprint-219-capability-marketplace.md) | ✅ Done |
+| 220 | 2026-12-13 | [Reputation staking: urace token stake](docs/sprints/2026-12-13-sprint-220-reputation-staking.md) | ✅ Done |
+| 221 | 2026-12-13 | [Mainnet Lightning settlement path](docs/sprints/2026-12-13-sprint-221-mainnet-lightning.md) | ✅ Done |
+| 222 | 2026-12-13 | [Cycle 24 CI gate](docs/sprints/2026-12-13-sprint-222-cycle24-ci-gate.md) | ✅ Done |
 
 ---
 
@@ -548,7 +574,7 @@ cargo test --workspace
 
 ---
 
-## Cycle 17 — Operator Intent + Economic Coherence (Sprints 176–183)
+## Cycle 17 — Operator Intent + Economic Coherence (Sprints 176–183) ✅ Complete
 
 **Arc:** URACE can route and execute work but operators cannot express intent in plain language, and the economic signals (cost savings, quality score, feature equity adoption) are recorded but inert — they never feed back into what gets worked on or how much gets minted. This cycle wires both: a freeform `urace propose` path that turns natural language into §62z-gated goals, a self-improvement loop that synthesises new goals from executor outcomes and failure patterns, and economic feedback that makes savings efficiency and quality score influence mint rate and yield.
 
@@ -579,7 +605,7 @@ cargo test --workspace
 
 ---
 
-## Cycle 18 — UX Wiring (Sprints 184–189)
+## Cycle 18 — UX Wiring (Sprints 184–189) ✅ Complete
 
 **Arc:** URACE has 48+ CLI commands, a TUI, and a web UI — but roughly a third of mutations silently fail ("not yet wired", "requires daemon"), the TUI polls cold state files every 500ms instead of subscribing to live events, and the web UI reads files rather than the live daemon. This cycle wires the full operator surface: daemon-dependent mutations through RuntimeHandle, work market and GitHub integrations, TUI and web UI live event streaming, §62z failure reasons in CLI help text.
 
@@ -607,7 +633,7 @@ cargo test --workspace
 
 ---
 
-## Cycle 19 — EVM + Lightning Production Rails (Sprints 190–196)
+## Cycle 19 — EVM + Lightning Production Rails (Sprints 190–196) ✅ Complete
 
 **Arc:** Settlement rails exist architecturally but neither Lightning nor EVM has been validated against real testnet infrastructure. Lightning uses disposable nodes and 30s poll timeouts. EVM has no gas estimation, no receipt retry, and no testnet deployment path. This cycle makes both rails operator-deployable against real testnets: Strike/Voltage sandbox for Lightning, Polygon Mumbai or Sepolia for EVM. Closes with a combined §62z + adversarial proof covering both rails, rail substitution attack, and concurrent settlement.
 
@@ -634,6 +660,162 @@ cargo test -p urace-settlement --test lightning_testnet
 cargo test -p urace-settlement --test lightning_e2e_full
 cargo test -p urace-settlement --test evm_deploy
 cargo test --workspace
+```
+
+---
+
+## Cycle 20 — Real Network Genesis (Sprints 197–200) ✅ Complete
+
+**Arc:** 196 sprints and zero external peers have ever connected. Every P2P proof is in-process or loopback. The P2P savings claim is architecturally complete and empirically void. This cycle deploys an actual bootstrap node, publishes a DNS TXT record, and proves the first real external peer discovery and cross-node borrow between separate machines.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G147 — no production bootstrap node; DNS TXT record not live | 197 |
+| G148 — DNS seed path exists but no test with a real live TXT record | 198 |
+| G149 — cross-node borrow never proven between separate machines | 199 |
+| G150 — Cycle 20 proofs not in CI release gate | 200 |
+
+### Cycle 20 completion criteria
+
+```sh
+cargo test -p urace -- bootstrap_node_starts_and_accepts_peers
+# env-gated (requires live infra):
+cargo test -p urace-p2p --test dns_seed_live -- --ignored
+bash scripts/two_node_external_borrow.sh
+cargo test --workspace
+```
+
+---
+
+## Cycle 21 — LLM-Native Intent (Sprints 201–204) ✅ Complete
+
+**Arc:** `IntentParser` is explicitly heuristic-only (no LLM call). Text outside the 8 known scope keywords produces useless goals. This cycle replaces the heuristic with a Claude API call, adds multi-turn intent refinement when confidence is low, and surfaces a `--dry-run` confirmation step in `urace propose` before goal creation.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G151 — `IntentParser` is heuristic-only; ambiguous NL fails silently | 201 |
+| G152 — no confidence score or correction path for intent extraction | 202 |
+| G153 — no operator confirmation before goal creation | 203 |
+| G154 — Cycle 21 not in CI release gate | 204 |
+
+### Cycle 21 completion criteria
+
+```sh
+cargo test -p urace-goals -- claude_intent_parser_extracts_ambiguous_text
+cargo test -p urace-goals -- intent_requires_clarification_below_threshold
+cargo test -p urace -- propose_dry_run_shows_extracted_intent
+cargo test --workspace
+```
+
+---
+
+## Cycle 22 — On-Chain Token Economics (Sprints 205–209) ✅ Complete
+
+**Arc:** UCR tokens accumulate in a local HMAC-chained ledger with no cross-network value. This cycle deploys the UCR ERC20 contract to Polygon Sepolia, creates the §62z-gated bridge from local ledger to on-chain balance, and adds `urace token` subcommands (balance, withdraw, stake). Staking UCR as sybil collateral connects on-chain economics to routing trust.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G155 — no on-chain UCR ERC20 contract deployed | 205 |
+| G156 — no ledger-to-chain bridge; `urace withdraw` does not exist | 206 |
+| G157 — on-chain Transfer events not monitored; no reputation boost | 207 |
+| G158 — `urace token` subcommand absent | 208 |
+| G159 — Cycle 22 not in CI release gate | 209 |
+
+### Cycle 22 completion criteria
+
+```sh
+cargo test -p urace-settlement -- ucr_erc20_contract_deploy
+cargo test -p urace -- withdraw_denied_without_financial_ops_delegation
+cargo test -p urace -- withdraw_happy_path_credits_onchain
+cargo test --workspace
+# env-gated (Sepolia):
+cargo test -p urace-settlement --test evm_ucr_sepolia -- --ignored
+```
+
+---
+
+## Cycle 23 — Production Hardening (Sprints 210–214)
+
+**Arc:** Real OpenHands execution is human-runnable only. URACE has no Prometheus metrics. The bootstrap network is a single node. Operators download from source. This cycle adds the production observability layer, a 3-region bootstrap mesh, and pre-compiled binary releases via `cargo-dist` — the last of which removes the Rust build barrier for every new operator.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G160 — real OpenHands never runs in CI; human-only via `real_executor_test.sh` | 210 |
+| G161 — no Prometheus metrics; no scrape endpoint | 211 |
+| G162 — single bootstrap node; no regional redundancy | 212 |
+| G163 — operators must build from source; no pre-compiled binaries | 213 |
+| G164 — Cycle 23 not in CI release gate | 214 |
+
+### Cycle 23 completion criteria
+
+```sh
+cargo test -p urace -- prometheus_metrics_scrape_returns_cycle_count
+cargo test -p urace -- binary_release_artifacts_exist
+bash scripts/deploy_bootstrap_node.sh --region eu
+bash scripts/deploy_bootstrap_node.sh --region us
+bash scripts/deploy_bootstrap_node.sh --region ap
+cargo test --workspace
+# advisory (requires OPENHANDS_URL secret):
+cargo test -p urace --test openhands_real -- real_executor_full_loop
+```
+
+---
+
+## Cycle 25 — DRY/KISS/Refactor (Sprints 215–218) ✅ Complete
+
+**Arc:** Inserted before Cycle 24 to give the network effects work (marketplace, staking) a clean substrate. Specific targets: `AppendStore<T>` trait to unify three JSONL-append storage backends; `SettlementRail` trait to unify Lightning/EVM/ManagedLightning handlers (a 4th rail lands in Cycle 24); `TextExtractor` abstraction to share between `IntentParser` and `OutcomeMiner` (Cycle 21 adds an LLM backend that both should reuse); `work_dispatch.rs` Step extraction to bring it back under 650 lines.
+
+**What this closes:**
+
+| Target | Sprint |
+|--------|--------|
+| `AppendStore<T>` trait — unify feature_index, fragment_store, asset_registry (~600 dup lines) | 215 |
+| `SettlementRail` trait — unify Lightning/EVM/ManagedLightning handlers | 216 |
+| `TextExtractor` abstraction — share between IntentParser and OutcomeMiner | 217 |
+| work_dispatch.rs Step extraction → < 650 lines + Cycle 25 CI gate | 218 |
+
+### Cycle 25 completion criteria
+
+```sh
+cargo build --workspace  # zero warnings
+cargo test --workspace   # all tests pass unchanged
+wc -l core/crates/urace/src/runtime_loop/work_dispatch.rs  # < 650
+# No settlement match arm duplication in settlement_manager.rs
+grep -c "managed_lightning\|LightningRail\|EvmRail" core/crates/urace-settlement/src/settlement_manager.rs  # < before-count
+```
+
+---
+
+## Cycle 24 — Network Effects Activation (Sprints 219–222) ✅ Complete
+
+**Arc:** With a live network (Cycle 20), LLM intent (Cycle 21), on-chain tokens (Cycle 22), production stability (Cycle 23), and a clean codebase (Cycle 25), the network effect infrastructure can be activated. A live capability marketplace lets operators browse real peers. Reputation staking creates economic skin-in-the-game for routing trust. Mainnet Lightning settlement makes the financial layer real.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G165 — no live capability marketplace; `urace market` unreachable without live daemon | 219 |
+| G166 — reputation staking is design-only; `urace token stake` absent | 220 |
+| G167 — no mainnet Lightning path; testnet only | 221 |
+| G168 — Cycle 24 not in CI release gate | 222 |
+
+### Cycle 24 completion criteria
+
+```sh
+cargo test -p urace -- market_browse_returns_live_peers
+cargo test -p urace -- stake_increases_routing_priority
+cargo test -p urace -- mainnet_lightning_health_check_returns_ready
+cargo test --workspace
+# advisory (requires LIGHTNING_MAINNET secret):
+cargo test -p urace-settlement --test lightning_mainnet -- --ignored
 ```
 
 ---

@@ -79,6 +79,7 @@ fn new_node(id: usize) -> NodeState {
         score_delta: Some(1),
         updated_at_secs: 0,
         pass_count: 0,
+        priority: 0,
     });
 
     NodeState {

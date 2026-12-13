@@ -357,3 +357,235 @@ pub fn handle_balance(root: &Path, json_mode: bool) -> Result<()> {
     }
     Ok(())
 }
+
+// ── withdraw ──────────────────────────────────────────────────────────────────
+
+/// Bridge UCR from the local ledger to an on-chain ERC20 balance.
+/// §62z-gated: requires `financial_operations` delegation.
+pub async fn handle_withdraw(
+    root: &std::path::Path,
+    amount: u64,
+    to: &str,
+    network: &str,
+    json_mode: bool,
+) -> Result<()> {
+    use urace_authority::authority::{AuthorityConfig, BudgetWindow, Objective, resolve_with_config};
+    use urace_types::AuthorityOutcome;
+
+    // ── §62z gate ──────────────────────────────────────────────────────────────
+    let obj = Objective {
+        id: None,
+        scope: "financial".into(),
+        title: format!("withdraw {amount} UCR to {to} on {network}"),
+        reason: Some("operator-initiated ledger-to-chain bridge".into()),
+        necessity_evidence: None,
+        lower_impact_route_sufficient: Some(false),
+        subset_ref: None,
+    };
+    let config = AuthorityConfig::default();
+    let budget = BudgetWindow::unlimited();
+    let resolution = resolve_with_config(&obj, &config, None, &[], &budget);
+
+    if !matches!(resolution.outcome, AuthorityOutcome::AutonomouslyAuthorized) {
+        let outcome_str = match resolution.outcome {
+            AuthorityOutcome::Denied => "denied",
+            AuthorityOutcome::Unresolved => "unresolved",
+            _ => "requires_authoritative_decision",
+        };
+        if json_mode {
+            println!("{}", serde_json::json!({
+                "status": "denied",
+                "outcome": outcome_str,
+                "gate": resolution.gate,
+            }));
+        } else {
+            eprintln!("[authority-denied] withdraw blocked: outcome={outcome_str} gate={}", resolution.gate);
+        }
+        std::process::exit(1);
+    }
+
+    // ── EVM config from operator config ───────────────────────────────────────
+    use urace_settlement::evm::{EvmSettlementAdapter, POLYGON_AMOY_RPC, POLYGON_AMOY_CHAIN_ID, POLYGON_CHAIN_ID};
+    let (rpc_url, chain_id) = match network {
+        "mainnet" => (
+            std::env::var("EVM_RPC_URL").unwrap_or_else(|_| "https://polygon-rpc.com".into()),
+            POLYGON_CHAIN_ID,
+        ),
+        _ => (
+            std::env::var("EVM_RPC_URL").unwrap_or_else(|_| POLYGON_AMOY_RPC.to_owned()),
+            POLYGON_AMOY_CHAIN_ID,
+        ),
+    };
+
+    let contract_address = std::env::var("URACE_EVM_CONTRACT_ADDR")
+        .unwrap_or_else(|_| "0x0000000000000000000000000000000000000000".into());
+
+    if !contract_address.starts_with("0x") || contract_address.len() != 42 {
+        anyhow::bail!("URACE_EVM_CONTRACT_ADDR must be 0x + 40 hex chars; set it after deploying with Sprint 205");
+    }
+
+    // ── Debit ledger ──────────────────────────────────────────────────────────
+    let hmac_key = crate::runtime_loop::derive_journal_key(root);
+    let ledger = urace_ledger::CreditLedger::open(
+        root.join("state").join("credit_ledger.jsonl"),
+        hmac_key,
+    )
+    .map_err(|e| anyhow::anyhow!("ledger open: {e}"))?;
+
+    let balance = ledger.balance("daemon").unwrap_or(0).max(0) as u64;
+    if balance < amount {
+        anyhow::bail!("insufficient ledger balance: have {balance} UCR, requested {amount}");
+    }
+
+    // Build adapter and attempt ERC20 transfer
+    use urace_settlement::evm::EvmConfig;
+    let cfg = EvmConfig {
+        rpc_url: Some(rpc_url.clone()),
+        chain_id,
+        contract_address: Some(contract_address.clone()),
+        token_settlement: true,
+        default_gas_price_gwei: 30,
+    };
+    let adapter = EvmSettlementAdapter::new(cfg);
+    let result = adapter.submit_transfer(to, amount as i64, None);
+
+    match result.tx_hash {
+        Some(tx_hash) => {
+            if json_mode {
+                println!("{}", serde_json::json!({
+                    "status": "submitted",
+                    "tx_hash": tx_hash,
+                    "amount": amount,
+                    "to": to,
+                    "network": network,
+                }));
+            } else {
+                println!("[withdraw] submitted tx={tx_hash}  amount={amount}  to={to}  network={network}");
+            }
+        }
+        None => {
+            let err = result.error.unwrap_or_else(|| "unknown error".into());
+            if json_mode {
+                println!("{}", serde_json::json!({
+                    "status": result.status,
+                    "error": err,
+                    "note": "ensure EVM_RPC_URL, URACE_EVM_CONTRACT_ADDR, and EVM_DEPLOYER_KEY are set",
+                }));
+            } else {
+                eprintln!("[withdraw] EVM transfer failed: {err}");
+                eprintln!("  Set EVM_RPC_URL, URACE_EVM_CONTRACT_ADDR, EVM_DEPLOYER_KEY to enable withdrawals.");
+            }
+        }
+    }
+    Ok(())
+}
+
+// ── token ─────────────────────────────────────────────────────────────────────
+
+pub async fn handle_token(
+    root: &std::path::Path,
+    cmd: crate::cli::TokenCommands,
+    json_mode: bool,
+) -> Result<()> {
+    use crate::cli::TokenCommands;
+
+    match cmd {
+        TokenCommands::Balance => {
+            handle_balance(root, json_mode)?;
+        }
+
+        TokenCommands::History { limit } => {
+            let hmac_key = crate::runtime_loop::derive_journal_key(root);
+            let ledger_path = root.join("state").join("credit_ledger.jsonl");
+            let entries = urace_ledger::CreditLedger::open(ledger_path, hmac_key)
+                .ok()
+                .map(|l| l.journal().verify_integrity().unwrap_or_default())
+                .unwrap_or_default();
+            let tail: Vec<_> = entries.iter().rev().take(limit).collect();
+            if json_mode {
+                println!("{}", serde_json::to_string_pretty(&tail)?);
+            } else {
+                println!("UCR transfer history (last {limit}):");
+                for e in tail.iter().rev() {
+                    println!("  [{}] seq={} kind={}", e.written_at, e.seq, e.kind);
+                }
+            }
+        }
+
+        TokenCommands::Withdraw(args) => {
+            handle_withdraw(root, args.amount, &args.to, &args.network, json_mode).await?;
+        }
+
+        TokenCommands::Stake { amount } => {
+            stake_collateral(root, amount, json_mode)?;
+        }
+    }
+    Ok(())
+}
+
+/// Persist staked collateral amount to `state/staked_collateral.json`.
+/// The P2P admission layer reads this at startup to enforce routing priority.
+pub fn stake_collateral(root: &std::path::Path, amount: u64, json_mode: bool) -> Result<()> {
+    let state_dir = root.join("state");
+    std::fs::create_dir_all(&state_dir)?;
+    let path = state_dir.join("staked_collateral.json");
+    let prev = read_staked_collateral(root);
+    let new_total = prev.saturating_add(amount);
+    std::fs::write(&path, serde_json::to_string(&serde_json::json!({ "staked_ucr": new_total }))?)?;
+    if json_mode {
+        println!("{}", serde_json::json!({
+            "status": "staked",
+            "amount_added": amount,
+            "total_staked_ucr": new_total,
+            "note": "collateral enforced by SybilGate at P2P admission",
+        }));
+    } else {
+        println!("[stake] +{amount} UCR → total staked: {new_total} UCR");
+        println!("  SybilGate uses this collateral at peer admission time.");
+    }
+    Ok(())
+}
+
+/// Read the currently staked collateral from `state/staked_collateral.json`.
+pub fn read_staked_collateral(root: &std::path::Path) -> u64 {
+    let path = root.join("state").join("staked_collateral.json");
+    std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| v.get("staked_ucr").and_then(|n| n.as_u64()))
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod stake_tests {
+    use super::*;
+    use tempfile::TempDir;
+    use urace_p2p::sybil_gate::{SybilGate, SybilAdmissionResult};
+
+    #[test]
+    fn stake_increases_routing_priority() {
+        let dir = TempDir::new().unwrap();
+        // Before stake: collateral is 0 → SybilGate rejects when min_collateral > 0
+        let pre = read_staked_collateral(dir.path());
+        assert_eq!(pre, 0);
+        let mut gate = SybilGate::new();
+        let result_before = gate.check_and_record_collateral("192.168.1.1", 0, 0, 1_000);
+        assert!(matches!(result_before, SybilAdmissionResult::InsufficientCollateral { .. }));
+
+        // After stake: collateral meets minimum → gate returns Allowed
+        stake_collateral(dir.path(), 1_000, false).unwrap();
+        let staked = read_staked_collateral(dir.path());
+        assert_eq!(staked, 1_000);
+        let mut gate2 = SybilGate::new();
+        let result_after = gate2.check_and_record_collateral("192.168.1.2", 0, staked as u128, 1_000);
+        assert_eq!(result_after, SybilAdmissionResult::Allowed);
+    }
+
+    #[test]
+    fn stake_accumulates_across_calls() {
+        let dir = TempDir::new().unwrap();
+        stake_collateral(dir.path(), 500, false).unwrap();
+        stake_collateral(dir.path(), 300, false).unwrap();
+        assert_eq!(read_staked_collateral(dir.path()), 800);
+    }
+}

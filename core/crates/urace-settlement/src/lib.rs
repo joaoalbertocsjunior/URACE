@@ -155,6 +155,18 @@ impl ArchitectureCertificate {
     }
 }
 
+/// Uniform interface for a single settlement rail.
+///
+/// Each rail implementation (EVM, managed Lightning, mesh passthrough) implements
+/// this trait so `SettlementManager` can dispatch via a consistent API rather than
+/// holding separate optional fields with repeated match arms.
+pub trait RailHandler: Send + Sync {
+    /// Settle `amount_ucr` to `recipient` for `work_ref`.
+    fn settle_amount(&self, amount_ucr: i64, recipient: &str, work_ref: &str) -> SettlementResult;
+    /// Stable identifier for this rail (e.g. `"evm"`, `"managed_lightning"`).
+    fn rail_name(&self) -> &'static str;
+}
+
 pub mod chain_anchor;
 pub mod config_guard;
 pub mod evm;

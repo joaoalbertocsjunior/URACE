@@ -47,6 +47,7 @@ fn openhands_real_integration_goal_dispatch() {
         score_delta: None,
         updated_at_secs: 0,
         pass_count: 0,
+        priority: 0,
     };
 
     store.create(goal.clone()).expect("create goal");
@@ -189,6 +190,7 @@ fn openhands_real_requeue_below_quality_threshold() {
         score_delta: None,
         updated_at_secs: 0,
         pass_count: 0,
+        priority: 0,
     };
     store.create(goal).expect("create goal");
 

@@ -79,6 +79,7 @@ pub async fn serve(root: PathBuf, port: u16, bind: &str, token: String) -> Resul
         .nest("/api/tasks", routes::tasks::router())
         .nest("/api/shell", routes::shell::router())
         .route("/api/events", axum::routing::get(routes::events::sse_events))
+        .route("/metrics", axum::routing::get(routes::prom::prometheus_metrics))
         // static files
         .nest_service("/static", ServeDir::new(static_dir))
         .with_state(state);

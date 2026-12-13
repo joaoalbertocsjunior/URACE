@@ -770,6 +770,16 @@ pub fn resolve_bootstrap_peers(config_peers: &[String]) -> Vec<String> {
     }
 }
 
+/// Resolve bootstrap peers from a DNS TXT record at `domain`.
+///
+/// Exposed for integration tests and operator tooling. Calls `dig +short TXT`
+/// with a 2s timeout and parses `peer_id@host:port` entries from the response.
+/// Returns an empty vec (not an error) when the record exists but contains no
+/// valid peers; returns `Err` only when `dig` itself is unavailable.
+pub fn resolve_bootstrap_peers_from_dns(domain: &str) -> anyhow::Result<Vec<String>> {
+    resolve_dns_seed_peers(domain)
+}
+
 /// Query `domain` for TXT records and parse `peer_id@host:port` entries.
 /// Uses `dig +short TXT` with a 2s timeout. Fails gracefully on any error.
 fn resolve_dns_seed_peers(domain: &str) -> anyhow::Result<Vec<String>> {

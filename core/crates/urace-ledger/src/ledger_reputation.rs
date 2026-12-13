@@ -198,6 +198,18 @@ impl ReputationStore {
         self.update(peer_id, delta, reason)
     }
 
+    /// Boost reputation for a peer that completed an on-chain UCR transfer.
+    /// A confirmed on-chain transfer is treated as strong evidence of good-faith operation.
+    pub fn update_reputation_from_onchain_transfer(
+        &self,
+        peer_id: &str,
+        amount_ucr: u64,
+    ) -> Result<ReputationEntry, ReputationError> {
+        // Score boost is proportional to transfer size; capped at 10.0 to avoid runaway.
+        let boost = (amount_ucr as f64 / 1_000_000.0).min(10.0).max(0.1);
+        self.update(peer_id, boost, "onchain_transfer")
+    }
+
     /// Returns the top `n` peers ordered by descending reputation score.
     ///
     /// Each entry is `(peer_id, score, accepted_count, rejected_count)`.

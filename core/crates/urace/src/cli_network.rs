@@ -1,11 +1,11 @@
 //! Network subcommand handlers for the `urace` CLI.
 //!
-//! Covers: network bootstrap, peers, status, reputation.
+//! Covers: network bootstrap, peers, status, reputation, bootstrap-node.
 
 use anyhow::Result;
 use std::path::Path;
 
-use crate::cli::NetworkCommands;
+use crate::cli::{BootstrapNodeCmd, NetworkCommands};
 use crate::config;
 use crate::runtime_loop;
 
@@ -98,6 +98,10 @@ pub async fn handle_network(
                 println!("P2P: {state} | peers: {peer_count} | port: {port}");
             }
         }
+        NetworkCommands::BootstrapNode { cmd } => {
+            handle_bootstrap_node(root, cmd, json_mode).await?;
+        }
+
         NetworkCommands::Reputation => {
             let snap_path = root.join("state").join("peer_reputation.json");
             let scores: Vec<(String, f64)> = std::fs::read_to_string(&snap_path)
@@ -118,5 +122,126 @@ pub async fn handle_network(
         }
     }
 
+    Ok(())
+}
+
+// ── bootstrap-node ────────────────────────────────────────────────────────────
+
+/// File names written under `state/` by the running bootstrap node.
+const BOOTSTRAP_ADDR_FILE: &str = "bootstrap_node.addr";
+const BOOTSTRAP_PID_FILE: &str = "bootstrap_node.pid";
+const BOOTSTRAP_PEER_ID_FILE: &str = "bootstrap_node.peer_id";
+
+/// Load or create a stable peer_id for this bootstrap node.
+/// Persisted to `state/bootstrap_node.peer_id` so the address is stable across restarts.
+fn load_or_create_peer_id(state_dir: &Path) -> anyhow::Result<String> {
+    let path = state_dir.join(BOOTSTRAP_PEER_ID_FILE);
+    if path.exists() {
+        let id = std::fs::read_to_string(&path)?.trim().to_owned();
+        if !id.is_empty() {
+            return Ok(id);
+        }
+    }
+    let id = uuid::Uuid::new_v4().simple().to_string();
+    std::fs::create_dir_all(state_dir)?;
+    std::fs::write(&path, &id)?;
+    Ok(id)
+}
+
+/// Format the peer address string used in config files and DNS TXT records.
+pub fn format_bootstrap_addr(peer_id: &str, host: &str, port: u16) -> String {
+    format!("{peer_id}@{host}:{port}")
+}
+
+async fn handle_bootstrap_node(root: &Path, cmd: BootstrapNodeCmd, json_mode: bool) -> anyhow::Result<()> {
+    let state_dir = root.join("state");
+    match cmd {
+        BootstrapNodeCmd::Start { port } => {
+            std::fs::create_dir_all(&state_dir)?;
+            let peer_id = load_or_create_peer_id(&state_dir)?;
+
+            let cfg = urace_p2p::p2p_service::P2PServiceConfig {
+                port,
+                bootstrap_peers: vec![],
+                relay_only: false,
+                peer_id: peer_id.clone(),
+                max_peers: 500,
+                advertise: true,
+                stun_server: "stun.l.google.com:19302".to_owned(),
+            };
+            let mut svc = urace_p2p::p2p_service::P2PService::new(cfg);
+            svc.start_async().await
+                .map_err(|e| anyhow::anyhow!("bootstrap node failed to start: {e}"))?;
+
+            // Derive the external address for the addr file.
+            let host = svc.external_addr
+                .map(|a| a.ip().to_string())
+                .unwrap_or_else(|| "127.0.0.1".to_owned());
+            let addr = format_bootstrap_addr(&peer_id, &host, port);
+
+            std::fs::write(state_dir.join(BOOTSTRAP_ADDR_FILE), &addr)?;
+            std::fs::write(state_dir.join(BOOTSTRAP_PID_FILE), std::process::id().to_string())?;
+
+            let txt_record = format!("_urace-peers.urace.dev IN TXT \"{addr}\"");
+            if json_mode {
+                println!("{}", serde_json::json!({
+                    "addr": addr,
+                    "pid": std::process::id(),
+                    "dns_txt": txt_record,
+                }));
+            } else {
+                println!("Bootstrap node started");
+                println!("  addr : {addr}");
+                println!("  pid  : {}", std::process::id());
+                println!();
+                println!("DNS TXT record to publish:");
+                println!("  {txt_record}");
+                println!();
+                println!("Press Ctrl-C to stop.");
+            }
+
+            tokio::signal::ctrl_c().await?;
+            println!("\nBootstrap node stopped.");
+        }
+
+        BootstrapNodeCmd::Status => {
+            let addr_path = state_dir.join(BOOTSTRAP_ADDR_FILE);
+            let pid_path = state_dir.join(BOOTSTRAP_PID_FILE);
+
+            if !addr_path.exists() {
+                if json_mode {
+                    println!("{}", serde_json::json!({"running": false, "addr": null}));
+                } else {
+                    println!("Bootstrap node not started — run `urace network bootstrap-node start`");
+                }
+                return Ok(());
+            }
+
+            let addr = std::fs::read_to_string(&addr_path)?.trim().to_owned();
+            let pid_str = std::fs::read_to_string(&pid_path).unwrap_or_default();
+            let pid: u32 = pid_str.trim().parse().unwrap_or(0);
+
+            // Check if the PID is still alive (Linux: /proc/<pid> exists).
+            let running = pid > 0 && std::path::Path::new(&format!("/proc/{pid}")).exists();
+
+            if json_mode {
+                println!("{}", serde_json::json!({"running": running, "addr": addr, "pid": pid}));
+            } else {
+                let state = if running { "running" } else { "stopped" };
+                println!("Bootstrap node: {state}");
+                println!("  addr : {addr}");
+                if pid > 0 { println!("  pid  : {pid}"); }
+            }
+        }
+
+        BootstrapNodeCmd::Addr => {
+            let addr_path = state_dir.join(BOOTSTRAP_ADDR_FILE);
+            if !addr_path.exists() {
+                anyhow::bail!("no bootstrap node addr found — run `urace network bootstrap-node start` first");
+            }
+            let addr = std::fs::read_to_string(&addr_path)?.trim().to_owned();
+            println!("{addr}");
+        }
+    }
     Ok(())
 }

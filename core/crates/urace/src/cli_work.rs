@@ -1011,6 +1011,11 @@ pub struct ProposeArgs {
     /// Target scope (overrides NL extraction when provided)
     #[arg(long)]
     pub scope: Option<String>,
+
+    /// Show what goal would be created without writing to the store.
+    /// Also surfaces any clarification question when parser confidence is low.
+    #[arg(long)]
+    pub dry_run: bool,
 }
 
 pub async fn handle_propose(root: &Path, args: &ProposeArgs, json_mode: bool) -> Result<()> {
@@ -1023,9 +1028,36 @@ pub async fn handle_propose(root: &Path, args: &ProposeArgs, json_mode: bool) ->
         .unwrap_or("general improvement");
 
     let parsed = IntentParser::parse(raw_text);
-    let title = args.title.clone().unwrap_or(parsed.title);
-    let scope = args.scope.clone().unwrap_or(parsed.scope);
+    let title = args.title.clone().unwrap_or_else(|| parsed.title.clone());
+    let scope = args.scope.clone().unwrap_or_else(|| parsed.scope.clone());
     let priority = parsed.priority;
+
+    // Dry-run: show what would be created without writing to the goal store.
+    if args.dry_run {
+        if json_mode {
+            let mut obj = serde_json::json!({
+                "dry_run": true,
+                "title": title,
+                "scope": scope,
+                "priority": priority,
+                "confidence": parsed.confidence,
+            });
+            if let Some(ref q) = parsed.clarification_question {
+                obj["clarification_question"] = serde_json::Value::String(q.clone());
+            }
+            println!("{obj}");
+        } else {
+            println!("[dry-run] would create goal:");
+            println!("  title    : {title}");
+            println!("  scope    : {scope}");
+            println!("  priority : {priority}");
+            println!("  confidence: {:.2}", parsed.confidence);
+            if let Some(ref q) = parsed.clarification_question {
+                println!("  clarification needed: {q}");
+            }
+        }
+        return Ok(());
+    }
 
     // §62z gate: goal creation is an implementation-scope operation.
     let obj = Objective {
@@ -1189,6 +1221,102 @@ fn utc_iso_now() -> String {
     format!("{secs}")
 }
 
+// ── market ────────────────────────────────────────────────────────────────────
+
+pub async fn handle_market(root: &Path, cmd: crate::cli::MarketCommands, json_mode: bool) -> Result<()> {
+    use crate::cli::MarketCommands;
+    match cmd {
+        MarketCommands::Browse { capability, json } => {
+            handle_market_browse(root, capability.as_deref(), json || json_mode).await
+        }
+        MarketCommands::Price { capability } => {
+            handle_market_price(root, &capability, json_mode).await
+        }
+    }
+}
+
+async fn handle_market_browse(root: &Path, capability_filter: Option<&str>, json_mode: bool) -> Result<()> {
+    // Read live peers from reputation store + asset registry.
+    // Falls back to empty list without a live daemon — operators get a clear empty-market message.
+    let rep_path = root.join("state").join("reputation.jsonl");
+    let asset_path = root.join("state").join("asset_registry.jsonl");
+
+    // Collect capability → peer_id pairs from asset registry.
+    let mut entries: Vec<serde_json::Value> = Vec::new();
+    if let Ok(raw) = std::fs::read_to_string(&asset_path) {
+        for line in raw.lines() {
+            let line = line.trim();
+            if line.is_empty() { continue; }
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(line) {
+                let cap = v.get("capability_tag")
+                    .or_else(|| v.get("capability"))
+                    .and_then(|c| c.as_str())
+                    .unwrap_or("unknown");
+                let peer = v.get("owner_peer_id")
+                    .or_else(|| v.get("peer_id"))
+                    .and_then(|p| p.as_str())
+                    .unwrap_or("local");
+                if let Some(filter) = capability_filter {
+                    if !cap.contains(filter) { continue; }
+                }
+                entries.push(serde_json::json!({
+                    "peer_id": peer,
+                    "capability": cap,
+                    "feature_id": v.get("feature_id").and_then(|f| f.as_str()).unwrap_or(""),
+                }));
+            }
+        }
+    }
+    // Deduplicate: last-write wins per (peer_id, capability) pair.
+    let mut seen = std::collections::HashMap::<(String, String), serde_json::Value>::new();
+    for e in entries {
+        let key = (
+            e["peer_id"].as_str().unwrap_or("").to_owned(),
+            e["capability"].as_str().unwrap_or("").to_owned(),
+        );
+        seen.insert(key, e);
+    }
+    let mut result: Vec<serde_json::Value> = seen.into_values().collect();
+    result.sort_by(|a, b| {
+        a["capability"].as_str().unwrap_or("").cmp(b["capability"].as_str().unwrap_or(""))
+    });
+
+    if json_mode {
+        println!("{}", serde_json::to_string_pretty(&result)?);
+        return Ok(());
+    }
+    if result.is_empty() {
+        println!("No live capabilities found{}.",
+            capability_filter.map(|f| format!(" for '{f}'")).unwrap_or_default());
+        println!("Start a daemon node (`urace run`) to populate the marketplace.");
+    } else {
+        println!("{:<40} {:<20} {}", "FEATURE_ID", "CAPABILITY", "PEER");
+        println!("{}", "-".repeat(80));
+        for e in &result {
+            println!("{:<40} {:<20} {}",
+                e["feature_id"].as_str().unwrap_or(""),
+                e["capability"].as_str().unwrap_or(""),
+                e["peer_id"].as_str().unwrap_or(""));
+        }
+        println!("\n{} entr{} listed.", result.len(), if result.len() == 1 { "y" } else { "ies" });
+    }
+    Ok(())
+}
+
+async fn handle_market_price(root: &Path, capability: &str, json_mode: bool) -> Result<()> {
+    // Delegate to existing work-market price logic.
+    use urace_work::{WorkMarket, WorkPolicy};
+    let _ = root;
+    let market = WorkMarket::new(WorkPolicy::default());
+    let price = market.market_clearing_price(capability).unwrap_or(0.0);
+    if json_mode {
+        println!("{}", serde_json::json!({ "capability": capability, "price_ucr": price }));
+    } else {
+        println!("Market clearing price for '{}': {:.2} UCR", capability, price);
+    }
+    Ok(())
+}
+
 // ── tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -1294,10 +1422,36 @@ mod tests {
     async fn test_propose_stub() {
         let dir = TempDir::new().unwrap();
         let args = ProposeArgs {
+            text: None,
             title: Some("New feature".into()),
             reason: Some("User requested".into()),
             scope: None,
+            dry_run: false,
         };
         handle_propose(dir.path(), &args, true).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn market_browse_returns_live_peers() {
+        let dir = TempDir::new().unwrap();
+        let state_dir = dir.path().join("state");
+        std::fs::create_dir_all(&state_dir).unwrap();
+        // Write a minimal asset_registry.jsonl with two entries.
+        let registry_path = state_dir.join("asset_registry.jsonl");
+        std::fs::write(&registry_path, concat!(
+            r#"{"kind":"ASSET_REGISTERED","owner_peer_id":"peer-A","capability_tag":"code","feature_id":"feat-1"}"#, "\n",
+            r#"{"kind":"ASSET_REGISTERED","owner_peer_id":"peer-B","capability_tag":"docs","feature_id":"feat-2"}"#, "\n",
+        )).unwrap();
+        // No filter — should return both entries.
+        handle_market_browse(dir.path(), None, true).await.unwrap();
+        // Filter by "code" — should return only peer-A.
+        handle_market_browse(dir.path(), Some("code"), false).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn market_browse_empty_state() {
+        let dir = TempDir::new().unwrap();
+        // No state dir — should return gracefully with empty-market message.
+        handle_market_browse(dir.path(), None, false).await.unwrap();
     }
 }

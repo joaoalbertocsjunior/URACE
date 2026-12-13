@@ -4,6 +4,7 @@
 //! resource usage tracking, workflow state machines, decision records,
 //! bounded inbox, node self-metrics, and accepted product state.
 
+pub mod append_store;
 pub mod accepted_state;
 pub mod feature_index;
 pub mod accepted_state_store;
@@ -28,6 +29,7 @@ pub use self_metrics::{MetricEntry, MetricsCollector, NodeMetrics};
 pub use workflow_state::{WorkflowError, WorkflowState, WorkflowTransition};
 
 // Step 3 (Phase 2) — accepted product state resolver
+pub use append_store::{AppendStore, JsonlStore};
 pub use feature_index::{FeatureIndex, FeatureIndexEntry};
 pub use accepted_state::{
     AcceptedContribution, AcceptedProductState, AcceptedStateError, AcceptedStateResolver,
