@@ -138,6 +138,9 @@ pub struct LoopContext {
     pub failure_detector: Arc<urace_goals::FailurePatternDetector>,
     /// Cross-cycle goal priority learner — boosts scopes with positive mint history.
     pub goal_learner: Arc<parking_lot::Mutex<urace_goals::GoalLearner>>,
+    /// Set when `state/cycle_in_flight.json` is found at startup — indicates the
+    /// previous run crashed mid-dispatch and the work_id may need recovery.
+    pub resuming_work_id: Option<String>,
 }
 
 impl LoopContext {
@@ -566,6 +569,25 @@ impl LoopContext {
             state_dir.join("feature_index.jsonl"),
         ));
 
+        // Sprint 227: crash-recovery checkpoint — if a prior run crashed mid-dispatch,
+        // `cycle_in_flight.json` will contain the work_id that was in progress.
+        let resuming_work_id: Option<String> = {
+            let ckpt = state_dir.join("cycle_in_flight.json");
+            if let Ok(raw) = std::fs::read_to_string(&ckpt) {
+                if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                    let wid = val.get("work_id").and_then(|v| v.as_str()).map(str::to_owned);
+                    if let Some(ref w) = wid {
+                        warn!(work_id = %w, "crash-recovery: found in-flight checkpoint from prior run");
+                    }
+                    wid
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        };
+
         let intent = Arc::new(crate::intent::IntentCorpus::load(root.as_path()));
         let today_start_unix = std::sync::atomic::AtomicU64::new(compute_midnight_utc());
         let goal_learner = {
@@ -622,6 +644,7 @@ impl LoopContext {
             last_cycle_duration_ms: std::sync::atomic::AtomicU64::new(0),
             failure_detector: Arc::new(urace_goals::FailurePatternDetector::new()),
             goal_learner,
+            resuming_work_id,
         })
     }
 }

@@ -896,3 +896,43 @@ jobs:
           [[ "${{ needs.cycle-24-gate.result }}"           == "success" ]] || exit 1
           [[ "${{ needs.governance-kernel-proof.result }}" == "success" ]] || exit 1
           echo "Cycle 26 release gate: PASS"
+
+  crash-recovery-proof:
+    name: Crash recovery + lifecycle failure modes + GoalStore idempotency
+    runs-on: ubuntu-latest
+    needs: [cycle-26-gate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('core/Cargo.lock') }}
+      - name: Crash recovery checkpoint test
+        run: cargo test -p urace --test crash_recovery
+        working-directory: core
+        timeout-minutes: 5
+      - name: All 10 lifecycle failure modes
+        run: cargo test -p urace --test lifecycle_failure_modes
+        working-directory: core
+        timeout-minutes: 5
+      - name: GoalStore idempotency
+        run: cargo test -p urace --test goalstore_idempotency
+        working-directory: core
+        timeout-minutes: 5
+
+  cycle-27-gate:
+    name: Cycle 27 Crash Recovery release gate
+    runs-on: ubuntu-latest
+    needs: [cycle-26-gate, crash-recovery-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 27 gate passed
+        run: |
+          [[ "${{ needs.cycle-26-gate.result }}"        == "success" ]] || exit 1
+          [[ "${{ needs.crash-recovery-proof.result }}" == "success" ]] || exit 1
+          echo "Cycle 27 release gate: PASS"

@@ -6,6 +6,14 @@
 use crate::goal::{current_unix_secs, Goal, GoalStatus};
 use uuid::Uuid;
 
+/// Derive a deterministic goal ID from scope + title so identical suggestions
+/// produce the same ID across runs — enables idempotent GoalStore replay.
+pub(crate) fn deterministic_goal_id(prefix: &str, scope: &str, title: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let hash = Sha256::digest(format!("{scope}\x00{title}").as_bytes());
+    format!("{prefix}-{}", hex::encode(&hash[..8]))
+}
+
 /// An operator-supplied goal template used as input to `suggest_goals_with_templates`.
 ///
 /// Templates are defined in the runtime config (`goal_templates` array) and
@@ -193,7 +201,8 @@ impl AutoGoalEngine {
             if !matches!(resolution.outcome, AuthorityOutcome::AutonomouslyAuthorized) {
                 continue;
             }
-            let goal_id = format!("outcome-{}", uuid::Uuid::new_v4());
+            // Sprint 229: deterministic ID so replay deduplicates identical suggestions.
+            let goal_id = deterministic_goal_id("outcome", &suggestion.scope, &suggestion.title);
             let goal = Goal {
                 goal_id,
                 title: suggestion.title.clone(),

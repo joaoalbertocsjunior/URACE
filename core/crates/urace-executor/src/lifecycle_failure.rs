@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-/// The six deterministic failure modes in the URACE lifecycle engine.
+/// The ten deterministic failure modes in the URACE lifecycle engine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LifecycleFailureMode {
     /// Provider or network unavailable during execution.
@@ -23,6 +23,28 @@ pub enum LifecycleFailureMode {
         work_id: String,
         budget_remaining_usd: String,
         reason: PauseReason,
+    },
+    /// Artifact or input data contains contaminated/poisoned content.
+    ContentContaminationOrPoisoning {
+        work_id: String,
+        artifact_hash: String,
+        contamination_type: String,
+    },
+    /// Validators disagree on the result; consensus not reached.
+    ConsensusFailure {
+        work_id: String,
+        conflicting_validator_ids: Vec<String>,
+    },
+    /// Executor violated a governance rule (e.g., wrote to a protected path).
+    GovernanceViolation {
+        work_id: String,
+        violated_rule: String,
+        protected_path: String,
+    },
+    /// The executor's identity credentials are suspected compromised.
+    IdentityCompromise {
+        executor_id: String,
+        evidence: String,
     },
 }
 
@@ -47,6 +69,12 @@ pub enum LifecycleFailureAction {
     BlockAndQuarantine { work_id: String, artifact_hash: Option<String> },
     /// Checkpoint cleanly and pause awaiting re-authorization.
     PauseAwaitingAuthorization { work_id: String },
+    /// Block, quarantine contaminated artifact, revoke delegate.
+    BlockQuarantineRevoke { work_id: String, artifact_hash: String },
+    /// Block, emit audit alert, revoke delegate.
+    BlockAuditRevoke { work_id: String, violated_rule: String, protected_path: String },
+    /// Block, revoke ALL delegates for the executor, emit audit alert.
+    BlockRevokeAllAudit { executor_id: String },
 }
 
 #[derive(Debug, Error)]
@@ -134,6 +162,37 @@ impl LifecycleFailureHandler {
             LifecycleFailureMode::BudgetExhaustedOrPaused { work_id, .. } => {
                 Ok(LifecycleFailureAction::PauseAwaitingAuthorization {
                     work_id: work_id.clone(),
+                })
+            }
+
+            LifecycleFailureMode::ContentContaminationOrPoisoning {
+                work_id,
+                artifact_hash,
+                ..
+            } => Ok(LifecycleFailureAction::BlockQuarantineRevoke {
+                work_id: work_id.clone(),
+                artifact_hash: artifact_hash.clone(),
+            }),
+
+            LifecycleFailureMode::ConsensusFailure { work_id, .. } => {
+                Ok(LifecycleFailureAction::DeferPendingVerification {
+                    work_id: work_id.clone(),
+                })
+            }
+
+            LifecycleFailureMode::GovernanceViolation {
+                work_id,
+                violated_rule,
+                protected_path,
+            } => Ok(LifecycleFailureAction::BlockAuditRevoke {
+                work_id: work_id.clone(),
+                violated_rule: violated_rule.clone(),
+                protected_path: protected_path.clone(),
+            }),
+
+            LifecycleFailureMode::IdentityCompromise { executor_id, .. } => {
+                Ok(LifecycleFailureAction::BlockRevokeAllAudit {
+                    executor_id: executor_id.clone(),
                 })
             }
         }

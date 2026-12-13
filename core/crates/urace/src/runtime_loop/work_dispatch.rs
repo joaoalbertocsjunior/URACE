@@ -336,14 +336,37 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
             task_id: task.task_id.clone(),
             capability: capability.clone(),
         });
+
+        // Sprint 227: write in-flight checkpoint before execution so a crash is detectable on restart.
+        let in_flight_path = ctx.root.join("state").join("cycle_in_flight.json");
+        {
+            let now_ckpt = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+            let ckpt = serde_json::json!({
+                "work_id": task.task_id,
+                "capability": capability,
+                "started_secs": now_ckpt,
+            });
+            let _ = std::fs::write(&in_flight_path, ckpt.to_string().as_bytes());
+        }
+
         let exec_start = std::time::Instant::now();
         let exec_result = {
             match ctx.executor_pool.lock() {
                 Ok(pool) => pool.submit(request),
-                Err(_) => { ctx.work_market.complete_job(); continue; }
+                Err(_) => {
+                    let _ = std::fs::remove_file(&in_flight_path);
+                    ctx.work_market.complete_job();
+                    continue;
+                }
             }
         };
         let duration_ms = exec_start.elapsed().as_millis() as f64;
+
+        // Sprint 227: delete in-flight checkpoint — task completed (success or error).
+        let _ = std::fs::remove_file(&in_flight_path);
 
         ctx.work_market.complete_job();
         match exec_result {

@@ -113,7 +113,8 @@ impl GoalStore {
                 match entry.kind.as_str() {
                     "GOAL_CREATED" => {
                         if let Ok(goal) = serde_json::from_value::<Goal>(entry.payload.clone()) {
-                            goals.insert(goal.goal_id.clone(), goal);
+                            // Sprint 229: idempotent replay — first create wins; duplicates dropped.
+                            goals.entry(goal.goal_id.clone()).or_insert(goal);
                         }
                     }
                     "GOAL_COMPLETED" => {
