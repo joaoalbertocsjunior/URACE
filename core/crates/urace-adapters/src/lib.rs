@@ -13,7 +13,11 @@ pub mod inference;
 pub mod cedar_policy;
 pub mod opa_policy;
 pub mod policy_switcher;
+pub mod provenance_attestation;
+pub mod sigstore_verifier;
 
 pub use cedar_policy::CedarPolicyAdapter;
 pub use opa_policy::{OpaDecision, OpaPolicyAdapter, OpaQuery};
 pub use policy_switcher::{PolicyBackend, PolicySwitcher};
+pub use provenance_attestation::{AttestationGenerator, AttestationPredicate, AttestationSubject, WorkAttestation};
+pub use sigstore_verifier::{SignedAttestation, SigstoreVerifier, VerificationResult};
