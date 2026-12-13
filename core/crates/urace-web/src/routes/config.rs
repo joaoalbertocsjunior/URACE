@@ -9,6 +9,59 @@ pub fn router() -> Router<AppState> {
         .route("/values", get(config_values))
         .route("/fields", get(config_fields))
         .route("/set", post(config_set))
+        .route("/settlement", post(config_settlement))
+}
+
+#[derive(Deserialize)]
+struct SettlementRequest {
+    rail: String,
+    credential: Option<String>,
+}
+
+async fn config_settlement(
+    State(s): State<AppState>,
+    _auth: BearerToken,
+    Json(req): Json<SettlementRequest>,
+) -> Json<Value> {
+    let valid = ["lightning", "evm", "none", "managed_lightning"];
+    if !valid.contains(&req.rail.as_str()) {
+        return Json(serde_json::json!({"ok": false, "detail": format!("unknown rail '{}'", req.rail)}));
+    }
+
+    let config_path = s.root.join("config.json");
+    let mut config: serde_json::Map<String, Value> = if config_path.exists() {
+        std::fs::read_to_string(&config_path)
+            .ok()
+            .and_then(|c| serde_json::from_str(&c).ok())
+            .unwrap_or_default()
+    } else {
+        Default::default()
+    };
+
+    config.insert("settlement_rail".to_string(), Value::String(req.rail.clone()));
+    if let Some(cred) = &req.credential {
+        if !cred.is_empty() {
+            config.insert("settlement_credential".to_string(), Value::String(cred.clone()));
+        }
+    }
+
+    let json_str = match serde_json::to_string_pretty(&config) {
+        Ok(s) => s,
+        Err(e) => return Json(serde_json::json!({"ok": false, "detail": e.to_string()})),
+    };
+    if let Some(parent) = config_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Err(e) = std::fs::write(&config_path, json_str.as_bytes()) {
+        return Json(serde_json::json!({"ok": false, "detail": e.to_string()}));
+    }
+
+    Json(serde_json::json!({
+        "ok": true,
+        "rail": req.rail,
+        "fingerprint_acknowledgement_required": true,
+        "detail": "Delete state/settlement_config.fingerprint to proceed."
+    }))
 }
 
 async fn config_values(State(s): State<AppState>, _auth: BearerToken) -> Json<Value> {

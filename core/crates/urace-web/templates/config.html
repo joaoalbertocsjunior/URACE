@@ -9,6 +9,27 @@
 
 <div id="save-toast" class="toast" style="display:none"></div>
 
+<!-- Settlement section -->
+<div class="config-section" style="margin-bottom:1.5rem;">
+  <h2 class="section-title">Settlement</h2>
+  <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap;">
+    <label for="settlement-rail-select" style="font-weight:600;">Rail:</label>
+    <select id="settlement-rail-select" style="padding:0.3rem 0.6rem;border-radius:4px;border:1px solid #ccc;">
+      <option value="none">none</option>
+      <option value="managed_lightning">managed_lightning (Strike/Voltage)</option>
+      <option value="lightning">lightning (ldk-node)</option>
+      <option value="evm">evm</option>
+    </select>
+    <span id="settlement-status-badge" style="padding:0.2rem 0.6rem;border-radius:12px;font-size:0.8rem;background:#ccc;color:#333;">unconfigured</span>
+    <button onclick="saveSettlementRail()" style="padding:0.3rem 0.8rem;border-radius:4px;background:#2563eb;color:#fff;border:none;cursor:pointer;">Save</button>
+  </div>
+  <div id="settlement-credential-row" style="margin-top:0.75rem;display:none;">
+    <label style="font-weight:600;">Credential / RPC URL:</label>
+    <input id="settlement-credential" type="password" placeholder="API key or RPC URL"
+      style="margin-left:0.5rem;padding:0.3rem 0.6rem;border-radius:4px;border:1px solid #ccc;width:320px;">
+  </div>
+</div>
+
 <div id="config-body">
   <div class="empty-state">
     <svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -150,5 +171,42 @@ function showToast(msg, type) {
 }
 
 loadConfig();
+
+// ── Settlement section ────────────────────────────────────────────────────────
+
+document.getElementById('settlement-rail-select').addEventListener('change', function() {
+  const needsCred = ['lightning', 'managed_lightning', 'evm'].includes(this.value);
+  document.getElementById('settlement-credential-row').style.display = needsCred ? 'block' : 'none';
+});
+
+async function saveSettlementRail() {
+  const rail = document.getElementById('settlement-rail-select').value;
+  const credential = document.getElementById('settlement-credential').value || null;
+  const badge = document.getElementById('settlement-status-badge');
+  badge.textContent = 'saving…';
+  badge.style.background = '#fbbf24';
+  try {
+    const resp = await fetch('/api/config/settlement', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + TOKEN },
+      body: JSON.stringify({ rail, credential }),
+    });
+    const data = await resp.json();
+    if (resp.ok) {
+      badge.textContent = 'saved — acknowledge fingerprint';
+      badge.style.background = '#22c55e';
+      badge.style.color = '#fff';
+      showToast('Settlement rail saved. Delete state/settlement_config.fingerprint to proceed.', 'ok');
+    } else {
+      badge.textContent = 'error';
+      badge.style.background = '#ef4444';
+      showToast(data.detail || 'Save failed', 'error');
+    }
+  } catch (err) {
+    badge.textContent = 'error';
+    badge.style.background = '#ef4444';
+    showToast('Error: ' + err.message, 'error');
+  }
+}
 </script>
 {% endblock %}

@@ -137,6 +137,11 @@ pub struct RuntimeConfig {
     /// a qualification round. `urace doctor` warns when live count is below this.
     #[serde(default = "default_attestation_threshold")]
     pub attestation_threshold: u8,
+
+    /// Active settlement rail — written by `urace settle configure`.
+    /// Valid values: "lightning", "evm", "none", "managed_lightning".
+    #[serde(default)]
+    pub settlement_rail: String,
 }
 
 fn default_attestation_threshold() -> u8 { 2 }
@@ -158,6 +163,7 @@ impl Default for RuntimeConfig {
             goal_templates: vec![],
             safe_mode: false,
             attestation_threshold: 2,
+            settlement_rail: String::new(),
         }
     }
 }
@@ -267,6 +273,7 @@ impl RuntimeConfig {
             goal_templates: vec![],
             attestation_threshold: 2,
             safe_mode: false,
+            settlement_rail: String::new(),
         }
     }
 

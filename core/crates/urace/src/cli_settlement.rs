@@ -26,6 +26,9 @@ pub async fn handle_settle(
         Some(SettleSubcmd::Lightning(la)) => {
             return handle_settle_lightning(&la.cmd, &cfg).await;
         }
+        Some(SettleSubcmd::Configure { rail, credential }) => {
+            return handle_settle_configure(root, rail.as_deref(), credential.as_deref()).await;
+        }
         None => {}
     }
 
@@ -222,6 +225,118 @@ pub async fn handle_settle_status(root: &Path, json_mode: bool) -> Result<()> {
     }
 
     Ok(())
+}
+
+// ── settle configure ──────────────────────────────────────────────────────────
+
+/// Write `settlement_rail = <rail>` to the operator config and print fingerprint
+/// acknowledgement instructions. When `rail` is `None`, prompts interactively.
+pub async fn handle_settle_configure(
+    root: &Path,
+    rail: Option<&str>,
+    credential: Option<&str>,
+) -> Result<()> {
+    let selected_rail = match rail {
+        Some(r) => r.to_owned(),
+        None => {
+            // Interactive prompt — read from stdin.
+            println!("Current settlement rail: (run `urace settle status` to check)");
+            println!("Select rail [lightning/evm/none]: ");
+            let mut input = String::new();
+            std::io::stdin().read_line(&mut input)?;
+            input.trim().to_owned()
+        }
+    };
+
+    let valid_rails = ["lightning", "evm", "none", "managed_lightning"];
+    if !valid_rails.contains(&selected_rail.as_str()) {
+        anyhow::bail!(
+            "unknown rail '{}'. Valid values: lightning, evm, none",
+            selected_rail
+        );
+    }
+
+    // For lightning: validate credential if provided.
+    if selected_rail == "lightning" {
+        if let Some(key) = credential {
+            #[cfg(feature = "lightning")]
+            {
+                use urace_settlement::lightning::LightningSettlementAdapter;
+                LightningSettlementAdapter::connect_testnet(key)
+                    .await
+                    .map_err(|e| anyhow::anyhow!("lightning credential validation failed: {e}"))?;
+                println!("Lightning credential validated.");
+            }
+            #[cfg(not(feature = "lightning"))]
+            {
+                let _ = key;
+                println!("note: lightning feature not compiled in; credential not validated");
+            }
+        }
+    }
+
+    // For evm: validate RPC URL if provided.
+    if selected_rail == "evm" {
+        if let Some(rpc_url) = credential {
+            let client = reqwest::Client::new();
+            let probe = client
+                .post(rpc_url)
+                .json(&serde_json::json!({
+                    "jsonrpc": "2.0", "method": "eth_blockNumber", "params": [], "id": 1
+                }))
+                .send()
+                .await;
+            match probe {
+                Ok(r) if r.status().is_success() => println!("EVM RPC reachable."),
+                Ok(r) => println!("warning: EVM RPC returned HTTP {}", r.status()),
+                Err(e) => println!("warning: EVM RPC unreachable: {e}"),
+            }
+        }
+    }
+
+    // Load, update, and save the config.
+    let config_path = crate::config::default_config_path();
+    let mut cfg = if config_path.exists() {
+        crate::config::load(&config_path)?
+    } else {
+        crate::config::RuntimeConfig::default()
+    };
+    cfg.settlement_rail = selected_rail.clone();
+
+    if let Some(parent) = config_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    crate::config::save(&cfg, &config_path)?;
+    println!("Settlement rail set to '{}' in {}.", selected_rail, config_path.display());
+    println!();
+    println!(
+        "Config updated. Settlement fingerprint must be acknowledged: \
+         delete state/settlement_config.fingerprint to proceed."
+    );
+
+    let _ = root;
+    Ok(())
+}
+
+/// Non-interactive version for tests: writes config to an explicit path.
+pub fn configure_settlement_rail_to_file(
+    config_path: &Path,
+    rail: &str,
+) -> anyhow::Result<()> {
+    let valid_rails = ["lightning", "evm", "none", "managed_lightning"];
+    if !valid_rails.contains(&rail) {
+        anyhow::bail!("unknown rail '{rail}'");
+    }
+    let mut cfg = if config_path.exists() {
+        crate::config::load(config_path)?
+    } else {
+        crate::config::RuntimeConfig::default()
+    };
+    cfg.settlement_rail = rail.to_owned();
+    if let Some(parent) = config_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    crate::config::save(&cfg, config_path)
 }
 
 // ── balance ───────────────────────────────────────────────────────────────────

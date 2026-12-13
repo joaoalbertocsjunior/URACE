@@ -510,6 +510,16 @@ pub enum SettleSubcmd {
     Status,
     /// Direct ldk-node Lightning operations (generate-invoice, pay).
     Lightning(LightningSettleArgs),
+    /// Interactive wizard to select and validate a settlement rail.
+    #[command(long_about = "Configure the settlement rail.\n\n[authority-gated: requires financial delegation]")]
+    Configure {
+        /// Rail to configure non-interactively (lightning/evm/none). Omit for interactive wizard.
+        #[arg(long)]
+        rail: Option<String>,
+        /// Credential or RPC URL for the selected rail (skips credential prompt).
+        #[arg(long)]
+        credential: Option<String>,
+    },
 }
 
 #[derive(Args)]

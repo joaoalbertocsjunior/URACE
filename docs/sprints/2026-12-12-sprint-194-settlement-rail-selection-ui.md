@@ -1,7 +1,7 @@
 # Sprint 194 — Settlement rail selection CLI + web UI
 
 **Date:** 2026-12-12
-**Status:** 🔲 Planned
+**Status:** ✅ Done
 
 ## Goal
 
