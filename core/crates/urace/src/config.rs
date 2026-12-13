@@ -810,6 +810,25 @@ fn resolve_dns_seed_peers(domain: &str) -> anyhow::Result<Vec<String>> {
     Ok(peers)
 }
 
+/// Returns a human-readable summary of active config fields for operator display.
+pub fn summarize(cfg: &RuntimeConfig) -> String {
+    format!(
+        "RuntimeConfig {{ max_concurrent_tasks={}, attestation_threshold={} }}",
+        cfg.auto_goals.max_concurrent_tasks,
+        cfg.attestation_threshold,
+    )
+}
+
+/// Validates that config fields are internally consistent.
+/// Returns a list of coherence warnings (empty = coherent).
+pub fn validate_config_coherence(cfg: &RuntimeConfig) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if cfg.attestation_threshold == 0 {
+        warnings.push("attestation_threshold is 0 — all peers accepted without attestation".to_owned());
+    }
+    warnings
+}
+
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]

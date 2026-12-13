@@ -1209,3 +1209,226 @@ jobs:
           [[ "${{ needs.cycle-34-gate.result }}"          == "success" ]] || exit 1
           [[ "${{ needs.cli-completion-proof.result }}"   == "success" ]] || exit 1
           echo "Cycle 35 release gate: PASS"
+
+  coherence-proof:
+    name: Coherence & Config Consolidation
+    runs-on: ubuntu-latest
+    needs: [cycle-35-gate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('core/Cargo.lock') }}
+      - name: Coherence tests
+        run: cargo test -p urace --test coherence
+        working-directory: core
+        timeout-minutes: 5
+
+  cycle-36-gate:
+    name: Cycle 36 Coherence release gate
+    runs-on: ubuntu-latest
+    needs: [cycle-35-gate, coherence-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 36 gate passed
+        run: |
+          [[ "${{ needs.cycle-35-gate.result }}"   == "success" ]] || exit 1
+          [[ "${{ needs.coherence-proof.result }}" == "success" ]] || exit 1
+          echo "Cycle 36 release gate: PASS"
+
+  temporal-durability-proof:
+    name: Temporal Lifecycle Durability
+    runs-on: ubuntu-latest
+    needs: [cycle-36-gate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('core/Cargo.lock') }}
+      - name: Temporal durability tests
+        run: cargo test -p urace --test temporal_durability
+        working-directory: core
+        timeout-minutes: 5
+
+  cycle-37-gate:
+    name: Cycle 37 Temporal Durability release gate
+    runs-on: ubuntu-latest
+    needs: [cycle-36-gate, temporal-durability-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 37 gate passed
+        run: |
+          [[ "${{ needs.cycle-36-gate.result }}"              == "success" ]] || exit 1
+          [[ "${{ needs.temporal-durability-proof.result }}"  == "success" ]] || exit 1
+          echo "Cycle 37 release gate: PASS"
+
+  inference-adapters-proof:
+    name: Mesh-LLM + LangGraph + Olas adapters
+    runs-on: ubuntu-latest
+    needs: [cycle-37-gate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('core/Cargo.lock') }}
+      - name: Inference adapter tests
+        run: cargo test -p urace --test inference_adapters
+        working-directory: core
+        timeout-minutes: 5
+
+  cycle-38-gate:
+    name: Cycle 38 Inference Adapters release gate
+    runs-on: ubuntu-latest
+    needs: [cycle-37-gate, inference-adapters-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 38 gate passed
+        run: |
+          [[ "${{ needs.cycle-37-gate.result }}"              == "success" ]] || exit 1
+          [[ "${{ needs.inference-adapters-proof.result }}"   == "success" ]] || exit 1
+          echo "Cycle 38 release gate: PASS"
+
+  identity-vault-proof:
+    name: SPIFFE/SPIRE + immudb + OpenBao adapters
+    runs-on: ubuntu-latest
+    needs: [cycle-38-gate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('core/Cargo.lock') }}
+      - name: Identity and vault tests
+        run: cargo test -p urace --test identity_vault
+        working-directory: core
+        timeout-minutes: 5
+
+  cycle-39-gate:
+    name: Cycle 39 Identity/Vault release gate
+    runs-on: ubuntu-latest
+    needs: [cycle-38-gate, identity-vault-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 39 gate passed
+        run: |
+          [[ "${{ needs.cycle-38-gate.result }}"        == "success" ]] || exit 1
+          [[ "${{ needs.identity-vault-proof.result }}" == "success" ]] || exit 1
+          echo "Cycle 39 release gate: PASS"
+
+  module-audit-proof:
+    name: Module audit
+    runs-on: ubuntu-latest
+    needs: [cycle-39-gate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('core/Cargo.lock') }}
+      - name: Module audit
+        run: cargo test -p urace --test module_audit
+        working-directory: core
+        timeout-minutes: 5
+
+  dod-proof:
+    name: Definition of Done proof
+    runs-on: ubuntu-latest
+    needs: [cycle-39-gate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('core/Cargo.lock') }}
+      - name: DoD proof
+        run: cargo test -p urace --test dod_proof
+        working-directory: core
+        timeout-minutes: 5
+
+  bypass-prevention-proof:
+    name: Compile-time bypass prevention
+    runs-on: ubuntu-latest
+    needs: [cycle-39-gate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('core/Cargo.lock') }}
+      - name: Bypass prevention tests
+        run: cargo test -p urace --test bypass_prevention
+        working-directory: core
+        timeout-minutes: 5
+
+  production-scenarios-proof:
+    name: Production scenario suite
+    runs-on: ubuntu-latest
+    needs: [cycle-39-gate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('core/Cargo.lock') }}
+      - name: Production scenarios
+        run: cargo test -p urace --test production_scenarios
+        working-directory: core
+        timeout-minutes: 10
+
+  cycle-40-gate:
+    name: Cycle 40 Production Release Gate — FINAL
+    runs-on: ubuntu-latest
+    needs: [cycle-39-gate, module-audit-proof, dod-proof, bypass-prevention-proof, production-scenarios-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 40 final gate passed
+        run: |
+          [[ "${{ needs.cycle-39-gate.result }}"                == "success" ]] || exit 1
+          [[ "${{ needs.module-audit-proof.result }}"           == "success" ]] || exit 1
+          [[ "${{ needs.dod-proof.result }}"                    == "success" ]] || exit 1
+          [[ "${{ needs.bypass-prevention-proof.result }}"      == "success" ]] || exit 1
+          [[ "${{ needs.production-scenarios-proof.result }}"   == "success" ]] || exit 1
+          echo "Cycle 40 PRODUCTION RELEASE GATE: PASS — all 60 sprints (Cycles 26–40) complete"
