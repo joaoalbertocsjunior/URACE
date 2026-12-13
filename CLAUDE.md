@@ -163,10 +163,18 @@ URACE achieves up to ~50% cost savings under P2P cache-optimal conditions (60–
 | G123: Fragment/set security model untested under adversarial conditions | `urace/tests/feature_economy_adversarial.rs` | 4 adversarial tests: fabricated key, below-threshold, partial-failure rollback, availability spoof (Sprint 173) |
 | G124: No CI coverage for fragment/set layer | `.github/workflows/release-gate.yml` | `feature-fragment-proof`, `feature-set-composition`, `feature-adversarial`, `cycle-16-gate` jobs (Sprint 174) |
 | G125: Feature economy layer undocumented | `docs/FEATURE_ECONOMY.md` `README.md` | Plain-language guide + security property table; README interlink (Sprint 175) |
+| G126: No freeform intent input for `urace propose` | `urace/src/cli_work.rs` `urace-goals/src/intent_parser.rs` | `IntentParser::parse()` extracts scope/priority/subtasks; `propose` takes free text (Sprint 176) |
+| G127: Task decomposition hints not passed to executor | `urace-executor/src/routing.rs` `urace-goals/src/intent_parser.rs` | `SubtaskSpec` with `version_hint`/`sla_ms` fields on `TaskSpec`; parsed from intent (Sprint 177) |
+| G128: Executor outcome hints never become goals | `urace/src/runtime_loop/work_dispatch.rs` `urace-goals/src/outcome_miner.rs` | `OutcomeMiner::mine()` scans output; `AutoGoalEngine::suggest_from_outcomes()` creates goals (Sprint 178) |
+| G129: Repeated failures not escalated to debug goals | `urace/src/runtime_loop/loop_context.rs` `urace-goals/src/failure_detector.rs` | `FailurePatternDetector` per-scope consecutive counter; escalates at threshold=3 (Sprint 179) |
+| G130: Goal engine has no cross-cycle learning | `urace/src/runtime_loop/cycle.rs` `urace-goals/src/goal_learner.rs` | `GoalLearner` scope weights; `learn_from_store()` + `persist()` each cycle (Sprint 180) |
+| G131: Cost savings and quality score not wired to mint | `urace-ledger/src/credit_ledger.rs` `urace-ledger/src/tokenomics.rs` | `adjust_mint_rate(savings_pct)` + `mint_amount_with_quality(delta, score)` (Sprint 181) |
+| G132: Feature equity adoption disconnected from goal priority; single-node market price degrades silently | `urace-exchange/src/set_equity.rs` `urace-goals/src/auto_goals.rs` `urace-work/src/work_market.rs` | `FeatureBorrowed` event boosts goal priority; geometric mean fallback for <3 bids (Sprint 182) |
+| G133: Cycle 17 not in CI release gate | `.github/workflows/release-gate.yml` | `intent-proof`, `self-improvement-proof`, `economic-feedback-proof`, `cycle-17-gate` jobs added (Sprint 183) |
 
 ---
 
-## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114, 117, 119, 120, 127, 132, 140, 147, 153, 174)
+## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114, 117, 119, 120, 127, 132, 140, 147, 153, 174, 183)
 
 A green `.github/workflows/release-gate.yml` run is the URACE OSS release criterion.
 
@@ -184,5 +192,8 @@ A green `.github/workflows/release-gate.yml` run is the URACE OSS release criter
 | Tier 4 | `bash scripts/onboarding_test.sh` | 10 min |
 | Cycle 16 | `cargo test -p urace-exchange -- fragment set_equity set_borrow_flow` | 5 min |
 | Cycle 16 | `cargo test -p urace --test feature_economy_adversarial` | 5 min |
+| Cycle 17 | `cargo test -p urace --test propose_intent` | 5 min |
+| Cycle 17 | `cargo test -p urace --test outcome_synthesis && cargo test -p urace --test failure_mining && cargo test -p urace --test goal_learning` | 5 min |
+| Cycle 17 | `cargo test -p urace --test economic_feedback && cargo test -p urace --test equity_goal_priority && cargo test -p urace-work -- single_node_market_price_fallback` | 5 min |
 | Docs | `cargo doc --no-deps` (zero warnings) | — |
 | Package | `cargo package --list --allow-dirty -p urace` | — |

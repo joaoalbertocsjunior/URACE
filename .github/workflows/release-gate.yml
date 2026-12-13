@@ -302,3 +302,57 @@ jobs:
           [[ "${{ needs.feature-adversarial.result }}" == "success" ]] || exit 1
           [[ "${{ needs.cycle-12-gate.result }}" == "success" ]] || exit 1
           echo "Cycle 16 release gate: PASS"
+
+  intent-proof:
+    name: Cycle 17 intent parsing and task decomposition
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run intent and decomposition tests
+        run: cargo test -p urace --test propose_intent
+        working-directory: core
+
+  self-improvement-proof:
+    name: Cycle 17 self-improvement loop
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [intent-proof]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run outcome synthesis, failure mining, and goal learning tests
+        run: |
+          cargo test -p urace --test outcome_synthesis
+          cargo test -p urace --test failure_mining
+          cargo test -p urace --test goal_learning
+        working-directory: core
+
+  economic-feedback-proof:
+    name: Cycle 17 economic feedback signals
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [self-improvement-proof]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run economic feedback and equity-goal tests
+        run: |
+          cargo test -p urace --test economic_feedback
+          cargo test -p urace --test equity_goal_priority
+          cargo test -p urace-work -- single_node_market_price_fallback
+        working-directory: core
+
+  cycle-17-gate:
+    name: Cycle 17 release gate
+    runs-on: ubuntu-latest
+    needs: [intent-proof, self-improvement-proof, economic-feedback-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 17 gate passed
+        run: |
+          [[ "${{ needs.intent-proof.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.self-improvement-proof.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.economic-feedback-proof.result }}" == "success" ]] || exit 1
+          echo "Cycle 17 release gate: PASS"
