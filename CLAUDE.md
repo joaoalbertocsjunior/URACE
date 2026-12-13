@@ -183,6 +183,7 @@ URACE achieves up to ~50% cost savings under P2P cache-optimal conditions (60–
 | G143: EVM receipt polling has no retry; no gas price estimation; InsufficientFunds opaque | `urace-settlement/src/evm.rs` `urace-settlement/src/lib.rs` `urace-settlement/tests/evm_production.rs` | `poll_receipt_with_retry()`; `estimate_gas_price()` with 10% buffer; `check_sufficient_funds()`; `ReceiptTimeout`/`InsufficientFunds` error variants (Sprint 193) |
 | G144: No operator UI for settlement rail selection; manual TOML edit required | `urace/src/cli_settlement.rs` `urace/src/config.rs` `urace-web/src/routes/config.rs` `config.html` | `urace settle configure --rail`; `configure_settlement_rail_to_file()`; web `/api/config/settlement` POST; Settlement section in config template (Sprint 194) |
 | G145: Settlement trust surface had no combined adversarial proof | `urace-settlement/src/settlement_manager.rs` `urace/tests/settlement_combined_proof.rs` | `try_settle()` with `Arc<AtomicBool>` lock → `AlreadySettling`; 5-test file: §62z happy/denial, fingerprint abort, concurrent winner (Sprint 195) |
+| G146: Cycle 19 not in CI release gate; EVM/Lightning proofs unenforced on push | `.github/workflows/release-gate.yml` | `lightning-proof`, `evm-proof` (env-gated advisory); `settlement-adversarial`, `cycle-19-gate` (always runs) jobs added (Sprint 196) |
 
 ---
 
@@ -210,5 +211,6 @@ A green `.github/workflows/release-gate.yml` run is the URACE OSS release criter
 | Cycle 18 | `cargo test -p urace --test cli_daemon_mutations && cargo test -p urace --test work_market_cli -- work_list_returns_live_queue` | 5 min |
 | Cycle 18 | `cargo test -p urace --test tui_live_events && cargo test -p urace --test web_live` | 5 min |
 | Cycle 18 | `cargo test -p urace --test cli_help_authority` | 5 min |
+| Cycle 19 | `cargo test -p urace-settlement --test evm_production && cargo test -p urace --test settle_configure && cargo test -p urace --test settlement_combined_proof` | 5 min |
 | Docs | `cargo doc --no-deps` (zero warnings) | — |
 | Package | `cargo package --list --allow-dirty -p urace` | — |

@@ -419,3 +419,75 @@ jobs:
           [[ "${{ needs.ux-live-events.result }}" == "success" ]] || exit 1
           [[ "${{ needs.ux-cli-help.result }}" == "success" ]] || exit 1
           echo "Cycle 18 release gate: PASS"
+
+  lightning-proof:
+    name: Cycle 19 — Lightning testnet proof (optional)
+    runs-on: ubuntu-latest
+    needs: [cycle-18-gate]
+    timeout-minutes: 5
+    if: ${{ secrets.STRIKE_API_KEY != '' }}
+    env:
+      STRIKE_API_KEY: ${{ secrets.STRIKE_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Lightning testnet credential validation
+        run: cargo test -p urace-settlement --test lightning_testnet
+        working-directory: core
+      - name: Lightning E2E invoice→pay→ledger
+        run: cargo test -p urace-settlement --test lightning_e2e_full
+        working-directory: core
+
+  evm-proof:
+    name: Cycle 19 — EVM testnet proof (optional)
+    runs-on: ubuntu-latest
+    needs: [cycle-18-gate]
+    timeout-minutes: 5
+    if: ${{ secrets.EVM_RPC_URL != '' }}
+    env:
+      EVM_RPC_URL: ${{ secrets.EVM_RPC_URL }}
+      EVM_DEPLOYER_KEY: ${{ secrets.EVM_DEPLOYER_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: EVM testnet contract deployment
+        run: cargo test -p urace-settlement --test evm_deploy
+        working-directory: core
+
+  settlement-adversarial:
+    name: Cycle 19 — Settlement adversarial proof (always runs)
+    runs-on: ubuntu-latest
+    needs: [cycle-18-gate]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: EVM production receipt/gas/funds tests
+        run: cargo test -p urace-settlement --test evm_production
+        working-directory: core
+      - name: Settlement configure CLI test
+        run: cargo test -p urace --test settle_configure
+        working-directory: core
+      - name: Combined settlement adversarial proof
+        run: cargo test -p urace --test settlement_combined_proof
+        working-directory: core
+
+  cycle-19-gate:
+    name: Cycle 19 release gate
+    runs-on: ubuntu-latest
+    needs: [settlement-adversarial]
+    if: always()
+    steps:
+      - name: Check Cycle 19 gate passed
+        run: |
+          [[ "${{ needs.settlement-adversarial.result }}" == "success" ]] || exit 1
+          echo "Cycle 19 release gate: PASS"
