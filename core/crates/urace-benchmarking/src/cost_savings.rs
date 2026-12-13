@@ -54,6 +54,16 @@ pub struct SavingsRecord {
     pub savings_pct: f64,
     /// Whether the baseline came from live market data or the static table.
     pub savings_source: SavingsSource,
+    // ── Provenance fields (Sprint 289) ────────────────────────────────────────
+    /// Goal ID that triggered this operation.
+    #[serde(default)]
+    pub goal_id: Option<String>,
+    /// ExecutorClass tag (string to avoid circular dep with urace-executor).
+    #[serde(default)]
+    pub executor_class: Option<String>,
+    /// Trigger event ID from the trigger chain that caused this task.
+    #[serde(default)]
+    pub trigger_id: Option<String>,
 }
 
 /// Record a single call and compute savings against either the live market price
@@ -105,6 +115,9 @@ pub fn record_call_with_baseline(
         urace_usd,
         savings_pct,
         savings_source,
+        goal_id: None,
+        executor_class: None,
+        trigger_id: None,
     }
 }
 
@@ -498,5 +511,16 @@ mod tests {
             "cheapest model at 100k tokens costs more than $1.00 — the efficiency \
              threshold may be too tight; cost={direct_cost_usd}"
         );
+    }
+
+    #[test]
+    fn savings_record_links_to_goal() {
+        let mut rec = record_call_with_baseline("claude-3-5-sonnet", "task-1", 100, 50, None);
+        rec.goal_id = Some("goal-xyz".to_string());
+        rec.executor_class = Some("AIAgent".to_string());
+        rec.trigger_id = Some("trigger-1".to_string());
+        assert_eq!(rec.goal_id.as_deref(), Some("goal-xyz"));
+        assert_eq!(rec.executor_class.as_deref(), Some("AIAgent"));
+        assert_eq!(rec.trigger_id.as_deref(), Some("trigger-1"));
     }
 }

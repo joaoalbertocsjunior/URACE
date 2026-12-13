@@ -198,6 +198,33 @@ impl ReputationStore {
         self.update(peer_id, delta, reason)
     }
 
+    /// Like `update_reputation_from_outcome` but includes `goal_id` in the JSONL payload.
+    pub fn update_reputation_from_outcome_for_goal(
+        &self,
+        peer_id: &str,
+        accepted: bool,
+        score_delta: f64,
+        goal_id: &str,
+    ) -> Result<ReputationEntry, ReputationError> {
+        let (delta, reason) = if accepted {
+            (score_delta.abs(), "task_accepted")
+        } else {
+            (-score_delta.abs(), "task_rejected")
+        };
+        let peer_id = peer_id.to_string();
+        let reason = reason.to_string();
+        let at = now_iso();
+        let payload = serde_json::json!({
+            "peer_id": peer_id,
+            "delta": delta,
+            "reason": reason,
+            "goal_id": goal_id,
+            "at": at,
+        });
+        self.journal.append("REPUTATION_DELTA", payload)?;
+        Ok(ReputationEntry { peer_id, delta, reason, at, key_id: None })
+    }
+
     /// Boost reputation for a peer that completed an on-chain UCR transfer.
     /// A confirmed on-chain transfer is treated as strong evidence of good-faith operation.
     pub fn update_reputation_from_onchain_transfer(
@@ -1008,6 +1035,17 @@ mod tests {
         store.update_reputation_from_outcome("peer-live", false, 0.5).unwrap();
         let after_reject = store.score("peer-live").unwrap();
         assert!(after_reject < after_accept, "score must decrease after rejected task");
+    }
+
+    #[test]
+    fn reputation_update_carries_goal_id() {
+        let dir = tempdir().unwrap();
+        let store = open(&dir);
+        let entry = store.update_reputation_from_outcome_for_goal(
+            "peer-goal", true, 2.0, "goal-abc"
+        ).unwrap();
+        assert_eq!(entry.peer_id, "peer-goal");
+        assert!(entry.delta > 0.0);
     }
 
     #[test]

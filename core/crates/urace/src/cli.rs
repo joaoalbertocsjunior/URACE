@@ -33,7 +33,7 @@ pub use crate::cli_governance::{
     BlockerArgs, ComplianceArgs, DecisionArgs, EvidenceArgs, GovernanceArgs, InboxArgs,
     MilestoneArgs, RulesArgs,
 };
-pub use crate::cli_metrics::{AuditArgs, DataArgs, GoalsArgs, TraceArgs, VitalsArgs};
+pub use crate::cli_metrics::{AuditArgs, DataArgs, GoalsArgs, KpiArgs, TraceArgs, VitalsArgs};
 pub use crate::cli_product::{ContentArgs, PeerReviewArgs, ProductArgs, RollbackArgs};
 pub use crate::cli_reporting::{ReportArgs, UsageArgs};
 pub use crate::cli_runtime::{CrcArgs, FeaturesArgs, TrialArgs, UpdateArgs};
@@ -142,6 +142,9 @@ pub enum Commands {
 
     /// Show the lifecycle audit trace
     Trace(TraceArgs),
+
+    /// KPI and ROI queries from provenance data (roi / savings-by-class / goal-completion-rate)
+    Kpi(KpiArgs),
 
     // ── Reporting ─────────────────────────────────────────────────────────────
     /// Show executor usage patterns and summary

@@ -168,10 +168,23 @@ impl AutoGoalEngine {
     ///
     /// Each accepted suggestion becomes a low-priority `Pending` goal (goal_id
     /// prefixed `outcome-`). Denied suggestions are silently skipped.
+    /// `parent_trigger_chain`: the calling goal's trigger_chain, forwarded to children.
+    /// `outcome_record_id`: the record ID of the outcome that produced this suggestion.
     pub fn suggest_from_outcomes(
         &self,
         suggestions: &[crate::outcome_miner::GoalSuggestion],
         goal_store: &crate::goal::GoalStore,
+    ) {
+        self.suggest_from_outcomes_with_chain(suggestions, goal_store, &[], None);
+    }
+
+    /// Like `suggest_from_outcomes` but threads provenance fields into created goals.
+    pub fn suggest_from_outcomes_with_chain(
+        &self,
+        suggestions: &[crate::outcome_miner::GoalSuggestion],
+        goal_store: &crate::goal::GoalStore,
+        parent_trigger_chain: &[String],
+        outcome_record_id: Option<&str>,
     ) {
         use urace_authority::authority::{AuthorityConfig, BudgetWindow, Objective, resolve_with_config};
         use urace_types::AuthorityOutcome;
@@ -195,6 +208,10 @@ impl AutoGoalEngine {
             }
             // Sprint 229: deterministic ID so replay deduplicates identical suggestions.
             let goal_id = deterministic_goal_id("outcome", &suggestion.scope, &suggestion.title);
+            let mut chain: Vec<String> = parent_trigger_chain.to_vec();
+            if let Some(record_id) = outcome_record_id {
+                chain.push(record_id.to_string());
+            }
             let goal = Goal {
                 goal_id,
                 title: suggestion.title.clone(),
@@ -203,10 +220,31 @@ impl AutoGoalEngine {
                 created_at: now_iso(),
                 updated_at_secs: current_unix_secs(),
                 created_by: Some("auto_goal_engine".to_string()),
+                trigger_chain: chain,
                 ..Default::default()
             };
             // Best-effort: skip if store fails (non-critical path).
             let _ = goal_store.create(goal);
+        }
+    }
+
+    /// Create a goal from a market price signal. Sets `market_signal_id` for provenance.
+    pub fn suggest_goal_from_market_signal(
+        &self,
+        signal_id: &str,
+        capability: &str,
+    ) -> Goal {
+        Goal {
+            goal_id: format!("market-signal-{}-{}", capability, Uuid::new_v4()),
+            title: format!("Improve cost efficiency for capability: {capability}"),
+            scope: capability.to_string(),
+            status: GoalStatus::Pending,
+            created_at: now_iso(),
+            updated_at_secs: current_unix_secs(),
+            created_by: Some("market_signal".to_string()),
+            market_signal_id: Some(signal_id.to_string()),
+            trigger_chain: vec![signal_id.to_string()],
+            ..Default::default()
         }
     }
 }

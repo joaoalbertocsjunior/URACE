@@ -165,6 +165,10 @@ async fn main() -> Result<()> {
             cli_metrics::handle_trace(&root, &args, cli.json).await?;
         }
 
+        Commands::Kpi(args) => {
+            cli_metrics::handle_kpi(&root, &args, cli.json).await?;
+        }
+
         // ── Reporting ─────────────────────────────────────────────────────────
         Commands::Usage(args) => {
             cli_reporting::handle_usage(&root, &args, cli.json).await?;

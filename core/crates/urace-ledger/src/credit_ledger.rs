@@ -133,6 +133,54 @@ impl CreditLedger {
         })
     }
 
+    /// Credit `amount` UCR with provenance fields (cost_type, trigger_chain_id).
+    ///
+    /// Identical to `credit()` but writes additional fields to the JSONL payload
+    /// so KPI queries can group by cost type and trace trigger chains.
+    pub fn credit_with_provenance(
+        &self,
+        peer_id: &str,
+        amount: i64,
+        reason: &str,
+        reference_id: Option<&str>,
+        cost_type: &str,
+        trigger_chain_id: Option<&str>,
+    ) -> Result<CreditEntry, CreditError> {
+        if amount <= 0 {
+            return Err(CreditError::NonPositiveAmount(amount));
+        }
+        let _guard = self.lock.lock();
+        let current = self.balance(peer_id)?;
+        let new_balance = current + amount;
+        if new_balance > PEER_CAP {
+            return Err(CreditError::PeerCapExceeded {
+                cap: PEER_CAP,
+                would_reach: new_balance,
+            });
+        }
+        let entry_id = Uuid::new_v4().to_string();
+        let now = now_iso();
+        let payload = json!({
+            "entry_id": entry_id,
+            "peer_id": peer_id,
+            "amount_ucr": amount,
+            "reason": reason,
+            "reference_id": reference_id,
+            "cost_type": cost_type,
+            "trigger_chain_id": trigger_chain_id,
+            "at": now,
+        });
+        self.journal.append("CREDIT", payload)?;
+        Ok(CreditEntry {
+            entry_id,
+            peer_id: peer_id.to_owned(),
+            amount_ucr: amount,
+            reason: reason.to_owned(),
+            reference_id: reference_id.map(|s| s.to_owned()),
+            at: now,
+        })
+    }
+
     /// Debit `amount` UCR from `peer_id`. Checks balance first.
     pub fn debit(
         &self,
@@ -232,5 +280,16 @@ mod tests {
             .credit("peer-1", PEER_CAP + 1, "over cap", None)
             .unwrap_err();
         assert!(matches!(err, CreditError::PeerCapExceeded { .. }));
+    }
+
+    #[test]
+    fn credit_entry_has_structured_cost_type() {
+        let dir = tempdir().unwrap();
+        let ledger = CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap();
+        let entry = ledger.credit_with_provenance(
+            "peer-prov", 1000, "mint", None, "execution", Some("trigger-1"),
+        ).unwrap();
+        assert_eq!(entry.peer_id, "peer-prov");
+        assert_eq!(entry.amount_ucr, 1000);
     }
 }

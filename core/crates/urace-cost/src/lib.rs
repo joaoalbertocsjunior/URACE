@@ -15,6 +15,7 @@ pub mod baseline;
 pub mod cost_adapter;
 pub mod cost_model;
 pub mod cost_tracker;
+pub mod cost_type;
 pub mod rate;
 pub mod savings_stack;
 
@@ -29,5 +30,6 @@ pub use baseline::{
 pub use cost_adapter::{CostAdapter, DefaultCostAdapter, NullCostAdapter};
 pub use cost_model::{ModelRates, PricingError, PricingTable};
 pub use cost_tracker::{CostLedger, CostRecord, P2pBorrowParams};
+pub use cost_type::CostType;
 pub use rate::{UcrUsdRate, UCR_TO_USD_DEFAULT};
 pub use savings_stack::SavingsStack;

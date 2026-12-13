@@ -1467,3 +1467,47 @@ jobs:
           [[ "${{ needs.release-gate.result }}" == "success" ]] || exit 1
           [[ "${{ needs.executor-taxonomy.result }}" == "success" ]] || exit 1
           echo "Cycle 41 release gate: PASS"
+
+  cost-provenance-proof:
+    name: Cycle 42 cost provenance proof
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cost provenance tests
+        run: cargo test -p urace-cost -- cost_type provenance
+        working-directory: core
+
+  goal-provenance-proof:
+    name: Cycle 42 goal provenance proof
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Goal provenance tests
+        run: cargo test -p urace-goals -- trigger_chain market_signal
+        working-directory: core
+
+  kpi-queries-proof:
+    name: Cycle 42 KPI ROI queries proof
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: KPI query tests
+        run: cargo test -p urace -- goals_trace kpi_roi savings_by_class
+        working-directory: core
+
+  cycle-42-gate:
+    name: Cycle 42 Cost/Goal Provenance & KPI release gate
+    runs-on: ubuntu-latest
+    needs: [release-gate, cost-provenance-proof, goal-provenance-proof, kpi-queries-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 42 gate passed
+        run: |
+          [[ "${{ needs.release-gate.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.cost-provenance-proof.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.goal-provenance-proof.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.kpi-queries-proof.result }}" == "success" ]] || exit 1
+          echo "Cycle 42 release gate: PASS"

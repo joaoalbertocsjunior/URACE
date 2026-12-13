@@ -41,6 +41,19 @@ pub struct CostRecord {
     /// Dispatch scope (e.g. `"implementation"`, `"settlement"`) for per-scope cost queries.
     #[serde(default)]
     pub scope: Option<String>,
+    // ── Provenance fields (Sprint 288) ────────────────────────────────────────
+    /// What kind of operation produced this cost (inference / execution / settlement / …).
+    #[serde(default)]
+    pub cost_type: crate::cost_type::CostType,
+    /// ExecutorClass tag (string to avoid circular dep with urace-executor).
+    #[serde(default)]
+    pub executor_class: Option<String>,
+    /// Goal ID that triggered the work producing this cost.
+    #[serde(default)]
+    pub goal_id: Option<String>,
+    /// §62z authority grant ID associated with this operation.
+    #[serde(default)]
+    pub authority_grant_id: Option<String>,
 }
 
 impl CostRecord {
@@ -211,6 +224,10 @@ impl CostLedger {
             at: now_iso(),
             at_unix: now_unix_secs(),
             scope: scope.map(|s| s.to_string()),
+            cost_type: crate::cost_type::CostType::default(),
+            executor_class: None,
+            goal_id: None,
+            authority_grant_id: None,
         };
         self.records.lock().push(rec.clone());
 
@@ -267,6 +284,10 @@ impl CostLedger {
             at: now_iso(),
             at_unix: now_unix_secs(),
             scope,
+            cost_type: crate::cost_type::CostType::P2PRouting,
+            executor_class: None,
+            goal_id: None,
+            authority_grant_id: None,
         };
         self.records.lock().push(rec.clone());
         if let Some(ref mut j) = *self.journal.lock() {
@@ -406,6 +427,19 @@ impl CostLedger {
         );
         m.insert("providers".to_string(), serde_json::json!(providers));
         m
+    }
+
+    /// Return all in-memory records linked to a specific goal.
+    ///
+    /// Linear scan; acceptable for operator debugging. Use `--limit` on callers for
+    /// large ledgers.
+    pub fn costs_for_goal(&self, goal_id: &str) -> Vec<CostRecord> {
+        self.records
+            .lock()
+            .iter()
+            .filter(|r| r.goal_id.as_deref() == Some(goal_id))
+            .cloned()
+            .collect()
     }
 
     /// Per-model breakdown: model -> {records, input_tokens, output_tokens, cost_usd}.
@@ -592,6 +626,10 @@ mod tests {
             at: "0".into(),
             at_unix: 0,
             scope: Some("implementation".into()),
+            cost_type: crate::cost_type::CostType::default(),
+            executor_class: None,
+            goal_id: None,
+            authority_grant_id: None,
         };
         let json = serde_json::to_string(&rec).unwrap();
         let restored: CostRecord = serde_json::from_str(&json).unwrap();
@@ -632,5 +670,32 @@ mod tests {
         assert!(since_epoch >= 0.0);
 
         let _ = adapter; // suppress unused warning
+    }
+
+    #[test]
+    fn cost_record_carries_goal_id_and_executor_class() {
+        let ledger = CostLedger::new();
+        let mut rec = ledger.record_call("anthropic", "claude-3-5-sonnet", "op", "s", 10, 5, 0, 0, 1.0);
+        rec.goal_id = Some("goal-abc".to_string());
+        rec.executor_class = Some("AIAgent".to_string());
+        rec.cost_type = crate::cost_type::CostType::Execution;
+        assert_eq!(rec.goal_id.as_deref(), Some("goal-abc"));
+        assert_eq!(rec.executor_class.as_deref(), Some("AIAgent"));
+        assert_eq!(rec.cost_type, crate::cost_type::CostType::Execution);
+    }
+
+    #[test]
+    fn costs_for_goal_filters_by_goal_id() {
+        let ledger = CostLedger::new();
+        let mut rec1 = ledger.record_call("anthropic", "claude-3-5-sonnet", "op1", "s1", 10, 5, 0, 0, 1.0);
+        rec1.goal_id = Some("goal-x".to_string());
+        // Update the stored record by pushing a new one with goal_id set:
+        {
+            let mut records = ledger.records.lock();
+            if let Some(r) = records.last_mut() { r.goal_id = Some("goal-x".to_string()); }
+        }
+        let matched = ledger.costs_for_goal("goal-x");
+        assert_eq!(matched.len(), 1);
+        assert!(ledger.costs_for_goal("other").is_empty());
     }
 }

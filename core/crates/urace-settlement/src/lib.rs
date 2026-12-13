@@ -170,6 +170,7 @@ pub trait RailHandler: Send + Sync {
 pub mod chain_anchor;
 pub mod config_guard;
 pub mod evm;
+pub mod journal_reader;
 pub mod lightning;
 pub mod managed_lightning;
 pub mod mesh_llm_passthrough;
@@ -189,9 +190,10 @@ pub use managed_lightning::{
     LightningProvider, ManagedLightningClient, ManagedLightningReceipt, MANAGED_LIGHTNING_RAIL,
 };
 pub use config_guard::{ConfigChanged, SettlementConfigGuard};
+pub use journal_reader::SettlementJournalReader;
 pub use settlement_manager::{
     PaymentSettler, SettlementConfig, SettlementConfigError, SettlementManager, SettlementReceipt,
-    SimulateSettleResult,
+    SettlementRecord, SimulateSettleResult,
 };
 
 #[cfg(feature = "lightning")]

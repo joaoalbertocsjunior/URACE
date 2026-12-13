@@ -107,6 +107,27 @@ impl SettlementConfig {
     }
 }
 
+/// Persisted record of a completed settlement with provenance fields.
+///
+/// Written to `state/settlement_records.jsonl` by `settle()` / `try_settle()`.
+/// Read by `SettlementJournalReader::settlements_for_goal()` for provenance queries.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SettlementRecord {
+    pub record_id: String,
+    pub amount_ucr: i64,
+    pub recipient: String,
+    pub work_ref: String,
+    pub rail: String,
+    pub status: String,
+    pub at: String,
+    /// Goal that triggered the work settled here.
+    #[serde(default)]
+    pub goal_id: Option<String>,
+    /// Root event of the trigger chain that led to this settlement.
+    #[serde(default)]
+    pub trigger_chain_id: Option<String>,
+}
+
 /// Receipt returned by any `PaymentSettler` implementation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SettlementReceipt {
@@ -485,6 +506,28 @@ impl SettlementManager {
         let _guard = SettlingGuard(&self.settling);
         Ok(self.settle(amount_ucr, recipient, work_ref))
     }
+
+    /// Build a `SettlementRecord` from a completed `SettlementResult` with provenance.
+    pub fn build_record(
+        result: &SettlementResult,
+        amount_ucr: i64,
+        recipient: &str,
+        work_ref: &str,
+        goal_id: Option<&str>,
+        trigger_chain_id: Option<&str>,
+    ) -> SettlementRecord {
+        SettlementRecord {
+            record_id: uuid::Uuid::new_v4().to_string(),
+            amount_ucr,
+            recipient: recipient.to_string(),
+            work_ref: work_ref.to_string(),
+            rail: format!("{:?}", result.rail).to_lowercase(),
+            status: result.status.clone(),
+            at: now_iso_settlement(),
+            goal_id: goal_id.map(|s| s.to_string()),
+            trigger_chain_id: trigger_chain_id.map(|s| s.to_string()),
+        }
+    }
 }
 
 /// Rail health reported by `SettlementManager::health_check()`.
@@ -663,6 +706,14 @@ impl PaymentSettler for SettlementManager {
             SettlementRail::NoneConfirmed => "none-confirmed",
         }
     }
+}
+
+fn now_iso_settlement() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| format!("{:.3}", d.as_secs_f64()))
+        .unwrap_or_else(|_| "0".to_string())
 }
 
 #[cfg(test)]
@@ -1012,6 +1063,22 @@ mod tests {
     /// Run with:
     ///   STRIKE_API_KEY=sk-live-... URACE_LIGHTNING_INVOICE=lnbc1... \
     ///     cargo test settlement_live_lightning_integration -- --ignored
+    #[test]
+    fn settlement_record_links_goal_id() {
+        let result = SettlementResult {
+            status: "internal_only".into(),
+            tx_hash: None,
+            error: None,
+            rail: SettlementRail::None,
+        };
+        let record = SettlementManager::build_record(
+            &result, 1000, "peer-1", "work-ref-1", Some("goal-abc"), Some("trigger-1"),
+        );
+        assert_eq!(record.goal_id.as_deref(), Some("goal-abc"));
+        assert_eq!(record.trigger_chain_id.as_deref(), Some("trigger-1"));
+        assert_eq!(record.amount_ucr, 1000);
+    }
+
     #[test]
     #[ignore = "requires STRIKE_API_KEY and URACE_LIGHTNING_INVOICE env vars"]
     fn settlement_live_lightning_integration() {

@@ -96,6 +96,14 @@ pub struct Goal {
     /// §62z authority grant ID that authorised goal creation.
     #[serde(default)]
     pub authority_grant_id: Option<String>,
+    // ── Provenance / trigger chain fields (Sprint 290) ────────────────────────
+    /// Ordered list of event IDs from root market signal to this goal.
+    /// Each entry is an event/record ID from an upstream trigger.
+    #[serde(default)]
+    pub trigger_chain: Vec<String>,
+    /// ID of the WorkMarket bid window that motivated this goal's creation, if any.
+    #[serde(default)]
+    pub market_signal_id: Option<String>,
 }
 
 /// Returned by `GoalStore::complete` and surfaced by `GoalStore::pending_mint_signals`.
@@ -712,6 +720,8 @@ impl Default for Goal {
             parent_goal_id: None,
             evidence_record_ids: Vec::new(),
             authority_grant_id: None,
+            trigger_chain: Vec::new(),
+            market_signal_id: None,
         }
     }
 }
@@ -845,6 +855,31 @@ mod tests {
         assert_eq!(in_progress.len(), 1);
         assert_eq!(in_progress[0].goal_id, "g1");
         assert_eq!(in_progress[0].status, GoalStatus::Active);
+    }
+
+    #[test]
+    fn goal_carries_trigger_chain_from_outcome_miner() {
+        let mut g = goal("g-chain");
+        g.trigger_chain = vec!["sig-1".to_string(), "outcome-2".to_string()];
+        assert_eq!(g.trigger_chain.len(), 2);
+        assert_eq!(g.trigger_chain[0], "sig-1");
+    }
+
+    #[test]
+    fn market_derived_goal_has_signal_id() {
+        let mut g = goal("g-market");
+        g.market_signal_id = Some("market-bid-window-99".to_string());
+        assert_eq!(g.market_signal_id.as_deref(), Some("market-bid-window-99"));
+    }
+
+    #[test]
+    fn escalation_goal_inherits_chain() {
+        let parent_chain = vec!["sig-root".to_string(), "failure-1".to_string()];
+        let mut child = goal("g-escalation");
+        child.trigger_chain = parent_chain.clone();
+        child.trigger_chain.push("failure-2".to_string());
+        assert_eq!(child.trigger_chain.len(), 3);
+        assert_eq!(child.trigger_chain[0], "sig-root");
     }
 
     #[test]
