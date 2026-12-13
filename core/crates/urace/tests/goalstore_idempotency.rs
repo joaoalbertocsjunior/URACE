@@ -14,11 +14,7 @@ fn goal(id: &str, scope: &str, title: &str) -> Goal {
         scope: scope.to_string(),
         status: GoalStatus::Pending,
         created_at: "0".to_string(),
-        completed_at: None,
-        score_delta: None,
-        updated_at_secs: 0,
-        pass_count: 0,
-        priority: 0,
+        ..Default::default()
     }
 }
 

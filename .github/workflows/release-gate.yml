@@ -936,3 +936,43 @@ jobs:
           [[ "${{ needs.cycle-26-gate.result }}"        == "success" ]] || exit 1
           [[ "${{ needs.crash-recovery-proof.result }}" == "success" ]] || exit 1
           echo "Cycle 27 release gate: PASS"
+
+  goal-provenance-proof:
+    name: Goal Provenance (fields + journal events + trace command)
+    runs-on: ubuntu-latest
+    needs: [cycle-27-gate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('core/Cargo.lock') }}
+      - name: Goal provenance fields test
+        run: cargo test -p urace --test goal_provenance_fields
+        working-directory: core
+        timeout-minutes: 5
+      - name: Goal provenance journal events
+        run: cargo test -p urace --test goal_provenance_journal
+        working-directory: core
+        timeout-minutes: 5
+      - name: Goals trace command
+        run: cargo test -p urace --test goals_trace_command
+        working-directory: core
+        timeout-minutes: 5
+
+  cycle-28-gate:
+    name: Cycle 28 Goal Provenance release gate
+    runs-on: ubuntu-latest
+    needs: [cycle-27-gate, goal-provenance-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 28 gate passed
+        run: |
+          [[ "${{ needs.cycle-27-gate.result }}"         == "success" ]] || exit 1
+          [[ "${{ needs.goal-provenance-proof.result }}" == "success" ]] || exit 1
+          echo "Cycle 28 release gate: PASS"

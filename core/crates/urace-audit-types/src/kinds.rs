@@ -32,6 +32,10 @@ pub enum AuditKind {
     GoalCancelled,
     GoalReset,
     MintTriggered,
+    /// Goal was created from a parsed intent (Sprint 231).
+    GoalCreatedByIntent,
+    /// Goal's contribution was accepted with evidence records (Sprint 231).
+    GoalAcceptedByEvidence,
     // Settlement
     SettlementInitiated,
     SettlementCompleted,

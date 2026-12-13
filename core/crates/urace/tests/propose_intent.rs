@@ -30,6 +30,7 @@ fn propose_freeform_creates_goal() {
         updated_at_secs: current_unix_secs(),
         pass_count: 0,
         priority: 0,
+    ..Default::default()
     };
 
     let store = GoalStore::in_memory();

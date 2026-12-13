@@ -53,6 +53,7 @@ fn safe_mode_100_cycle_simulation() {
         updated_at_secs: 0,
         pass_count: 0,
         priority: 0,
+    ..Default::default()
     });
 
     let today_start_unix = {

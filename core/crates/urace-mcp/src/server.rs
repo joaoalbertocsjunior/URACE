@@ -162,6 +162,7 @@ pub fn handle_daemon_request(handle: &RuntimeHandle, req: DaemonRequest) -> Daem
                 updated_at_secs: current_unix_secs(),
                 pass_count: 0,
                 priority: 0,
+                ..Default::default()
             };
             match store.create(goal) {
                 Ok(()) => DaemonResponse::Ok {
@@ -217,6 +218,7 @@ pub fn handle_daemon_request(handle: &RuntimeHandle, req: DaemonRequest) -> Daem
                 updated_at_secs: current_unix_secs(),
                 pass_count: 0,
                 priority: 0,
+                ..Default::default()
             };
             match store.create(goal) {
                 Ok(()) => DaemonResponse::Ok {
@@ -478,6 +480,7 @@ fn github_event_to_goal(event_type: &str, payload: &Value) -> Option<urace_goals
                 updated_at_secs: urace_goals::current_unix_secs(),
                 pass_count: 0,
                 priority: 0,
+                ..Default::default()
             })
         }
         "pull_request" => {
@@ -497,6 +500,7 @@ fn github_event_to_goal(event_type: &str, payload: &Value) -> Option<urace_goals
                         updated_at_secs: urace_goals::current_unix_secs(),
                         pass_count: 0,
                         priority: 0,
+                ..Default::default()
                     })
                 }
                 _ => None,
@@ -519,6 +523,7 @@ fn github_event_to_goal(event_type: &str, payload: &Value) -> Option<urace_goals
                 updated_at_secs: urace_goals::current_unix_secs(),
                 pass_count: 0,
                 priority: 0,
+                ..Default::default()
             })
         }
         "workflow_run" => {
@@ -538,6 +543,7 @@ fn github_event_to_goal(event_type: &str, payload: &Value) -> Option<urace_goals
                 updated_at_secs: urace_goals::current_unix_secs(),
                 pass_count: 0,
                 priority: 0,
+                ..Default::default()
             })
         }
         _ => None,

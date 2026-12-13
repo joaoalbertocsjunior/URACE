@@ -497,6 +497,23 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                             vec![format!("local-{}", task.task_id)],
                         ) {
                             attempt_single_node_acceptance(ctx, &task.task_id, &cid, quality_score, &local_result_hash).await;
+                            // Sprint 229: attach evidence to goal; Sprint 231: emit provenance audit event.
+                            let ev_ids = vec![format!("ev-local-{}", &local_result_hash[..8])];
+                            if let Some(gid) = task.task_id.strip_prefix("auto-goal-")
+                                .or_else(|| task.task_id.strip_prefix("goal-"))
+                            {
+                                let _ = ctx.goal_store.set_evidence_records(gid, ev_ids.clone());
+                            }
+                            let _ = ctx.audit.record(AuditEvent::new(
+                                AuditKind::GoalAcceptedByEvidence,
+                                "daemon",
+                                serde_json::json!({
+                                    "goal_id": task.task_id,
+                                    "evidence_record_ids": ev_ids,
+                                    "accepted_state_contribution_id": cid,
+                                    "quality_score": quality_score,
+                                }),
+                            ));
                         }
                     }
                 } else if result.success && quality_score < local_quality_threshold {

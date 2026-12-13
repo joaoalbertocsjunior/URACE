@@ -17,6 +17,7 @@ fn pending_goal(id: &str, scope: &str) -> Goal {
         updated_at_secs: current_unix_secs(),
         pass_count: 0,
         priority: 0,
+    ..Default::default()
     }
 }
 

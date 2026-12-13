@@ -294,6 +294,8 @@ pub async fn handle_goals(root: &Path, args: &GoalsArgs, json_mode: bool) -> Res
                 updated_at_secs: 0,
                 pass_count: 0,
                 priority: 0,
+                created_by: Some("cli_add".to_string()),
+                ..Default::default()
             };
             let id = goal.goal_id.clone();
             store.create(goal)?;
@@ -342,6 +344,72 @@ pub async fn handle_goals(root: &Path, args: &GoalsArgs, json_mode: bool) -> Res
                     }
                 }
                 Err(e) => anyhow::bail!("cannot cancel goal {id}: {e}"),
+            }
+        }
+        "trace" => {
+            // Sprint 232: show full provenance trace for a goal.
+            let goal_id = args.id.as_deref()
+                .or(args.title.as_deref())
+                .ok_or_else(|| anyhow::anyhow!("--id <goal_id> required for 'trace'"))?;
+            let goal = store.get(goal_id)
+                .ok_or_else(|| anyhow::anyhow!("goal not found: {goal_id}"))?;
+
+            // Scan audit journal for provenance events.
+            let hmac_key2 = crate::runtime_loop::derive_journal_key(root);
+            let audit = urace_audit::AuditLedger::open(
+                root.join("state").join("audit.jsonl"), hmac_key2
+            ).ok();
+
+            let (created_by_intent_event, accepted_by_evidence_event) = if let Some(ref ledger) = audit {
+                let entries = ledger.all_events().unwrap_or_default();
+                let created = entries.iter().rev().find(|e| {
+                    e.kind == urace_audit::AuditKind::GoalCreatedByIntent
+                        && e.details.get("goal_id").and_then(|v| v.as_str()) == Some(goal_id)
+                }).cloned();
+                let accepted = entries.iter().rev().find(|e| {
+                    e.kind == urace_audit::AuditKind::GoalAcceptedByEvidence
+                        && e.details.get("goal_id").and_then(|v| v.as_str()) == Some(goal_id)
+                }).cloned();
+                (created, accepted)
+            } else {
+                (None, None)
+            };
+
+            if json_mode {
+                println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+                    "goal_id": goal.goal_id,
+                    "title": goal.title,
+                    "scope": goal.scope,
+                    "created_by": goal.created_by,
+                    "intent_id": goal.intent_id,
+                    "parent_goal_id": goal.parent_goal_id,
+                    "evidence_record_ids": goal.evidence_record_ids,
+                    "authority_grant_id": goal.authority_grant_id,
+                    "created_by_intent_event": created_by_intent_event.as_ref().map(|e| &e.details),
+                    "accepted_by_evidence_event": accepted_by_evidence_event.as_ref().map(|e| &e.details),
+                }))?);
+            } else {
+                println!("goal:         {}", goal.goal_id);
+                println!("title:        {}", goal.title);
+                println!("scope:        {}", goal.scope);
+                println!("created_by:   {}", goal.created_by.as_deref().unwrap_or("unknown"));
+                println!("intent_id:    {}", goal.intent_id.as_deref().unwrap_or("—"));
+                println!("parent:       {}", goal.parent_goal_id.as_deref().unwrap_or("—"));
+                println!("authority:    {}", goal.authority_grant_id.as_deref().unwrap_or("—"));
+                if goal.evidence_record_ids.is_empty() {
+                    println!("evidence:     none");
+                } else {
+                    println!("evidence:     {}", goal.evidence_record_ids.join(", "));
+                }
+                if let Some(ref ev) = created_by_intent_event {
+                    println!("intent_event: {:?}", ev.details);
+                }
+                if let Some(ref ev) = accepted_by_evidence_event {
+                    println!("accept_event: quality_score={:?} contribution={}",
+                        ev.details.get("quality_score"),
+                        ev.details.get("accepted_state_contribution_id").and_then(|v| v.as_str()).unwrap_or("—")
+                    );
+                }
             }
         }
         _ => {
@@ -1205,6 +1273,7 @@ mod tests {
             updated_at_secs: 1000,
             pass_count: 0,
             priority: 0,
+            ..Default::default()
         }).unwrap();
 
         let args = GoalsArgs {

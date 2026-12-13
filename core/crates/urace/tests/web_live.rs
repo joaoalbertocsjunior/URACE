@@ -42,6 +42,7 @@ async fn web_vitals_reflects_live_state() {
         updated_at_secs: current_unix_secs(),
         pass_count: 0,
         priority: 0,
+    ..Default::default()
     }).unwrap();
 
     let state = make_app_state(Arc::clone(&store));

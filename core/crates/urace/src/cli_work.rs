@@ -1103,6 +1103,8 @@ pub async fn handle_propose(root: &Path, args: &ProposeArgs, json_mode: bool) ->
         updated_at_secs: current_unix_secs(),
         pass_count: 0,
         priority: 0,
+        created_by: Some("operator_propose".to_string()),
+        ..Default::default()
     };
 
     let hmac_key = [0u8; 32];

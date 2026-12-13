@@ -74,6 +74,7 @@ fn stability_1000_cycles() {
         updated_at_secs: 0,
         pass_count: 0,
         priority: 0,
+    ..Default::default()
     });
 
     // Warm up allocator before measuring baseline to reduce noise.

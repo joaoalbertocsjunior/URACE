@@ -204,6 +204,8 @@ impl LoopContext {
                     updated_at_secs: 0,
                     pass_count: 0,
                     priority: 0,
+                    created_by: Some("daemon_cold_start".to_string()),
+                    ..Default::default()
                 };
                 let _ = goal_store.create(goal); // ignore duplicate-id errors on restart
             }
@@ -228,6 +230,8 @@ impl LoopContext {
                     updated_at_secs: 0,
                     pass_count:      0,
                     priority:        0,
+                    created_by: Some("operator_template".to_string()),
+                    ..Default::default()
                 };
                 let _ = goal_store.create(goal);
             }

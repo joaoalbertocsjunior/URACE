@@ -80,6 +80,8 @@ default            = ["interactive-init"]
 
 [dev-dependencies]
 tempfile          = "3"
+urace-audit       = { path = "../urace-audit" }
+urace-audit-types = { path = "../urace-audit-types" }
 rust_decimal.workspace = true
 secrecy.workspace      = true
 hex.workspace          = true

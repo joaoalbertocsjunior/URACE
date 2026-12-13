@@ -70,6 +70,22 @@ pub struct Goal {
     /// Boosted automatically when feature tags matching the goal's scope are borrowed.
     #[serde(default)]
     pub priority: u8,
+    // ── Provenance fields (Sprint 230) ────────────────────────────────────────
+    /// Who or what created this goal (e.g. "auto_goal_engine", "intent_parser", "operator").
+    #[serde(default)]
+    pub created_by: Option<String>,
+    /// Intent record ID that caused this goal to be created, if any.
+    #[serde(default)]
+    pub intent_id: Option<String>,
+    /// Parent goal ID when this goal was decomposed from a larger one.
+    #[serde(default)]
+    pub parent_goal_id: Option<String>,
+    /// Evidence record IDs attached to the accepted contribution for this goal.
+    #[serde(default)]
+    pub evidence_record_ids: Vec<String>,
+    /// §62z authority grant ID that authorised goal creation.
+    #[serde(default)]
+    pub authority_grant_id: Option<String>,
 }
 
 /// Returned by `GoalStore::complete` and surfaced by `GoalStore::pending_mint_signals`.
@@ -485,6 +501,26 @@ impl GoalStore {
         Ok(())
     }
 
+    /// Attach evidence record IDs to a goal after acceptance (Sprint 230).
+    ///
+    /// Idempotent: calling twice with the same IDs does not duplicate entries.
+    pub fn set_evidence_records(
+        &self,
+        goal_id: &str,
+        evidence_record_ids: Vec<String>,
+    ) -> Result<(), GoalError> {
+        let mut goal = self
+            .goals
+            .get_mut(goal_id)
+            .ok_or_else(|| GoalError::NotFound { goal_id: goal_id.to_owned() })?;
+        goal.evidence_record_ids = evidence_record_ids.clone();
+        self.journal.append(
+            "GOAL_EVIDENCE_RECORDS",
+            json!({ "goal_id": goal_id, "evidence_record_ids": evidence_record_ids }),
+        )?;
+        Ok(())
+    }
+
     /// Return all goals whose status is `Pending` or `Active`.
     pub fn active_goals(&self) -> Vec<Goal> {
         self.goals
@@ -603,6 +639,28 @@ impl GoalStore {
     }
 }
 
+impl Default for Goal {
+    fn default() -> Self {
+        Goal {
+            goal_id: String::new(),
+            title: String::new(),
+            scope: String::new(),
+            status: GoalStatus::Pending,
+            created_at: "0".to_string(),
+            completed_at: None,
+            score_delta: None,
+            updated_at_secs: 0,
+            pass_count: 0,
+            priority: 0,
+            created_by: None,
+            intent_id: None,
+            parent_goal_id: None,
+            evidence_record_ids: Vec::new(),
+            authority_grant_id: None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -617,11 +675,7 @@ mod tests {
             scope: "product".to_owned(),
             status: GoalStatus::Pending,
             created_at: "2026-01-01T00:00:00Z".to_owned(),
-            completed_at: None,
-            score_delta: None,
-            updated_at_secs: 0,
-            pass_count: 0,
-            priority: 0,
+            ..Default::default()
         }
     }
 

@@ -80,6 +80,7 @@ fn new_node(id: usize) -> NodeState {
         updated_at_secs: 0,
         pass_count: 0,
         priority: 0,
+    ..Default::default()
     });
 
     NodeState {

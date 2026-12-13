@@ -93,6 +93,11 @@ impl AutoGoalEngine {
                 updated_at_secs: current_unix_secs(),
                 pass_count: 0,
                 priority: 0,
+                created_by: Some("operator_template".to_string()),
+                intent_id: None,
+                parent_goal_id: None,
+                evidence_record_ids: Vec::new(),
+                authority_grant_id: None,
             });
         }
 
@@ -133,6 +138,11 @@ impl AutoGoalEngine {
                 updated_at_secs: current_unix_secs(),
                 pass_count: 0,
                 priority: 0,
+                created_by: Some("auto_goal_engine".to_string()),
+                intent_id: None,
+                parent_goal_id: None,
+                evidence_record_ids: Vec::new(),
+                authority_grant_id: None,
             });
         }
 
@@ -148,6 +158,11 @@ impl AutoGoalEngine {
                 updated_at_secs: current_unix_secs(),
                 pass_count: 0,
                 priority: 0,
+                created_by: Some("auto_goal_engine".to_string()),
+                intent_id: None,
+                parent_goal_id: None,
+                evidence_record_ids: Vec::new(),
+                authority_grant_id: None,
             });
         }
 
@@ -166,6 +181,11 @@ impl AutoGoalEngine {
                 updated_at_secs: current_unix_secs(),
                 pass_count: 0,
                 priority: 0,
+                created_by: Some("auto_goal_engine".to_string()),
+                intent_id: None,
+                parent_goal_id: None,
+                evidence_record_ids: Vec::new(),
+                authority_grant_id: None,
             });
         }
 
@@ -214,6 +234,11 @@ impl AutoGoalEngine {
                 updated_at_secs: current_unix_secs(),
                 pass_count: 0,
                 priority: 0,
+                created_by: Some("auto_goal_engine".to_string()),
+                intent_id: None,
+                parent_goal_id: None,
+                evidence_record_ids: Vec::new(),
+                authority_grant_id: None,
             };
             // Best-effort: skip if store fails (non-critical path).
             let _ = goal_store.create(goal);
