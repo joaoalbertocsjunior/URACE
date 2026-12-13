@@ -79,6 +79,16 @@ pub struct GoalTemplate {
     /// Priority hint in [0.0, 1.0]; higher = preferred when the auto-goal engine
     /// picks the next goal to work on.
     pub priority: f64,
+    // ── KPI binding fields (Sprint 234) ──────────────────────────────────────
+    /// Current value of the target metric at template creation time.
+    #[serde(default)]
+    pub target_metric_value: Option<f64>,
+    /// "higher_is_better" or "lower_is_better".
+    #[serde(default)]
+    pub target_metric_direction: Option<String>,
+    /// Goal auto-completes when kpi_current meets this threshold.
+    #[serde(default)]
+    pub target_metric_threshold: Option<f64>,
 }
 
 /// Top-level URACE runtime configuration.

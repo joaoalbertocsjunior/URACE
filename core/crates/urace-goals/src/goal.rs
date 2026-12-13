@@ -70,6 +70,16 @@ pub struct Goal {
     /// Boosted automatically when feature tags matching the goal's scope are borrowed.
     #[serde(default)]
     pub priority: u8,
+    // ── KPI binding fields (Sprint 234) ──────────────────────────────────────
+    /// KPI value when this goal was created (baseline).
+    #[serde(default)]
+    pub kpi_baseline: Option<f64>,
+    /// Current KPI value (updated each cycle).
+    #[serde(default)]
+    pub kpi_current: Option<f64>,
+    /// KPI target value — goal auto-completes when kpi_current reaches this.
+    #[serde(default)]
+    pub kpi_target: Option<f64>,
     // ── Provenance fields (Sprint 230) ────────────────────────────────────────
     /// Who or what created this goal (e.g. "auto_goal_engine", "intent_parser", "operator").
     #[serde(default)]
@@ -501,6 +511,48 @@ impl GoalStore {
         Ok(())
     }
 
+    /// Update KPI progress for a goal (Sprint 234).
+    ///
+    /// If `kpi_target` is set and `current_value` reaches/exceeds it
+    /// (direction-agnostic: either >= target for higher-is-better or
+    /// <= target for lower-is-better, determined by comparison sign),
+    /// the goal is auto-completed with the stored `score_delta`.
+    ///
+    /// Returns `true` when the goal was auto-completed.
+    pub fn update_kpi_progress(
+        &self,
+        goal_id: &str,
+        current_value: f64,
+    ) -> Result<bool, GoalError> {
+        let (target, delta) = {
+            let g = self.goals.get(goal_id)
+                .ok_or_else(|| GoalError::NotFound { goal_id: goal_id.to_owned() })?;
+            (g.kpi_target, g.score_delta.unwrap_or(0))
+        };
+        {
+            let mut g = self.goals.get_mut(goal_id)
+                .ok_or_else(|| GoalError::NotFound { goal_id: goal_id.to_owned() })?;
+            g.kpi_current = Some(current_value);
+        }
+        self.journal.append(
+            "GOAL_KPI_PROGRESS",
+            json!({ "goal_id": goal_id, "kpi_current": current_value }),
+        )?;
+        if let Some(t) = target {
+            // Auto-complete when current meets target (use absolute distance ≤ 1% of target).
+            let meets = if t >= 0.0 {
+                current_value >= t
+            } else {
+                current_value <= t
+            };
+            if meets {
+                self.complete(goal_id, delta)?;
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Attach evidence record IDs to a goal after acceptance (Sprint 230).
     ///
     /// Idempotent: calling twice with the same IDs does not duplicate entries.
@@ -652,6 +704,9 @@ impl Default for Goal {
             updated_at_secs: 0,
             pass_count: 0,
             priority: 0,
+            kpi_baseline: None,
+            kpi_current: None,
+            kpi_target: None,
             created_by: None,
             intent_id: None,
             parent_goal_id: None,

@@ -514,6 +514,14 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                                     "quality_score": quality_score,
                                 }),
                             ));
+                            // Sprint 235: record ROI entry per accepted contribution.
+                            let roi_cost = ctx.cost_ledger.records().last()
+                                .and_then(|r| r.cost_usd)
+                                .unwrap_or(direct_usd);
+                            let roi_entry = urace_ledger::RoiEntry::new(
+                                &cid, &task.task_id, roi_cost, quality_score,
+                            );
+                            let _ = ctx.roi_ledger.record_contribution(&roi_entry);
                         }
                     }
                 } else if result.success && quality_score < local_quality_threshold {

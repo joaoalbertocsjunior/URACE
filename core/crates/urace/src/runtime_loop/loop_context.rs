@@ -141,6 +141,10 @@ pub struct LoopContext {
     /// Set when `state/cycle_in_flight.json` is found at startup — indicates the
     /// previous run crashed mid-dispatch and the work_id may need recovery.
     pub resuming_work_id: Option<String>,
+    /// Live KPI dashboard — populated by KpiIngester on startup from source roots.
+    pub kpi_dashboard: Arc<Mutex<urace_benchmarking::KpiDashboard>>,
+    /// ROI ledger — append-only record of value delivered per accepted contribution.
+    pub roi_ledger: Arc<urace_ledger::RoiLedger>,
 }
 
 impl LoopContext {
@@ -575,6 +579,13 @@ impl LoopContext {
 
         // Sprint 227: crash-recovery checkpoint — if a prior run crashed mid-dispatch,
         // `cycle_in_flight.json` will contain the work_id that was in progress.
+        // Sprint 233: ingest KPI data from the state directory and root on startup.
+        let kpi_dashboard = {
+            let source_roots = vec![state_dir.clone(), root.clone()];
+            let dashboard = urace_benchmarking::KpiIngester::ingest_from_sources(&source_roots);
+            Arc::new(Mutex::new(dashboard))
+        };
+
         let resuming_work_id: Option<String> = {
             let ckpt = state_dir.join("cycle_in_flight.json");
             if let Ok(raw) = std::fs::read_to_string(&ckpt) {
@@ -649,6 +660,8 @@ impl LoopContext {
             failure_detector: Arc::new(urace_goals::FailurePatternDetector::new()),
             goal_learner,
             resuming_work_id,
+            kpi_dashboard,
+            roi_ledger: Arc::new(urace_ledger::RoiLedger::open(state_dir.join("roi_ledger.jsonl"))),
         })
     }
 }

@@ -88,16 +88,9 @@ impl AutoGoalEngine {
                 scope: tpl.target_metric.clone(),
                 status: GoalStatus::Pending,
                 created_at: now_iso(),
-                completed_at: None,
-                score_delta: None,
                 updated_at_secs: current_unix_secs(),
-                pass_count: 0,
-                priority: 0,
                 created_by: Some("operator_template".to_string()),
-                intent_id: None,
-                parent_goal_id: None,
-                evidence_record_ids: Vec::new(),
-                authority_grant_id: None,
+                ..Default::default()
             });
         }
 
@@ -133,16 +126,9 @@ impl AutoGoalEngine {
                 scope: "sources".to_owned(),
                 status: GoalStatus::Pending,
                 created_at: now.clone(),
-                completed_at: None,
-                score_delta: None,
                 updated_at_secs: current_unix_secs(),
-                pass_count: 0,
-                priority: 0,
                 created_by: Some("auto_goal_engine".to_string()),
-                intent_id: None,
-                parent_goal_id: None,
-                evidence_record_ids: Vec::new(),
-                authority_grant_id: None,
+                ..Default::default()
             });
         }
 
@@ -153,16 +139,9 @@ impl AutoGoalEngine {
                 scope: "sources".to_owned(),
                 status: GoalStatus::Pending,
                 created_at: now.clone(),
-                completed_at: None,
-                score_delta: None,
                 updated_at_secs: current_unix_secs(),
-                pass_count: 0,
-                priority: 0,
                 created_by: Some("auto_goal_engine".to_string()),
-                intent_id: None,
-                parent_goal_id: None,
-                evidence_record_ids: Vec::new(),
-                authority_grant_id: None,
+                ..Default::default()
             });
         }
 
@@ -176,16 +155,9 @@ impl AutoGoalEngine {
                 scope: "work_market".to_owned(),
                 status: GoalStatus::Pending,
                 created_at: now,
-                completed_at: None,
-                score_delta: None,
                 updated_at_secs: current_unix_secs(),
-                pass_count: 0,
-                priority: 0,
                 created_by: Some("auto_goal_engine".to_string()),
-                intent_id: None,
-                parent_goal_id: None,
-                evidence_record_ids: Vec::new(),
-                authority_grant_id: None,
+                ..Default::default()
             });
         }
 
@@ -229,16 +201,9 @@ impl AutoGoalEngine {
                 scope: suggestion.scope.clone(),
                 status: GoalStatus::Pending,
                 created_at: now_iso(),
-                completed_at: None,
-                score_delta: None,
                 updated_at_secs: current_unix_secs(),
-                pass_count: 0,
-                priority: 0,
                 created_by: Some("auto_goal_engine".to_string()),
-                intent_id: None,
-                parent_goal_id: None,
-                evidence_record_ids: Vec::new(),
-                authority_grant_id: None,
+                ..Default::default()
             };
             // Best-effort: skip if store fails (non-critical path).
             let _ = goal_store.create(goal);

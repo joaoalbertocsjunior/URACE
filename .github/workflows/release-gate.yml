@@ -976,3 +976,44 @@ jobs:
           [[ "${{ needs.cycle-27-gate.result }}"         == "success" ]] || exit 1
           [[ "${{ needs.goal-provenance-proof.result }}" == "success" ]] || exit 1
           echo "Cycle 28 release gate: PASS"
+
+
+  kpi-proof:
+    name: KPI ingestion + goal KPI binding + ROI ledger
+    runs-on: ubuntu-latest
+    needs: [cycle-28-gate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('core/Cargo.lock') }}
+      - name: KPI ingestion test
+        run: cargo test -p urace --test kpi_ingestion
+        working-directory: core
+        timeout-minutes: 5
+      - name: Goal KPI binding test
+        run: cargo test -p urace --test goal_kpi_binding
+        working-directory: core
+        timeout-minutes: 5
+      - name: ROI ledger test
+        run: cargo test -p urace --test roi_ledger_tests
+        working-directory: core
+        timeout-minutes: 5
+
+  cycle-29-gate:
+    name: Cycle 29 KPI/ROI release gate
+    runs-on: ubuntu-latest
+    needs: [cycle-28-gate, kpi-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 29 gate passed
+        run: |
+          [[ "${{ needs.cycle-28-gate.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.kpi-proof.result }}"      == "success" ]] || exit 1
+          echo "Cycle 29 release gate: PASS"

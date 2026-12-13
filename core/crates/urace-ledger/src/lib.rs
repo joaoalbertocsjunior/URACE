@@ -1,5 +1,6 @@
 pub mod acceptance_reward;
 pub mod atomic_write;
+pub mod roi_ledger;
 pub mod genesis_anchor;
 pub mod subset_grant;
 pub mod burn_schedule;
@@ -21,6 +22,7 @@ pub mod units;
 pub mod wash_trade;
 
 pub use atomic_write::{atomic_append_jsonl, atomic_write};
+pub use roi_ledger::{RoiEntry, RoiLedger};
 pub use burn_schedule::{apply_burn, burn_amount, burn_tiers, BurnTier};
 pub use compaction::{
     check_retention_violations, get_compaction_status, load_amendments, load_index, load_manifest,

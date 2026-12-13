@@ -15,7 +15,9 @@ pub mod p2p_cost_qualification;
 pub mod p2p_pair_protocol;
 pub mod p2p_study_plan;
 pub mod p2p_study_runner;
+pub mod kpi_ingester;
 
+pub use kpi_ingester::{KpiDashboard, KpiIngester};
 pub use p2p_cost_qualification::{P2PCostQualifier, QualificationReceipt};
 pub use p2p_pair_protocol::{
     check_pair_structure, cohort_complete, economic_claim_policy, is_valid_sha256_hex, sha256_hex,
