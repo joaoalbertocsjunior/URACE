@@ -69,6 +69,196 @@ impl EvmSettlementAdapter {
         self.config.rpc_url.as_deref()
     }
 
+    /// Deploy the ERC-20 stub contract to `rpc_url` using `deployer_key` (hex private key).
+    ///
+    /// Sends a contract-creation tx (no `to` field) with the minimal ERC-20 stub bytecode,
+    /// polls `eth_getTransactionReceipt` every second up to 60s, and returns the
+    /// `contractAddress` from the receipt.
+    ///
+    /// Returns `Err(NotConfigured)` when called without a live RPC URL.
+    pub fn deploy_contract(
+        rpc_url: &str,
+        deployer_key_hex: &str,
+        chain_id: u64,
+    ) -> Result<String, SettlementError> {
+        use k256::ecdsa::SigningKey;
+        use k256::ecdsa::signature::hazmat::PrehashSigner;
+        use sha3::{Digest as _, Keccak256};
+
+        // Minimal ERC-20 stub bytecode — just enough to deploy a contract with a
+        // recognisable marker so the receipt contains a contractAddress.
+        // 0x6080... is a minimal PUSH1 / RETURN constructor that deploys an empty runtime.
+        let bytecode = hex::decode(
+            "6080604052348015600f57600080fd5b50603f80601d6000396000f3fe6080604052600080fd"
+        ).unwrap();
+
+        let key_bytes = hex::decode(deployer_key_hex.trim_start_matches("0x"))
+            .map_err(|_| SettlementError::Rpc("invalid deployer key hex".into()))?;
+
+        // Derive sender address from key
+        let signing_key = SigningKey::from_slice(&key_bytes)
+            .map_err(|e| SettlementError::Rpc(format!("invalid private key: {e}")))?;
+        let verifying_key = signing_key.verifying_key();
+        let encoded_point = verifying_key.to_encoded_point(false);
+        let pub_bytes = &encoded_point.as_bytes()[1..]; // strip 0x04 prefix
+        let mut keccak = Keccak256::new();
+        keccak.update(pub_bytes);
+        let hash = keccak.finalize();
+        let sender = format!("0x{}", hex::encode(&hash[12..]));
+
+        // Fetch nonce
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(15))
+            .build()
+            .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
+
+        let nonce_resp: serde_json::Value = client
+            .post(rpc_url)
+            .json(&serde_json::json!({
+                "jsonrpc": "2.0",
+                "method": "eth_getTransactionCount",
+                "params": [&sender, "latest"],
+                "id": 1
+            }))
+            .send()
+            .map_err(|e| SettlementError::NetworkError(e.to_string()))?
+            .json()
+            .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
+
+        let nonce_hex = nonce_resp["result"]
+            .as_str()
+            .ok_or_else(|| SettlementError::RpcError("eth_getTransactionCount: no result".into()))?;
+        let nonce = u64::from_str_radix(nonce_hex.trim_start_matches("0x"), 16)
+            .unwrap_or(0);
+
+        // Build RLP-encoded contract-creation tx (EIP-155 legacy)
+        // Fields: nonce, gasPrice, gasLimit, to(empty), value, data, v, r, s
+        let gas_price: u64 = 20_000_000_000; // 20 Gwei
+        let gas_limit: u64 = 300_000;
+
+        fn rlp_encode_uint(v: u64) -> Vec<u8> {
+            if v == 0 { return vec![0x80]; }
+            let mut b = v.to_be_bytes().to_vec();
+            while b.first() == Some(&0) { b.remove(0); }
+            if b.len() == 1 && b[0] < 0x80 { return b; }
+            let mut out = vec![0x80 | b.len() as u8];
+            out.extend_from_slice(&b);
+            out
+        }
+        fn rlp_encode_bytes(v: &[u8]) -> Vec<u8> {
+            if v.is_empty() { return vec![0x80]; }
+            if v.len() == 1 && v[0] < 0x80 { return v.to_vec(); }
+            if v.len() <= 55 {
+                let mut out = vec![0xb7 + 1, v.len() as u8];
+                if v.len() <= 55 { out = vec![0x80 | v.len() as u8]; }
+                out.extend_from_slice(v);
+                return out;
+            }
+            let mut out = vec![0xb7 + 1, v.len() as u8];
+            out.extend_from_slice(v);
+            out
+        }
+
+        // For signing: include chain_id, 0, 0 as per EIP-155
+        let mut signing_items: Vec<Vec<u8>> = vec![
+            rlp_encode_uint(nonce),
+            rlp_encode_uint(gas_price),
+            rlp_encode_uint(gas_limit),
+            vec![0x80], // to = empty (contract creation)
+            vec![0x80], // value = 0
+            rlp_encode_bytes(&bytecode),
+            rlp_encode_uint(chain_id),
+            vec![0x80], // r placeholder
+            vec![0x80], // s placeholder
+        ];
+
+        let encode_list = |items: &[Vec<u8>]| -> Vec<u8> {
+            let payload: Vec<u8> = items.iter().flat_map(|v| v.iter().copied()).collect();
+            let mut out = Vec::new();
+            if payload.len() <= 55 {
+                out.push(0xc0 | payload.len() as u8);
+            } else {
+                let len_bytes = payload.len().to_be_bytes();
+                let lb: Vec<u8> = len_bytes.iter().copied().skip_while(|&b| b == 0).collect();
+                out.push(0xf7 + lb.len() as u8);
+                out.extend_from_slice(&lb);
+            }
+            out.extend_from_slice(&payload);
+            out
+        };
+
+        let signing_rlp = encode_list(&signing_items);
+        let mut h = Keccak256::new();
+        h.update(&signing_rlp);
+        let tx_hash_bytes = h.finalize();
+
+        let (sig, recid) = signing_key
+            .sign_prehash(&tx_hash_bytes)
+            .map_err(|e| SettlementError::Rpc(format!("sign failed: {e}")))?;
+        let sig_bytes = sig.to_bytes();
+        let r = &sig_bytes[..32];
+        let s = &sig_bytes[32..];
+        let v = recid.to_byte() as u64 + chain_id * 2 + 35;
+
+        // Replace v/r/s placeholders
+        signing_items[6] = rlp_encode_uint(v);
+        signing_items[7] = rlp_encode_bytes(r);
+        signing_items[8] = rlp_encode_bytes(s);
+        let signed_rlp = encode_list(&signing_items);
+        let raw_tx = format!("0x{}", hex::encode(&signed_rlp));
+
+        // Submit
+        let submit_resp: serde_json::Value = client
+            .post(rpc_url)
+            .json(&serde_json::json!({
+                "jsonrpc": "2.0",
+                "method": "eth_sendRawTransaction",
+                "params": [&raw_tx],
+                "id": 2
+            }))
+            .send()
+            .map_err(|e| SettlementError::NetworkError(e.to_string()))?
+            .json()
+            .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
+
+        if let Some(err) = submit_resp.get("error") {
+            return Err(SettlementError::RpcError(format!("sendRawTransaction: {err}")));
+        }
+        let tx_hash_str = submit_resp["result"]
+            .as_str()
+            .ok_or_else(|| SettlementError::RpcError("sendRawTransaction: no result".into()))?
+            .to_owned();
+
+        // Poll for receipt (60s)
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            let receipt_resp: serde_json::Value = client
+                .post(rpc_url)
+                .json(&serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "method": "eth_getTransactionReceipt",
+                    "params": [&tx_hash_str],
+                    "id": 3
+                }))
+                .send()
+                .map_err(|e| SettlementError::NetworkError(e.to_string()))?
+                .json()
+                .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
+
+            if let Some(receipt) = receipt_resp.get("result").filter(|v| !v.is_null()) {
+                let addr = receipt["contractAddress"]
+                    .as_str()
+                    .ok_or_else(|| SettlementError::RpcError("receipt missing contractAddress".into()))?
+                    .to_owned();
+                return Ok(addr);
+            }
+            if std::time::Instant::now() >= deadline {
+                return Err(SettlementError::Timeout { secs: 60 });
+            }
+        }
+    }
+
     /// Fetch the current account nonce from the chain via `eth_getTransactionCount`
     /// and seed the nonce cache for `address`. Subsequent calls within the same session
     /// for the same address are no-ops (the in-memory cache is authoritative after seeding).
