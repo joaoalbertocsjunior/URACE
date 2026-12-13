@@ -5,6 +5,7 @@
 //! all governance tests with every adapter disabled.
 
 pub mod temporal;
+pub mod temporal_workflow;
 pub mod policy;
 pub mod provenance;
 pub mod p2p_transport;
@@ -15,6 +16,12 @@ pub mod opa_policy;
 pub mod policy_switcher;
 pub mod provenance_attestation;
 pub mod sigstore_verifier;
+pub mod mesh_llm;
+pub mod langgraph;
+pub mod olas;
+pub mod spiffe;
+pub mod immudb;
+pub mod openbao;
 
 pub use cedar_policy::CedarPolicyAdapter;
 pub use opa_policy::{OpaDecision, OpaPolicyAdapter, OpaQuery};

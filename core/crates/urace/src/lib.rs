@@ -2,6 +2,13 @@
 //! integration tests that cannot link against the binary entry point.
 
 pub mod bootstrap;
+pub mod bypass_guard;
+pub mod chain_units_audit;
+pub mod dod_proof;
+pub mod module_audit;
+pub mod timestamp;
+pub mod tunnel_audit;
+pub mod verification_guard;
 pub mod span_recorder;
 pub mod telemetry;
 pub mod source_adapter;
