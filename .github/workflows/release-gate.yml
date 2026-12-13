@@ -864,3 +864,35 @@ jobs:
           [[ "${{ needs.stake-proof.result }}"              == "success" ]] || exit 1
           [[ "${{ needs.mainnet-lightning-proof.result }}"  == "success" ]] || exit 1
           echo "Cycle 24 release gate: PASS"
+
+  governance-kernel-proof:
+    name: Cycle 26 — governance kernel wired (always runs)
+    runs-on: ubuntu-latest
+    needs: [cycle-24-gate]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Governance kernel proof tests
+        run: >
+          cargo test -p urace
+          --test reconciliation_wired
+          --test accepted_state_wired
+          --test evidence_admissibility_wired
+          --test governance_kernel_proof
+        working-directory: core
+
+  cycle-26-gate:
+    name: Cycle 26 Governance Kernel release gate
+    runs-on: ubuntu-latest
+    needs: [cycle-24-gate, governance-kernel-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 26 gate passed
+        run: |
+          [[ "${{ needs.cycle-24-gate.result }}"           == "success" ]] || exit 1
+          [[ "${{ needs.governance-kernel-proof.result }}" == "success" ]] || exit 1
+          echo "Cycle 26 release gate: PASS"

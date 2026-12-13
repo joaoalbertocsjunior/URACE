@@ -31,6 +31,18 @@ impl PeerReconciliationGateway {
         Self { engine, admission }
     }
 
+    /// Reconcile a local execution result without peer admission check.
+    ///
+    /// Use this for local and OpenHands paths where there is no remote peer to admit.
+    pub fn reconcile_local(
+        &self,
+        input: &ReconciliationInput,
+        accepted_state: &AcceptedProductState,
+        now_secs: u64,
+    ) -> Result<ReconciliationVerdict, ReconciliationError> {
+        self.engine.reconcile(input, accepted_state, now_secs)
+    }
+
     pub fn evaluate(
         &self,
         submission: &PeerResultSubmission,

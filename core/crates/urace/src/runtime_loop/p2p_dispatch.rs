@@ -307,7 +307,7 @@ pub(crate) async fn try_p2p_route(
                     wall_seconds: (duration_ms / 1000.0) as u64,
                     baseline_score: 0.0,
                 }).unwrap_or(0.5);
-                {
+                let reconciliation_passed = {
                     use urace_governance::PeerResultSubmission;
                     use urace_qualification::evidence_admissibility::{EvidenceRecord, SourceType as EvidenceSourceType};
                     let now_secs = std::time::SystemTime::now()
@@ -343,12 +343,36 @@ pub(crate) async fn try_p2p_route(
                     };
                     let accepted_snapshot = ctx.accepted_state.snapshot();
                     match ctx.reconciliation_gateway.evaluate(&peer_submission, &accepted_snapshot, now_secs) {
-                        Ok(verdict) => debug!(task_id = %task.task_id, ?verdict, "peer result reconciled"),
-                        Err(e) => debug!(error = %e, task_id = %task.task_id, "reconciliation skipped"),
+                        Ok(urace_governance::ReconciliationVerdict::Accepted) => {
+                            debug!(task_id = %task.task_id, "P2P peer result passed reconciliation");
+                            true
+                        }
+                        Ok(urace_governance::ReconciliationVerdict::Rejected { ref stage, ref reason }) => {
+                            warn!(task_id = %task.task_id, ?stage, %reason,
+                                "P2P peer result rejected by reconciliation engine — skipping acceptance");
+                            let _ = ctx.audit.record(AuditEvent::new(
+                                AuditKind::WorkFailed,
+                                "daemon",
+                                serde_json::json!({
+                                    "work_id": task.task_id,
+                                    "reason": "reconciliation_rejected",
+                                    "stage": format!("{stage:?}"),
+                                    "detail": reason,
+                                    "peer_id": peer.peer_id,
+                                }),
+                            ));
+                            false
+                        }
+                        Err(e) => {
+                            warn!(error = %e, task_id = %task.task_id,
+                                "P2P reconciliation gateway error — skipping acceptance");
+                            false
+                        }
                     }
-                }
-                // Register P2P result as an accepted-state candidate and attempt acceptance.
-                {
+                };
+                // Register P2P result as an accepted-state candidate and attempt acceptance —
+                // only when reconciliation passed.
+                if reconciliation_passed {
                     use sha2::{Digest, Sha256};
                     let work_id = task.task_id.clone();
                     let ev_id = format!("{:x}", Sha256::digest(

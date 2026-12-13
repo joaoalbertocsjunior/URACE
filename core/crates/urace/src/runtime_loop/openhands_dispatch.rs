@@ -112,9 +112,45 @@ pub(super) async fn dispatch_via_openhands(
                 format!("{:x}", Sha256::digest(result.output.as_deref().unwrap_or("").as_bytes()))
             };
             if succeeded && quality_score >= quality_threshold {
+                use urace_governance::{ReconciliationInput, ReconciliationVerdict};
+                use urace_qualification::evidence_admissibility::{EvidenceRecord, SourceType as EvidSrc};
+                let now_secs = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs();
+                let accepted_snap = ctx.accepted_state.snapshot();
+                let recon_input = ReconciliationInput {
+                    work_id: task.task_id.clone(),
+                    baseline_commit_hash: accepted_snap.baseline_commit_hash.clone(),
+                    authority_grant_id: "daemon-local".to_string(),
+                    authority_grant_expires_secs: u64::MAX,
+                    artifact_hash: oh_result_hash.clone(),
+                    evidence_records: vec![EvidenceRecord::new(
+                        &task.task_id, EvidSrc::DeterministicTest, &oh_result_hash, now_secs,
+                    )],
+                    active_intent_revision: accepted_snap.active_intent_revision.clone(),
+                    claimed_intent_revision: accepted_snap.active_intent_revision.clone(),
+                    reserved_budget_usd: rust_decimal::Decimal::new(999_999, 0),
+                    actual_cost_usd: rust_decimal::Decimal::ZERO,
+                    quality_score,
+                };
+                let recon_passed = match ctx.reconciliation_gateway.reconcile_local(&recon_input, &accepted_snap, now_secs) {
+                    Ok(ReconciliationVerdict::Accepted) => true,
+                    Ok(ReconciliationVerdict::Rejected { ref stage, ref reason }) => {
+                        warn!(task_id = %task.task_id, ?stage, %reason,
+                            "OpenHands result rejected by reconciliation — skipping acceptance");
+                        let _ = ctx.audit.record(AuditEvent::new(AuditKind::WorkFailed, "daemon",
+                            serde_json::json!({"work_id": task.task_id, "reason": "reconciliation_rejected",
+                                "stage": format!("{stage:?}"), "detail": reason})));
+                        false
+                    }
+                    Err(e) => { warn!(error = %e, task_id = %task.task_id, "OpenHands reconciliation error"); false }
+                };
+                if recon_passed {
                 if let Ok(cid) = ctx.accepted_state.register_candidate(
                     task.task_id.clone(), vec![format!("openhands-{}", task.task_id)]) {
                     attempt_single_node_acceptance(ctx, &task.task_id, &cid, quality_score, &oh_result_hash).await;
+                }
                 }
                 let collect_span = tracing::info_span!("urace.lifecycle.collect",
                     "urace.lifecycle_id" = tracing::field::Empty, "urace.intent_id" = tracing::field::Empty,

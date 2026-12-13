@@ -431,11 +431,50 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                 };
                 let local_quality_threshold = ctx.config.auto_goals.quality_threshold;
                 if result.success && quality_score >= local_quality_threshold {
-                    if let Ok(cid) = ctx.accepted_state.register_candidate(
-                        task.task_id.clone(),
-                        vec![format!("local-{}", task.task_id)],
-                    ) {
-                        attempt_single_node_acceptance(ctx, &task.task_id, &cid, quality_score, &local_result_hash).await;
+                    use urace_governance::{ReconciliationInput, ReconciliationVerdict};
+                    use urace_qualification::evidence_admissibility::{EvidenceRecord, SourceType as EvidSrc};
+                    let now_secs_recon = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs();
+                    let accepted_snap = ctx.accepted_state.snapshot();
+                    let recon_input = ReconciliationInput {
+                        work_id: task.task_id.clone(),
+                        baseline_commit_hash: accepted_snap.baseline_commit_hash.clone(),
+                        authority_grant_id: "daemon-local".to_string(),
+                        authority_grant_expires_secs: u64::MAX,
+                        artifact_hash: local_result_hash.clone(),
+                        evidence_records: vec![EvidenceRecord::new(
+                            &task.task_id, EvidSrc::DeterministicTest, &local_result_hash, now_secs_recon,
+                        )],
+                        active_intent_revision: accepted_snap.active_intent_revision.clone(),
+                        claimed_intent_revision: accepted_snap.active_intent_revision.clone(),
+                        reserved_budget_usd: rust_decimal::Decimal::new(999_999, 0),
+                        actual_cost_usd: rust_decimal::Decimal::ZERO,
+                        quality_score,
+                    };
+                    let recon_passed = match ctx.reconciliation_gateway.reconcile_local(&recon_input, &accepted_snap, now_secs_recon) {
+                        Ok(ReconciliationVerdict::Accepted) => true,
+                        Ok(ReconciliationVerdict::Rejected { ref stage, ref reason }) => {
+                            warn!(task_id = %task.task_id, ?stage, %reason,
+                                "local result rejected by reconciliation — skipping acceptance");
+                            let _ = ctx.audit.record(AuditEvent::new(
+                                AuditKind::WorkFailed,
+                                "daemon",
+                                serde_json::json!({"work_id": task.task_id, "reason": "reconciliation_rejected",
+                                    "stage": format!("{stage:?}"), "detail": reason}),
+                            ));
+                            false
+                        }
+                        Err(e) => { warn!(error = %e, task_id = %task.task_id, "local reconciliation error"); false }
+                    };
+                    if recon_passed {
+                        if let Ok(cid) = ctx.accepted_state.register_candidate(
+                            task.task_id.clone(),
+                            vec![format!("local-{}", task.task_id)],
+                        ) {
+                            attempt_single_node_acceptance(ctx, &task.task_id, &cid, quality_score, &local_result_hash).await;
+                        }
                     }
                 } else if result.success && quality_score < local_quality_threshold {
                     requeue_goal_below_threshold(ctx, &task.task_id, quality_score, local_quality_threshold).await;
