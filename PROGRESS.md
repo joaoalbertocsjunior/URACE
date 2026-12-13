@@ -1386,7 +1386,7 @@ These items were scoped, discussed, or partially built but are explicitly deferr
 </details>
 
 <details>
-<summary>Cycle 36 — Coherence & Config Consolidation (Sprints 260–263) 🔲 Planned</summary>
+<summary>Cycle 36 — Coherence & Config Consolidation (Sprints 260–263) ✅ Complete</summary>
 
 **Arc:** `TunnelManager` is dead code (unreferenced from runtime). `to_chain_units`/`from_chain_units` duplicated between `urace-economics` and `urace-ledger`. Two config stores for the same executor (`RuntimeConfig.executor.openhands_base_url` and `openhands_config.json`). `Goal.created_at` is `String` while all other timestamps are `u64 _secs`. `logging.m2m_diagnostic` and `network.relay_only` are parsed but never used. This cycle removes all incoherence.
 
@@ -1401,15 +1401,15 @@ These items were scoped, discussed, or partially built but are explicitly deferr
 
 | Sprint | File | Commit |
 |--------|------|--------|
-| S260: Remove TunnelManager dead code | [docs/sprints/2026-12-13-sprint-260-remove-tunnel-stub.md](docs/sprints/2026-12-13-sprint-260-remove-tunnel-stub.md) | — |
-| S261: Consolidate chain-units; remove urace-economics duplicate | [docs/sprints/2026-12-13-sprint-261-consolidate-chain-units.md](docs/sprints/2026-12-13-sprint-261-consolidate-chain-units.md) | — |
-| S262: Config consolidation; remove unused config fields | [docs/sprints/2026-12-13-sprint-262-config-consolidation.md](docs/sprints/2026-12-13-sprint-262-config-consolidation.md) | — |
-| S263: Goal timestamp consistency + Cycle 36 CI gate | [docs/sprints/2026-12-13-sprint-263-goal-timestamp-consistency-cycle36-gate.md](docs/sprints/2026-12-13-sprint-263-goal-timestamp-consistency-cycle36-gate.md) | — |
+| S260: Remove TunnelManager dead code | [docs/sprints/2026-12-13-sprint-260-remove-tunnel-stub.md](docs/sprints/2026-12-13-sprint-260-remove-tunnel-stub.md) | 7608ddd |
+| S261: Consolidate chain-units; remove urace-economics duplicate | [docs/sprints/2026-12-13-sprint-261-consolidate-chain-units.md](docs/sprints/2026-12-13-sprint-261-consolidate-chain-units.md) | 7608ddd |
+| S262: Config consolidation; remove unused config fields | [docs/sprints/2026-12-13-sprint-262-config-consolidation.md](docs/sprints/2026-12-13-sprint-262-config-consolidation.md) | 7608ddd |
+| S263: Goal timestamp consistency + Cycle 36 CI gate | [docs/sprints/2026-12-13-sprint-263-goal-timestamp-consistency-cycle36-gate.md](docs/sprints/2026-12-13-sprint-263-goal-timestamp-consistency-cycle36-gate.md) | 7608ddd |
 
 </details>
 
 <details>
-<summary>Cycle 37 — Temporal Lifecycle Durability (Sprints 264–266) 🔲 Planned</summary>
+<summary>Cycle 37 — Temporal Lifecycle Durability (Sprints 264–266) ✅ Complete</summary>
 
 **Arc:** plan.md Tier 2 specifies Temporal as the durable lifecycle persistence backend. The `temporal.rs` adapter in `urace-adapters` exists as a trait stub with no implementation. This cycle implements the Temporal workflow adapter, proves crash recovery with Temporal as backend, and verifies graceful degradation when Temporal is not configured.
 
@@ -1423,14 +1423,14 @@ These items were scoped, discussed, or partially built but are explicitly deferr
 
 | Sprint | File | Commit |
 |--------|------|--------|
-| S264: Temporal workflow adapter | [docs/sprints/2026-12-13-sprint-264-temporal-workflow-adapter.md](docs/sprints/2026-12-13-sprint-264-temporal-workflow-adapter.md) | — |
-| S265: Temporal crash recovery proof | [docs/sprints/2026-12-13-sprint-265-temporal-crash-recovery-proof.md](docs/sprints/2026-12-13-sprint-265-temporal-crash-recovery-proof.md) | — |
-| S266: Temporal config-disabled verification | [docs/sprints/2026-12-13-sprint-266-temporal-config-disabled-verification.md](docs/sprints/2026-12-13-sprint-266-temporal-config-disabled-verification.md) | — |
+| S264: Temporal workflow adapter | [docs/sprints/2026-12-13-sprint-264-temporal-workflow-adapter.md](docs/sprints/2026-12-13-sprint-264-temporal-workflow-adapter.md) | 982cb87 |
+| S265: Temporal crash recovery proof | [docs/sprints/2026-12-13-sprint-265-temporal-crash-recovery-proof.md](docs/sprints/2026-12-13-sprint-265-temporal-crash-recovery-proof.md) | 982cb87 |
+| S266: Temporal config-disabled verification | [docs/sprints/2026-12-13-sprint-266-temporal-config-disabled-verification.md](docs/sprints/2026-12-13-sprint-266-temporal-config-disabled-verification.md) | 982cb87 |
 
 </details>
 
 <details>
-<summary>Cycle 38 — Mesh-LLM + LangGraph + Olas (Sprints 267–269) 🔲 Planned</summary>
+<summary>Cycle 38 — Mesh-LLM + LangGraph + Olas (Sprints 267–269) ✅ Complete</summary>
 
 **Arc:** plan.md Tier 3 specifies Mesh-LLM (multi-model inference routing), LangGraph (multi-agent graph orchestration), and Olas (on-chain autonomous service coordination) as optional adapters. All three exist as `default = []` stubs in `urace-adapters`. This cycle delivers all three with feature-flag gating and CI verification.
 
@@ -1444,14 +1444,14 @@ These items were scoped, discussed, or partially built but are explicitly deferr
 
 | Sprint | File | Commit |
 |--------|------|--------|
-| S267: Mesh-LLM inference adapter | [docs/sprints/2026-12-13-sprint-267-mesh-llm-adapter.md](docs/sprints/2026-12-13-sprint-267-mesh-llm-adapter.md) | — |
-| S268: LangGraph multi-agent adapter | [docs/sprints/2026-12-13-sprint-268-langgraph-adapter.md](docs/sprints/2026-12-13-sprint-268-langgraph-adapter.md) | — |
-| S269: Olas coordination adapter + Cycle 38 CI gate | [docs/sprints/2026-12-13-sprint-269-olas-adapter-cycle38-gate.md](docs/sprints/2026-12-13-sprint-269-olas-adapter-cycle38-gate.md) | — |
+| S267: Mesh-LLM inference adapter | [docs/sprints/2026-12-13-sprint-267-mesh-llm-adapter.md](docs/sprints/2026-12-13-sprint-267-mesh-llm-adapter.md) | 407625f |
+| S268: LangGraph multi-agent adapter | [docs/sprints/2026-12-13-sprint-268-langgraph-adapter.md](docs/sprints/2026-12-13-sprint-268-langgraph-adapter.md) | 407625f |
+| S269: Olas coordination adapter + Cycle 38 CI gate | [docs/sprints/2026-12-13-sprint-269-olas-adapter-cycle38-gate.md](docs/sprints/2026-12-13-sprint-269-olas-adapter-cycle38-gate.md) | 407625f |
 
 </details>
 
 <details>
-<summary>Cycle 39 — SPIFFE/SPIRE + immudb + OpenBao (Sprints 270–272) 🔲 Planned</summary>
+<summary>Cycle 39 — SPIFFE/SPIRE + immudb + OpenBao (Sprints 270–272) ✅ Complete</summary>
 
 **Arc:** plan.md Tier 3 specifies SPIFFE/SPIRE (workload identity), immudb (immutable ledger backend), and OpenBao (secrets vault) as optional adapters. All three exist as `default = []` stubs. This cycle delivers all three with feature-flag gating and CI verification.
 
@@ -1465,14 +1465,14 @@ These items were scoped, discussed, or partially built but are explicitly deferr
 
 | Sprint | File | Commit |
 |--------|------|--------|
-| S270: SPIFFE/SPIRE workload identity adapter | [docs/sprints/2026-12-13-sprint-270-spiffe-workload-identity.md](docs/sprints/2026-12-13-sprint-270-spiffe-workload-identity.md) | — |
-| S271: immudb immutable ledger adapter | [docs/sprints/2026-12-13-sprint-271-immudb-ledger-adapter.md](docs/sprints/2026-12-13-sprint-271-immudb-ledger-adapter.md) | — |
-| S272: OpenBao secrets vault adapter + Cycle 39 CI gate | [docs/sprints/2026-12-13-sprint-272-openbao-secrets-adapter-cycle39-gate.md](docs/sprints/2026-12-13-sprint-272-openbao-secrets-adapter-cycle39-gate.md) | — |
+| S270: SPIFFE/SPIRE workload identity adapter | [docs/sprints/2026-12-13-sprint-270-spiffe-workload-identity.md](docs/sprints/2026-12-13-sprint-270-spiffe-workload-identity.md) | 6511e25 |
+| S271: immudb immutable ledger adapter | [docs/sprints/2026-12-13-sprint-271-immudb-ledger-adapter.md](docs/sprints/2026-12-13-sprint-271-immudb-ledger-adapter.md) | 6511e25 |
+| S272: OpenBao secrets vault adapter + Cycle 39 CI gate | [docs/sprints/2026-12-13-sprint-272-openbao-secrets-adapter-cycle39-gate.md](docs/sprints/2026-12-13-sprint-272-openbao-secrets-adapter-cycle39-gate.md) | 6511e25 |
 
 </details>
 
 <details>
-<summary>Cycle 40 — Production Release Gate (Sprints 273–282) 🔲 Planned</summary>
+<summary>Cycle 40 — Production Release Gate (Sprints 273–282) ✅ Complete</summary>
 
 **Arc:** Final cycle before 100% production readiness. Covers module classification audit, documentation sync, proof of all 7 plan.md DoD criteria, stubs removed (`is_paid()`, `TopologyLock`, `ArchitectureCertificate`, `deploy_contract()` real bytecode), compile-time enforcement preventing governance bypass, and a production scenario suite proving URACE in realistic deployment conditions.
 
@@ -1493,15 +1493,15 @@ These items were scoped, discussed, or partially built but are explicitly deferr
 
 | Sprint | File | Commit |
 |--------|------|--------|
-| S273: Module classification audit | [docs/sprints/2026-12-13-sprint-273-module-classification-audit.md](docs/sprints/2026-12-13-sprint-273-module-classification-audit.md) | — |
-| S274: Documentation sync | [docs/sprints/2026-12-13-sprint-274-documentation-sync.md](docs/sprints/2026-12-13-sprint-274-documentation-sync.md) | — |
-| S275: plan.md DoD all 7 criteria proof | [docs/sprints/2026-12-13-sprint-275-plan-dod-all-7-criteria.md](docs/sprints/2026-12-13-sprint-275-plan-dod-all-7-criteria.md) | — |
-| S276: Final production release gate | [docs/sprints/2026-12-13-sprint-276-final-production-release-gate.md](docs/sprints/2026-12-13-sprint-276-final-production-release-gate.md) | — |
-| S277: `urace work list` + `urace crc apply` wired | [docs/sprints/2026-12-13-sprint-277-work-list-crc-apply-wired.md](docs/sprints/2026-12-13-sprint-277-work-list-crc-apply-wired.md) | — |
-| S278: Exit codes + settlement stubs removed | [docs/sprints/2026-12-13-sprint-278-exit-codes-settlement-stubs-removed.md](docs/sprints/2026-12-13-sprint-278-exit-codes-settlement-stubs-removed.md) | — |
-| S279: `is_paid()` + EVM real bytecode | [docs/sprints/2026-12-13-sprint-279-is-paid-evm-real-bytecode.md](docs/sprints/2026-12-13-sprint-279-is-paid-evm-real-bytecode.md) | — |
-| S280: Unused config cleanup + crate removal | [docs/sprints/2026-12-13-sprint-280-unused-config-cleanup-crate-removal.md](docs/sprints/2026-12-13-sprint-280-unused-config-cleanup-crate-removal.md) | — |
-| S281: Governance bypass compile-time enforcement | [docs/sprints/2026-12-13-sprint-281-governance-bypass-compile-enforcement.md](docs/sprints/2026-12-13-sprint-281-governance-bypass-compile-enforcement.md) | — |
-| S282: Production scenario suite | [docs/sprints/2026-12-13-sprint-282-production-scenario-suite.md](docs/sprints/2026-12-13-sprint-282-production-scenario-suite.md) | — |
+| S273: Module classification audit | [docs/sprints/2026-12-13-sprint-273-module-classification-audit.md](docs/sprints/2026-12-13-sprint-273-module-classification-audit.md) | 9c9fc89 |
+| S274: Documentation sync | [docs/sprints/2026-12-13-sprint-274-documentation-sync.md](docs/sprints/2026-12-13-sprint-274-documentation-sync.md) | 9c9fc89 |
+| S275: plan.md DoD all 7 criteria proof | [docs/sprints/2026-12-13-sprint-275-plan-dod-all-7-criteria.md](docs/sprints/2026-12-13-sprint-275-plan-dod-all-7-criteria.md) | 9c9fc89 |
+| S276: Final production release gate | [docs/sprints/2026-12-13-sprint-276-final-production-release-gate.md](docs/sprints/2026-12-13-sprint-276-final-production-release-gate.md) | 9c9fc89 |
+| S277: `urace work list` + `urace crc apply` wired | [docs/sprints/2026-12-13-sprint-277-work-list-crc-apply-wired.md](docs/sprints/2026-12-13-sprint-277-work-list-crc-apply-wired.md) | 9c9fc89 |
+| S278: Exit codes + settlement stubs removed | [docs/sprints/2026-12-13-sprint-278-exit-codes-settlement-stubs-removed.md](docs/sprints/2026-12-13-sprint-278-exit-codes-settlement-stubs-removed.md) | 9c9fc89 |
+| S279: `is_paid()` + EVM real bytecode | [docs/sprints/2026-12-13-sprint-279-is-paid-evm-real-bytecode.md](docs/sprints/2026-12-13-sprint-279-is-paid-evm-real-bytecode.md) | 9c9fc89 |
+| S280: Unused config cleanup + crate removal | [docs/sprints/2026-12-13-sprint-280-unused-config-cleanup-crate-removal.md](docs/sprints/2026-12-13-sprint-280-unused-config-cleanup-crate-removal.md) | 9c9fc89 |
+| S281: Governance bypass compile-time enforcement | [docs/sprints/2026-12-13-sprint-281-governance-bypass-compile-enforcement.md](docs/sprints/2026-12-13-sprint-281-governance-bypass-compile-enforcement.md) | 9c9fc89 |
+| S282: Production scenario suite | [docs/sprints/2026-12-13-sprint-282-production-scenario-suite.md](docs/sprints/2026-12-13-sprint-282-production-scenario-suite.md) | 9c9fc89 |
 
 </details>
