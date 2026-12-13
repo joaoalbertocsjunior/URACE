@@ -1,7 +1,7 @@
 # Sprint 193 — EVM production nonce + receipt + error handling
 
 **Date:** 2026-12-12
-**Status:** 🔲 Planned
+**Status:** ✅ Done
 
 ## Goal
 

@@ -47,6 +47,12 @@ pub enum SettlementError {
     /// API key was rejected by the upstream service (401 / 403).
     #[error("authentication failed: {0}")]
     AuthFailed(String),
+    /// Receipt polling exhausted all retry attempts without a confirmed receipt.
+    #[error("receipt timeout for tx {tx_hash} after {attempts} attempts")]
+    ReceiptTimeout { tx_hash: String, attempts: u32 },
+    /// Wallet balance is below the estimated gas cost for the transaction.
+    #[error("insufficient funds: balance {balance_wei} wei < required {required_wei} wei")]
+    InsufficientFunds { balance_wei: u64, required_wei: u64 },
 }
 
 impl SettlementError {

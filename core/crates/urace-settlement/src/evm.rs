@@ -624,6 +624,131 @@ impl EvmSettlementAdapter {
         Ok(result.filter(|v| !v.is_null()))
     }
 
+    /// Poll for a transaction receipt, retrying up to `max_attempts` times with
+    /// `backoff_ms` milliseconds between attempts.
+    ///
+    /// Returns the receipt JSON on success, or `ReceiptTimeout` after all attempts.
+    pub fn poll_receipt_with_retry(
+        rpc_url: &str,
+        tx_hash: &str,
+        max_attempts: u32,
+        backoff_ms: u64,
+    ) -> Result<serde_json::Value, SettlementError> {
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(15))
+            .build()
+            .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
+
+        for _attempt in 0..max_attempts {
+            let resp: serde_json::Value = client
+                .post(rpc_url)
+                .json(&serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "method": "eth_getTransactionReceipt",
+                    "params": [tx_hash],
+                    "id": 1
+                }))
+                .send()
+                .map_err(|e| SettlementError::NetworkError(e.to_string()))?
+                .json()
+                .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
+
+            if let Some(err) = resp.get("error") {
+                return Err(SettlementError::RpcError(err.to_string()));
+            }
+            if let Some(result) = resp.get("result").filter(|v| !v.is_null()) {
+                return Ok(result.clone());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(backoff_ms));
+        }
+        Err(SettlementError::ReceiptTimeout {
+            tx_hash: tx_hash.to_owned(),
+            attempts: max_attempts,
+        })
+    }
+
+    /// Call `eth_gasPrice`, add a 10% buffer, and return the result in Gwei.
+    ///
+    /// Falls back to `DEFAULT_GAS_PRICE_GWEI` when the RPC call fails.
+    pub fn estimate_gas_price(rpc_url: &str) -> u64 {
+        const DEFAULT_GAS_PRICE_GWEI: u64 = 20;
+
+        let Ok(client) = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+        else {
+            return DEFAULT_GAS_PRICE_GWEI;
+        };
+
+        let Ok(resp) = client
+            .post(rpc_url)
+            .json(&serde_json::json!({
+                "jsonrpc": "2.0",
+                "method": "eth_gasPrice",
+                "params": [],
+                "id": 1
+            }))
+            .send()
+        else {
+            return DEFAULT_GAS_PRICE_GWEI;
+        };
+
+        let Ok(json) = resp.json::<serde_json::Value>() else {
+            return DEFAULT_GAS_PRICE_GWEI;
+        };
+
+        if let Some(hex) = json.get("result").and_then(|v| v.as_str()) {
+            if let Ok(wei) = u64::from_str_radix(hex.trim_start_matches("0x"), 16) {
+                let gwei = wei / 1_000_000_000;
+                // 10% buffer
+                return gwei * 110 / 100;
+            }
+        }
+        DEFAULT_GAS_PRICE_GWEI
+    }
+
+    /// Check whether `address` has enough ETH to cover `gas_limit * gas_price_gwei` gas.
+    ///
+    /// Returns `Err(InsufficientFunds)` when the balance is below the estimated cost.
+    pub fn check_sufficient_funds(
+        rpc_url: &str,
+        address: &str,
+        gas_limit: u64,
+        gas_price_gwei: u64,
+    ) -> Result<(), SettlementError> {
+        let required_wei = gas_limit.saturating_mul(gas_price_gwei).saturating_mul(1_000_000_000);
+
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
+
+        let resp: serde_json::Value = client
+            .post(rpc_url)
+            .json(&serde_json::json!({
+                "jsonrpc": "2.0",
+                "method": "eth_getBalance",
+                "params": [address, "latest"],
+                "id": 1
+            }))
+            .send()
+            .map_err(|e| SettlementError::NetworkError(e.to_string()))?
+            .json()
+            .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
+
+        if let Some(hex) = resp.get("result").and_then(|v| v.as_str()) {
+            let balance_wei =
+                u64::from_str_radix(hex.trim_start_matches("0x"), 16).unwrap_or(0);
+            if balance_wei < required_wei {
+                return Err(SettlementError::InsufficientFunds {
+                    balance_wei,
+                    required_wei,
+                });
+            }
+        }
+        Ok(())
+    }
+
     /// Estimate gas for an ERC-20 transfer call (blocking).
     ///
     /// Retries up to 3 times (1s, 2s, 4s back-off) on network errors.

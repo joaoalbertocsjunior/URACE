@@ -180,6 +180,7 @@ URACE achieves up to ~50% cost savings under P2P cache-optimal conditions (60–
 | G140: Lightning testnet credentials never validated; `connect_testnet()` and `health_check()` absent | `urace-settlement/src/lightning.rs` `urace-settlement/src/settlement_manager.rs` | `connect_testnet()` + `ping()` on `LightningSettlementAdapter`; `SettlementHealth` + `health_check()` on `SettlementManager` (Sprint 190) |
 | G141: Lightning invoice → pay → ledger credit chain never proven on testnet | `urace-settlement/tests/lightning_e2e_full.rs` `urace-ledger/src/lib.rs` | `SettlementSource` enum; `lightning_e2e_invoice_pay_ledger_env_gated` #[ignore] test; poll timeout 60s (Sprint 191) |
 | G142: EVM deployment limited to hardhat local; no public testnet path | `scripts/deploy_evm_testnet.sh` `urace-settlement/src/evm.rs` `urace-settlement/tests/evm_deploy.rs` | `--network` flag (local/mumbai/sepolia); `deploy_contract()` on `EvmSettlementAdapter`; `evm_testnet_deploy_env_gated` #[ignore] test (Sprint 192) |
+| G143: EVM receipt polling has no retry; no gas price estimation; InsufficientFunds opaque | `urace-settlement/src/evm.rs` `urace-settlement/src/lib.rs` `urace-settlement/tests/evm_production.rs` | `poll_receipt_with_retry()`; `estimate_gas_price()` with 10% buffer; `check_sufficient_funds()`; `ReceiptTimeout`/`InsufficientFunds` error variants (Sprint 193) |
 
 ---
 
