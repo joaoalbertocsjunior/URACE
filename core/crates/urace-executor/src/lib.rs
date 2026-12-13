@@ -8,8 +8,11 @@
 //! - Executors must not persist state beyond their declared session.
 //! - Parent process environment variables are NEVER forwarded to child processes.
 
+pub mod baseline_isolation;
 pub mod capabilities;
 pub mod codex_executor;
+pub mod layer_diff;
+pub mod native_fallback;
 pub mod native_bootstrap;
 pub mod openhands_adapter;
 #[cfg(any(test, feature = "test-utils"))]
@@ -79,6 +82,9 @@ pub use lifecycle_failure::{
     LifecycleFailureAction, LifecycleFailureError, LifecycleFailureHandler, LifecycleFailureMode,
     PauseReason,
 };
+pub use baseline_isolation::{BaselineBranchIsolator, IsolationCheck, IsolationStatus};
+pub use layer_diff::{ChangeType, EnforcementResult, FileChange, LayerDiffEnforcer};
+pub use native_fallback::{NativeFallbackExecutor, NativeResult, NativeTask};
 pub use pool_adapter::ExecutorPoolAdapter;
 #[doc(hidden)]
 pub use native_bootstrap::NativeBootstrapExecutor;

@@ -206,10 +206,13 @@ URACE achieves up to ~50% cost savings under P2P cache-optimal conditions (60–
 | G166: reputation staking is design-only; `urace token stake` absent | `urace/src/cli_settlement.rs` | `stake_collateral()` persists to `state/staked_collateral.json`; `read_staked_collateral()` reads total; `SybilGate::check_and_record_collateral()` gates admission on staked amount (Sprint 220) |
 | G167: no mainnet Lightning path; testnet only | `urace-settlement/src/managed_lightning.rs` | `LightningNetwork` enum (`Testnet`/`Mainnet`); `network` field on `ManagedLightningClient`; `connect_mainnet()` validates key against Strike mainnet balance endpoint (Sprint 221) |
 | G168: Cycle 24 not in CI release gate | `.github/workflows/release-gate.yml` | `market-browse-proof`, `stake-proof`, `mainnet-lightning-proof` (always-runs); `cycle-24-gate` hard gate (Sprint 222) |
+| G169: Executor output has no layer boundary enforcement | `urace-executor/src/layer_diff.rs` | `LayerDiffEnforcer` with `allowed_prefixes`; `enforce()` partitions changes; `touches_protected_layer()` guards docs/, .github/, state/, scripts/ (Sprint 246) |
+| G170: Executor work starts from arbitrary git state; no isolation check | `urace-executor/src/baseline_isolation.rs` | `BaselineBranchIsolator`; `check()` detects DirtyWorkingTree/BaselineMismatch/Clean; `is_isolated()` gate (Sprint 247) |
+| G171: No fallback when OpenHands unavailable; tasks silently dropped | `urace-executor/src/native_fallback.rs` | `NativeFallbackExecutor::execute()` runs `sh -c` with stdout/stderr capture; `should_fallback()` gates on OPENHANDS_URL (Sprint 248) |
 
 ---
 
-## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114, 117, 119, 120, 127, 132, 140, 147, 153, 174, 183, 189, 196, 200, 204, 222)
+## Release gates (Sprints 71, 90, 100, 102, 109, 113, 114, 117, 119, 120, 127, 132, 140, 147, 153, 174, 183, 189, 196, 200, 204, 222, 248)
 
 A green `.github/workflows/release-gate.yml` run is the URACE OSS release criterion.
 
@@ -239,5 +242,6 @@ A green `.github/workflows/release-gate.yml` run is the URACE OSS release criter
 | Cycle 24 | `cargo test -p urace --lib -- market_browse` | 5 min |
 | Cycle 24 | `cargo test -p urace --lib -- stake` | 5 min |
 | Cycle 24 | `cargo test -p urace-settlement -- mainnet_lightning_health_check_returns_ready lightning_network` | 5 min |
+| Cycle 32 | `cargo test -p urace-executor -- layer_diff baseline_isolation native_fallback && cargo test -p urace --test openhands_hardening` | 5 min |
 | Docs | `cargo doc --no-deps` (zero warnings) | — |
 | Package | `cargo package --list --allow-dirty -p urace` | — |

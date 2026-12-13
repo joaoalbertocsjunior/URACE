@@ -1081,3 +1081,35 @@ jobs:
           [[ "${{ needs.cycle-30-gate.result }}"    == "success" ]] || exit 1
           [[ "${{ needs.otel-spans-proof.result }}" == "success" ]] || exit 1
           echo "Cycle 31 release gate: PASS"
+
+  openhands-hardening-proof:
+    name: OpenHands Hardening (layer-diff + baseline isolation + native fallback)
+    runs-on: ubuntu-latest
+    needs: [cycle-31-gate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('core/Cargo.lock') }}
+      - name: OpenHands hardening tests
+        run: cargo test -p urace-executor -- layer_diff baseline_isolation native_fallback && cargo test -p urace --test openhands_hardening
+        working-directory: core
+        timeout-minutes: 5
+
+  cycle-32-gate:
+    name: Cycle 32 OpenHands Hardening release gate
+    runs-on: ubuntu-latest
+    needs: [cycle-31-gate, openhands-hardening-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 32 gate passed
+        run: |
+          [[ "${{ needs.cycle-31-gate.result }}"              == "success" ]] || exit 1
+          [[ "${{ needs.openhands-hardening-proof.result }}"  == "success" ]] || exit 1
+          echo "Cycle 32 release gate: PASS"
