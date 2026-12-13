@@ -994,9 +994,13 @@ pub async fn handle_skills(root: &Path, args: &SkillsArgs, json_mode: bool) -> R
 // ── propose ───────────────────────────────────────────────────────────────────
 
 #[derive(Debug, clap::Args)]
-#[command(about = "Propose a new objective (queued for daemon)")]
+#[command(about = "Propose a new objective from free text [authority-gated: requires implementation delegation]")]
 pub struct ProposeArgs {
-    /// Proposal title
+    /// Free-text description of the goal (NL parsed into scope + priority)
+    #[arg(value_name = "TEXT")]
+    pub text: Option<String>,
+
+    /// Proposal title (overrides NL extraction when provided)
     #[arg(long)]
     pub title: Option<String>,
 
@@ -1004,30 +1008,92 @@ pub struct ProposeArgs {
     #[arg(long)]
     pub reason: Option<String>,
 
-    /// Target scope
+    /// Target scope (overrides NL extraction when provided)
     #[arg(long)]
     pub scope: Option<String>,
 }
 
-pub async fn handle_propose(_root: &Path, args: &ProposeArgs, json_mode: bool) -> Result<()> {
-    // Propose writes an objective input file — requires daemon for authority gate.
-    eprintln!("not yet wired: propose requires a running daemon to pass the §62z authority gate");
-    if json_mode {
-        println!(
-            "{}",
-            serde_json::json!({
-                "status": "stub",
-                "title": args.title,
-                "reason": args.reason,
-                "scope": args.scope,
-                "note": "operation not yet wired to live daemon"
-            })
-        );
+pub async fn handle_propose(root: &Path, args: &ProposeArgs, json_mode: bool) -> Result<()> {
+    use urace_authority::authority::{AuthorityConfig, BudgetWindow, Objective, resolve_with_config};
+    use urace_goals::{Goal, GoalStatus, GoalStore, IntentParser, current_unix_secs};
+    use urace_types::AuthorityOutcome;
+
+    let raw_text = args.text.as_deref()
+        .or(args.title.as_deref())
+        .unwrap_or("general improvement");
+
+    let parsed = IntentParser::parse(raw_text);
+    let title = args.title.clone().unwrap_or(parsed.title);
+    let scope = args.scope.clone().unwrap_or(parsed.scope);
+    let priority = parsed.priority;
+
+    // §62z gate: goal creation is an implementation-scope operation.
+    let obj = Objective {
+        id: None,
+        scope: "implementation".into(),
+        title: format!("propose goal: {title}"),
+        reason: args.reason.clone(),
+        necessity_evidence: None,
+        lower_impact_route_sufficient: Some(false),
+        subset_ref: None,
+    };
+    let config = AuthorityConfig::default();
+    let budget = BudgetWindow::unlimited();
+    let resolution = resolve_with_config(&obj, &config, None, &[], &budget);
+
+    if !matches!(resolution.outcome, AuthorityOutcome::AutonomouslyAuthorized) {
+        let outcome_str = match resolution.outcome {
+            AuthorityOutcome::Denied => "denied",
+            AuthorityOutcome::Unresolved => "unresolved",
+            _ => "requires_authoritative_decision",
+        };
+        if json_mode {
+            println!("{}", serde_json::json!({
+                "status": "denied",
+                "outcome": outcome_str,
+                "gate": resolution.gate,
+            }));
+        } else {
+            eprintln!("[authority-denied] propose blocked: outcome={outcome_str} gate={}", resolution.gate);
+        }
+        std::process::exit(1);
+    }
+
+    let goal_id = format!("prop-{}", current_unix_secs());
+    let goal = Goal {
+        goal_id: goal_id.clone(),
+        title: title.clone(),
+        scope: scope.clone(),
+        status: GoalStatus::Pending,
+        created_at: format!("epoch-{}", current_unix_secs()),
+        completed_at: None,
+        score_delta: None,
+        updated_at_secs: current_unix_secs(),
+        pass_count: 0,
+        priority: 0,
+    };
+
+    let hmac_key = [0u8; 32];
+    let store_path = root.join("state").join("goals.jsonl");
+    let store = if store_path.parent().map(|p| p.exists()).unwrap_or(false) {
+        GoalStore::open(&store_path, hmac_key)
+            .unwrap_or_else(|_| GoalStore::in_memory())
     } else {
-        let title = args.title.as_deref().unwrap_or("(none)");
-        let reason = args.reason.as_deref().unwrap_or("(none)");
-        println!("propose: title=\"{title}\"  reason=\"{reason}\"");
-        println!("  operation not yet wired to live daemon");
+        GoalStore::in_memory()
+    };
+    store.create(goal).map_err(|e| anyhow::anyhow!("goal store error: {e}"))?;
+
+    if json_mode {
+        println!("{}", serde_json::json!({
+            "status": "created",
+            "goal_id": goal_id,
+            "title": title,
+            "scope": scope,
+            "priority": priority,
+        }));
+    } else {
+        println!("[proposed] goal_id={goal_id}  scope={scope}  priority={priority}");
+        println!("  title: {title}");
     }
     Ok(())
 }

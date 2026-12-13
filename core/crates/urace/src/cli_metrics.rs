@@ -293,6 +293,7 @@ pub async fn handle_goals(root: &Path, args: &GoalsArgs, json_mode: bool) -> Res
                 score_delta: Some(3),
                 updated_at_secs: 0,
                 pass_count: 0,
+                priority: 0,
             };
             let id = goal.goal_id.clone();
             store.create(goal)?;
@@ -1203,6 +1204,7 @@ mod tests {
             score_delta: Some(7),
             updated_at_secs: 1000,
             pass_count: 0,
+            priority: 0,
         }).unwrap();
 
         let args = GoalsArgs {

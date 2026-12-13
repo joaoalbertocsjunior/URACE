@@ -184,6 +184,27 @@ Tracks all sprints, goals, and completion. Updated each sprint cycle.
 | 173 | 2026-12-11 | [Adversarial tests for feature economy](docs/sprints/2026-12-11-sprint-173-adversarial-feature-economy.md) | ✅ Done |
 | 174 | 2026-12-11 | [CI gates for Cycle 16](docs/sprints/2026-12-11-sprint-174-cycle16-ci-gate.md) | ✅ Done |
 | 175 | 2026-12-11 | [Feature economy documentation](docs/sprints/2026-12-11-sprint-175-feature-economy-documentation.md) | ✅ Done |
+| 176 | 2026-12-12 | [Wire urace propose](docs/sprints/2026-12-12-sprint-176-wire-urace-propose.md) | ✅ Done |
+| 177 | 2026-12-12 | [AI task decomposition](docs/sprints/2026-12-12-sprint-177-task-decomposition.md) | ✅ Done |
+| 178 | 2026-12-12 | [Outcome-to-goal synthesis](docs/sprints/2026-12-12-sprint-178-outcome-goal-synthesis.md) | ✅ Done |
+| 179 | 2026-12-12 | [Failure-pattern mining](docs/sprints/2026-12-12-sprint-179-failure-pattern-mining.md) | ✅ Done |
+| 180 | 2026-12-12 | [Cross-cycle goal learning](docs/sprints/2026-12-12-sprint-180-cross-cycle-goal-learning.md) | ✅ Done |
+| 181 | 2026-12-12 | [Economic feedback: savings + quality yield](docs/sprints/2026-12-12-sprint-181-economic-feedback-savings-quality.md) | ✅ Done |
+| 182 | 2026-12-12 | [Feature equity → goal priority + market fallback](docs/sprints/2026-12-12-sprint-182-equity-goal-priority-market-fallback.md) | 🔲 Planned |
+| 183 | 2026-12-12 | [Cycle 17 CI gate](docs/sprints/2026-12-12-sprint-183-cycle17-ci-gate.md) | 🔲 Planned |
+| 184 | 2026-12-12 | [Wire daemon-dependent mutations](docs/sprints/2026-12-12-sprint-184-wire-daemon-mutations.md) | 🔲 Planned |
+| 185 | 2026-12-12 | [Wire work market RPC + GitHub webhook](docs/sprints/2026-12-12-sprint-185-wire-work-market-github.md) | 🔲 Planned |
+| 186 | 2026-12-12 | [TUI live event streaming](docs/sprints/2026-12-12-sprint-186-tui-live-streaming.md) | 🔲 Planned |
+| 187 | 2026-12-12 | [Web UI live daemon connection](docs/sprints/2026-12-12-sprint-187-web-ui-live-daemon.md) | 🔲 Planned |
+| 188 | 2026-12-12 | [CLI help §62z + remove Python fallback](docs/sprints/2026-12-12-sprint-188-cli-help-authority-python-removal.md) | 🔲 Planned |
+| 189 | 2026-12-12 | [Cycle 18 CI gate](docs/sprints/2026-12-12-sprint-189-cycle18-ci-gate.md) | 🔲 Planned |
+| 190 | 2026-12-12 | [Lightning persistent node testnet integration](docs/sprints/2026-12-12-sprint-190-lightning-persistent-node-testnet.md) | 🔲 Planned |
+| 191 | 2026-12-12 | [Lightning invoice → pay → ledger E2E](docs/sprints/2026-12-12-sprint-191-lightning-e2e-invoice-pay-ledger.md) | 🔲 Planned |
+| 192 | 2026-12-12 | [EVM contract deployment to testnet](docs/sprints/2026-12-12-sprint-192-evm-testnet-contract-deployment.md) | 🔲 Planned |
+| 193 | 2026-12-12 | [EVM production nonce + receipt + error handling](docs/sprints/2026-12-12-sprint-193-evm-production-nonce-receipt.md) | 🔲 Planned |
+| 194 | 2026-12-12 | [Settlement rail selection CLI + web UI](docs/sprints/2026-12-12-sprint-194-settlement-rail-selection-ui.md) | 🔲 Planned |
+| 195 | 2026-12-12 | [Combined settlement proof: §62z + adversarial](docs/sprints/2026-12-12-sprint-195-settlement-combined-proof.md) | 🔲 Planned |
+| 196 | 2026-12-12 | [Cycle 19 CI gate](docs/sprints/2026-12-12-sprint-196-cycle19-ci-gate.md) | 🔲 Planned |
 
 ---
 
@@ -527,6 +548,96 @@ cargo test --workspace
 
 ---
 
+## Cycle 17 — Operator Intent + Economic Coherence (Sprints 176–183)
+
+**Arc:** URACE can route and execute work but operators cannot express intent in plain language, and the economic signals (cost savings, quality score, feature equity adoption) are recorded but inert — they never feed back into what gets worked on or how much gets minted. This cycle wires both: a freeform `urace propose` path that turns natural language into §62z-gated goals, a self-improvement loop that synthesises new goals from executor outcomes and failure patterns, and economic feedback that makes savings efficiency and quality score influence mint rate and yield.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G126 — `urace propose` is a stub; no NL-to-goal path | 176 |
+| G127 — no AI task decomposition; no version/SLA encoding | 177 |
+| G128 — executor output never synthesises new goals | 178 |
+| G129 — repeated failures never create debug goals | 179 |
+| G130 — goal priorities never updated from mint outcomes | 180 |
+| G131 — cost savings and quality score inert; no mint modulation | 181 |
+| G132 — feature equity adoption disconnected from goal priority; single-node market price degrades silently | 182 |
+| G133 — Cycle 17 not in CI release gate | 183 |
+
+### Cycle 17 completion criteria
+
+```sh
+cargo test -p urace --test propose_intent
+cargo test -p urace --test outcome_synthesis
+cargo test -p urace --test failure_mining
+cargo test -p urace --test goal_learning
+cargo test -p urace --test economic_feedback
+cargo test -p urace --test equity_goal_priority
+cargo test --workspace
+```
+
+---
+
+## Cycle 18 — UX Wiring (Sprints 184–189)
+
+**Arc:** URACE has 48+ CLI commands, a TUI, and a web UI — but roughly a third of mutations silently fail ("not yet wired", "requires daemon"), the TUI polls cold state files every 500ms instead of subscribing to live events, and the web UI reads files rather than the live daemon. This cycle wires the full operator surface: daemon-dependent mutations through RuntimeHandle, work market and GitHub integrations, TUI and web UI live event streaming, §62z failure reasons in CLI help text.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G134 — product/blocker/milestone/inbox mutations silently fail | 184 |
+| G135 — work market RPC and GitHub webhook not wired to daemon | 185 |
+| G136 — TUI polls cold files; not live-subscribed to RuntimeEvents | 186 |
+| G137 — web UI reads state files; no live daemon connection | 187 |
+| G138 — §62z failures undocumented in CLI help; Python fallback in trial/update | 188 |
+| G139 — Cycle 18 not in CI release gate | 189 |
+
+### Cycle 18 completion criteria
+
+```sh
+cargo test -p urace --test cli_daemon_mutations
+cargo test -p urace --test work_market_cli
+cargo test -p urace --test tui_live_events
+cargo test -p urace --test web_live
+cargo test -p urace --test cli_help_authority
+cargo test --workspace
+```
+
+---
+
+## Cycle 19 — EVM + Lightning Production Rails (Sprints 190–196)
+
+**Arc:** Settlement rails exist architecturally but neither Lightning nor EVM has been validated against real testnet infrastructure. Lightning uses disposable nodes and 30s poll timeouts. EVM has no gas estimation, no receipt retry, and no testnet deployment path. This cycle makes both rails operator-deployable against real testnets: Strike/Voltage sandbox for Lightning, Polygon Mumbai or Sepolia for EVM. Closes with a combined §62z + adversarial proof covering both rails, rail substitution attack, and concurrent settlement.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G140 — Lightning testnet credentials never validated end-to-end | 190 |
+| G141 — Lightning invoice → pay → ledger never proven on real testnet | 191 |
+| G142 — EVM deployment limited to hardhat local; no testnet path | 192 |
+| G143 — EVM receipt polling has no retry; no gas estimation | 193 |
+| G144 — no operator UI for settlement rail selection | 194 |
+| G145 — no combined §62z + adversarial proof for both rails | 195 |
+| G146 — Cycle 19 not in CI release gate | 196 |
+
+### Cycle 19 completion criteria
+
+```sh
+cargo test -p urace-settlement --test evm_production
+cargo test -p urace --test settlement_combined_proof
+cargo test -p urace --test settle_configure
+# env-gated (run with secrets):
+cargo test -p urace-settlement --test lightning_testnet
+cargo test -p urace-settlement --test lightning_e2e_full
+cargo test -p urace-settlement --test evm_deploy
+cargo test --workspace
+```
+
+---
+
 ## Post-MVP / Deferred
 
 These items were scoped, discussed, or partially built but are explicitly deferred until after the MVP milestone (Cycle 8 complete). They represent genuine rabbit holes for MVP.
@@ -539,7 +650,6 @@ These items were scoped, discussed, or partially built but are explicitly deferr
 | 98 | Audit log CLI reader | Telemetry command (Sprint 119) covers the same operator need more directly |
 | 101 | Feature index DHT-searchable | Requires live network; local asset registry covers single-node and gossip path covers two-node |
 | — | DHT-backed sybil registry | Structural fix for cross-node sybil resistance; requires production network data |
-| — | EVM/Polygon live settlement | Stub is sufficient; no live L2 required for MVP |
 | — | Cross-node distributed sybil | Same: requires live network; collateral gating is the in-place deterrent |
 | — | TUI improvements | Not blocking any MVP claim; operators can use `urace status` and `urace telemetry` |
 | — | Peer reputation scoring refinements | Requires statistical peer population; not meaningful pre-network |

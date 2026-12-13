@@ -93,6 +93,14 @@ pub(super) async fn run_one_cycle(ctx: &Arc<LoopContext>) -> Result<String> {
     // Stuck-goal recovery: reset any Active goals that haven't progressed in 30 minutes.
     recover_stuck_goals(&ctx.goal_store, &ctx.audit, 1800);
 
+    // Cross-cycle learning: update scope weights from mint outcomes, then persist.
+    {
+        let weights_path = ctx.root.join("state").join("goal_weights.jsonl");
+        let mut learner = ctx.goal_learner.lock();
+        learner.learn_from_store(&ctx.goal_store, 20);
+        let _ = learner.persist(&weights_path);
+    }
+
     // Emit telemetry event
     emit_telemetry(ctx, &outcome).await;
 

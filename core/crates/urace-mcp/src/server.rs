@@ -260,6 +260,7 @@ fn github_event_to_goal(event_type: &str, payload: &Value) -> Option<urace_goals
                 score_delta: None,
                 updated_at_secs: urace_goals::current_unix_secs(),
                 pass_count: 0,
+                priority: 0,
             })
         }
         "pull_request" => {
@@ -277,7 +278,8 @@ fn github_event_to_goal(event_type: &str, payload: &Value) -> Option<urace_goals
                         completed_at: None,
                         score_delta: None,
                         updated_at_secs: urace_goals::current_unix_secs(),
-                pass_count: 0,
+                        pass_count: 0,
+                        priority: 0,
                     })
                 }
                 _ => None,
@@ -299,6 +301,7 @@ fn github_event_to_goal(event_type: &str, payload: &Value) -> Option<urace_goals
                 score_delta: None,
                 updated_at_secs: urace_goals::current_unix_secs(),
                 pass_count: 0,
+                priority: 0,
             })
         }
         "workflow_run" => {
@@ -317,6 +320,7 @@ fn github_event_to_goal(event_type: &str, payload: &Value) -> Option<urace_goals
                 score_delta: None,
                 updated_at_secs: urace_goals::current_unix_secs(),
                 pass_count: 0,
+                priority: 0,
             })
         }
         _ => None,

@@ -18,6 +18,12 @@ use crate::feature_equity::{FeatureEquityLedger, ReassemblyKey};
 use crate::feature_set::FeatureSet;
 use urace_work::work_market::WorkMarket;
 
+/// Events emitted by the exchange layer for downstream listeners.
+#[derive(Debug, Clone)]
+pub enum ExchangeEvent {
+    FeatureBorrowed { tags: Vec<String> },
+}
+
 #[derive(Debug, Error)]
 pub enum SetBorrowError {
     #[error("failed to borrow atom {atom_id}: {reason}")]
@@ -36,6 +42,8 @@ pub struct SetEquityLedger {
     declared_prices: DashMap<String, u64>,
     /// atom_id → capability string (needed to query market clearing price).
     atom_capabilities: DashMap<String, String>,
+    /// Optional broadcast channel for exchange events.
+    event_tx: Option<tokio::sync::broadcast::Sender<ExchangeEvent>>,
 }
 
 impl SetEquityLedger {
@@ -45,7 +53,17 @@ impl SetEquityLedger {
             market,
             declared_prices: DashMap::new(),
             atom_capabilities: DashMap::new(),
+            event_tx: None,
         }
+    }
+
+    /// Construct a `SetEquityLedger` with an event broadcast sender.
+    pub fn with_event_sender(
+        atom_ledger: Arc<FeatureEquityLedger>,
+        market: Arc<WorkMarket>,
+        tx: tokio::sync::broadcast::Sender<ExchangeEvent>,
+    ) -> Self {
+        Self { atom_ledger, market, declared_prices: DashMap::new(), atom_capabilities: DashMap::new(), event_tx: Some(tx) }
     }
 
     /// Register the capability string for an atom so market prices can be queried.
@@ -130,6 +148,13 @@ impl SetEquityLedger {
         // Record proportional split (actual UCR transfer handled by settlement layer).
         let total_price = self.set_borrow_price(set);
         let _splits = self.proportional_split_for_set(set, total_price);
+
+        if let Some(tx) = &self.event_tx {
+            let tags: Vec<String> = set.atom_ids.iter().map(|id| {
+                self.atom_capabilities.get(id.as_str()).map(|c| c.clone()).unwrap_or_else(|| id.clone())
+            }).collect();
+            let _ = tx.send(ExchangeEvent::FeatureBorrowed { tags });
+        }
 
         Ok(acquired.into_iter().map(|(_, k)| k).collect())
     }

@@ -322,14 +322,20 @@ impl WorkMarket {
             .collect()
     }
 
-    /// Returns the median bid cost in UCR for `capability` across recent bids.
+    /// Returns the market clearing price (UCR) for `capability` across recent bids.
     ///
-    /// Returns `None` when fewer than 3 live bids are available — not enough
-    /// data for a reliable market clearing signal.
+    /// With ≥ 3 bids: returns the median (reliable market signal).
+    /// With 1–2 bids: single-node fallback — returns the geometric mean of available bids.
+    /// With 0 bids: returns `None`.
     pub fn market_clearing_price(&self, capability: &str) -> Option<f64> {
         let mut costs = self.recent_bids_for_capability(capability, 300);
-        if costs.len() < 3 {
+        if costs.is_empty() {
             return None;
+        }
+        if costs.len() < 3 {
+            // Single-node fallback: geometric mean of all available bids.
+            let log_sum: f64 = costs.iter().map(|c| c.ln()).sum();
+            return Some((log_sum / costs.len() as f64).exp());
         }
         costs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         Some(costs[costs.len() / 2])
@@ -671,5 +677,30 @@ mod tests {
         let market = WorkMarket::new(governed_policy());
         market.post_task_governed(expensive_task("gov-t2"), false, true).unwrap();
         assert!(market.pending_tasks.contains_key("gov-t2"));
+    }
+
+    #[test]
+    fn single_node_market_price_fallback() {
+        let market = WorkMarket::new(open_policy());
+        let task_id = "task-sn-1".to_owned();
+        market.post_task(WorkTask {
+            task_id: task_id.clone(),
+            required_capabilities: vec!["test-cap".to_owned()],
+            budget_ucr: 1_000_000,
+            posted_at: "2026-01-01T00:00:00Z".to_owned(),
+            poster_peer_id: "poster".to_owned(),
+        }, false).unwrap();
+        market.submit_bid(WorkBid {
+            bid_id: "bid-sn-1".to_owned(),
+            executor_peer_id: "peer-1".to_owned(),
+            task_id: task_id.clone(),
+            bid_price_ucr: 100,
+            capabilities: vec!["test-cap".to_owned()],
+            submitted_at: "2026-01-01T00:01:00Z".to_owned(),
+        }).unwrap();
+        let price = market.market_clearing_price("test-cap");
+        assert!(price.is_some(), "single-node: must return Some with 1 bid");
+        let p = price.unwrap();
+        assert!((p - 100.0).abs() < 1.0, "geometric mean of [100] = 100, got {p}");
     }
 }

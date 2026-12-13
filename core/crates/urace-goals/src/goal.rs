@@ -66,6 +66,10 @@ pub struct Goal {
     /// Compared against `AutoGoalsConfig::max_passes` to prevent infinite re-queue loops.
     #[serde(default)]
     pub pass_count: u32,
+    /// Operator-visible scheduling priority (0 = lowest, 100 = highest).
+    /// Boosted automatically when feature tags matching the goal's scope are borrowed.
+    #[serde(default)]
+    pub priority: u8,
 }
 
 /// Returned by `GoalStore::complete` and surfaced by `GoalStore::pending_mint_signals`.
@@ -574,6 +578,28 @@ impl GoalStore {
         )?;
         Ok(())
     }
+
+    /// Return the goal with the given ID, or `None` if not present.
+    pub fn get(&self, goal_id: &str) -> Option<Goal> {
+        self.goals.get(goal_id).map(|g| g.clone())
+    }
+
+    /// Boost priority of all Pending goals whose scope starts with `scope_prefix` (case-insensitive).
+    /// Each matching goal gets `priority = (priority + boost).min(100)`.
+    pub fn boost_priority_for_scope(&self, scope_prefix: &str, boost: u8) {
+        let prefix = scope_prefix.to_lowercase();
+        for mut entry in self.goals.iter_mut() {
+            let g = entry.value_mut();
+            if g.status == GoalStatus::Pending && g.scope.to_lowercase().starts_with(&prefix) {
+                g.priority = g.priority.saturating_add(boost).min(100);
+            }
+        }
+    }
+
+    /// Read all journal entries — used by `GoalLearner` to build cross-cycle weights.
+    pub fn journal_entries(&self) -> Vec<urace_types::LedgerEntry> {
+        self.journal.verify_integrity().unwrap_or_default()
+    }
 }
 
 #[cfg(test)]
@@ -594,6 +620,7 @@ mod tests {
             score_delta: None,
             updated_at_secs: 0,
             pass_count: 0,
+            priority: 0,
         }
     }
 

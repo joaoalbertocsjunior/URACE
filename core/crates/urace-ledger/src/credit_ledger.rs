@@ -32,6 +32,9 @@ pub enum CreditError {
 pub struct CreditLedger {
     journal: Journal,
     lock: Mutex<()>,
+    /// Session-only mint rate multiplier derived from observed cost savings.
+    /// Stored as f64 bits in an AtomicU64; resets to 1.0 on cold start.
+    mint_rate_multiplier: std::sync::atomic::AtomicU64,
 }
 
 impl CreditLedger {
@@ -40,7 +43,27 @@ impl CreditLedger {
         Ok(CreditLedger {
             journal,
             lock: Mutex::new(()),
+            mint_rate_multiplier: std::sync::atomic::AtomicU64::new(1.0f64.to_bits()),
         })
+    }
+
+    /// Update the session mint rate multiplier from observed savings.
+    ///
+    /// Formula: `1.0 + clamp(savings_pct - 0.30, 0.0, 0.50)`.
+    /// A 60% savings rate → multiplier = 1.30. Below 30% → no boost (1.0).
+    pub fn adjust_mint_rate(&self, savings_pct: f64) {
+        let delta = (savings_pct - 0.30).clamp(0.0, 0.50);
+        let multiplier = 1.0 + delta;
+        self.mint_rate_multiplier
+            .store(multiplier.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Current mint rate multiplier (1.0 = no adjustment).
+    pub fn mint_rate_multiplier(&self) -> f64 {
+        f64::from_bits(
+            self.mint_rate_multiplier
+                .load(std::sync::atomic::Ordering::Relaxed),
+        )
     }
 
     pub fn journal(&self) -> &Journal {

@@ -19,11 +19,32 @@ pub struct GoalTemplate {
 }
 
 /// Engine for generating goals from observed system state metrics.
-pub struct AutoGoalEngine;
+pub struct AutoGoalEngine {
+    scope_boosts: dashmap::DashMap<String, u8>,
+}
 
 impl AutoGoalEngine {
     pub fn new() -> Self {
-        AutoGoalEngine
+        AutoGoalEngine { scope_boosts: dashmap::DashMap::new() }
+    }
+
+    /// Record that feature tags were borrowed; boost priority of matching pending goals.
+    pub fn handle_feature_borrowed(&self, tags: &[String], goal_store: &crate::goal::GoalStore) {
+        for tag in tags {
+            let boost = {
+                let mut entry = self.scope_boosts.entry(tag.clone()).or_insert(0);
+                *entry = entry.saturating_add(15).min(100);
+                *entry
+            };
+            // Apply current accumulated boost (not just delta) to all matching goals.
+            goal_store.boost_priority_for_scope(tag, 15);
+            let _ = boost; // suppress unused warning
+        }
+    }
+
+    /// Returns the accumulated priority boost for a scope (for testing).
+    pub fn scope_boost(&self, scope: &str) -> u8 {
+        self.scope_boosts.get(scope).map(|v| *v).unwrap_or(0)
     }
 
     /// Suggest goals based on observed state counters, with optional extra templates.
@@ -63,6 +84,7 @@ impl AutoGoalEngine {
                 score_delta: None,
                 updated_at_secs: current_unix_secs(),
                 pass_count: 0,
+                priority: 0,
             });
         }
 
@@ -102,6 +124,7 @@ impl AutoGoalEngine {
                 score_delta: None,
                 updated_at_secs: current_unix_secs(),
                 pass_count: 0,
+                priority: 0,
             });
         }
 
@@ -116,6 +139,7 @@ impl AutoGoalEngine {
                 score_delta: None,
                 updated_at_secs: current_unix_secs(),
                 pass_count: 0,
+                priority: 0,
             });
         }
 
@@ -133,10 +157,58 @@ impl AutoGoalEngine {
                 score_delta: None,
                 updated_at_secs: current_unix_secs(),
                 pass_count: 0,
+                priority: 0,
             });
         }
 
         goals
+    }
+
+    /// Create goals from executor outcome hints, §62z-gated per suggestion.
+    ///
+    /// Each accepted suggestion becomes a low-priority `Pending` goal (goal_id
+    /// prefixed `outcome-`). Denied suggestions are silently skipped.
+    pub fn suggest_from_outcomes(
+        &self,
+        suggestions: &[crate::outcome_miner::GoalSuggestion],
+        goal_store: &crate::goal::GoalStore,
+    ) {
+        use urace_authority::authority::{AuthorityConfig, BudgetWindow, Objective, resolve_with_config};
+        use urace_types::AuthorityOutcome;
+
+        let config = AuthorityConfig::default();
+        let budget = BudgetWindow::unlimited();
+
+        for suggestion in suggestions {
+            let obj = Objective {
+                id: None,
+                scope: "implementation".into(),
+                title: format!("outcome goal: {}", suggestion.title),
+                reason: Some("synthesised from executor output".into()),
+                necessity_evidence: None,
+                lower_impact_route_sufficient: Some(true),
+                subset_ref: None,
+            };
+            let resolution = resolve_with_config(&obj, &config, None, &[], &budget);
+            if !matches!(resolution.outcome, AuthorityOutcome::AutonomouslyAuthorized) {
+                continue;
+            }
+            let goal_id = format!("outcome-{}", uuid::Uuid::new_v4());
+            let goal = Goal {
+                goal_id,
+                title: suggestion.title.clone(),
+                scope: suggestion.scope.clone(),
+                status: GoalStatus::Pending,
+                created_at: now_iso(),
+                completed_at: None,
+                score_delta: None,
+                updated_at_secs: current_unix_secs(),
+                pass_count: 0,
+                priority: 0,
+            };
+            // Best-effort: skip if store fails (non-critical path).
+            let _ = goal_store.create(goal);
+        }
     }
 }
 

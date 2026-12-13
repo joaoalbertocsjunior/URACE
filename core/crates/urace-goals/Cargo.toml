@@ -24,5 +24,6 @@ hex.workspace         = true
 reqwest.workspace     = true
 tokio.workspace       = true
 urace-authority       = { path = "../urace-authority" }
+urace-types           = { path = "../urace-types" }
 urace-economics       = { path = "../urace-economics" }
 urace-ledger          = { path = "../urace-ledger" }

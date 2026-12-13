@@ -134,6 +134,10 @@ pub struct LoopContext {
     /// Wall-clock duration of the most recently completed cycle, in milliseconds.
     /// Updated atomically after each `run_one_cycle()` call in the production loop.
     pub last_cycle_duration_ms: std::sync::atomic::AtomicU64,
+    /// Per-scope consecutive failure counter — creates debug goals at threshold.
+    pub failure_detector: Arc<urace_goals::FailurePatternDetector>,
+    /// Cross-cycle goal priority learner — boosts scopes with positive mint history.
+    pub goal_learner: Arc<parking_lot::Mutex<urace_goals::GoalLearner>>,
 }
 
 impl LoopContext {
@@ -195,7 +199,8 @@ impl LoopContext {
                     completed_at: None,
                     score_delta:  Some(priority),
                     updated_at_secs: 0,
-                pass_count: 0,
+                    pass_count: 0,
+                    priority: 0,
                 };
                 let _ = goal_store.create(goal); // ignore duplicate-id errors on restart
             }
@@ -219,6 +224,7 @@ impl LoopContext {
                     score_delta:     Some((template.priority * 10.0) as i64),
                     updated_at_secs: 0,
                     pass_count:      0,
+                    priority:        0,
                 };
                 let _ = goal_store.create(goal);
             }
@@ -562,6 +568,10 @@ impl LoopContext {
 
         let intent = Arc::new(crate::intent::IntentCorpus::load(root.as_path()));
         let today_start_unix = std::sync::atomic::AtomicU64::new(compute_midnight_utc());
+        let goal_learner = {
+            let weights_path = root.join("state").join("goal_weights.jsonl");
+            Arc::new(parking_lot::Mutex::new(urace_goals::GoalLearner::load(&weights_path)))
+        };
         Ok(LoopContext {
             config,
             root,
@@ -610,6 +620,8 @@ impl LoopContext {
             feature_index,
             today_start_unix,
             last_cycle_duration_ms: std::sync::atomic::AtomicU64::new(0),
+            failure_detector: Arc::new(urace_goals::FailurePatternDetector::new()),
+            goal_learner,
         })
     }
 }

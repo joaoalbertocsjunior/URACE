@@ -7,6 +7,10 @@
 pub mod analytics;
 pub mod cost_pacer;
 pub mod auto_goals;
+pub mod intent_parser;
+pub mod outcome_miner;
+pub mod failure_detector;
+pub mod goal_learner;
 pub mod template_store;
 pub mod decision_feedback;
 pub mod external_metrics;
@@ -31,3 +35,7 @@ pub use telemetry::{TelemetryEmitter, TelemetryError, TelemetryEvent, BUFFER_LIM
 pub use work_prioritizer::{ActiveGoal, GoalAlignment, WorkPrioritizer, WorkPriorityScore};
 pub use template_store::{OperatorTemplate, TemplateStore};
 pub use cost_pacer::{CostPacer, DEFAULT_ALPHA, DEFAULT_MAX_RATIO_UCR_PER_DELTA};
+pub use intent_parser::{IntentParser, ParsedIntent, SubtaskSpec};
+pub use outcome_miner::{GoalSuggestion, OutcomeMiner};
+pub use failure_detector::{FailurePatternDetector, DEFAULT_THRESHOLD};
+pub use goal_learner::GoalLearner;

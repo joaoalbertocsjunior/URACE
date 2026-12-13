@@ -186,6 +186,12 @@ pub struct TaskSpec {
     pub capability: String,
     /// Context tokens the task will consume — capped at provider ceiling.
     pub context_tokens: Option<u64>,
+    /// Optional version constraint expressed by the proposing operator (e.g. `"v2.1"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_hint: Option<String>,
+    /// Optional SLA deadline in milliseconds for this task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sla_ms: Option<u64>,
     /// Arbitrary task metadata.
     #[serde(flatten)]
     pub extra: HashMap<String, Value>,
@@ -621,6 +627,8 @@ mod tests {
         let task = TaskSpec {
             capability: "mutation".into(),
             context_tokens: None,
+            version_hint: None,
+            sla_ms: None,
             extra: HashMap::new(),
         };
         let selected = select_provider(&providers, &task).unwrap();
@@ -636,6 +644,8 @@ mod tests {
         let task = TaskSpec {
             capability: "mutation".into(),
             context_tokens: None,
+            version_hint: None,
+            sla_ms: None,
             extra: HashMap::new(),
         };
         let selected = select_provider(&providers, &task).unwrap();
@@ -648,6 +658,8 @@ mod tests {
         let task = TaskSpec {
             capability: "mutation".into(),
             context_tokens: None,
+            version_hint: None,
+            sla_ms: None,
             extra: HashMap::new(),
         };
         assert!(select_provider(&providers, &task).is_none());
@@ -664,6 +676,8 @@ mod tests {
         let task = TaskSpec {
             capability: "mutation".into(),
             context_tokens: Some(50_000),
+            version_hint: None,
+            sla_ms: None,
             extra: HashMap::new(),
         };
         // `small` has higher priority but ceiling too low; `large` should be chosen.
@@ -679,6 +693,8 @@ mod tests {
         let task = TaskSpec {
             capability: "mutation".into(),
             context_tokens: Some(8192),
+            version_hint: None,
+            sla_ms: None,
             extra: HashMap::new(),
         };
         assert!(select_provider(&providers, &task).is_some());

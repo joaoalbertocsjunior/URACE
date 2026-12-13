@@ -108,6 +108,25 @@ pub fn record_call_with_baseline(
     }
 }
 
+/// Like `record_call_with_baseline` but also feeds the savings signal back into
+/// the credit ledger's mint rate multiplier.
+///
+/// Existing callers that do not need the feedback can use `record_call_with_baseline`
+/// unchanged. New callers with access to a `CreditLedger` should prefer this form.
+pub fn record_call_and_adjust_rate(
+    model: &str,
+    task_id: &str,
+    input_tokens: u64,
+    output_tokens: u64,
+    live_market_price: Option<f64>,
+    credit_ledger: &urace_ledger::CreditLedger,
+) -> SavingsRecord {
+    let record = record_call_with_baseline(model, task_id, input_tokens, output_tokens, live_market_price);
+    // savings_pct is in percentage points (e.g. 50.2 for 50.2%); convert to fraction.
+    credit_ledger.adjust_mint_rate(record.savings_pct / 100.0);
+    record
+}
+
 /// Result of a cost-savings benchmark run.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CostSavingsReport {

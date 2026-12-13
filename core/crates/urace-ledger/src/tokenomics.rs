@@ -52,6 +52,20 @@ pub fn mint_amount(score_delta: i64) -> Option<i64> {
     Some(amount)
 }
 
+/// Compute mint amount scaled by quality score.
+///
+/// `quality_multiplier = clamp(quality_score / 100.0, 0.5, 2.0)`.
+/// Mint amount = `max(round(score_delta * multiplier), 1)`, clamped to `PEER_CAP`.
+/// Returns `None` when `score_delta <= 0`.
+pub fn mint_amount_with_quality(score_delta: i64, quality_score: f64) -> Option<i64> {
+    if score_delta <= 0 {
+        return None;
+    }
+    let multiplier = (quality_score / 100.0).clamp(0.5, 2.0);
+    let raw = ((score_delta as f64) * multiplier).round() as i64;
+    Some(raw.clamp(1, PEER_CAP))
+}
+
 // ── M68 — Cross-peer score attestation ───────────────────────────────────────
 
 /// A set of attestations from executors that confirmed a score delta.
