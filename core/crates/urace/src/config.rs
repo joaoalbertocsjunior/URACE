@@ -155,6 +155,10 @@ pub struct RuntimeConfig {
     /// Circuit breaker and retry resilience tuning.
     #[serde(default)]
     pub resilience: ResilienceConfig,
+
+    /// Per-axis toggles for the adaptive auto-tuner.
+    #[serde(default)]
+    pub auto_tune: AutoTuneConfig,
 }
 
 fn default_attestation_threshold() -> u8 { 2 }
@@ -194,6 +198,56 @@ impl Default for ResilienceConfig {
     }
 }
 
+/// Per-axis feature toggles for the adaptive auto-tuner (Sprint 300).
+/// Each boolean enables/disables one adaptive dimension independently.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AutoTuneConfig {
+    /// Adapt quality_threshold from observed score distribution. Default true.
+    #[serde(default = "bool_true")]
+    pub quality_threshold: bool,
+    /// Adapt stuck_goal_timeout from p90 completion latency. Default true.
+    #[serde(default = "bool_true")]
+    pub stuck_goal_timeout: bool,
+    /// Adapt max_concurrent_tasks from backlog/latency ratio. Default true.
+    #[serde(default = "bool_true")]
+    pub max_concurrent_tasks: bool,
+    /// Adapt UCR mint rate from savings percentage. Default true.
+    #[serde(default = "bool_true")]
+    pub mint_rate: bool,
+    /// Adapt model selection from AutoTuner Beta distributions. Default true.
+    #[serde(default = "bool_true")]
+    pub model_selection: bool,
+    /// Boost goal priority from live market clearing price. Default true.
+    #[serde(default = "bool_true")]
+    pub market_priority_boost: bool,
+    /// Recency decay factor for AutoTuner Beta distributions [0.90, 0.9999]. Default 0.99.
+    #[serde(default = "default_auto_tune_decay")]
+    pub decay: f64,
+    /// Prior weight (fake observations from benchmarks). Default 10.0.
+    #[serde(default = "default_auto_tune_prior_weight")]
+    pub prior_weight: f64,
+}
+
+fn bool_true() -> bool { true }
+fn default_auto_tune_decay() -> f64 { 0.99 }
+fn default_auto_tune_prior_weight() -> f64 { 10.0 }
+
+impl Default for AutoTuneConfig {
+    fn default() -> Self {
+        AutoTuneConfig {
+            quality_threshold: true,
+            stuck_goal_timeout: true,
+            max_concurrent_tasks: true,
+            mint_rate: true,
+            model_selection: true,
+            market_priority_boost: true,
+            decay: 0.99,
+            prior_weight: 10.0,
+        }
+    }
+}
+
 impl Default for RuntimeConfig {
     fn default() -> Self {
         RuntimeConfig {
@@ -213,6 +267,7 @@ impl Default for RuntimeConfig {
             attestation_threshold: 2,
             settlement_rail: String::new(),
             resilience: ResilienceConfig::default(),
+            auto_tune: AutoTuneConfig::default(),
         }
     }
 }
@@ -266,6 +321,8 @@ impl RuntimeConfig {
                 relay_failure_threshold: 5,
                 direct_failure_threshold: 2,
                 stun_server: default_stun_server(),
+                max_bids_per_peer_per_window: default_max_bids_per_peer(),
+                bid_rate_window_secs: default_bid_rate_window_secs(),
             },
             executor: ExecutorConfig {
                 enabled: true,
@@ -275,6 +332,9 @@ impl RuntimeConfig {
                 agora_proposal_ttl_hours: 72,
                 openhands_base_url: None,
                 request_timeout_secs: 120,
+                max_output_bytes: default_max_output_bytes(),
+                extra_forbidden_patterns: vec![],
+                intent_confidence_threshold: default_intent_confidence_threshold(),
             },
             sources: SourcesConfig {
                 auto_sync_interval_s: 300,
@@ -325,6 +385,7 @@ impl RuntimeConfig {
             safe_mode: false,
             settlement_rail: String::new(),
             resilience: ResilienceConfig::default(),
+            auto_tune: AutoTuneConfig::default(),
         }
     }
 
@@ -404,11 +465,17 @@ pub struct NetworkConfig {
     /// STUN server for external IP discovery. Default: "stun.l.google.com:19302".
     #[serde(default = "default_stun_server")]
     pub stun_server: String,
+    /// Maximum bids a single peer may submit per `bid_rate_window_secs`. Default 100.
+    #[serde(default = "default_max_bids_per_peer")]
+    pub max_bids_per_peer_per_window: usize,
+    /// Rolling window for bid rate limiting (seconds). Default 60.
+    #[serde(default = "default_bid_rate_window_secs")]
+    pub bid_rate_window_secs: u64,
 }
 
-fn default_stun_server() -> String {
-    "stun.l.google.com:19302".to_owned()
-}
+fn default_stun_server() -> String { "stun.l.google.com:19302".to_owned() }
+fn default_max_bids_per_peer() -> usize { 100 }
+fn default_bid_rate_window_secs() -> u64 { 60 }
 
 impl Default for NetworkConfig {
     fn default() -> Self {
@@ -423,6 +490,8 @@ impl Default for NetworkConfig {
             relay_failure_threshold: 5,
             direct_failure_threshold: 2,
             stun_server: default_stun_server(),
+            max_bids_per_peer_per_window: 100,
+            bid_rate_window_secs: 60,
         }
     }
 }
@@ -443,9 +512,20 @@ pub struct ExecutorConfig {
     /// HTTP request timeout for OpenHands adapter calls (seconds). Default 120.
     #[serde(default = "default_request_timeout_secs")]
     pub request_timeout_secs: u64,
+    /// Maximum output size in bytes from executor results. Default 1 MB.
+    #[serde(default = "default_max_output_bytes")]
+    pub max_output_bytes: usize,
+    /// Extra forbidden patterns appended to the output validator's built-in list.
+    #[serde(default)]
+    pub extra_forbidden_patterns: Vec<String>,
+    /// Minimum confidence for Claude intent parser before asking for clarification. Default 0.7.
+    #[serde(default = "default_intent_confidence_threshold")]
+    pub intent_confidence_threshold: f32,
 }
 
 fn default_request_timeout_secs() -> u64 { 120 }
+fn default_max_output_bytes() -> usize { 1_048_576 }
+fn default_intent_confidence_threshold() -> f32 { 0.7 }
 
 impl Default for ExecutorConfig {
     fn default() -> Self {
@@ -457,6 +537,9 @@ impl Default for ExecutorConfig {
             agora_proposal_ttl_hours: 72,
             openhands_base_url: None,
             request_timeout_secs: 120,
+            max_output_bytes: 1_048_576,
+            extra_forbidden_patterns: vec![],
+            intent_confidence_threshold: 0.7,
         }
     }
 }

@@ -28,11 +28,67 @@ struct WeightSnapshot {
 /// Accumulates per-scope priority multipliers from mint outcomes.
 pub struct GoalLearner {
     weights: HashMap<String, f32>,
+    /// Rolling window of the last 50 observed quality scores for adaptive threshold.
+    quality_scores: std::collections::VecDeque<f64>,
+    /// Rolling window of the last 50 goal completion times (ms) for adaptive timeout.
+    completion_times_ms: std::collections::VecDeque<u64>,
 }
 
 impl GoalLearner {
     pub fn new() -> Self {
-        Self { weights: HashMap::new() }
+        Self {
+            weights: HashMap::new(),
+            quality_scores: std::collections::VecDeque::with_capacity(50),
+            completion_times_ms: std::collections::VecDeque::with_capacity(50),
+        }
+    }
+
+    /// Record an observed quality score. Window capped at 50 entries.
+    pub fn observe_quality_score(&mut self, score: f64) {
+        if self.quality_scores.len() >= 50 {
+            self.quality_scores.pop_front();
+        }
+        self.quality_scores.push_back(score);
+    }
+
+    /// Record an observed goal completion time. Window capped at 50 entries.
+    pub fn observe_completion_time_ms(&mut self, ms: u64) {
+        if self.completion_times_ms.len() >= 50 {
+            self.completion_times_ms.pop_front();
+        }
+        self.completion_times_ms.push_back(ms);
+    }
+
+    /// Adaptive quality threshold: p25 of the last-50 window, clamped [0.4, 0.9].
+    /// Returns None when fewer than 5 observations exist.
+    pub fn auto_adjusted_quality_threshold(&self) -> Option<f64> {
+        if self.quality_scores.len() < 5 { return None; }
+        let mut sorted: Vec<f64> = self.quality_scores.iter().copied().collect();
+        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let p25_idx = sorted.len() / 4;
+        let p25 = sorted[p25_idx];
+        Some(p25.clamp(0.4, 0.9))
+    }
+
+    /// Adaptive stuck-goal timeout: p90 × 1.5 of observed completion times (ms).
+    /// Returns None when fewer than 5 observations exist.
+    pub fn auto_adjusted_stuck_timeout_ms(&self) -> Option<u64> {
+        if self.completion_times_ms.len() < 5 { return None; }
+        let mut sorted: Vec<u64> = self.completion_times_ms.iter().copied().collect();
+        sorted.sort_unstable();
+        let p90_idx = (sorted.len() * 9) / 10;
+        let p90 = sorted[p90_idx.min(sorted.len() - 1)];
+        Some((p90 as f64 * 1.5) as u64)
+    }
+
+    /// Adaptive max concurrent tasks based on backlog-to-latency ratio.
+    /// backlog: current pending task count; avg_latency_ms: recent average.
+    /// Returns a suggestion in [1, 32].
+    pub fn auto_adjusted_concurrency(backlog: usize, avg_latency_ms: u64) -> usize {
+        if avg_latency_ms == 0 { return 4; }
+        // Throughput heuristic: target 2× backlog / (latency / 1000s).
+        let target = ((backlog as f64) * 2.0 / (avg_latency_ms as f64 / 1000.0)) as usize;
+        target.clamp(1, 32)
     }
 
     /// Load latest weight snapshot from a JSONL file.
@@ -49,7 +105,11 @@ impl GoalLearner {
             });
 
         match last_line.and_then(|l| serde_json::from_str::<WeightSnapshot>(&l).ok()) {
-            Some(snapshot) => Self { weights: snapshot.weights },
+            Some(snapshot) => Self {
+                weights: snapshot.weights,
+                quality_scores: std::collections::VecDeque::with_capacity(50),
+                completion_times_ms: std::collections::VecDeque::with_capacity(50),
+            },
             None => Self::new(),
         }
     }

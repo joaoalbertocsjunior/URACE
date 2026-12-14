@@ -30,17 +30,17 @@ jobs:
         timeout-minutes: 15
 
       - name: Tier 1 — Goal lifecycle E2E
-        run: cargo test -p urace -- goal_lifecycle
+        run: cargo test -p urace --lib -- goal_lifecycle
         working-directory: core
         timeout-minutes: 5
 
       - name: Tier 1 — Full E2E smoke (stub mode)
-        run: cargo test -p urace -- tier1_e2e_smoke
+        run: cargo test -p urace --lib -- tier1_e2e_smoke
         working-directory: core
         timeout-minutes: 5
 
       - name: Tier 1 — Full value chain smoke (quality gate + cache)
-        run: cargo test -p urace -- full_value_chain_smoke
+        run: cargo test -p urace --lib -- full_value_chain_smoke
         working-directory: core
         timeout-minutes: 5
 
@@ -50,7 +50,7 @@ jobs:
         timeout-minutes: 5
 
       - name: Tier 2 — Two-node gossip borrow cycle
-        run: cargo test -p urace --features full_p2p_test -- two_node_gossip_borrow_cycle
+        run: cargo test -p urace --lib --features full_p2p_test -- two_node_gossip_borrow_cycle
         working-directory: core
         timeout-minutes: 5
 
@@ -60,7 +60,7 @@ jobs:
         timeout-minutes: 5
 
       - name: Tier 3 — 24h safe-run simulation
-        run: cargo test -p urace -- safe_mode_100_cycle_simulation
+        run: cargo test -p urace --test tier3_safe_run_smoke -- safe_mode_100_cycle_simulation
         working-directory: core
         timeout-minutes: 5
 
@@ -70,7 +70,7 @@ jobs:
         timeout-minutes: 15
 
       - name: Tier 3 — Cycle latency floor (avg < 500 ms)
-        run: cargo test -p urace -- cycle_latency_under_ceiling
+        run: cargo test -p urace --lib -- cycle_latency_under_ceiling
         working-directory: core
         timeout-minutes: 5
 
@@ -1495,7 +1495,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - name: KPI query tests
-        run: cargo test -p urace -- goals_trace kpi_roi savings_by_class
+        run: cargo test -p urace --lib -- goals_trace kpi_roi savings_by_class
         working-directory: core
 
   cycle-42-gate:
@@ -1555,3 +1555,47 @@ jobs:
           [[ "${{ needs.token-budget-proof.result }}" == "success" ]] || exit 1
           [[ "${{ needs.resilience-config-proof.result }}" == "success" ]] || exit 1
           echo "Cycle 43 release gate: PASS"
+
+  auto-tune-proof:
+    name: Cycle 44 auto-tune config proof
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Auto-tune config tests
+        run: cargo test -p urace --lib -j1 -- auto_tune_config adaptive_quality adaptive_timeout market_priority
+        working-directory: core
+
+  market-intelligence-proof:
+    name: Cycle 44 market intelligence proof
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Market signal tests
+        run: cargo test -p urace-work --lib -j1 -- market_signal
+        working-directory: core
+
+  config-completeness-proof:
+    name: Cycle 44 config completeness proof
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Output validator config tests
+        run: cargo test -p urace-executor --lib -j1 -- output_validator_config
+        working-directory: core
+
+  cycle-44-gate:
+    name: Cycle 44 Auto-tuning & Market Intelligence release gate
+    runs-on: ubuntu-latest
+    needs: [release-gate, auto-tune-proof, market-intelligence-proof, config-completeness-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 44 gate passed
+        run: |
+          [[ "${{ needs.release-gate.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.auto-tune-proof.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.market-intelligence-proof.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.config-completeness-proof.result }}" == "success" ]] || exit 1
+          echo "Cycle 44 release gate: PASS"

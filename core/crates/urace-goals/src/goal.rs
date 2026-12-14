@@ -681,6 +681,17 @@ impl GoalStore {
         self.goals.get(goal_id).map(|g| g.clone())
     }
 
+    /// Apply a market priority signal boost to all Pending goals matching `capability`.
+    /// `boost` is [0,30] from `WorkMarket::market_priority_signal()`.
+    pub fn apply_market_signal(&self, capability: &str, boost: u8) {
+        for mut entry in self.goals.iter_mut() {
+            let g = entry.value_mut();
+            if g.status == GoalStatus::Pending && g.scope.contains(capability) {
+                g.priority = g.priority.saturating_add(boost).min(100);
+            }
+        }
+    }
+
     /// Boost priority of all Pending goals whose scope starts with `scope_prefix` (case-insensitive).
     /// Each matching goal gets `priority = (priority + boost).min(100)`.
     pub fn boost_priority_for_scope(&self, scope_prefix: &str, boost: u8) {

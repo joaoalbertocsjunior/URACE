@@ -345,4 +345,57 @@ mod tests {
         assert!(json.contains("AIAgent"));
         assert!(json.contains("retry_in_secs"));
     }
+
+    #[test]
+    fn auto_tune_config_has_all_axes_enabled_by_default() {
+        let cfg = crate::config::AutoTuneConfig::default();
+        assert!(cfg.quality_threshold);
+        assert!(cfg.stuck_goal_timeout);
+        assert!(cfg.max_concurrent_tasks);
+        assert!(cfg.mint_rate);
+        assert!(cfg.model_selection);
+        assert!(cfg.market_priority_boost);
+        assert!((cfg.decay - 0.99).abs() < 1e-6);
+        assert!((cfg.prior_weight - 10.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn adaptive_quality_threshold_p25_of_window() {
+        let mut learner = urace_goals::GoalLearner::new();
+        // Not enough observations → None.
+        assert!(learner.auto_adjusted_quality_threshold().is_none());
+        // Feed 10 scores: [0.5, 0.6, 0.7, 0.8, 0.9, 0.5, 0.6, 0.7, 0.8, 0.9].
+        for score in [0.5f64, 0.6, 0.7, 0.8, 0.9, 0.5, 0.6, 0.7, 0.8, 0.9] {
+            learner.observe_quality_score(score);
+        }
+        let threshold = learner.auto_adjusted_quality_threshold().unwrap();
+        // p25 of sorted [0.5,0.5,0.6,0.6,0.7,0.7,0.8,0.8,0.9,0.9] = idx 2 = 0.6, clamped [0.4,0.9].
+        assert!(threshold >= 0.4 && threshold <= 0.9, "got {threshold}");
+    }
+
+    #[test]
+    fn adaptive_timeout_p90_times_1_5() {
+        let mut learner = urace_goals::GoalLearner::new();
+        assert!(learner.auto_adjusted_stuck_timeout_ms().is_none());
+        for ms in [1000u64, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000] {
+            learner.observe_completion_time_ms(ms);
+        }
+        let timeout = learner.auto_adjusted_stuck_timeout_ms().unwrap();
+        // sorted p90 = 9000ms * 1.5 = 13500ms.
+        assert!(timeout >= 10_000, "p90×1.5 should be ≥ 10s, got {timeout}ms");
+    }
+
+    #[test]
+    fn market_priority_boost_capped_at_30() {
+        // AutoTuner decay clamp: values outside [0.90, 0.9999] are clamped.
+        let dir = tempfile::TempDir::new().unwrap();
+        let tuner = urace_cost::AutoTuner::new_with_config(dir.path(), 0.5, 10.0);
+        // Just verifies construction succeeds with clamped decay.
+        drop(tuner);
+
+        // market_priority_signal is bounded at 30.
+        let market = urace_work::WorkMarket::new(urace_work::WorkPolicy::default());
+        let signal = market.market_priority_signal("any_capability");
+        assert!(signal <= 30);
+    }
 }

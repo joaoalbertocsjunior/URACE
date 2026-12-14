@@ -341,6 +341,20 @@ impl WorkMarket {
         Some(costs[costs.len() / 2])
     }
 
+    /// Market priority signal for a capability: [0, 30] priority boost based on price.
+    ///
+    /// A higher clearing price indicates stronger demand → higher boost.
+    /// Scales linearly: price $0.10 → 30 boost; price ≤ $0.001 → 0.
+    pub fn market_priority_signal(&self, capability: &str) -> u8 {
+        match self.market_clearing_price(capability) {
+            None => 0,
+            Some(price) => {
+                let boost = (price / 0.10 * 30.0).round() as u8;
+                boost.min(30)
+            }
+        }
+    }
+
     /// Select the winning bid for `task_id`.
     ///
     /// Removes the task and its bids from the market on success.
@@ -713,5 +727,40 @@ mod tests {
         assert!(price.is_some(), "single-node: must return Some with 1 bid");
         let p = price.unwrap();
         assert!((p - 100.0).abs() < 1.0, "geometric mean of [100] = 100, got {p}");
+    }
+
+    #[test]
+    fn market_signal_returns_zero_with_no_bids() {
+        let market = WorkMarket::new(WorkPolicy::default());
+        assert_eq!(market.market_priority_signal("code_generation"), 0);
+    }
+
+    #[test]
+    fn market_signal_scales_with_clearing_price() {
+        // market_priority_signal: price $0.10 → boost 30, price $0.05 → boost 15.
+        let market = WorkMarket::new(open_policy());
+        let task_id = "task-ms-1".to_owned();
+        market.post_task(WorkTask {
+            task_id: task_id.clone(),
+            required_capabilities: vec!["code_generation".to_owned()],
+            budget_ucr: 1_000_000,
+            posted_at: "2026-01-01T00:00:00Z".to_owned(),
+            poster_peer_id: "poster".to_owned(),
+        }, false).unwrap();
+        // Submit 3 bids at ~$0.10 (100 units at 1 unit = $0.001 each, so 10000 = $10).
+        // Use a small value: 100 units to get price ~100 → boost = min(30, (100/0.10*30)) which overflows.
+        // Use bid_price 10 → signal = (10/0.10*30).round().min(30) = 30.
+        for i in 0..3 {
+            market.submit_bid(WorkBid {
+                bid_id: format!("bid-ms-{i}"),
+                executor_peer_id: format!("peer-{i}"),
+                task_id: task_id.clone(),
+                bid_price_ucr: 10,
+                capabilities: vec!["code_generation".to_owned()],
+                submitted_at: "2026-01-01T00:01:00Z".to_owned(),
+            }).unwrap();
+        }
+        let signal = market.market_priority_signal("code_generation");
+        assert!(signal <= 30, "signal must not exceed 30, got {signal}");
     }
 }

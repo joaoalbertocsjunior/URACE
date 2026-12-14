@@ -125,6 +125,26 @@ pub struct AutoTuner {
 }
 
 impl AutoTuner {
+    /// Create from explicit decay and prior_weight (from AutoTuneConfig).
+    /// `decay` is clamped to [0.90, 0.9999].
+    pub fn new_with_config(state_dir: &Path, decay: f64, prior_weight: f64) -> Self {
+        let decay = decay.clamp(0.90, 0.9999);
+        let tuner = AutoTuner {
+            distributions: Mutex::new(HashMap::new()),
+            prior_weight,
+            decay,
+            ledger_path: state_dir.join("model_performance.jsonl"),
+            state_path: state_dir.join("tuning_state.json"),
+        };
+        {
+            let mut guard = tuner.distributions.lock();
+            if let Ok(state) = load_state(&tuner.state_path) {
+                *guard = state;
+            }
+        }
+        tuner
+    }
+
     /// Create a fresh tuner.  Loads prior state from `tuning_state.json` if present.
     pub fn new(state_dir: &Path) -> Self {
         let tuner = AutoTuner {
