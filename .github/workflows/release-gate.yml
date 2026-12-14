@@ -1511,3 +1511,47 @@ jobs:
           [[ "${{ needs.goal-provenance-proof.result }}" == "success" ]] || exit 1
           [[ "${{ needs.kpi-queries-proof.result }}" == "success" ]] || exit 1
           echo "Cycle 42 release gate: PASS"
+
+  executor-hardening-proof:
+    name: Cycle 43 executor hardening proof (request timeout)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Executor timeout tests
+        run: cargo test -p urace-executor -- timeout
+        working-directory: core
+
+  token-budget-proof:
+    name: Cycle 43 proactive token budget proof
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Token budget tests
+        run: cargo test -p urace-cost -- token_budget
+        working-directory: core
+
+  resilience-config-proof:
+    name: Cycle 43 resilience config proof (circuit breaker + retry + unavailability events)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Resilience config tests
+        run: cargo test -p urace --lib -- executor_unavailable_event
+        working-directory: core
+
+  cycle-43-gate:
+    name: Cycle 43 Executor Unavailability Hardening release gate
+    runs-on: ubuntu-latest
+    needs: [release-gate, executor-hardening-proof, token-budget-proof, resilience-config-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 43 gate passed
+        run: |
+          [[ "${{ needs.release-gate.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.executor-hardening-proof.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.token-budget-proof.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.resilience-config-proof.result }}" == "success" ]] || exit 1
+          echo "Cycle 43 release gate: PASS"

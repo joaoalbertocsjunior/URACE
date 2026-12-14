@@ -1,6 +1,6 @@
 # URACE Sprint Progress
 
-294 sprints complete across 42 cycles as of 2026-12-13. 35 more sprints planned across Cycles 43–47.
+299 sprints complete across 43 cycles as of 2026-12-13. 30 more sprints planned across Cycles 44–47.
 
 ---
 
@@ -37,8 +37,8 @@
 
 † Cycle 25 was inserted before Cycle 24 by design; sprints run 215–218 then 219–222.
 | 41 | 283–287 | Executor Taxonomy & I/O Safety — ExecutorClass enum, NativeProcess injection fix, per-class validation, input schema enforcement | [cac150a](https://github.com/joaoalbertocsjunior/URACE/commit/cac150a) | ✅ Complete |
-| 42 | 288–294 | Cost & Goal Provenance — CostType enum, TriggerChain, market_signal_id, `urace goals trace`, KPI ROI queries | — | ✅ Complete |
-| 43 | 295–299 | Executor Unavailability Hardening — request timeout, proactive token budget, per-class events, resilience config block | — | 🔲 Planned |
+| 42 | 288–294 | Cost & Goal Provenance — CostType enum, TriggerChain, market_signal_id, `urace goals trace`, KPI ROI queries | [285294f](https://github.com/joaoalbertocsjunior/URACE/commit/285294f) | ✅ Complete |
+| 43 | 295–299 | Executor Unavailability Hardening — request timeout, proactive token budget, per-class events, resilience config block | — | ✅ Complete |
 | 44 | 300–306 | Auto-tuning & Market Intelligence — AutoTuneConfig, adaptive quality/timeout/concurrency, market price → goal priority | — | 🔲 Planned |
 | 45 | 307–311 | Intent Resilience & Semantic Safety — fallback LLM, LLMApi adapter, semantic injection detection, per-class input sanitization | — | 🔲 Planned |
 | 46 | 312–321 | Infrastructure Gaps — urace-config crate, replayability, audit export, OTel bridge, in-toto chain, feature registration, anti-thrashing, P2P market KPI, schema migration | — | 🔲 Planned |

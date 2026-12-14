@@ -77,6 +77,7 @@ mod tests {
                 api_key: None,
                 poll_interval_ms: 50,
                 max_polls: 5,
+                request_timeout_secs: 120,
             };
             let adapter = OpenHandsAdapter::new(config);
 

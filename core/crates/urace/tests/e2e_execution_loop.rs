@@ -98,6 +98,7 @@ async fn e2e_happy_path() {
             api_key: None,
             poll_interval_ms: 10, // fast poll — no 2-second waits in tests
             max_polls: 50,
+            request_timeout_secs: 120,
         };
         let adapter = OpenHandsAdapter::new(cfg);
         let request = build_work_request("abc123", 30);
@@ -170,6 +171,7 @@ async fn e2e_self_cert_rejected() {
             api_key: None,
             poll_interval_ms: 10,
             max_polls: 50,
+            request_timeout_secs: 120,
         };
         let adapter = OpenHandsAdapter::new(cfg);
         let request = build_work_request("abc123", 30);
@@ -229,6 +231,7 @@ async fn e2e_budget_overrun_rejected() {
             api_key: None,
             poll_interval_ms: 10,
             max_polls: 50,
+            request_timeout_secs: 120,
         };
         let adapter = OpenHandsAdapter::new(cfg);
         let request = build_work_request("abc123", 30);
@@ -299,6 +302,7 @@ async fn e2e_timeout_rejected() {
             api_key: None,
             poll_interval_ms: 10, // fast poll so we exhaust timeout quickly
             max_polls: 200,       // many polls, but timeout_seconds=1 cuts it off
+            request_timeout_secs: 120,
         };
         let adapter = OpenHandsAdapter::new(cfg);
         let request = build_work_request("abc123", 1); // 1-second timeout

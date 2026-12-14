@@ -32,6 +32,16 @@ use std::time::{Duration, Instant};
 
 // ── Retry policy ──────────────────────────────────────────────────────────────
 
+/// Operator-supplied overrides for per-class retry behaviour (from ResilienceConfig).
+/// Only non-None fields are applied; the rest fall back to the class defaults.
+#[derive(Debug, Clone, Default)]
+pub struct RetryPolicyOverrides {
+    /// Override the initial RateLimit backoff stage (seconds).
+    pub rate_limit_initial_backoff_secs: Option<u64>,
+    /// Override the maximum NetworkError retry attempts.
+    pub network_error_max_attempts: Option<u32>,
+}
+
 /// Per-class backoff schedule and limits.
 ///
 /// `stages[i]` is the wait after attempt `i`; once exhausted, `steady_state` is used.
@@ -112,6 +122,24 @@ impl RetryPolicy {
                 fallback_wait: Duration::from_secs(30),
             },
         }
+    }
+
+    /// Create a policy for `class` with operator-supplied overrides.
+    pub fn for_class_with_config(class: &UnavailabilityClass, overrides: &RetryPolicyOverrides) -> Self {
+        let mut p = Self::for_class(class);
+        if let Some(secs) = overrides.rate_limit_initial_backoff_secs {
+            if matches!(class, UnavailabilityClass::RateLimit) {
+                if let Some(first) = p.stages.first_mut() {
+                    *first = Duration::from_secs(secs);
+                }
+            }
+        }
+        if let Some(max) = overrides.network_error_max_attempts {
+            if matches!(class, UnavailabilityClass::NetworkError) {
+                p.max_attempts = max;
+            }
+        }
+        p
     }
 
     /// Wait duration for attempt `n` (0-based), before jitter.

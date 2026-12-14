@@ -1084,6 +1084,9 @@ pub async fn handle_run(
                     RuntimeEvent::SettlementFailed { reason } => {
                         format!("[SETTLE FAIL] permanent failure after retries: {reason}")
                     }
+                    RuntimeEvent::ExecutorUnavailable { class, reason, retry_in_secs } => {
+                        format!("[EXECUTOR UNAVAILABLE] class={class} reason={reason} retry_in={retry_in_secs}s")
+                    }
                 };
                 app.log_lines.insert(0, line);
                 app.log_lines.truncate(100);

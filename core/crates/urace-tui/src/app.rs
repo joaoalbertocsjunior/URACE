@@ -105,6 +105,8 @@ pub enum TuiEvent {
     PeerConnected { peer_id: String },
     PeerDropped { peer_id: String },
     SettlementFailed { reason: String },
+    /// An executor class is unavailable; shown in the error log with retry hint.
+    ExecutorUnavailable { class: String, reason: String, retry_in_secs: u64 },
 }
 
 /// Full TUI application state.
@@ -192,6 +194,7 @@ impl App {
     /// - `PeerConnected`  → increment `network.peer_count`
     /// - `PeerDropped`    → decrement `network.peer_count`
     /// - `SettlementFailed` → push to `error_log` (capped at 50)
+    /// - `ExecutorUnavailable` → push per-class status to `error_log` (capped at 50)
     pub fn handle_runtime_event(&mut self, event: &TuiEvent) {
         match event {
             TuiEvent::TaskDispatched { task_id, capability } => {
@@ -221,6 +224,14 @@ impl App {
                     self.error_log.remove(0);
                 }
                 self.error_log.push(format!("settlement failed: {reason}"));
+            }
+            TuiEvent::ExecutorUnavailable { class, reason, retry_in_secs } => {
+                if self.error_log.len() >= 50 {
+                    self.error_log.remove(0);
+                }
+                self.error_log.push(format!(
+                    "executor unavailable [{class}]: {reason} (retry in {retry_in_secs}s)"
+                ));
             }
         }
     }

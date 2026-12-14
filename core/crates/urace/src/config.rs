@@ -152,9 +152,47 @@ pub struct RuntimeConfig {
     /// Valid values: "lightning", "evm", "none", "managed_lightning".
     #[serde(default)]
     pub settlement_rail: String,
+    /// Circuit breaker and retry resilience tuning.
+    #[serde(default)]
+    pub resilience: ResilienceConfig,
 }
 
 fn default_attestation_threshold() -> u8 { 2 }
+
+/// Circuit breaker and retry resilience tuning — configures per-class backoff and
+/// the breaker thresholds so operators can adapt to their infrastructure's reliability.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ResilienceConfig {
+    /// Consecutive failures before the circuit breaker opens. Default 5.
+    #[serde(default = "default_cb_failure_threshold")]
+    pub circuit_breaker_failure_threshold: u32,
+    /// Seconds in Open state before transitioning to HalfOpen. Default 60.
+    #[serde(default = "default_cb_reset_timeout_secs")]
+    pub circuit_breaker_reset_timeout_secs: u64,
+    /// Initial backoff stage for rate-limit errors (seconds). Default 120.
+    #[serde(default = "default_rate_limit_initial_backoff_secs")]
+    pub rate_limit_initial_backoff_secs: u64,
+    /// Maximum retry attempts for network errors. Default 8.
+    #[serde(default = "default_network_error_max_attempts")]
+    pub network_error_max_attempts: u32,
+}
+
+fn default_cb_failure_threshold() -> u32 { 5 }
+fn default_cb_reset_timeout_secs() -> u64 { 60 }
+fn default_rate_limit_initial_backoff_secs() -> u64 { 120 }
+fn default_network_error_max_attempts() -> u32 { 8 }
+
+impl Default for ResilienceConfig {
+    fn default() -> Self {
+        ResilienceConfig {
+            circuit_breaker_failure_threshold: 5,
+            circuit_breaker_reset_timeout_secs: 60,
+            rate_limit_initial_backoff_secs: 120,
+            network_error_max_attempts: 8,
+        }
+    }
+}
 
 impl Default for RuntimeConfig {
     fn default() -> Self {
@@ -174,6 +212,7 @@ impl Default for RuntimeConfig {
             safe_mode: false,
             attestation_threshold: 2,
             settlement_rail: String::new(),
+            resilience: ResilienceConfig::default(),
         }
     }
 }
@@ -235,6 +274,7 @@ impl RuntimeConfig {
                 agora_quorum_threshold: 0.5,
                 agora_proposal_ttl_hours: 72,
                 openhands_base_url: None,
+                request_timeout_secs: 120,
             },
             sources: SourcesConfig {
                 auto_sync_interval_s: 300,
@@ -284,6 +324,7 @@ impl RuntimeConfig {
             attestation_threshold: 2,
             safe_mode: false,
             settlement_rail: String::new(),
+            resilience: ResilienceConfig::default(),
         }
     }
 
@@ -399,7 +440,12 @@ pub struct ExecutorConfig {
     /// When `Some(url)`, tasks are dispatched via OpenHandsAdapter instead.
     #[serde(default)]
     pub openhands_base_url: Option<String>,
+    /// HTTP request timeout for OpenHands adapter calls (seconds). Default 120.
+    #[serde(default = "default_request_timeout_secs")]
+    pub request_timeout_secs: u64,
 }
+
+fn default_request_timeout_secs() -> u64 { 120 }
 
 impl Default for ExecutorConfig {
     fn default() -> Self {
@@ -410,6 +456,7 @@ impl Default for ExecutorConfig {
             agora_quorum_threshold: 0.5,
             agora_proposal_ttl_hours: 72,
             openhands_base_url: None,
+            request_timeout_secs: 120,
         }
     }
 }

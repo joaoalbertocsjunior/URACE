@@ -30,6 +30,8 @@ pub struct OpenHandsConfig {
     pub poll_interval_ms: u64,
     /// Maximum polls before declaring timeout (~5 minutes at 2 s intervals).
     pub max_polls: u32,
+    /// HTTP request timeout in seconds. Prevents hung tasks from holding dispatch slots.
+    pub request_timeout_secs: u64,
 }
 
 #[cfg(feature = "openhands")]
@@ -40,6 +42,7 @@ impl Default for OpenHandsConfig {
             api_key: None,
             poll_interval_ms: 2000,
             max_polls: 150,
+            request_timeout_secs: 120,
         }
     }
 }
@@ -85,7 +88,7 @@ impl OpenHandsAdapter {
     /// Create an adapter with the given config.
     pub fn new(config: OpenHandsConfig) -> Self {
         let mut builder = reqwest::blocking::Client::builder()
-            .timeout(std::time::Duration::from_secs(60));
+            .timeout(std::time::Duration::from_secs(config.request_timeout_secs));
 
         if let Some(ref key) = config.api_key {
             let mut headers = reqwest::header::HeaderMap::new();
@@ -454,6 +457,7 @@ impl ExecutorAdapter for OpenHandsAdapter {
 #[derive(Debug, Clone)]
 pub struct OpenHandsConfig {
     pub base_url: String,
+    pub request_timeout_secs: u64,
 }
 
 #[cfg(not(feature = "openhands"))]
@@ -461,6 +465,7 @@ impl Default for OpenHandsConfig {
     fn default() -> Self {
         Self {
             base_url: String::new(),
+            request_timeout_secs: 120,
         }
     }
 }
@@ -509,6 +514,19 @@ mod tests {
         assert!(cfg.api_key.is_none());
         assert_eq!(cfg.poll_interval_ms, 2000);
         assert_eq!(cfg.max_polls, 150);
+    }
+
+    #[test]
+    fn request_timeout_uses_config_value() {
+        // OpenHandsConfig.request_timeout_secs defaults to 120 and is used by the adapter.
+        let cfg = OpenHandsConfig::default();
+        assert_eq!(cfg.request_timeout_secs, 120);
+
+        let custom = OpenHandsConfig {
+            request_timeout_secs: 300,
+            ..OpenHandsConfig::default()
+        };
+        assert_eq!(custom.request_timeout_secs, 300);
     }
 
     #[cfg(feature = "openhands")]

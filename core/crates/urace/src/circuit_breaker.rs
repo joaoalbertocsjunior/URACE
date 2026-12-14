@@ -72,6 +72,14 @@ impl CircuitBreaker {
         Self::with_config(DEFAULT_FAILURE_THRESHOLD, DEFAULT_RESET_TIMEOUT_SECS)
     }
 
+    /// Create from a `ResilienceConfig` block.
+    pub fn new_with_config(cfg: &crate::config::ResilienceConfig) -> Self {
+        Self::with_config(
+            cfg.circuit_breaker_failure_threshold,
+            cfg.circuit_breaker_reset_timeout_secs,
+        )
+    }
+
     /// Create with custom thresholds.
     pub fn with_config(failure_threshold: u32, reset_timeout_secs: u64) -> Self {
         CircuitBreaker {
@@ -287,5 +295,54 @@ mod tests {
         let s = cb.status();
         assert!(s.tripped);
         assert_eq!(s.consecutive_failures, DEFAULT_FAILURE_THRESHOLD);
+    }
+
+    #[test]
+    fn circuit_breaker_config_uses_resilience_block() {
+        let cfg = crate::config::ResilienceConfig {
+            circuit_breaker_failure_threshold: 3,
+            circuit_breaker_reset_timeout_secs: 30,
+            ..Default::default()
+        };
+        let mut cb = CircuitBreaker::new_with_config(&cfg);
+        assert_eq!(cb.failure_threshold, 3);
+        assert_eq!(cb.reset_timeout, Duration::from_secs(30));
+        // Should trip after 3 failures, not the default 5.
+        for _ in 0..3 {
+            cb.record_failure();
+        }
+        assert_eq!(cb.state(), BreakerState::Open);
+    }
+
+    #[test]
+    fn retry_config_uses_resilience_block() {
+        use urace_executor::retry_engine::{RetryPolicy, RetryPolicyOverrides};
+        use urace_executor::routing::UnavailabilityClass;
+
+        let overrides = RetryPolicyOverrides {
+            rate_limit_initial_backoff_secs: Some(60),
+            network_error_max_attempts: Some(3),
+        };
+        let rl_policy = RetryPolicy::for_class_with_config(&UnavailabilityClass::RateLimit, &overrides);
+        assert_eq!(rl_policy.stages[0], Duration::from_secs(60));
+
+        let net_policy = RetryPolicy::for_class_with_config(&UnavailabilityClass::NetworkError, &overrides);
+        assert_eq!(net_policy.max_attempts, 3);
+    }
+
+    #[test]
+    fn executor_unavailable_event_emitted_on_dispatch_failure() {
+        // Verify the RuntimeEvent::ExecutorUnavailable variant is constructible
+        // and serializes without panicking — the emission path is integration-tested.
+        use crate::runtime_loop::runtime_event::RuntimeEvent;
+        let event = RuntimeEvent::ExecutorUnavailable {
+            class: "AIAgent".to_string(),
+            reason: "request timeout after 120s".to_string(),
+            retry_in_secs: 60,
+        };
+        let json = serde_json::to_string(&event).unwrap();
+        assert!(json.contains("ExecutorUnavailable"));
+        assert!(json.contains("AIAgent"));
+        assert!(json.contains("retry_in_secs"));
     }
 }

@@ -98,4 +98,14 @@ pub enum RuntimeEvent {
     PeerDropped { peer_id: String },
     /// Emitted when settlement fails permanently after exhausting retries.
     SettlementFailed { reason: String },
+    /// Emitted when an executor class becomes unavailable (timeout, 429, auth failure, etc.).
+    /// TUI uses this to show per-class status indicators.
+    ExecutorUnavailable {
+        /// ExecutorClass name (e.g. "AIAgent", "LLMApi", "NativeProcess").
+        class: String,
+        /// Human-readable reason (e.g. "request timeout", "rate limit").
+        reason: String,
+        /// Suggested retry delay in seconds (from circuit breaker / retry policy).
+        retry_in_secs: u64,
+    },
 }

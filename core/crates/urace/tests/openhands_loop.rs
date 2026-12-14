@@ -60,6 +60,7 @@ async fn openhands_adapter_happy_path_via_mock() {
             api_key: None,
             poll_interval_ms: 10, // fast poll — no waits in tests
             max_polls: 50,
+            request_timeout_secs: 120,
         };
         let adapter = OpenHandsAdapter::new(cfg);
         let request = build_work_request("abc123", 30);
@@ -89,6 +90,7 @@ async fn openhands_adapter_timeout_returns_error() {
             api_key: None,
             poll_interval_ms: 10, // fast poll so we exhaust the timeout quickly
             max_polls: 2,         // only 2 polls — times out immediately
+            request_timeout_secs: 120,
         };
         let adapter = OpenHandsAdapter::new(cfg);
         let request = build_work_request("abc123", 1); // 1-second wall timeout too
@@ -143,6 +145,7 @@ async fn openhands_governance_isolation() {
             api_key: None,
             poll_interval_ms: 10,
             max_polls: 50,
+            request_timeout_secs: 120,
         };
         let adapter = OpenHandsAdapter::new(cfg);
         let request = build_work_request("abc123", 30);

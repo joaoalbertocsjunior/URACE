@@ -10,6 +10,7 @@
 //! - [`cost_tracker`] — `CostRecord`, `CostLedger`
 
 pub mod auto_tuner;
+pub mod token_budget;
 pub mod budget_reservation;
 pub mod baseline;
 pub mod cost_adapter;
@@ -20,6 +21,7 @@ pub mod rate;
 pub mod savings_stack;
 
 pub use auto_tuner::{AutoTuner, PerformanceRecord, static_fit_score};
+pub use token_budget::{TokenBudgetTracker, TokenUsageRecord};
 pub use budget_reservation::{
     BudgetReservation, BudgetReservationError, BudgetReservationStore, ReservationState,
 };
