@@ -1,0 +1,85 @@
+//! G213 — Agnostic `Executor` trait.
+//!
+//! All concrete executor adapters implement this trait so dispatch can hold
+//! `Arc<dyn Executor>` without knowing the concrete type.
+
+use crate::executor_class::{ExecutorClass, TaskSpec};
+use std::future::Future;
+use std::pin::Pin;
+
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// Output produced by an executor.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ExecutorOutput {
+    /// Plain text (NativeProcess, LLMApi summary).
+    Text(String),
+    /// Structured JSON (AIAgent work-output payloads).
+    Json(serde_json::Value),
+    /// No output (failure, dry-run, or intentionally empty).
+    Empty,
+}
+
+/// Result returned by `Executor::execute`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExecutorResult {
+    pub output: ExecutorOutput,
+    pub class: ExecutorClass,
+    pub success: bool,
+    pub error_message: Option<String>,
+}
+
+/// Agnostic executor interface.
+///
+/// Implementations must be `Send + Sync` so they can be held in an `Arc` and
+/// dispatched from async task contexts.
+pub trait Executor: Send + Sync {
+    /// Return the class of this executor (determines routing and validation).
+    fn class(&self) -> ExecutorClass;
+
+    /// Execute a task spec asynchronously.
+    ///
+    /// Returns a pinned future so callers can `.await` without boxing on the
+    /// call site. Use `BoxFuture` to avoid `async_trait` overhead.
+    fn execute<'a>(&'a self, spec: &'a TaskSpec) -> BoxFuture<'a, ExecutorResult>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::executor_class::ExecutorClass;
+
+    struct MockExecutor(ExecutorClass);
+
+    impl Executor for MockExecutor {
+        fn class(&self) -> ExecutorClass {
+            self.0.clone()
+        }
+
+        fn execute<'a>(&'a self, _spec: &'a TaskSpec) -> BoxFuture<'a, ExecutorResult> {
+            Box::pin(async move {
+                ExecutorResult {
+                    output: ExecutorOutput::Text("ok".into()),
+                    class: self.0.clone(),
+                    success: true,
+                    error_message: None,
+                }
+            })
+        }
+    }
+
+    #[test]
+    fn executor_trait_basic_impl() {
+        let mock = MockExecutor(ExecutorClass::NativeProcess);
+        assert_eq!(mock.class(), ExecutorClass::NativeProcess);
+    }
+
+    #[tokio::test]
+    async fn executor_trait_execute_returns_ok() {
+        let mock = MockExecutor(ExecutorClass::NativeProcess);
+        let spec = TaskSpec::new("g1", "native_run");
+        let result = mock.execute(&spec).await;
+        assert!(result.success);
+        assert_eq!(result.output, ExecutorOutput::Text("ok".into()));
+    }
+}

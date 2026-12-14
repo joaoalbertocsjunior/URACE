@@ -32,6 +32,7 @@
 !/core/Cargo.lock
 !/core/crates/
 /core/crates/*
+!/core/crates/urace-adapters/
 !/core/crates/urace-artifacts/
 !/core/crates/urace-audit/
 !/core/crates/urace-authority/

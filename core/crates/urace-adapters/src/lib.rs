@@ -10,3 +10,6 @@ pub mod provenance;
 pub mod p2p_transport;
 pub mod settlement;
 pub mod inference;
+// Cycle 47: LLM API adapter and router (Sprints 198, 219)
+pub mod llm_api;
+pub mod llm_api_router;
