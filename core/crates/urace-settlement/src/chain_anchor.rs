@@ -531,10 +531,10 @@ impl ChainAnchorAdapter {
             .map_err(|_| ChainAnchorError::LiveNotImplemented("wallet key hex decode failed".into()))
     }
 
-    /// Submit a seal to HashRegistry on-chain.
+    /// Submit a seal to HashRegistry on-chain and wait for confirmation.
     ///
     /// ABI: `recordSeal(bytes32 blockHash, uint64 blockHeight)` — selector from SHA-256.
-    /// Signs and submits via `eth_sendRawTransaction`.
+    /// Signs, submits via `eth_sendRawTransaction`, then polls for receipt (30 × 2 s).
     fn submit_live_seal(
         &self,
         seal: &SealRow,
@@ -560,22 +560,23 @@ impl ChainAnchorAdapter {
 
         let tx_hash = self.send_raw_tx(&raw_tx)?;
         self.advance_wallet_nonce();
+
+        let status = self.poll_receipt_status(&tx_hash)?;
         tracing::info!(
-            "chain_anchor seal anchored height={} tx={}",
-            seal.block_height,
-            tx_hash
+            "chain_anchor seal anchored height={} tx={} status={}",
+            seal.block_height, tx_hash, status
         );
         Ok(Some(AnchorReceipt {
             dry_run: false,
             tx_hash: Some(tx_hash),
-            status: Some(1),
+            status: Some(status),
             block_height: Some(seal.block_height),
             feature_id: None,
             kind: None,
         }))
     }
 
-    /// Submit a stake record to StakeLedger on-chain.
+    /// Submit a stake record to StakeLedger on-chain and wait for confirmation.
     ///
     /// ABI: `recordStake(bytes32 featureId, bytes32 peerId, uint64 amountUnits, uint8 kind)`.
     fn submit_live_stake(
@@ -609,16 +610,15 @@ impl ChainAnchorAdapter {
 
         let tx_hash = self.send_raw_tx(&raw_tx)?;
         self.advance_wallet_nonce();
+        let status = self.poll_receipt_status(&tx_hash)?;
         tracing::info!(
-            "chain_anchor stake anchored feature={} kind={:?} tx={}",
-            event.feature_id,
-            event.kind,
-            tx_hash
+            "chain_anchor stake anchored feature={} kind={:?} tx={} status={}",
+            event.feature_id, event.kind, tx_hash, status
         );
         Ok(Some(AnchorReceipt {
             dry_run: false,
             tx_hash: Some(tx_hash),
-            status: Some(1),
+            status: Some(status),
             block_height: None,
             feature_id: Some(event.feature_id.clone()),
             kind: Some(format!("{:?}", event.kind)),
@@ -659,16 +659,15 @@ impl ChainAnchorAdapter {
 
         let tx_hash = self.send_raw_tx(&raw_tx)?;
         self.advance_wallet_nonce();
+        let status = self.poll_receipt_status(&tx_hash)?;
         tracing::info!(
-            "chain_anchor asset earning anchored feature={} earn={} tx={}",
-            earning.feature_id,
-            earning.earn_units,
-            tx_hash
+            "chain_anchor asset earning anchored feature={} earn={} tx={} status={}",
+            earning.feature_id, earning.earn_units, tx_hash, status
         );
         Ok(Some(AnchorReceipt {
             dry_run: false,
             tx_hash: Some(tx_hash),
-            status: Some(1),
+            status: Some(status),
             block_height: None,
             feature_id: Some(earning.feature_id.clone()),
             kind: None,
@@ -709,20 +708,44 @@ impl ChainAnchorAdapter {
 
         let tx_hash = self.send_raw_tx(&raw_tx)?;
         self.advance_wallet_nonce();
+        let status = self.poll_receipt_status(&tx_hash)?;
         tracing::info!(
-            "chain_anchor asset transfer anchored feature={} -> {} tx={}",
-            transfer.from_peer_id,
-            transfer.to_peer_id,
-            tx_hash
+            "chain_anchor asset transfer anchored feature={} -> {} tx={} status={}",
+            transfer.from_peer_id, transfer.to_peer_id, tx_hash, status
         );
         Ok(Some(AnchorReceipt {
             dry_run: false,
             tx_hash: Some(tx_hash),
-            status: Some(1),
+            status: Some(status),
             block_height: None,
             feature_id: Some(transfer.feature_id.clone()),
             kind: None,
         }))
+    }
+
+    /// Poll for on-chain confirmation of `tx_hash` and return the EVM status code.
+    ///
+    /// Calls `EvmSettlementAdapter::poll_receipt_with_retry` (30 attempts × 2 s).
+    /// Returns the `status` field from the receipt (1 = success, 0 = reverted).
+    fn poll_receipt_status(&self, tx_hash: &str) -> Result<u8, ChainAnchorError> {
+        let rpc_url = self
+            .config
+            .rpc_url
+            .as_ref()
+            .ok_or_else(|| ChainAnchorError::NotConfigured("rpc_url not set".into()))?;
+        let receipt = crate::evm::EvmSettlementAdapter::poll_receipt_with_retry(
+            rpc_url,
+            tx_hash,
+            30,
+            2_000,
+        )
+        .map_err(|e| ChainAnchorError::RpcError(e.to_string()))?;
+        let status = receipt
+            .get("status")
+            .and_then(|v| v.as_str())
+            .and_then(|s| u8::from_str_radix(s.trim_start_matches("0x"), 16).ok())
+            .unwrap_or(0);
+        Ok(status)
     }
 }
 

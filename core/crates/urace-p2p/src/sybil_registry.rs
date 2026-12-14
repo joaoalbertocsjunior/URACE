@@ -9,6 +9,12 @@
 //! Registration is idempotent: re-registering with higher or equal collateral
 //! updates the record; re-registering with lower collateral is rejected.
 //! `export_snapshot()` returns a sorted Vec ready for Merkle-compatible hashing.
+//!
+//! # Identity binding
+//! When `CollateralRecord.master_pubkey` is set, the registry enforces that one
+//! public key maps to at most one `peer_id`. Attempting to register a second
+//! peer_id under the same pubkey is rejected. This closes the peer-cap circumvention
+//! gap: N identities now require N distinct keypairs (each subject to collateral).
 
 use std::collections::HashMap;
 
@@ -19,12 +25,17 @@ pub struct CollateralRecord {
     pub collateral_ucr: u128,
     pub registered_at: u64,
     pub subnet: Option<String>,
+    /// Ed25519 public key hex that this peer_id was derived from.
+    /// When set, the registry enforces one pubkey → one peer_id.
+    pub master_pubkey: Option<String>,
 }
 
 /// Local sybil registry — tracks peer_id → collateral record.
 pub struct SybilRegistry {
     records: HashMap<String, CollateralRecord>,
     min_collateral: u128,
+    /// Reverse index: master_pubkey → peer_id already admitted under that key.
+    pubkey_index: HashMap<String, String>,
 }
 
 impl SybilRegistry {
@@ -32,6 +43,7 @@ impl SybilRegistry {
         SybilRegistry {
             records: HashMap::new(),
             min_collateral,
+            pubkey_index: HashMap::new(),
         }
     }
 
@@ -40,6 +52,7 @@ impl SybilRegistry {
     /// Returns `Err` if:
     /// - `record.collateral_ucr < min_collateral`
     /// - The peer is already registered with HIGHER collateral (downgrade rejected)
+    /// - `master_pubkey` is set and already registered under a different `peer_id`
     ///
     /// Idempotent: re-registration with equal or greater collateral succeeds and
     /// updates the record (e.g. to refresh `registered_at` or update subnet).
@@ -58,13 +71,29 @@ impl SybilRegistry {
                 ));
             }
         }
+        // Enforce one pubkey → one peer_id.
+        if let Some(ref pubkey) = record.master_pubkey {
+            if let Some(existing_peer) = self.pubkey_index.get(pubkey) {
+                if existing_peer != &record.peer_id {
+                    return Err(format!(
+                        "pubkey {} already registered under peer_id {}; cannot register new peer_id {}",
+                        pubkey, existing_peer, record.peer_id
+                    ));
+                }
+            }
+            self.pubkey_index.insert(pubkey.clone(), record.peer_id.clone());
+        }
         self.records.insert(record.peer_id.clone(), record);
         Ok(())
     }
 
     /// Remove a peer from the registry (collateral released or slashed).
     pub fn withdraw(&mut self, peer_id: &str) {
-        self.records.remove(peer_id);
+        if let Some(record) = self.records.remove(peer_id) {
+            if let Some(pubkey) = record.master_pubkey {
+                self.pubkey_index.remove(&pubkey);
+            }
+        }
     }
 
     /// Returns the staked collateral for `peer_id`, or 0 for unknown peers.
@@ -121,6 +150,17 @@ mod tests {
             collateral_ucr: collateral,
             registered_at: 1_000,
             subnet: None,
+            master_pubkey: None,
+        }
+    }
+
+    fn record_with_pubkey(peer_id: &str, collateral: u128, pubkey: &str) -> CollateralRecord {
+        CollateralRecord {
+            peer_id: peer_id.to_string(),
+            collateral_ucr: collateral,
+            registered_at: 1_000,
+            subnet: None,
+            master_pubkey: Some(pubkey.to_string()),
         }
     }
 
@@ -202,5 +242,42 @@ mod tests {
     fn unknown_peer_not_admitted() {
         let reg = SybilRegistry::new(1_000);
         assert!(!reg.is_admitted("nobody"));
+    }
+
+    #[test]
+    fn same_pubkey_second_peer_id_rejected() {
+        let mut reg = SybilRegistry::new(1_000);
+        reg.register(record_with_pubkey("peer-x", 1_000, "pubkey-abc")).unwrap();
+        let err = reg
+            .register(record_with_pubkey("peer-y", 1_000, "pubkey-abc"))
+            .unwrap_err();
+        assert!(err.contains("already registered"), "second peer_id under same pubkey must fail");
+    }
+
+    #[test]
+    fn same_pubkey_same_peer_id_reregistration_ok() {
+        let mut reg = SybilRegistry::new(1_000);
+        reg.register(record_with_pubkey("peer-x", 1_000, "pubkey-abc")).unwrap();
+        reg.register(record_with_pubkey("peer-x", 2_000, "pubkey-abc")).unwrap();
+        assert!(reg.is_admitted("peer-x"));
+    }
+
+    #[test]
+    fn withdraw_releases_pubkey_slot() {
+        let mut reg = SybilRegistry::new(1_000);
+        reg.register(record_with_pubkey("peer-x", 1_000, "pubkey-abc")).unwrap();
+        reg.withdraw("peer-x");
+        // After withdrawal the pubkey slot is free — a new peer_id may register.
+        reg.register(record_with_pubkey("peer-z", 1_000, "pubkey-abc")).unwrap();
+        assert!(reg.is_admitted("peer-z"));
+    }
+
+    #[test]
+    fn distinct_pubkeys_independent() {
+        let mut reg = SybilRegistry::new(1_000);
+        reg.register(record_with_pubkey("peer-a", 1_000, "pubkey-111")).unwrap();
+        reg.register(record_with_pubkey("peer-b", 1_000, "pubkey-222")).unwrap();
+        assert!(reg.is_admitted("peer-a"));
+        assert!(reg.is_admitted("peer-b"));
     }
 }

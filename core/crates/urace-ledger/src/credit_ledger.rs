@@ -27,6 +27,8 @@ pub enum CreditError {
     PeerCapExceeded { cap: i64, would_reach: i64 },
     #[error("amount must be positive, got {0}")]
     NonPositiveAmount(i64),
+    #[error("insufficient locked balance: have {have}, need {need}")]
+    InsufficientLockedBalance { have: i64, need: i64 },
 }
 
 pub struct CreditLedger {
@@ -70,7 +72,7 @@ impl CreditLedger {
         &self.journal
     }
 
-    /// Replay journal to compute balances for all peers.
+    /// Replay journal to compute free balances for all peers.
     pub fn balances(&self) -> Result<HashMap<String, i64>, CreditError> {
         let entries = self.journal.verify_integrity()?;
         let mut balances: HashMap<String, i64> = HashMap::new();
@@ -91,7 +93,93 @@ impl CreditLedger {
         Ok(*self.balances()?.get(peer_id).unwrap_or(&0))
     }
 
+    /// Replay journal to compute locked balances (collateral staked via `lock_balance`).
+    pub fn locked_balances(&self) -> Result<HashMap<String, i64>, CreditError> {
+        let entries = self.journal.verify_integrity()?;
+        let mut locked: HashMap<String, i64> = HashMap::new();
+        for entry in &entries {
+            if entry.kind == "LOCK" || entry.kind == "UNLOCK" {
+                if let (Some(peer), Some(amount)) = (
+                    entry.payload.get("peer_id").and_then(|v| v.as_str()),
+                    entry.payload.get("amount_ucr").and_then(|v| v.as_i64()),
+                ) {
+                    *locked.entry(peer.to_owned()).or_insert(0) += amount;
+                }
+            }
+        }
+        Ok(locked)
+    }
+
+    pub fn locked_balance(&self, peer_id: &str) -> Result<i64, CreditError> {
+        Ok(*self.locked_balances()?.get(peer_id).unwrap_or(&0))
+    }
+
+    /// Lock `amount` UCR as collateral for `peer_id`.
+    ///
+    /// Locked UCR counts toward PEER_CAP alongside free balance — prevents an attacker
+    /// from staking minimal collateral while also accruing a full PEER_CAP in credits.
+    pub fn lock_balance(
+        &self,
+        peer_id: &str,
+        amount: i64,
+        reason: &str,
+    ) -> Result<(), CreditError> {
+        if amount <= 0 {
+            return Err(CreditError::NonPositiveAmount(amount));
+        }
+        let _guard = self.lock.lock();
+        let free = self.balance(peer_id)?;
+        let already_locked = self.locked_balance(peer_id)?;
+        if free + already_locked + amount > PEER_CAP {
+            return Err(CreditError::PeerCapExceeded {
+                cap: PEER_CAP,
+                would_reach: free + already_locked + amount,
+            });
+        }
+        let payload = json!({
+            "peer_id": peer_id,
+            "amount_ucr": amount,
+            "reason": reason,
+            "at": now_iso(),
+        });
+        self.journal.append("LOCK", payload)?;
+        Ok(())
+    }
+
+    /// Unlock `amount` UCR for `peer_id` (collateral released or slashed externally).
+    pub fn unlock_balance(
+        &self,
+        peer_id: &str,
+        amount: i64,
+        reason: &str,
+    ) -> Result<(), CreditError> {
+        if amount <= 0 {
+            return Err(CreditError::NonPositiveAmount(amount));
+        }
+        let _guard = self.lock.lock();
+        let already_locked = self.locked_balance(peer_id)?;
+        if already_locked < amount {
+            return Err(CreditError::InsufficientLockedBalance {
+                have: already_locked,
+                need: amount,
+            });
+        }
+        let payload = json!({
+            "peer_id": peer_id,
+            "amount_ucr": -amount,
+            "reason": reason,
+            "at": now_iso(),
+        });
+        self.journal.append("UNLOCK", payload)?;
+        Ok(())
+    }
+
     /// Credit `amount` UCR to `peer_id`. Amount must be positive. Peer cap enforced.
+    ///
+    /// PEER_CAP is checked against `free_balance + locked_balance + amount` so that
+    /// collateral staked via `lock_balance` counts toward the cap. This closes the
+    /// peer-cap circumvention gap: an attacker cannot stake 1 UCR collateral and then
+    /// accrue a full PEER_CAP in credits on top of it.
     pub fn credit(
         &self,
         peer_id: &str,
@@ -104,7 +192,8 @@ impl CreditLedger {
         }
         let _guard = self.lock.lock();
         let current = self.balance(peer_id)?;
-        let new_balance = current + amount;
+        let locked = self.locked_balance(peer_id)?;
+        let new_balance = current + locked + amount;
         if new_balance > PEER_CAP {
             return Err(CreditError::PeerCapExceeded {
                 cap: PEER_CAP,
@@ -151,7 +240,8 @@ impl CreditLedger {
         }
         let _guard = self.lock.lock();
         let current = self.balance(peer_id)?;
-        let new_balance = current + amount;
+        let locked = self.locked_balance(peer_id)?;
+        let new_balance = current + locked + amount;
         if new_balance > PEER_CAP {
             return Err(CreditError::PeerCapExceeded {
                 cap: PEER_CAP,
@@ -291,5 +381,37 @@ mod tests {
         ).unwrap();
         assert_eq!(entry.peer_id, "peer-prov");
         assert_eq!(entry.amount_ucr, 1000);
+    }
+
+    #[test]
+    fn lock_and_unlock_balance() {
+        let dir = tempdir().unwrap();
+        let ledger = CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap();
+        ledger.lock_balance("peer-1", UNIT, "collateral").unwrap();
+        assert_eq!(ledger.locked_balance("peer-1").unwrap(), UNIT);
+        ledger.unlock_balance("peer-1", UNIT, "released").unwrap();
+        assert_eq!(ledger.locked_balance("peer-1").unwrap(), 0);
+    }
+
+    #[test]
+    fn unlock_more_than_locked_fails() {
+        let dir = tempdir().unwrap();
+        let ledger = CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap();
+        ledger.lock_balance("peer-1", UNIT, "collateral").unwrap();
+        let err = ledger.unlock_balance("peer-1", 2 * UNIT, "over-release").unwrap_err();
+        assert!(matches!(err, CreditError::InsufficientLockedBalance { .. }));
+    }
+
+    #[test]
+    fn locked_balance_counts_toward_peer_cap() {
+        let dir = tempdir().unwrap();
+        let ledger = CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap();
+        // Lock 40 UNIT as collateral.
+        ledger.lock_balance("peer-1", 40 * UNIT, "stake").unwrap();
+        // Should be able to credit 10 UNIT (40 + 10 = 50 = cap).
+        ledger.credit("peer-1", 10 * UNIT, "mint", None).unwrap();
+        // 11th UNIT would exceed cap (40 locked + 10 free + 1 = 51).
+        let err = ledger.credit("peer-1", UNIT, "over-cap", None).unwrap_err();
+        assert!(matches!(err, CreditError::PeerCapExceeded { .. }));
     }
 }

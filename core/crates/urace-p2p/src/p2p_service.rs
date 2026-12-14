@@ -628,6 +628,7 @@ impl P2PService {
             collateral_ucr,
             registered_at,
             subnet,
+            master_pubkey: None,
         };
         self.sybil_registry.lock().register(record)
     }
