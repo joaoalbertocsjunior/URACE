@@ -14,6 +14,8 @@ pub mod ledger_reputation;
 pub mod ledger_sync;
 pub mod mint_rate;
 pub mod schema_version;
+pub mod replay;
+pub mod audit_exporter;
 pub mod signed_ledger;
 pub mod stake_slash;
 pub mod token_ledger;

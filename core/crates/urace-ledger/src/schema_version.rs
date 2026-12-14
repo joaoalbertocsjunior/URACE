@@ -46,6 +46,25 @@ pub fn can_read_schema(row_version: u32, current_version: u32) -> bool {
     row_version <= current_version
 }
 
+/// Migrate a single JSONL row from `from_version` to `to_version` by adding
+/// any fields that were absent in the older format with their default values.
+///
+/// Currently supported: v0 → v1 adds `"cost_type": "Overhead"` when missing.
+/// Returns the migrated JSON string.
+pub fn migrate_row(raw: &str, from_version: u32, to_version: u32) -> Result<String, String> {
+    if from_version >= to_version {
+        return Ok(raw.to_string());
+    }
+    let mut val: Value = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+    if from_version < 1 && to_version >= 1 {
+        if val.get("cost_type").is_none() {
+            val["cost_type"] = Value::String("Overhead".into());
+        }
+        val["schema_version"] = Value::Number(1u64.into());
+    }
+    serde_json::to_string(&val).map_err(|e| e.to_string())
+}
+
 /// Check that `row["schema_version"]` exists and is readable by this runtime.
 ///
 /// # Errors
@@ -146,6 +165,22 @@ mod tests {
                 current: CURRENT_SCHEMA_VERSION,
             })
         );
+    }
+
+    #[test]
+    fn migrate_adds_missing_fields() {
+        let v0_row = r#"{"seq": 0, "kind": "CostRecord", "ts": 1000}"#;
+        let migrated = migrate_row(v0_row, 0, 1).expect("migration must succeed");
+        let val: serde_json::Value = serde_json::from_str(&migrated).unwrap();
+        assert_eq!(val["cost_type"], "Overhead", "migration must add default cost_type");
+        assert_eq!(val["schema_version"], 1, "migration must set schema_version to 1");
+    }
+
+    #[test]
+    fn migrate_no_op_when_from_eq_to() {
+        let row = r#"{"seq": 1}"#;
+        let result = migrate_row(row, 1, 1).unwrap();
+        assert_eq!(result, row);
     }
 
     #[test]

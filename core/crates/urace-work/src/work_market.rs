@@ -113,6 +113,8 @@ pub struct WorkMarket {
     bid_rate: DashMap<String, BidRateWindow>,
     /// Append-only log of (unix_secs, bid) for market price aggregation.
     bid_log: std::sync::Mutex<Vec<(u64, WorkBid)>>,
+    /// Rolling history of recorded clearing prices (capped at 1000 entries).
+    price_history: std::sync::Mutex<std::collections::VecDeque<i64>>,
 }
 
 impl WorkMarket {
@@ -126,6 +128,7 @@ impl WorkMarket {
             peer_router: None,
             bid_rate: DashMap::new(),
             bid_log: std::sync::Mutex::new(Vec::new()),
+            price_history: std::sync::Mutex::new(std::collections::VecDeque::new()),
         }
     }
 
@@ -353,6 +356,33 @@ impl WorkMarket {
                 boost.min(30)
             }
         }
+    }
+
+    /// Count bids submitted in the last `secs` seconds across all capabilities.
+    pub fn bid_volume_last_n_secs(&self, secs: u64) -> usize {
+        let cutoff = unix_now().saturating_sub(secs);
+        self.bid_log
+            .lock()
+            .map(|log| log.iter().filter(|(ts, _)| *ts >= cutoff).count())
+            .unwrap_or(0)
+    }
+
+    /// Record a clearing price observation (call after market_clearing_price resolves).
+    pub fn record_clearing_price(&self, price_ucr: i64) {
+        if let Ok(mut hist) = self.price_history.lock() {
+            if hist.len() >= 1000 {
+                hist.pop_front();
+            }
+            hist.push_back(price_ucr);
+        }
+    }
+
+    /// Return the last `n` recorded clearing prices (oldest first).
+    pub fn clearing_price_history(&self, n: usize) -> Vec<i64> {
+        self.price_history
+            .lock()
+            .map(|hist| hist.iter().rev().take(n).copied().rev().collect())
+            .unwrap_or_default()
     }
 
     /// Select the winning bid for `task_id`.
@@ -762,5 +792,50 @@ mod tests {
         }
         let signal = market.market_priority_signal("code_generation");
         assert!(signal <= 30, "signal must not exceed 30, got {signal}");
+    }
+
+    #[test]
+    fn bid_volume_counts_recent_bids() {
+        let market = WorkMarket::new(open_policy());
+        // No bids yet — volume must be 0.
+        assert_eq!(market.bid_volume_last_n_secs(300), 0);
+
+        // Post a task and submit 3 bids.
+        market.post_task(WorkTask {
+            task_id: "vol-task".to_owned(),
+            required_capabilities: vec!["perf".to_owned()],
+            budget_ucr: 500_000,
+            posted_at: "2026-01-01T00:00:00Z".to_owned(),
+            poster_peer_id: "poster".to_owned(),
+        }, false).unwrap();
+        for i in 0..3u64 {
+            market.submit_bid(WorkBid {
+                bid_id: format!("vol-bid-{i}"),
+                task_id: "vol-task".to_owned(),
+                executor_peer_id: format!("peer-{i}"),
+                bid_price_ucr: 100_000,
+                capabilities: vec!["perf".to_owned()],
+                submitted_at: "2026-01-01T00:00:30Z".to_owned(),
+            }).unwrap();
+        }
+        // All 3 bids are within the last 300 s window.
+        assert_eq!(market.bid_volume_last_n_secs(300), 3);
+    }
+
+    #[test]
+    fn clearing_price_history_records_and_returns_prices() {
+        let market = WorkMarket::new(open_policy());
+        assert!(market.clearing_price_history(10).is_empty());
+
+        market.record_clearing_price(100);
+        market.record_clearing_price(200);
+        market.record_clearing_price(300);
+
+        let hist = market.clearing_price_history(10);
+        assert_eq!(hist, vec![100, 200, 300]);
+
+        // Requesting fewer than available returns last n.
+        let hist2 = market.clearing_price_history(2);
+        assert_eq!(hist2, vec![200, 300]);
     }
 }

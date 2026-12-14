@@ -65,6 +65,7 @@
 !/core/crates/urace-work/
 !/core/crates/urace-work-types/
 !/core/crates/urace-adapters/
+!/core/crates/urace-config/
 !/core/crates/urace/
 
 # Exchange: token contract stub only; initial_ledger published on stable release

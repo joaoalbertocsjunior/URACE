@@ -35,6 +35,7 @@ members = [
     "crates/urace-exchange",
     "crates/urace-governance",
     "crates/urace-adapters",
+    "crates/urace-config",
 ]
 
 [workspace.metadata.dist]

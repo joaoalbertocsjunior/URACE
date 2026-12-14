@@ -23,6 +23,8 @@ pub mod spiffe;
 pub mod immudb;
 pub mod openbao;
 pub mod llm_api;
+pub mod otel;
+pub mod intoto;
 
 pub use cedar_policy::CedarPolicyAdapter;
 pub use llm_api::LlmApiAdapter;

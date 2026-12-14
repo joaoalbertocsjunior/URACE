@@ -1643,3 +1643,80 @@ jobs:
           [[ "${{ needs.llm-api-adapter-proof.result }}" == "success" ]] || exit 1
           [[ "${{ needs.io-safety-proof.result }}" == "success" ]] || exit 1
           echo "Cycle 45 release gate: PASS"
+
+  urace-config-proof:
+    name: Cycle 46 urace-config crate — serde defaults proof
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Config crate serde defaults test
+        run: cargo test -p urace-config -- all_config_fields_have_serde_defaults
+        working-directory: core
+
+  config-build-proof:
+    name: Cycle 46 downstream crates build with urace-config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build executor, goals, work
+        run: cargo build -p urace-executor -p urace-goals -p urace-work
+        working-directory: core
+
+  ledger-replay-proof:
+    name: Cycle 46 journal replay and schema migration proof
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Replay and migration tests
+        run: cargo test -p urace-ledger --lib -- replay_range migrate_adds_missing_fields
+        working-directory: core
+
+  otel-span-proof:
+    name: Cycle 46 OTel span provenance enrichment proof
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: OTel span tests
+        run: cargo test -p urace-adapters --lib -- dispatch_span_carries_goal_id
+        working-directory: core
+
+  intoto-chain-proof:
+    name: Cycle 46 in-toto trigger chain link record proof
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: in-toto link record tests
+        run: cargo test -p urace-adapters --lib -- link_record_includes_trigger_chain
+        working-directory: core
+
+  market-kpi-proof:
+    name: Cycle 46 P2P market KPI proof (bid volume + clearing price history)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Market KPI tests
+        run: cargo test -p urace-work --lib -- bid_volume clearing_price_history
+        working-directory: core
+
+  cycle-46-gate:
+    name: Cycle 46 Provenance Traceability & Market KPI release gate
+    runs-on: ubuntu-latest
+    needs: [release-gate, urace-config-proof, config-build-proof, ledger-replay-proof, otel-span-proof, intoto-chain-proof, market-kpi-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 46 gate passed
+        run: |
+          [[ "${{ needs.release-gate.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.urace-config-proof.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.config-build-proof.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.ledger-replay-proof.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.otel-span-proof.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.intoto-chain-proof.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.market-kpi-proof.result }}" == "success" ]] || exit 1
+          echo "Cycle 46 release gate: PASS"

@@ -227,11 +227,23 @@ pub struct AutoTuneConfig {
     /// Prior weight (fake observations from benchmarks). Default 10.0.
     #[serde(default = "default_auto_tune_prior_weight")]
     pub prior_weight: f64,
+    /// Minimum observations before the auto-tuner adjusts a parameter. Default 5.
+    #[serde(default = "default_auto_tune_min_obs")]
+    pub min_observations: u32,
+    /// Minimum cycles between successive adjustments (dampening). Default 10.
+    #[serde(default = "default_auto_tune_interval")]
+    pub adjustment_interval_cycles: u32,
+    /// Minimum relative change (%) required to trigger an adjustment. Default 5.0.
+    #[serde(default = "default_auto_tune_change_pct")]
+    pub change_threshold_pct: f64,
 }
 
 fn bool_true() -> bool { true }
 fn default_auto_tune_decay() -> f64 { 0.99 }
 fn default_auto_tune_prior_weight() -> f64 { 10.0 }
+fn default_auto_tune_min_obs() -> u32 { 5 }
+fn default_auto_tune_interval() -> u32 { 10 }
+fn default_auto_tune_change_pct() -> f64 { 5.0 }
 
 impl Default for AutoTuneConfig {
     fn default() -> Self {
@@ -244,6 +256,9 @@ impl Default for AutoTuneConfig {
             market_priority_boost: true,
             decay: 0.99,
             prior_weight: 10.0,
+            min_observations: 5,
+            adjustment_interval_cycles: 10,
+            change_threshold_pct: 5.0,
         }
     }
 }
