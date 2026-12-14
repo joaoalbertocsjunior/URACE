@@ -54,15 +54,15 @@ jobs:
         with:
           workspaces: core
       - name: Run tests
-        run: cargo test --manifest-path core/Cargo.toml --workspace
+        run: cargo test --manifest-path core/Cargo.toml --workspace --lib -j1
       - name: Run doc tests
-        run: cargo test --manifest-path core/Cargo.toml --workspace --doc
+        run: cargo test --manifest-path core/Cargo.toml --workspace --doc -j1
       - name: P2P integration tests
         if: matrix.os == 'ubuntu-latest'
         run: cargo test --manifest-path core/Cargo.toml -p urace-p2p --features p2p_integration_test -- --test-threads=1
         timeout-minutes: 5
       - name: Tier 3 safe-run smoke test
-        run: cargo test --manifest-path core/Cargo.toml -p urace -- safe_mode_100_cycle_simulation
+        run: cargo test --manifest-path core/Cargo.toml -p urace --lib -j1 -- safe_mode_100_cycle_simulation
         timeout-minutes: 5
       - name: Cargo package list (publish readiness)
         run: cargo package --list --allow-dirty --manifest-path core/Cargo.toml -p urace

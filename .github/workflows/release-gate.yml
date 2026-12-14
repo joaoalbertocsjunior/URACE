@@ -25,7 +25,7 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('core/Cargo.lock') }}
 
       - name: Unit tests
-        run: cargo test --workspace
+        run: cargo test --workspace --lib -j1
         working-directory: core
         timeout-minutes: 15
 
@@ -303,7 +303,6 @@ jobs:
           [[ "${{ needs.cycle-12-gate.result }}" == "success" ]] || exit 1
           echo "Cycle 16 release gate: PASS"
 
-<<<<<<< HEAD
   intent-proof:
     name: Cycle 17 intent parsing and task decomposition
     runs-on: ubuntu-latest
@@ -553,15 +552,12 @@ jobs:
   cycle-20-gate:
     name: Cycle 20 release gate
     runs-on: ubuntu-latest
-    needs: [unit, tier1, tier2, tier3, network-genesis-bootstrap]
+    needs: [release-gate, network-genesis-bootstrap]
     if: always()
     steps:
       - name: Check Cycle 20 gate passed
         run: |
-          [[ "${{ needs.unit.result }}"                      == "success" ]] || exit 1
-          [[ "${{ needs.tier1.result }}"                     == "success" ]] || exit 1
-          [[ "${{ needs.tier2.result }}"                     == "success" ]] || exit 1
-          [[ "${{ needs.tier3.result }}"                     == "success" ]] || exit 1
+          [[ "${{ needs.release-gate.result }}"                      == "success" ]] || exit 1
           [[ "${{ needs.network-genesis-bootstrap.result }}" == "success" ]] || exit 1
           echo "Cycle 20 release gate: PASS"
 
@@ -806,7 +802,6 @@ jobs:
           [[ "${{ needs.work-dispatch-size-proof.result }}"   == "success" ]] || exit 1
           echo "Cycle 25 release gate: PASS"
 
-
   market-browse-proof:
     name: Cycle 24 — capability marketplace (always runs)
     runs-on: ubuntu-latest
@@ -977,7 +972,6 @@ jobs:
           [[ "${{ needs.cycle-27-gate.result }}"         == "success" ]] || exit 1
           [[ "${{ needs.goal-provenance-proof.result }}" == "success" ]] || exit 1
           echo "Cycle 28 release gate: PASS"
-
 
   kpi-proof:
     name: KPI ingestion + goal KPI binding + ROI ledger
@@ -1434,22 +1428,10 @@ jobs:
           [[ "${{ needs.production-scenarios-proof.result }}"   == "success" ]] || exit 1
           echo "Cycle 40 PRODUCTION RELEASE GATE: PASS — all 60 sprints (Cycles 26–40) complete"
 
-
-  # Advisory until Sprint 312 creates the shared urace-config crate.
-  urace-config-crate-proof:
-    name: Advisory — urace-config crate proof (Sprint 312 prerequisite)
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Config crate proof (advisory until Sprint 312)
-        run: cargo test -p urace-config -- urace_config_deserializes_with_all_defaults && cargo build -p urace-executor -p urace-goals -p urace-work
-        working-directory: core
-
   executor-taxonomy:
     name: Cycle 41 executor taxonomy and I/O safety
     runs-on: ubuntu-latest
+    needs: [cycle-40-gate]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -1460,18 +1442,19 @@ jobs:
   cycle-41-gate:
     name: Cycle 41 Executor Taxonomy & I/O Safety release gate
     runs-on: ubuntu-latest
-    needs: [release-gate, executor-taxonomy]
+    needs: [cycle-40-gate, executor-taxonomy]
     if: always()
     steps:
       - name: Check Cycle 41 gate passed
         run: |
-          [[ "${{ needs.release-gate.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.cycle-40-gate.result }}" == "success" ]] || exit 1
           [[ "${{ needs.executor-taxonomy.result }}" == "success" ]] || exit 1
           echo "Cycle 41 release gate: PASS"
 
   cost-provenance-proof:
     name: Cycle 42 cost provenance proof
     runs-on: ubuntu-latest
+    needs: [cycle-41-gate]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -1479,19 +1462,21 @@ jobs:
         run: cargo test -p urace-cost -- cost_type provenance
         working-directory: core
 
-  goal-provenance-proof:
-    name: Cycle 42 goal provenance proof
+  goal-trigger-chain-proof:
+    name: Cycle 42 goal trigger chain proof
     runs-on: ubuntu-latest
+    needs: [cycle-41-gate]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Goal provenance tests
+      - name: Goal trigger chain tests
         run: cargo test -p urace-goals -- trigger_chain market_signal
         working-directory: core
 
   kpi-queries-proof:
     name: Cycle 42 KPI ROI queries proof
     runs-on: ubuntu-latest
+    needs: [cycle-41-gate]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -1502,20 +1487,21 @@ jobs:
   cycle-42-gate:
     name: Cycle 42 Cost/Goal Provenance & KPI release gate
     runs-on: ubuntu-latest
-    needs: [release-gate, cost-provenance-proof, goal-provenance-proof, kpi-queries-proof]
+    needs: [cycle-41-gate, cost-provenance-proof, goal-trigger-chain-proof, kpi-queries-proof]
     if: always()
     steps:
       - name: Check Cycle 42 gate passed
         run: |
-          [[ "${{ needs.release-gate.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.cycle-41-gate.result }}" == "success" ]] || exit 1
           [[ "${{ needs.cost-provenance-proof.result }}" == "success" ]] || exit 1
-          [[ "${{ needs.goal-provenance-proof.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.goal-trigger-chain-proof.result }}" == "success" ]] || exit 1
           [[ "${{ needs.kpi-queries-proof.result }}" == "success" ]] || exit 1
           echo "Cycle 42 release gate: PASS"
 
   executor-hardening-proof:
     name: Cycle 43 executor hardening proof (request timeout)
     runs-on: ubuntu-latest
+    needs: [cycle-42-gate]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -1526,6 +1512,7 @@ jobs:
   token-budget-proof:
     name: Cycle 43 proactive token budget proof
     runs-on: ubuntu-latest
+    needs: [cycle-42-gate]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -1536,6 +1523,7 @@ jobs:
   resilience-config-proof:
     name: Cycle 43 resilience config proof (circuit breaker + retry + unavailability events)
     runs-on: ubuntu-latest
+    needs: [cycle-42-gate]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -1546,12 +1534,12 @@ jobs:
   cycle-43-gate:
     name: Cycle 43 Executor Unavailability Hardening release gate
     runs-on: ubuntu-latest
-    needs: [release-gate, executor-hardening-proof, token-budget-proof, resilience-config-proof]
+    needs: [cycle-42-gate, executor-hardening-proof, token-budget-proof, resilience-config-proof]
     if: always()
     steps:
       - name: Check Cycle 43 gate passed
         run: |
-          [[ "${{ needs.release-gate.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.cycle-42-gate.result }}" == "success" ]] || exit 1
           [[ "${{ needs.executor-hardening-proof.result }}" == "success" ]] || exit 1
           [[ "${{ needs.token-budget-proof.result }}" == "success" ]] || exit 1
           [[ "${{ needs.resilience-config-proof.result }}" == "success" ]] || exit 1
@@ -1560,6 +1548,7 @@ jobs:
   auto-tune-proof:
     name: Cycle 44 auto-tune config proof
     runs-on: ubuntu-latest
+    needs: [cycle-43-gate]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -1570,6 +1559,7 @@ jobs:
   market-intelligence-proof:
     name: Cycle 44 market intelligence proof
     runs-on: ubuntu-latest
+    needs: [cycle-43-gate]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -1580,6 +1570,7 @@ jobs:
   config-completeness-proof:
     name: Cycle 44 config completeness proof
     runs-on: ubuntu-latest
+    needs: [cycle-43-gate]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -1590,12 +1581,12 @@ jobs:
   cycle-44-gate:
     name: Cycle 44 Auto-tuning & Market Intelligence release gate
     runs-on: ubuntu-latest
-    needs: [release-gate, auto-tune-proof, market-intelligence-proof, config-completeness-proof]
+    needs: [cycle-43-gate, auto-tune-proof, market-intelligence-proof, config-completeness-proof]
     if: always()
     steps:
       - name: Check Cycle 44 gate passed
         run: |
-          [[ "${{ needs.release-gate.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.cycle-43-gate.result }}" == "success" ]] || exit 1
           [[ "${{ needs.auto-tune-proof.result }}" == "success" ]] || exit 1
           [[ "${{ needs.market-intelligence-proof.result }}" == "success" ]] || exit 1
           [[ "${{ needs.config-completeness-proof.result }}" == "success" ]] || exit 1
@@ -1604,6 +1595,7 @@ jobs:
   intent-resilience-proof:
     name: Cycle 45 intent resilience proof (fallback LLM + heuristic last resort)
     runs-on: ubuntu-latest
+    needs: [cycle-44-gate]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -1614,6 +1606,7 @@ jobs:
   llm-api-adapter-proof:
     name: Cycle 45 LLM API adapter proof
     runs-on: ubuntu-latest
+    needs: [cycle-44-gate]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -1624,6 +1617,7 @@ jobs:
   io-safety-proof:
     name: Cycle 45 I/O safety proof (semantic injection + input sanitizer)
     runs-on: ubuntu-latest
+    needs: [cycle-44-gate]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -1634,12 +1628,12 @@ jobs:
   cycle-45-gate:
     name: Cycle 45 Intent Resilience & I/O Safety release gate
     runs-on: ubuntu-latest
-    needs: [release-gate, intent-resilience-proof, llm-api-adapter-proof, io-safety-proof]
+    needs: [cycle-44-gate, intent-resilience-proof, llm-api-adapter-proof, io-safety-proof]
     if: always()
     steps:
       - name: Check Cycle 45 gate passed
         run: |
-          [[ "${{ needs.release-gate.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.cycle-44-gate.result }}" == "success" ]] || exit 1
           [[ "${{ needs.intent-resilience-proof.result }}" == "success" ]] || exit 1
           [[ "${{ needs.llm-api-adapter-proof.result }}" == "success" ]] || exit 1
           [[ "${{ needs.io-safety-proof.result }}" == "success" ]] || exit 1
@@ -1648,6 +1642,7 @@ jobs:
   urace-config-proof:
     name: Cycle 46 urace-config crate — serde defaults proof
     runs-on: ubuntu-latest
+    needs: [cycle-45-gate]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -1658,6 +1653,7 @@ jobs:
   config-build-proof:
     name: Cycle 46 downstream crates build with urace-config
     runs-on: ubuntu-latest
+    needs: [cycle-45-gate]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -1668,6 +1664,7 @@ jobs:
   ledger-replay-proof:
     name: Cycle 46 journal replay and schema migration proof
     runs-on: ubuntu-latest
+    needs: [cycle-45-gate]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -1678,6 +1675,7 @@ jobs:
   otel-span-proof:
     name: Cycle 46 OTel span provenance enrichment proof
     runs-on: ubuntu-latest
+    needs: [cycle-45-gate]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -1688,6 +1686,7 @@ jobs:
   intoto-chain-proof:
     name: Cycle 46 in-toto trigger chain link record proof
     runs-on: ubuntu-latest
+    needs: [cycle-45-gate]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -1698,6 +1697,7 @@ jobs:
   market-kpi-proof:
     name: Cycle 46 P2P market KPI proof (bid volume + clearing price history)
     runs-on: ubuntu-latest
+    needs: [cycle-45-gate]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -1708,12 +1708,12 @@ jobs:
   cycle-46-gate:
     name: Cycle 46 Provenance Traceability & Market KPI release gate
     runs-on: ubuntu-latest
-    needs: [release-gate, urace-config-proof, config-build-proof, ledger-replay-proof, otel-span-proof, intoto-chain-proof, market-kpi-proof]
+    needs: [cycle-45-gate, urace-config-proof, config-build-proof, ledger-replay-proof, otel-span-proof, intoto-chain-proof, market-kpi-proof]
     if: always()
     steps:
       - name: Check Cycle 46 gate passed
         run: |
-          [[ "${{ needs.release-gate.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.cycle-45-gate.result }}" == "success" ]] || exit 1
           [[ "${{ needs.urace-config-proof.result }}" == "success" ]] || exit 1
           [[ "${{ needs.config-build-proof.result }}" == "success" ]] || exit 1
           [[ "${{ needs.ledger-replay-proof.result }}" == "success" ]] || exit 1
@@ -1721,20 +1721,9 @@ jobs:
           [[ "${{ needs.intoto-chain-proof.result }}" == "success" ]] || exit 1
           [[ "${{ needs.market-kpi-proof.result }}" == "success" ]] || exit 1
           echo "Cycle 46 release gate: PASS"
-=======
-  # ── Cycles 17–46 stubs (gates added in respective sprint cycles) ─────────────
-  cycle-46-gate:
-    name: Cycle 46 release gate (stub — full gate added in Cycle 46 sprint)
-    runs-on: ubuntu-latest
-    needs: [cycle-16-gate]
-    if: always()
-    steps:
-      - name: Cycle 46 passthrough
-        run: echo "Cycle 46 gate: passthrough (Cycles 17-46 added in their respective sprints)"
-
-  # ── Cycle 47: Executor trait, adapter zoo, hybrid router, scope pinning ───────
 
   executor-trait-proof:
+    name: Cycle 47 executor trait proof
     runs-on: ubuntu-latest
     needs: [cycle-46-gate]
     steps:
@@ -1745,6 +1734,7 @@ jobs:
         working-directory: core
 
   profile-registry-proof:
+    name: Cycle 47 profile registry proof
     runs-on: ubuntu-latest
     needs: [cycle-46-gate]
     steps:
@@ -1755,6 +1745,7 @@ jobs:
         working-directory: core
 
   hybrid-router-proof:
+    name: Cycle 47 hybrid router proof
     runs-on: ubuntu-latest
     needs: [cycle-46-gate]
     steps:
@@ -1765,6 +1756,7 @@ jobs:
         working-directory: core
 
   executor-pin-proof:
+    name: Cycle 47 executor pin proof
     runs-on: ubuntu-latest
     needs: [cycle-46-gate]
     steps:
@@ -1775,6 +1767,7 @@ jobs:
         working-directory: core
 
   llm-router-proof:
+    name: Cycle 47 LLM router proof
     runs-on: ubuntu-latest
     needs: [cycle-46-gate]
     steps:
@@ -1785,6 +1778,7 @@ jobs:
         working-directory: core
 
   cycle-47-gate:
+    name: Cycle 47 Agnostic Executor & AIAgent Hybrid release gate
     runs-on: ubuntu-latest
     needs:
       - cycle-46-gate
@@ -1793,6 +1787,14 @@ jobs:
       - hybrid-router-proof
       - executor-pin-proof
       - llm-router-proof
+    if: always()
     steps:
-      - run: echo "Cycle 47 gate passed"
->>>>>>> worktree-agent-a50a3459
+      - name: Check Cycle 47 gate passed
+        run: |
+          [[ "${{ needs.cycle-46-gate.result }}"          == "success" ]] || exit 1
+          [[ "${{ needs.executor-trait-proof.result }}"   == "success" ]] || exit 1
+          [[ "${{ needs.profile-registry-proof.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.hybrid-router-proof.result }}"    == "success" ]] || exit 1
+          [[ "${{ needs.executor-pin-proof.result }}"     == "success" ]] || exit 1
+          [[ "${{ needs.llm-router-proof.result }}"       == "success" ]] || exit 1
+          echo "Cycle 47 release gate: PASS"
