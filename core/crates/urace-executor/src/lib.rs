@@ -31,6 +31,7 @@ pub mod context_guard;
 pub mod determinism_guard;
 pub mod model_fingerprint;
 pub mod multi_executor;
+pub mod input_sanitizer;
 pub mod output_validator;
 pub mod prompt_sandbox;
 pub mod retry_engine;

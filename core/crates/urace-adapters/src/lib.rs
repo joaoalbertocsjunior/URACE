@@ -22,8 +22,10 @@ pub mod olas;
 pub mod spiffe;
 pub mod immudb;
 pub mod openbao;
+pub mod llm_api;
 
 pub use cedar_policy::CedarPolicyAdapter;
+pub use llm_api::LlmApiAdapter;
 pub use opa_policy::{OpaDecision, OpaPolicyAdapter, OpaQuery};
 pub use policy_switcher::{PolicyBackend, PolicySwitcher};
 pub use provenance_attestation::{AttestationGenerator, AttestationPredicate, AttestationSubject, WorkAttestation};

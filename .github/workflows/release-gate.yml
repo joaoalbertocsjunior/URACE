@@ -1599,3 +1599,47 @@ jobs:
           [[ "${{ needs.market-intelligence-proof.result }}" == "success" ]] || exit 1
           [[ "${{ needs.config-completeness-proof.result }}" == "success" ]] || exit 1
           echo "Cycle 44 release gate: PASS"
+
+  intent-resilience-proof:
+    name: Cycle 45 intent resilience proof (fallback LLM + heuristic last resort)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Intent resilience tests
+        run: cargo test -p urace-goals --lib -- fallback_llm intent_heuristic_last_resort
+        working-directory: core
+
+  llm-api-adapter-proof:
+    name: Cycle 45 LLM API adapter proof
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: LLM API adapter tests
+        run: cargo test -p urace-adapters --lib -- llm_api
+        working-directory: core
+
+  io-safety-proof:
+    name: Cycle 45 I/O safety proof (semantic injection + input sanitizer)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: I/O safety tests
+        run: cargo test -p urace-executor --lib -- semantic_injection input_sanitizer
+        working-directory: core
+
+  cycle-45-gate:
+    name: Cycle 45 Intent Resilience & I/O Safety release gate
+    runs-on: ubuntu-latest
+    needs: [release-gate, intent-resilience-proof, llm-api-adapter-proof, io-safety-proof]
+    if: always()
+    steps:
+      - name: Check Cycle 45 gate passed
+        run: |
+          [[ "${{ needs.release-gate.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.intent-resilience-proof.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.llm-api-adapter-proof.result }}" == "success" ]] || exit 1
+          [[ "${{ needs.io-safety-proof.result }}" == "success" ]] || exit 1
+          echo "Cycle 45 release gate: PASS"

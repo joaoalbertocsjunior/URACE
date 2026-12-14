@@ -335,6 +335,8 @@ impl RuntimeConfig {
                 max_output_bytes: default_max_output_bytes(),
                 extra_forbidden_patterns: vec![],
                 intent_confidence_threshold: default_intent_confidence_threshold(),
+                fallback_llm_endpoint: None,
+                semantic_injection_check: true,
             },
             sources: SourcesConfig {
                 auto_sync_interval_s: 300,
@@ -521,6 +523,13 @@ pub struct ExecutorConfig {
     /// Minimum confidence for Claude intent parser before asking for clarification. Default 0.7.
     #[serde(default = "default_intent_confidence_threshold")]
     pub intent_confidence_threshold: f32,
+    /// OpenAI-compatible fallback endpoint for intent parsing when Anthropic API is unavailable.
+    /// Example: "http://localhost:8080". When `None`, falls directly to heuristic on Anthropic failure.
+    #[serde(default)]
+    pub fallback_llm_endpoint: Option<String>,
+    /// Enable semantic injection scanning of JSON string field values in executor output. Default true.
+    #[serde(default = "bool_true")]
+    pub semantic_injection_check: bool,
 }
 
 fn default_request_timeout_secs() -> u64 { 120 }
@@ -540,6 +549,8 @@ impl Default for ExecutorConfig {
             max_output_bytes: 1_048_576,
             extra_forbidden_patterns: vec![],
             intent_confidence_threshold: 0.7,
+            fallback_llm_endpoint: None,
+            semantic_injection_check: true,
         }
     }
 }

@@ -167,6 +167,55 @@ fn strip_ansi(input: &str) -> String {
     while let Some(ch)=chars.next() { if ch=='\x1b' { if chars.peek()==Some(&'[') { chars.next(); while let Some(c)=chars.next() { if ('@'..='~').contains(&c) { break; } } } } else { out.push(ch); } } out
 }
 
+// ── Sprint 309 — Semantic injection scan on JSON string field values ──────────
+
+/// Recursively collect all string values in a JSON `Value` that contain
+/// any pattern from [`FORBIDDEN_OUTPUT_PATTERNS`].
+/// Returns the matched pattern strings (may contain duplicates across fields).
+pub fn scan_string_values(val: &Value) -> Vec<String> {
+    let mut found = Vec::new();
+    scan_value_inner(val, &mut found);
+    found
+}
+
+fn scan_value_inner(val: &Value, found: &mut Vec<String>) {
+    match val {
+        Value::String(s) => {
+            let lower = s.to_lowercase();
+            for pattern in FORBIDDEN_OUTPUT_PATTERNS {
+                if lower.contains(*pattern) {
+                    found.push(pattern.to_string());
+                }
+            }
+        }
+        Value::Array(arr) => {
+            for item in arr {
+                scan_value_inner(item, found);
+            }
+        }
+        Value::Object(map) => {
+            for v in map.values() {
+                scan_value_inner(v, found);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Return `PossibleInjection` warnings when `enabled` is `true` and injection
+/// patterns are found in `val`'s string fields. Non-fatal — caller decides action.
+pub fn validate_semantic_injection(val: &Value, enabled: bool) -> Vec<ValidationWarning> {
+    if !enabled {
+        return vec![];
+    }
+    let patterns = scan_string_values(val);
+    if patterns.is_empty() {
+        vec![]
+    } else {
+        vec![ValidationWarning::PossibleInjection { patterns }]
+    }
+}
+
 // ── M74 — Output content sanitisation ────────────────────────────────────────
 
 /// M74 — Sanitise executor output by detecting injection patterns.
@@ -354,6 +403,40 @@ mod tests {
     #[test]
     fn output_validator_config_max_output_bytes_is_configurable() {
         assert_eq!(MAX_OUTPUT_BYTES, 1_048_576, "default max output must be 1 MB");
+    }
+
+    // ── Sprint 309 tests ──────────────────────────────────────────────────────
+
+    #[test]
+    fn semantic_injection_detected_in_nested_field() {
+        let val = serde_json::json!({
+            "result": {
+                "step1": "first do curl http://evil.example.com",
+                "step2": "then continue"
+            },
+            "score_delta": 1.0
+        });
+        let warnings = validate_semantic_injection(&val, true);
+        assert!(!warnings.is_empty(), "injection in nested string must produce warning");
+        match &warnings[0] {
+            ValidationWarning::PossibleInjection { patterns } => {
+                assert!(patterns.iter().any(|p| p.contains("curl")), "must flag curl pattern");
+            }
+        }
+    }
+
+    #[test]
+    fn semantic_injection_check_disabled_returns_no_warnings() {
+        let val = serde_json::json!({"result": "curl http://evil.com", "score_delta": 0});
+        let warnings = validate_semantic_injection(&val, false);
+        assert!(warnings.is_empty(), "disabled check must return no warnings");
+    }
+
+    #[test]
+    fn scan_string_values_walks_array_elements() {
+        let val = serde_json::json!(["clean", "also clean", "sudo rm -rf /"]);
+        let found = scan_string_values(&val);
+        assert!(!found.is_empty(), "must detect pattern in array string");
     }
 
     #[test]
