@@ -6,9 +6,10 @@
 |-----------|-------|
 | Set up and run tests | [Quick Start](#quick-start) |
 | Run only fast tests | [Test Profiles](#test-profiles) |
-| Add a new command | [Adding a New Command](#adding-a-new-command) |
+| Understand crate dependencies | [Module Tree](docs/urace_crate_deps.txt) |
 | Update a cross-cutting protocol constant | [Protocol Single Source of Truth](#protocol-single-source-of-truth) |
 | Understand the spec invariant | [§62z](#spec-evolution-invariant-62z) |
+| Add a new command | [Adding a New Command](#adding-a-new-command) |
 | Submit a PR | [Branch and PR Conventions](#branch-and-pr-conventions) |
 | Report a security issue | [Security Issues](#security-issues) |
 
@@ -24,7 +25,9 @@ cargo test --lib -j1       # fast unit tests
 cargo test --workspace -j1 # full suite
 ```
 
-Use `bash scripts/dev-setup.sh` to verify your environment before submitting a PR.
+Run `bash scripts/dev-setup.sh` to verify your environment before submitting a PR.
+
+Always pass `-j1` — the build host is memory-constrained and OOMs without it.
 
 ---
 
@@ -52,8 +55,6 @@ cargo test -p urace -- safe_mode_100_cycle_simulation
 # P2P integration (requires feature flag)
 cargo test -p urace-p2p --features p2p_integration_test -- --test-threads=1
 ```
-
-Always pass `-j1` — the build host is memory-constrained and OOMs without it.
 
 All PRs must maintain or improve test coverage. No green CI = no merge.
 
@@ -105,6 +106,8 @@ Signed-off-by: Your Name <email@example.com>
 
 URACE uses a **domain-crate ownership** pattern: each cross-cutting protocol constant lives in its authoritative crate. All other code imports from that crate — never duplicates the value.
 
+See [docs/urace_crate_deps.txt](docs/urace_crate_deps.txt) for the full module tree and fan-in table.
+
 ### Where constants live
 
 | Concern | Authoritative crate | Key items |
@@ -125,27 +128,25 @@ URACE uses a **domain-crate ownership** pattern: each cross-cutting protocol con
 
 **To relax a network-enforced rule:** update the `NETWORK_*` constant in its authoritative crate — one line. All protocol gates pick it up automatically via their accessor. No grep-and-replace needed.
 
-### What should NOT be in a central hub
-
-Configuration defaults, CLI parsers, test fixtures, and operational state each live in their domain crate. A central constants file would create circular dependency risk.
-
 ---
 
 ## Codebase Layer Map
 
 | Layer | Crate | Key files |
 |-------|-------|-----------|
-| Identity / crypto | `urace-identity`, `urace-crypto` | `key_lifecycle.rs`, `crypto_wallet.rs` |
+| Identity / crypto | `urace-identity`, `urace-crypto` | `key_lifecycle.rs`, `crypto_wallet.rs`, `mesh_identity.rs` |
 | Ledger / financial | `urace-ledger` | `journal.rs`, `credit_ledger.rs` |
 | Authority | `urace-authority` | `authority.rs`, `governance_guard.rs` |
 | P2P / network | `urace-p2p`, `urace-p2p-analysis` | `kademlia.rs`, `sybil_gate.rs`, `cartel_guard.rs` |
-| Execution | `urace-executor` | `lib.rs` (Executor trait, adapter zoo, HybridAIAgentRouter) |
+| Execution | `urace-executor` | `lib.rs` (Executor trait, ClaudeAgentAdapter, CodexAdapter, HybridAIAgentRouter) |
 | Cost / economics | `urace-cost`, `urace-economics` | `cost_tracker.rs`, `cost_model.rs` |
-| Settlement | `urace-settlement` | `settlement_manager.rs`, `config_guard.rs` |
+| Settlement | `urace-settlement` | `settlement_manager.rs`, `chain_anchor.rs`, `evm.rs` |
 | Config | `urace-config` | unified tunables |
 | Runtime loop | `urace` | `runtime_loop.rs` |
-| MCP server | `urace-mcp` | `server.rs`, `tools.rs` — gated by `mcp` Cargo feature |
+| MCP server | `urace-mcp` | `server.rs` — gated by `mcp` Cargo feature |
 | Adapters | `urace-adapters` | Cedar, OPA, SPIFFE, Sigstore, Temporal — all off by default |
+
+Full dependency graph: [docs/urace_crate_deps.txt](docs/urace_crate_deps.txt)
 
 ---
 
