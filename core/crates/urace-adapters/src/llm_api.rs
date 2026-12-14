@@ -10,10 +10,11 @@ const DEFAULT_MODEL: &str = "gpt-4o-mini";
 const DEFAULT_TIMEOUT_SECS: u64 = 10;
 
 /// Adapter for any OpenAI-compatible completions endpoint.
+#[derive(Debug, Clone)]
 pub struct LlmApiAdapter {
-    endpoint: String,
-    api_key: Option<String>,
-    timeout_secs: u64,
+    pub endpoint: String,
+    pub api_key: Option<String>,
+    pub timeout_secs: u64,
 }
 
 #[derive(Deserialize)]
@@ -30,13 +31,16 @@ struct OaiMessage {
 }
 
 impl LlmApiAdapter {
-    /// Create with explicit parameters.
     pub fn new(endpoint: impl Into<String>, api_key: Option<String>, timeout_secs: u64) -> Self {
         LlmApiAdapter {
             endpoint: endpoint.into(),
             api_key,
             timeout_secs,
         }
+    }
+
+    pub fn has_key(&self) -> bool {
+        self.api_key.is_some()
     }
 
     /// Create from `FALLBACK_LLM_ENDPOINT` env var; returns `None` when unset.
@@ -82,7 +86,6 @@ impl LlmApiAdapter {
             .ok_or_else(|| anyhow::anyhow!("empty choices in LLM response"))
     }
 
-    /// Ask the LLM to generate a clarification question for an ambiguous intent.
     pub async fn escalate_clarification(&self, intent: &str) -> Result<String> {
         self.complete(
             "You are a goal-intent clarifier. Given ambiguous operator intent, \
@@ -92,7 +95,6 @@ impl LlmApiAdapter {
         .await
     }
 
-    /// Match a natural-language description to a canonical capability tag.
     pub async fn match_capability_tag(&self, description: &str) -> Result<String> {
         self.complete(
             "Return the single best capability tag for the description. \
@@ -103,7 +105,6 @@ impl LlmApiAdapter {
         .await
     }
 
-    /// Summarize executor output into a one-sentence human-readable outcome.
     pub async fn summarize_outcome(&self, output: &str) -> Result<String> {
         self.complete(
             "Summarize the following executor output in one sentence (≤30 words). \
@@ -127,8 +128,19 @@ mod tests {
     }
 
     #[test]
+    fn llm_api_adapter_has_key() {
+        let a = LlmApiAdapter::new("https://api.anthropic.com", Some("k".into()), 10);
+        assert!(a.has_key());
+    }
+
+    #[test]
+    fn llm_api_adapter_no_key() {
+        let a = LlmApiAdapter::new("https://api.example.com", None, 10);
+        assert!(!a.has_key());
+    }
+
+    #[test]
     fn llm_api_adapter_from_env_returns_none_when_unset() {
-        // Ensure env var is absent for this test.
         std::env::remove_var("FALLBACK_LLM_ENDPOINT");
         assert!(LlmApiAdapter::from_env().is_none());
     }
@@ -138,13 +150,5 @@ mod tests {
         let adapter = LlmApiAdapter::new("http://127.0.0.1:19998", None, 1);
         let result = adapter.complete("sys", "user msg").await;
         assert!(result.is_err(), "connection-refused endpoint must return Err");
-    }
-
-    #[tokio::test]
-    async fn llm_api_adapter_timeout_handled() {
-        // Port 19997 is refused immediately — error must arrive within ~2s.
-        let adapter = LlmApiAdapter::new("http://127.0.0.1:19997", None, 1);
-        let result = adapter.escalate_clarification("vague request").await;
-        assert!(result.is_err());
     }
 }

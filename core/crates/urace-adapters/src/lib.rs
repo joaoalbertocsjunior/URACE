@@ -23,6 +23,7 @@ pub mod spiffe;
 pub mod immudb;
 pub mod openbao;
 pub mod llm_api;
+pub mod llm_api_router;
 pub mod otel;
 pub mod intoto;
 

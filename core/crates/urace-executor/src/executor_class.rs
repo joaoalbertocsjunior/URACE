@@ -1,40 +1,149 @@
+//! G172 — ExecutorClass enum and per-class safety profiles.
+//!
+//! Each class carries a TrustLevel that gates admission checks.
+//! Classes are used by input/output validators and the retry engine.
+
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
-pub enum ExecutorClass { AIAgent, LLMApi, NativeProcess, McpServer, P2PPeer, ExternalApi }
-
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
-pub enum TrustLevel { Sandboxed, Privileged, Federated }
-
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ExecutorRegistration { pub trust_level: TrustLevel, pub retry_policy_key: &'static str }
-
-#[derive(Clone, Debug)]
-pub struct ExecutorRegistry { entries: HashMap<ExecutorClass, ExecutorRegistration> }
-
-impl Default for ExecutorRegistry { fn default() -> Self { Self::new() } }
-impl ExecutorRegistry {
-    pub fn new() -> Self {
-        let mut entries = HashMap::new();
-        for (class, trust_level, retry_policy_key) in [
-            (ExecutorClass::AIAgent, TrustLevel::Sandboxed, "ai_agent"),
-            (ExecutorClass::LLMApi, TrustLevel::Sandboxed, "llm_api"),
-            (ExecutorClass::NativeProcess, TrustLevel::Privileged, "native_process"),
-            (ExecutorClass::McpServer, TrustLevel::Sandboxed, "mcp_server"),
-            (ExecutorClass::P2PPeer, TrustLevel::Federated, "p2p_peer"),
-            (ExecutorClass::ExternalApi, TrustLevel::Privileged, "external_api"),
-        ] { entries.insert(class, ExecutorRegistration { trust_level, retry_policy_key }); }
-        Self { entries }
-    }
-    pub fn get(&self, class: ExecutorClass) -> Option<ExecutorRegistration> { self.entries.get(&class).copied() }
-    pub fn trust_level(&self, class: ExecutorClass) -> Option<TrustLevel> { self.get(class).map(|r| r.trust_level) }
+/// Classification of an executor by its integration pattern and trust boundary.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ExecutorClass {
+    /// Full AI agent (OpenHands, Claude agentic mode): can read/write files, run code.
+    #[default]
+    AIAgent,
+    /// LLM API (pure text in/out): no file access, low blast radius.
+    LLMApi,
+    /// Native OS process: argv-based, no AI, highest risk of injection.
+    NativeProcess,
+    /// MCP server: JSON-RPC tool calls, sandboxed by MCP protocol.
+    McpServer,
+    /// Remote P2P peer: untrusted, output treated as advisory.
+    P2PPeer,
+    /// External HTTP/REST API: third-party service, response not trusted.
+    ExternalApi,
 }
 
-#[cfg(test)] mod tests {
+/// Trust level associated with an executor class.
+///
+/// Higher trust = fewer admission checks, more output leeway.
+/// Lower trust = stricter validation, potential quarantine on failure.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum TrustLevel {
+    /// Untrusted: full quarantine on first failure, output scanned aggressively.
+    Untrusted,
+    /// Low trust: output scanned, failures tracked.
+    Low,
+    /// Medium trust: standard validation, retry on transient errors.
+    Medium,
+    /// High trust: minimal scanning, long retry budget.
+    High,
+}
+
+impl ExecutorClass {
+    pub fn trust_level(&self) -> TrustLevel {
+        match self {
+            ExecutorClass::AIAgent => TrustLevel::Medium,
+            ExecutorClass::LLMApi => TrustLevel::Medium,
+            ExecutorClass::NativeProcess => TrustLevel::Low,
+            ExecutorClass::McpServer => TrustLevel::Medium,
+            ExecutorClass::P2PPeer => TrustLevel::Untrusted,
+            ExecutorClass::ExternalApi => TrustLevel::Low,
+        }
+    }
+
+    pub fn label(&self) -> &'static str {
+        match self {
+            ExecutorClass::AIAgent => "ai_agent",
+            ExecutorClass::LLMApi => "llm_api",
+            ExecutorClass::NativeProcess => "native_process",
+            ExecutorClass::McpServer => "mcp_server",
+            ExecutorClass::P2PPeer => "p2p_peer",
+            ExecutorClass::ExternalApi => "external_api",
+        }
+    }
+}
+
+/// A task specification submitted to an executor.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskSpec {
+    pub goal_id: String,
+    pub capability_tag: String,
+    pub description: String,
+    #[serde(default)]
+    pub preferred_class: ExecutorClass,
+    #[serde(default = "default_max_tokens")]
+    pub max_tokens: u32,
+    #[serde(default)]
+    pub sla_ms: u64,
+}
+
+fn default_max_tokens() -> u32 { 4096 }
+
+impl TaskSpec {
+    pub fn new(goal_id: impl Into<String>, capability_tag: impl Into<String>) -> Self {
+        TaskSpec {
+            goal_id: goal_id.into(),
+            capability_tag: capability_tag.into(),
+            description: String::new(),
+            preferred_class: ExecutorClass::default(),
+            max_tokens: default_max_tokens(),
+            sla_ms: 0,
+        }
+    }
+}
+
+/// Registry of known executor class instances; keyed by logical agent ID.
+pub struct ExecutorRegistry {
+    entries: Vec<(String, ExecutorClass)>,
+}
+
+impl ExecutorRegistry {
+    pub fn new() -> Self {
+        Self { entries: Vec::new() }
+    }
+
+    pub fn register(&mut self, agent_id: impl Into<String>, class: ExecutorClass) {
+        self.entries.push((agent_id.into(), class));
+    }
+
+    pub fn class_for(&self, agent_id: &str) -> Option<ExecutorClass> {
+        self.entries.iter()
+            .find(|(id, _)| id == agent_id)
+            .map(|(_, c)| c.clone())
+    }
+}
+
+impl Default for ExecutorRegistry {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
     use super::*;
-    #[test] fn registry_returns_correct_trust_level_per_class() {
-        let registry = ExecutorRegistry::new();
-        for (class, expected) in [(ExecutorClass::AIAgent,TrustLevel::Sandboxed),(ExecutorClass::LLMApi,TrustLevel::Sandboxed),(ExecutorClass::NativeProcess,TrustLevel::Privileged),(ExecutorClass::McpServer,TrustLevel::Sandboxed),(ExecutorClass::P2PPeer,TrustLevel::Federated),(ExecutorClass::ExternalApi,TrustLevel::Privileged)] { assert_eq!(registry.trust_level(class),Some(expected)); }
+
+    #[test]
+    fn trust_level() {
+        assert_eq!(ExecutorClass::AIAgent.trust_level(), TrustLevel::Medium);
+        assert_eq!(ExecutorClass::NativeProcess.trust_level(), TrustLevel::Low);
+        assert_eq!(ExecutorClass::P2PPeer.trust_level(), TrustLevel::Untrusted);
+    }
+
+    #[test]
+    fn task_spec_new() {
+        let spec = TaskSpec::new("goal-1", "code_generation");
+        assert_eq!(spec.goal_id, "goal-1");
+        assert_eq!(spec.capability_tag, "code_generation");
+        assert_eq!(spec.max_tokens, 4096);
+    }
+
+    #[test]
+    fn executor_registry_lookup() {
+        let mut reg = ExecutorRegistry::new();
+        reg.register("openhands", ExecutorClass::AIAgent);
+        assert_eq!(reg.class_for("openhands"), Some(ExecutorClass::AIAgent));
+        assert_eq!(reg.class_for("unknown"), None);
     }
 }

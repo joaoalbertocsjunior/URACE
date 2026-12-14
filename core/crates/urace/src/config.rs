@@ -159,6 +159,10 @@ pub struct RuntimeConfig {
     /// Per-axis toggles for the adaptive auto-tuner.
     #[serde(default)]
     pub auto_tune: AutoTuneConfig,
+
+    /// Operator-defined scope → executor bindings (G218).
+    #[serde(default)]
+    pub scope_executor_pins: Vec<ScopeExecutorPin>,
 }
 
 fn default_attestation_threshold() -> u8 { 2 }
@@ -263,6 +267,44 @@ impl Default for AutoTuneConfig {
     }
 }
 
+/// Bind all goals/tasks whose scope matches `scope_glob` to a specific executor.
+///
+/// Pattern: simple glob syntax — `*` matches any sequence of characters.
+/// Example: `scope_glob = "code*"` binds `code_generation`, `code_review`, etc.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ScopeExecutorPin {
+    /// Glob pattern matched against the task's `capability_tag` or scope string.
+    #[serde(default)]
+    pub scope_glob: String,
+    /// Logical agent ID to route to (e.g. `"claude"`, `"codex"`, `"openhands"`).
+    #[serde(default)]
+    pub executor_id: String,
+}
+
+impl ScopeExecutorPin {
+    pub fn matches(&self, scope: &str) -> bool {
+        glob_match(&self.scope_glob, scope)
+    }
+}
+
+fn glob_match(pattern: &str, s: &str) -> bool {
+    let p: Vec<char> = pattern.chars().collect();
+    let t: Vec<char> = s.chars().collect();
+    glob_match_inner(&p, &t)
+}
+
+fn glob_match_inner(p: &[char], s: &[char]) -> bool {
+    match (p.first(), s.first()) {
+        (None, None) => true,
+        (Some(&'*'), _) => {
+            glob_match_inner(&p[1..], s)
+                || (!s.is_empty() && glob_match_inner(p, &s[1..]))
+        }
+        (Some(pc), Some(sc)) if pc == sc => glob_match_inner(&p[1..], &s[1..]),
+        _ => false,
+    }
+}
+
 impl Default for RuntimeConfig {
     fn default() -> Self {
         RuntimeConfig {
@@ -283,6 +325,7 @@ impl Default for RuntimeConfig {
             settlement_rail: String::new(),
             resilience: ResilienceConfig::default(),
             auto_tune: AutoTuneConfig::default(),
+            scope_executor_pins: vec![],
         }
     }
 }
@@ -403,6 +446,7 @@ impl RuntimeConfig {
             settlement_rail: String::new(),
             resilience: ResilienceConfig::default(),
             auto_tune: AutoTuneConfig::default(),
+            scope_executor_pins: vec![],
         }
     }
 
@@ -1208,5 +1252,50 @@ mod tests {
         let issues = super::validate(&cfg);
         let hard: Vec<_> = issues.iter().filter(|e| e.hard).collect();
         assert!(hard.is_empty(), "safe_mode preset must pass validation; hard errors: {hard:?}");
+    }
+
+    // G218 — Sprint 327: scope executor pins
+    #[test]
+    fn executor_pin_overrides_router() {
+        let mut cfg = RuntimeConfig::default();
+        cfg.scope_executor_pins = vec![
+            ScopeExecutorPin {
+                scope_glob: "code*".into(),
+                executor_id: "codex".into(),
+            },
+            ScopeExecutorPin {
+                scope_glob: "plan*".into(),
+                executor_id: "claude".into(),
+            },
+        ];
+
+        assert_eq!(cfg.scope_executor_pins.len(), 2);
+
+        // Find the pin matching "code*" and confirm it routes to "codex".
+        let code_pin = cfg.scope_executor_pins.iter()
+            .find(|p| p.matches("code_generation"));
+        assert!(code_pin.is_some(), "code_generation should match code* pin");
+        assert_eq!(code_pin.unwrap().executor_id, "codex");
+
+        // "planning" should match "plan*" → "claude".
+        let plan_pin = cfg.scope_executor_pins.iter()
+            .find(|p| p.matches("planning"));
+        assert!(plan_pin.is_some());
+        assert_eq!(plan_pin.unwrap().executor_id, "claude");
+
+        // "review" should not match either pin.
+        let no_pin = cfg.scope_executor_pins.iter()
+            .find(|p| p.matches("review"));
+        assert!(no_pin.is_none());
+    }
+
+    #[test]
+    fn glob_match_star_wildcard() {
+        assert!(ScopeExecutorPin { scope_glob: "code*".into(), executor_id: "x".into() }
+            .matches("code_generation"));
+        assert!(ScopeExecutorPin { scope_glob: "code*".into(), executor_id: "x".into() }
+            .matches("code"));
+        assert!(!ScopeExecutorPin { scope_glob: "code*".into(), executor_id: "x".into() }
+            .matches("planning"));
     }
 }

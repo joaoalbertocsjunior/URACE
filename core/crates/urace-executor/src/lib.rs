@@ -37,6 +37,12 @@ pub mod prompt_sandbox;
 pub mod retry_engine;
 pub mod routing;
 pub mod seccomp;
+// Cycle 47: Executor trait abstraction and adapter zoo (Sprints 322–326)
+pub mod executor_trait;
+pub mod claude_agent_adapter;
+pub mod codex_adapter;
+pub mod capability_profile;
+pub mod hybrid_router;
 
 pub use capabilities::{
     builtins, select_skill, CapabilityAttestation, SkillContract, SKILL_VOCABULARY,
@@ -73,7 +79,7 @@ pub use output_validator::{
     assert_output_clean, scan_output_for_injections, validate_output, validate_for_class, OutputSchema, ValidationError, ValidationWarning,
     MAX_OUTPUT_BYTES,
 };
-pub use executor_class::{ExecutorClass, ExecutorRegistration, ExecutorRegistry, TrustLevel};
+pub use executor_class::{ExecutorClass, ExecutorRegistry, TaskSpec, TrustLevel};
 pub use input_validator::{validate_task_spec, InputValidationError};
 pub use prompt_sandbox::{safe_prompt, sanitise_prompt, wrap_task_content, SandboxResult};
 pub use retry_engine::{parse_retry_after, RetryEngine, RetryOutcome, RetryPolicy};
@@ -83,6 +89,12 @@ pub use seccomp::{
 };
 // M79 — model provider fingerprinting
 pub use model_fingerprint::{FingerprintChange, FingerprintRegistry, ModelFingerprint};
+// Cycle 47 — executor trait abstraction
+pub use executor_trait::{BoxFuture, Executor, ExecutorOutput, ExecutorResult};
+pub use claude_agent_adapter::ClaudeAgentAdapter;
+pub use codex_adapter::CodexAdapter;
+pub use capability_profile::{AgentCapabilityProfile, CapabilityDimension, ProfileRegistry};
+pub use hybrid_router::HybridAIAgentRouter;
 pub use lifecycle_failure::{
     LifecycleFailureAction, LifecycleFailureError, LifecycleFailureHandler, LifecycleFailureMode,
     PauseReason,

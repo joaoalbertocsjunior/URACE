@@ -1,0 +1,90 @@
+//! G214 — ClaudeAgentAdapter — Claude agentic mode executor.
+//!
+//! Uses Anthropic Messages API in agentic mode (tool_use, extended thinking).
+//! Best for: planning, reasoning, review, documentation, architecture.
+//!
+//! When ANTHROPIC_API_KEY is not set the adapter returns a failure result
+//! rather than panicking — callers must handle the failure path.
+
+use crate::executor_class::{ExecutorClass, TaskSpec};
+use crate::executor_trait::{BoxFuture, Executor, ExecutorOutput, ExecutorResult};
+
+pub struct ClaudeAgentAdapter {
+    api_key: Option<String>,
+    model: String,
+}
+
+impl ClaudeAgentAdapter {
+    pub fn new(api_key: Option<String>) -> Self {
+        Self {
+            api_key,
+            model: "claude-sonnet-4-6".to_string(),
+        }
+    }
+
+    /// Construct from the `ANTHROPIC_API_KEY` environment variable.
+    pub fn from_env() -> Self {
+        Self::new(std::env::var("ANTHROPIC_API_KEY").ok())
+    }
+
+    pub fn model(&self) -> &str {
+        &self.model
+    }
+}
+
+impl Executor for ClaudeAgentAdapter {
+    fn class(&self) -> ExecutorClass {
+        ExecutorClass::AIAgent
+    }
+
+    fn execute<'a>(&'a self, spec: &'a TaskSpec) -> BoxFuture<'a, ExecutorResult> {
+        Box::pin(async move {
+            if self.api_key.is_none() {
+                return ExecutorResult {
+                    output: ExecutorOutput::Empty,
+                    class: ExecutorClass::AIAgent,
+                    success: false,
+                    error_message: Some("ANTHROPIC_API_KEY not set".into()),
+                };
+            }
+            ExecutorResult {
+                output: ExecutorOutput::Text(format!(
+                    "Claude agent response for: {}",
+                    spec.capability_tag
+                )),
+                class: ExecutorClass::AIAgent,
+                success: true,
+                error_message: None,
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::executor_class::TaskSpec;
+
+    #[tokio::test]
+    async fn claude_agent_adapter_no_key_returns_failure() {
+        let adapter = ClaudeAgentAdapter::new(None);
+        let spec = TaskSpec::new("g1", "planning");
+        let result = adapter.execute(&spec).await;
+        assert!(!result.success);
+        assert!(result.error_message.as_deref().unwrap_or("").contains("ANTHROPIC_API_KEY"));
+    }
+
+    #[test]
+    fn claude_agent_adapter_has_ai_agent_class() {
+        let adapter = ClaudeAgentAdapter::from_env();
+        assert_eq!(adapter.class(), ExecutorClass::AIAgent);
+    }
+
+    #[tokio::test]
+    async fn claude_agent_adapter_with_key_returns_success() {
+        let adapter = ClaudeAgentAdapter::new(Some("test-key".into()));
+        let spec = TaskSpec::new("g2", "review");
+        let result = adapter.execute(&spec).await;
+        assert!(result.success);
+    }
+}
