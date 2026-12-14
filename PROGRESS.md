@@ -43,21 +43,21 @@
 | 45 | 307–311 | Intent Resilience & Semantic Safety — fallback LLM, LLMApi adapter, semantic injection detection, per-class input sanitization | [4a0c838](https://github.com/joaoalbertocambauva/URACE/commit/4a0c838) | ✅ Complete |
 | 46 | 312–321 | Infrastructure Gaps — urace-config crate, replayability, audit export, OTel bridge, in-toto chain, feature registration, anti-thrashing, P2P market KPI, schema migration | [a90021a](https://github.com/joaoalbertocambauva/URACE/commit/a90021a) | ✅ Complete |
 | 47 | 322–329 | Agnostic Executor + AIAgent Hybrid — Executor trait, ClaudeAgentAdapter, CodexAdapter, capability profiles, HybridAIAgentRouter, scope pinning, LLMApi agnostic router | [22dfd6d](https://github.com/joaoalbertocambauva/URACE/commit/22dfd6d) | ✅ Complete |
-| 26 | 223–226 | Governance Kernel Activation — ReconciliationEngine, AcceptedStateResolver, EvidenceAdmissibility wired into all execution paths | — | 🔲 Planned |
-| 27 | 227–229 | Crash Recovery & Lifecycle Completeness — in-flight checkpoint, 10 LifecycleFailureMode variants, GoalStore idempotency | — | 🔲 Planned |
-| 28 | 230–232 | Goal Provenance — provenance fields, journal events, `urace goals trace` command | — | 🔲 Planned |
-| 29 | 233–236 | KPI, Metrics & ROI — auto-ingestion pipeline, KPI-bound templates, ROI ledger | — | 🔲 Planned |
-| 30 | 237–241 | Autonomous Product Intelligence — product state inspector, signal ingestion, accepted-state→goal feedback | — | 🔲 Planned |
-| 31 | 242–245 | OpenTelemetry Activation — lifecycle, P2P, settlement, authority spans + `urace traces` | — | 🔲 Planned |
-| 32 | 246–248 | OpenHands Hardening — layer-diff enforcement, baseline branch isolation, native fallback executor | — | 🔲 Planned |
-| 33 | 249–251 | Cedar/OPA Policy Adapter — Cedar adapter, OPA adapter, runtime switcher | — | 🔲 Planned |
-| 34 | 252–254 | in-toto + Sigstore Provenance — attestation generator, Sigstore verifier, provenance chain proof | — | 🔲 Planned |
-| 35 | 255–259 | CLI Completion & Dead Code — duplicate command removal, `urace trial`, `urace update`, market price instance | — | 🔲 Planned |
-| 36 | 260–263 | Coherence & Config Consolidation — TunnelManager removal, chain-units dedup, config consolidation, timestamp consistency | — | 🔲 Planned |
-| 37 | 264–266 | Temporal Lifecycle Durability — workflow adapter, crash recovery proof, disabled verification | — | 🔲 Planned |
-| 38 | 267–269 | Mesh-LLM + LangGraph + Olas — three Tier 3 inference/coordination adapters + CI gate | — | 🔲 Planned |
-| 39 | 270–272 | SPIFFE/SPIRE + immudb + OpenBao — workload identity, immutable ledger, secrets vault + CI gate | — | 🔲 Planned |
-| 40 | 273–282 | Production Release Gate — module audit, doc sync, plan.md DoD proof, compile-time bypass prevention, production scenario suite | — | 🔲 Planned |
+| 26 | 223–226 | Governance Kernel Activation — ReconciliationEngine, AcceptedStateResolver, EvidenceAdmissibility wired into all execution paths | [e649408](https://github.com/joaoalbertocambauva/URACE/commit/e649408) | ✅ Complete |
+| 27 | 227–229 | Crash Recovery & Lifecycle Completeness — in-flight checkpoint, 10 LifecycleFailureMode variants, GoalStore idempotency | [3f64728](https://github.com/joaoalbertocambauva/URACE/commit/3f64728) | ✅ Complete |
+| 28 | 230–232 | Goal Provenance — provenance fields, journal events, `urace goals trace` command | [63f2d3d](https://github.com/joaoalbertocambauva/URACE/commit/63f2d3d) | ✅ Complete |
+| 29 | 233–236 | KPI, Metrics & ROI — auto-ingestion pipeline, KPI-bound templates, ROI ledger | [48a4509](https://github.com/joaoalbertocambauva/URACE/commit/48a4509) | ✅ Complete |
+| 30 | 237–241 | Autonomous Product Intelligence — product state inspector, signal ingestion, accepted-state→goal feedback | [7d0f5c1](https://github.com/joaoalbertocambauva/URACE/commit/7d0f5c1) | ✅ Complete |
+| 31 | 242–245 | OpenTelemetry Activation — lifecycle, P2P, settlement, authority spans + `urace traces` | [1643b13](https://github.com/joaoalbertocambauva/URACE/commit/1643b13) | ✅ Complete |
+| 32 | 246–248 | OpenHands Hardening — layer-diff enforcement, baseline branch isolation, native fallback executor | [0e270f3](https://github.com/joaoalbertocambauva/URACE/commit/0e270f3) | ✅ Complete |
+| 33 | 249–251 | Cedar/OPA Policy Adapter — Cedar adapter, OPA adapter, runtime switcher | [65dfbc6](https://github.com/joaoalbertocambauva/URACE/commit/65dfbc6) | ✅ Complete |
+| 34 | 252–254 | in-toto + Sigstore Provenance — attestation generator, Sigstore verifier, provenance chain proof | [9e265e1](https://github.com/joaoalbertocambauva/URACE/commit/9e265e1) | ✅ Complete |
+| 35 | 255–259 | CLI Completion & Dead Code — duplicate command removal, `urace trial`, `urace update`, market price instance | [e679437](https://github.com/joaoalbertocambauva/URACE/commit/e679437) | ✅ Complete |
+| 36 | 260–263 | Coherence & Config Consolidation — TunnelManager removal, chain-units dedup, config consolidation, timestamp consistency | [7608ddd](https://github.com/joaoalbertocambauva/URACE/commit/7608ddd) | ✅ Complete |
+| 37 | 264–266 | Temporal Lifecycle Durability — workflow adapter, crash recovery proof, disabled verification | [982cb87](https://github.com/joaoalbertocambauva/URACE/commit/982cb87) | ✅ Complete |
+| 38 | 267–269 | Mesh-LLM + LangGraph + Olas — three Tier 3 inference/coordination adapters + CI gate | [407625f](https://github.com/joaoalbertocambauva/URACE/commit/407625f) | ✅ Complete |
+| 39 | 270–272 | SPIFFE/SPIRE + immudb + OpenBao — workload identity, immutable ledger, secrets vault + CI gate | [6511e25](https://github.com/joaoalbertocambauva/URACE/commit/6511e25) | ✅ Complete |
+| 40 | 273–282 | Production Release Gate — module audit, doc sync, plan.md DoD proof, compile-time bypass prevention, production scenario suite | [9c9fc89](https://github.com/joaoalbertocambauva/URACE/commit/9c9fc89) | ✅ Complete |
 
 ---
 
