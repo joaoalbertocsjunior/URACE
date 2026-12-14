@@ -1,6 +1,6 @@
 # Sprint 321 — Cycle 46 CI gate
 
-**Date:** 2026-12-13  **Closes:** G220
+**Date:** 2026-12-13  **Closes:** G220  **Status:** Done
 
 `.github/workflows/release-gate.yml` — jobs added:
 

@@ -1,6 +1,6 @@
 # Sprint 296 — Proactive token budget enforcement
 
-**Date:** 2026-12-13  **Closes:** G186
+**Date:** 2026-12-13  **Closes:** G186  **Status:** Done
 
 `urace-cost/src/token_budget.rs` — `TokenBudgetTracker`: JSONL-backed at `state/token_usage.jsonl`; `record_usage(tokens: u64, task_type: &str, at_unix: u64)`; `used_today(day_start_unix: u64) -> u64`; `remaining_budget(config_max: u64, day_start_unix: u64) -> u64`.
 

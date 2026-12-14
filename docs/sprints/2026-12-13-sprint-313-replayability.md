@@ -1,6 +1,6 @@
 # Sprint 313 — Journal-driven replayability
 
-**Date:** 2026-12-13  **Closes:** G204
+**Date:** 2026-12-13  **Closes:** G204  **Status:** Done
 
 `urace-ledger/src/replay.rs` — `JournalReplayer`: reads all JSONL state files (`cost_ledger.jsonl`, `goals.jsonl`, journal entries, `settlement_records.jsonl`, `reputation.jsonl`, `token_usage.jsonl`) in timestamp order; builds `SystemStateSnapshot { at_unix: u64, goal_counts: BTreeMap<GoalStatus, usize>, total_cost_usd: f64, total_ucr_minted: u64, active_executor_classes: Vec<ExecutorClass>, settlement_count: usize }` for each second-boundary in the requested epoch range.
 

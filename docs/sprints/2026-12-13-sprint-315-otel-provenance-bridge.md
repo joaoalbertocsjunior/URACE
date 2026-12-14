@@ -1,6 +1,6 @@
 # Sprint 315 — OTel bridge: provenance fields as span attributes
 
-**Date:** 2026-12-13  **Closes:** G206
+**Date:** 2026-12-13  **Closes:** G206  **Status:** Done
 
 Cycle 31 (Sprints 242–245) implemented OTel-style spans via `urace/src/span_recorder.rs` — `SpanStore`, `record_lifecycle_span()`, `record_p2p_span()`, `record_settlement_span()`, `record_authority_span()`. Sprints 288–291 added provenance fields (`goal_id`, `CostType`, `TriggerChain`, `executor_class`) to cost/goal/settlement records. These two layers are disconnected — this sprint bridges them.
 

@@ -1,6 +1,6 @@
 # Sprint 329 — Cycle 47 CI gate
 
-**Date:** 2026-12-13  **Closes:** G221
+**Date:** 2026-12-13  **Closes:** G221  **Status:** Done
 
 `.github/workflows/release-gate.yml` — jobs added:
 

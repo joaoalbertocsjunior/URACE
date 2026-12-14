@@ -1,6 +1,6 @@
 # Sprint 295 — OpenHands adapter request + task timeouts
 
-**Date:** 2026-12-13  **Closes:** G185
+**Date:** 2026-12-13  **Closes:** G185  **Status:** Done
 
 Connection timeout vs task timeout are distinct: initial connect and response retrieval must be fast; polling for a long-running AIAgent task may legitimately take 30+ minutes.
 

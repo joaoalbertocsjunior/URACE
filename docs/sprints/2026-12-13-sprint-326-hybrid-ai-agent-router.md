@@ -1,6 +1,6 @@
 # Sprint 326 — `HybridAIAgentRouter`: capability-aware routing between AIAgent implementations
 
-**Date:** 2026-12-13  **Closes:** G217
+**Date:** 2026-12-13  **Closes:** G217  **Status:** Done
 
 `urace-executor/src/hybrid_router.rs` — `HybridAIAgentRouter` implements `Executor` with `class() = ExecutorClass::AIAgent`. It is a meta-executor: holds a `ProfileRegistry` and a set of registered `Arc<dyn Executor>` for the AIAgent class. `execute()` routing logic:
 

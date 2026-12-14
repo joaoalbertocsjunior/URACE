@@ -1,6 +1,6 @@
 # Sprint 318 — Auto-tune anti-thrashing: dampening, hysteresis, configurable min_observations
 
-**Date:** 2026-12-13  **Closes:** G209
+**Date:** 2026-12-13  **Closes:** G209  **Status:** Done
 
 `urace-config` crate — `AutoTuneConfig` gains (all with serde defaults): `min_observations: u64` (default 10 — minimum samples before any adjustment fires); `adjustment_interval_cycles: u64` (default 50 — minimum cycles between successive adjustments of the same parameter); `change_threshold_pct: f64` (default 5.0 — adjustment only fires if new value differs > 5% from current value; prevents micro-oscillation).
 

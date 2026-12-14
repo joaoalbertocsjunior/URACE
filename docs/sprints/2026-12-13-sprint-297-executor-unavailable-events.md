@@ -1,6 +1,6 @@
 # Sprint 297 — ExecutorUnavailable telemetry events per class
 
-**Date:** 2026-12-13  **Closes:** G187
+**Date:** 2026-12-13  **Closes:** G187  **Status:** Done
 
 `urace/src/circuit_breaker.rs` — `record_failure_classified()` now returns `BreakerTransition` enum: `Unchanged` / `NowOpen { retry_in_secs: u64 }`. Callers check the transition and act — the breaker itself emits nothing (it has no channel). This keeps `circuit_breaker.rs` dependency-free.
 

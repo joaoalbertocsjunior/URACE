@@ -1,6 +1,6 @@
 # Sprint 309 — Semantic injection detection: wire existing scanner into validate_for_class
 
-**Date:** 2026-12-13  **Closes:** G199
+**Date:** 2026-12-13  **Closes:** G199  **Status:** Done
 
 `urace-executor/src/output_validator.rs` already contains `pub fn scan_output_for_injections(output: &str) -> Vec<&'static str>` at line 151 — it scans for `FORBIDDEN_OUTPUT_PATTERNS` in raw string output. This sprint does NOT create a duplicate function; it wires the existing scanner into `validate_for_class()` as a non-fatal warning path, adds SQL/LDAP patterns to the scan, and makes it configurable.
 

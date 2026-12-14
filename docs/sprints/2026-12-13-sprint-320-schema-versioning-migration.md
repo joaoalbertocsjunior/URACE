@@ -1,6 +1,6 @@
 # Sprint 320 — JSONL schema versioning, migration, config defaults guard
 
-**Date:** 2026-12-13  **Closes:** G211, G212
+**Date:** 2026-12-13  **Closes:** G211, G212  **Status:** Done
 
 **JSONL schema versioning:** `urace-ledger/src/schema_version.rs` — `SchemaVersion { file: String, version: u32, written_at: u64 }` struct; `SchemaVersionStore` reads/writes `state/schema_versions.json`. Each JSONL file that changed schema in Cycles 42–45 is registered: `cost_ledger` → v2 (adds cost_type/goal_id); `goals` → v2 (adds trigger_chain/base_priority); `settlement_records` → v2 (adds goal_id); `reputation` → v2 (adds goal_id); `token_usage` → v1 (new). `urace doctor` warns when any file's on-disk version < current version.
 

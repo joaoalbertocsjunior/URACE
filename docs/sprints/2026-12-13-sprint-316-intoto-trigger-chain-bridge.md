@@ -1,6 +1,6 @@
 # Sprint 316 — in-toto + TriggerChain supply chain bridge
 
-**Date:** 2026-12-13  **Closes:** G207
+**Date:** 2026-12-13  **Closes:** G207  **Status:** Done
 
 Cycle 34 (Sprints 252–254) implemented in-toto style attestation in `urace-adapters/src/provenance_attestation.rs` (`AttestationGenerator`, `WorkAttestation`, `AttestationPredicate` with `materials: Vec<AttestationSubject>`) and Sigstore verification in `urace-adapters/src/sigstore_verifier.rs` (`SigstoreVerifier`, `SignedAttestation`). Sprint 290 adds `trigger_chain: Vec<String>` to `Goal`. These are bridged here.
 

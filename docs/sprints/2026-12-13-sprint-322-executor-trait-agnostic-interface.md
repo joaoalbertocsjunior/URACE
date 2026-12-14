@@ -1,6 +1,6 @@
 # Sprint 322 — `Executor` trait: agnostic interface for all executor classes
 
-**Date:** 2026-12-13  **Closes:** G213
+**Date:** 2026-12-13  **Closes:** G213  **Status:** Done
 
 `urace-executor/src/executor_trait.rs` — `pub trait Executor: Send + Sync` with single required method `fn execute(&self, task: &TaskSpec) -> ExecutorResult` plus optional `fn class(&self) -> ExecutorClass` (default: `ExecutorClass::AIAgent`). `ExecutorResult { task_id: String, output: ExecutorOutput, cost_type: CostType, executor_class: ExecutorClass, tokens_used: Option<u64>, latency_ms: u64 }`. `ExecutorOutput` enum: `Structured(Value)` / `PlainText(String)` / `Empty` — matches per-class validation output from Sprint 285.
 

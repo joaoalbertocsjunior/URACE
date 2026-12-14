@@ -1,6 +1,6 @@
 # Sprint 324 — `CodexAdapter`: wraps existing `CodexExecutor` as AIAgent `Executor`
 
-**Date:** 2026-12-13  **Closes:** G215
+**Date:** 2026-12-13  **Closes:** G215  **Status:** Done
 
 `urace-executor/src/codex_executor.rs` already exists with `CodexExecutor`, `CodexOutput`, `CodexExecutorError`, full OpenAI Chat Completions API integration, token counting, and injection scanning via `scan_output_for_injections()`. This sprint wraps it in the `Executor` trait (Sprint 322) rather than duplicating it.
 

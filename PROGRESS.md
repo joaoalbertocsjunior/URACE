@@ -1,6 +1,6 @@
 # URACE Sprint Progress
 
-299 sprints complete across 43 cycles as of 2026-12-13. 30 more sprints planned across Cycles 44–47.
+329 sprints complete across 47 cycles as of 2026-12-13.
 
 ---
 
@@ -38,11 +38,11 @@
 † Cycle 25 was inserted before Cycle 24 by design; sprints run 215–218 then 219–222.
 | 41 | 283–287 | Executor Taxonomy & I/O Safety — ExecutorClass enum, NativeProcess injection fix, per-class validation, input schema enforcement | [cac150a](https://github.com/joaoalbertocsjunior/URACE/commit/cac150a) | ✅ Complete |
 | 42 | 288–294 | Cost & Goal Provenance — CostType enum, TriggerChain, market_signal_id, `urace goals trace`, KPI ROI queries | [285294f](https://github.com/joaoalbertocsjunior/URACE/commit/285294f) | ✅ Complete |
-| 43 | 295–299 | Executor Unavailability Hardening — request timeout, proactive token budget, per-class events, resilience config block | — | ✅ Complete |
-| 44 | 300–306 | Auto-tuning & Market Intelligence — AutoTuneConfig, adaptive quality/timeout/concurrency, market price → goal priority | — | 🔲 Planned |
-| 45 | 307–311 | Intent Resilience & Semantic Safety — fallback LLM, LLMApi adapter, semantic injection detection, per-class input sanitization | — | 🔲 Planned |
-| 46 | 312–321 | Infrastructure Gaps — urace-config crate, replayability, audit export, OTel bridge, in-toto chain, feature registration, anti-thrashing, P2P market KPI, schema migration | — | 🔲 Planned |
-| 47 | 322–329 | Agnostic Executor + AIAgent Hybrid — Executor trait, ClaudeAgentAdapter, CodexAdapter, capability profiles, HybridAIAgentRouter, scope pinning, LLMApi agnostic router | — | 🔲 Planned |
+| 43 | 295–299 | Executor Unavailability Hardening — request timeout, proactive token budget, per-class events, resilience config block | [4ac571e](https://github.com/joaoalbertocambauva/URACE/commit/4ac571e) | ✅ Complete |
+| 44 | 300–306 | Auto-tuning & Market Intelligence — AutoTuneConfig, adaptive quality/timeout/concurrency, market price → goal priority | [3767d7a](https://github.com/joaoalbertocambauva/URACE/commit/3767d7a) | ✅ Complete |
+| 45 | 307–311 | Intent Resilience & Semantic Safety — fallback LLM, LLMApi adapter, semantic injection detection, per-class input sanitization | [4a0c838](https://github.com/joaoalbertocambauva/URACE/commit/4a0c838) | ✅ Complete |
+| 46 | 312–321 | Infrastructure Gaps — urace-config crate, replayability, audit export, OTel bridge, in-toto chain, feature registration, anti-thrashing, P2P market KPI, schema migration | [a90021a](https://github.com/joaoalbertocambauva/URACE/commit/a90021a) | ✅ Complete |
+| 47 | 322–329 | Agnostic Executor + AIAgent Hybrid — Executor trait, ClaudeAgentAdapter, CodexAdapter, capability profiles, HybridAIAgentRouter, scope pinning, LLMApi agnostic router | [22dfd6d](https://github.com/joaoalbertocambauva/URACE/commit/22dfd6d) | ✅ Complete |
 | 26 | 223–226 | Governance Kernel Activation — ReconciliationEngine, AcceptedStateResolver, EvidenceAdmissibility wired into all execution paths | — | 🔲 Planned |
 | 27 | 227–229 | Crash Recovery & Lifecycle Completeness — in-flight checkpoint, 10 LifecycleFailureMode variants, GoalStore idempotency | — | 🔲 Planned |
 | 28 | 230–232 | Goal Provenance — provenance fields, journal events, `urace goals trace` command | — | 🔲 Planned |
@@ -1142,6 +1142,153 @@ cargo test -p urace-settlement --test lightning_mainnet -- --ignored
 | S220: Reputation staking | [docs/sprints/2026-12-13-sprint-220-reputation-staking.md](docs/sprints/2026-12-13-sprint-220-reputation-staking.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
 | S221: Mainnet Lightning | [docs/sprints/2026-12-13-sprint-221-mainnet-lightning.md](docs/sprints/2026-12-13-sprint-221-mainnet-lightning.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
 | S222: Cycle 24 CI gate | [docs/sprints/2026-12-13-sprint-222-cycle24-ci-gate.md](docs/sprints/2026-12-13-sprint-222-cycle24-ci-gate.md) | [3025ae5](https://github.com/joaoalbertocsjunior/URACE/commit/3025ae5) |
+
+</details>
+
+<details>
+<summary>Cycle 43 — Executor Unavailability Hardening (Sprints 295–299) ✅ Complete</summary>
+
+**Arc:** Executor Unavailability Hardening — request timeout, proactive token budget, per-class events, resilience config block.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G185 — OpenHands adapter has no request timeout; hung tasks hold dispatch slots | 295 |
+| G186 — Token budget not checked proactively before dispatch; reactive 429 only | 296 |
+| G187 — ExecutorUnavailable events not emitted per class | 297 |
+| G188 — Circuit breaker threshold and retry stages hardcoded, not in config | 298 |
+| G189 — Cycle 43 not in CI release gate | 299 |
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S295: OpenHands request timeout | [docs/sprints/2026-12-13-sprint-295-openhands-request-timeout.md](docs/sprints/2026-12-13-sprint-295-openhands-request-timeout.md) | [4ac571e](https://github.com/joaoalbertocambauva/URACE/commit/4ac571e) |
+| S296: Proactive token budget | [docs/sprints/2026-12-13-sprint-296-proactive-token-budget.md](docs/sprints/2026-12-13-sprint-296-proactive-token-budget.md) | [4ac571e](https://github.com/joaoalbertocambauva/URACE/commit/4ac571e) |
+| S297: Executor unavailable events | [docs/sprints/2026-12-13-sprint-297-executor-unavailable-events.md](docs/sprints/2026-12-13-sprint-297-executor-unavailable-events.md) | [4ac571e](https://github.com/joaoalbertocambauva/URACE/commit/4ac571e) |
+| S298: Resilience config block | [docs/sprints/2026-12-13-sprint-298-resilience-config-block.md](docs/sprints/2026-12-13-sprint-298-resilience-config-block.md) | [4ac571e](https://github.com/joaoalbertocambauva/URACE/commit/4ac571e) |
+| S299: Cycle 43 CI gate | [docs/sprints/2026-12-13-sprint-299-cycle-43-ci-gate.md](docs/sprints/2026-12-13-sprint-299-cycle-43-ci-gate.md) | [4ac571e](https://github.com/joaoalbertocambauva/URACE/commit/4ac571e) |
+
+</details>
+
+<details>
+<summary>Cycle 44 — Auto-tuning & Market Intelligence (Sprints 300–306) ✅ Complete</summary>
+
+**Arc:** Auto-tuning & Market Intelligence — AutoTuneConfig, adaptive quality/timeout/concurrency, market price → goal priority.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G190 — `AutoTuneConfig` block absent; no per-axis toggles for adaptive parameters | 300 |
+| G191 — `quality_threshold` is static; not adaptive to observed score distribution | 301 |
+| G192 — `stuck_goal_timeout` and `max_concurrent_tasks` are static defaults | 302 |
+| G193 — WorkMarket market price not wired into goal priority | 303 |
+| G194 — AutoTuner decay and prior_weight hardcoded, not configurable | 304 |
+| G195 — Hardcoded constants not in config: output max_bytes, bid rate, intent confidence threshold | 305 |
+| G196 — Cycle 44 not in CI release gate | 306 |
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S300: AutoTuneConfig block | [docs/sprints/2026-12-13-sprint-300-auto-tune-config-block.md](docs/sprints/2026-12-13-sprint-300-auto-tune-config-block.md) | [3767d7a](https://github.com/joaoalbertocambauva/URACE/commit/3767d7a) |
+| S301: Adaptive quality threshold | [docs/sprints/2026-12-13-sprint-301-adaptive-quality-threshold.md](docs/sprints/2026-12-13-sprint-301-adaptive-quality-threshold.md) | [3767d7a](https://github.com/joaoalbertocambauva/URACE/commit/3767d7a) |
+| S302: Adaptive timeout + concurrency | [docs/sprints/2026-12-13-sprint-302-adaptive-timeout-concurrency.md](docs/sprints/2026-12-13-sprint-302-adaptive-timeout-concurrency.md) | [3767d7a](https://github.com/joaoalbertocambauva/URACE/commit/3767d7a) |
+| S303: Market price → goal priority | [docs/sprints/2026-12-13-sprint-303-market-price-goal-priority.md](docs/sprints/2026-12-13-sprint-303-market-price-goal-priority.md) | [3767d7a](https://github.com/joaoalbertocambauva/URACE/commit/3767d7a) |
+| S304: AutoTuner config | [docs/sprints/2026-12-13-sprint-304-auto-tuner-config.md](docs/sprints/2026-12-13-sprint-304-auto-tuner-config.md) | [3767d7a](https://github.com/joaoalbertocambauva/URACE/commit/3767d7a) |
+| S305: Hardcoded constants to config | [docs/sprints/2026-12-13-sprint-305-hardcoded-constants-to-config.md](docs/sprints/2026-12-13-sprint-305-hardcoded-constants-to-config.md) | [3767d7a](https://github.com/joaoalbertocambauva/URACE/commit/3767d7a) |
+| S306: Cycle 44 CI gate | [docs/sprints/2026-12-13-sprint-306-cycle-44-ci-gate.md](docs/sprints/2026-12-13-sprint-306-cycle-44-ci-gate.md) | [3767d7a](https://github.com/joaoalbertocambauva/URACE/commit/3767d7a) |
+
+</details>
+
+<details>
+<summary>Cycle 45 — Intent Resilience & Semantic Safety (Sprints 307–311) ✅ Complete</summary>
+
+**Arc:** Intent Resilience & Semantic Safety — fallback LLM, LLMApi adapter, semantic injection detection, per-class input sanitization.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G197 — Intent parser falls directly to heuristic on API failure; no fallback LLM endpoint | 307 |
+| G198 — `ExecutorClass::LLMApi` has no live adapter registered | 308 |
+| G199 — Semantic injection not detected in string field values of executor outputs | 309 |
+| G200 — Goal-derived executor inputs not sanitized per class before dispatch | 310 |
+| G201 — Cycle 45 not in CI release gate | 311 |
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S307: Fallback LLM intent | [docs/sprints/2026-12-13-sprint-307-fallback-llm-intent.md](docs/sprints/2026-12-13-sprint-307-fallback-llm-intent.md) | [4a0c838](https://github.com/joaoalbertocambauva/URACE/commit/4a0c838) |
+| S308: LLM API executor adapter | [docs/sprints/2026-12-13-sprint-308-llm-api-executor-adapter.md](docs/sprints/2026-12-13-sprint-308-llm-api-executor-adapter.md) | [4a0c838](https://github.com/joaoalbertocambauva/URACE/commit/4a0c838) |
+| S309: Semantic injection detection | [docs/sprints/2026-12-13-sprint-309-semantic-injection-detection.md](docs/sprints/2026-12-13-sprint-309-semantic-injection-detection.md) | [4a0c838](https://github.com/joaoalbertocambauva/URACE/commit/4a0c838) |
+| S310: Input sanitizer per-class | [docs/sprints/2026-12-13-sprint-310-input-sanitizer-per-class.md](docs/sprints/2026-12-13-sprint-310-input-sanitizer-per-class.md) | [4a0c838](https://github.com/joaoalbertocambauva/URACE/commit/4a0c838) |
+| S311: Cycle 45 CI gate | [docs/sprints/2026-12-13-sprint-311-cycle-45-ci-gate.md](docs/sprints/2026-12-13-sprint-311-cycle-45-ci-gate.md) | [4a0c838](https://github.com/joaoalbertocambauva/URACE/commit/4a0c838) |
+
+</details>
+
+<details>
+<summary>Cycle 46 — Infrastructure Gaps (Sprints 312–321) ✅ Complete</summary>
+
+**Arc:** Infrastructure Gaps — urace-config crate, replayability, audit export, OTel bridge, in-toto chain, feature registration, anti-thrashing, P2P market KPI, schema migration.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G202 — `urace-config` shared crate absent | 312 |
+| G203 — `SettlementJournalReader` absent | 312 |
+| G204 — No journal-driven replayability | 313 |
+| G205 — No audit log export | 314 |
+| G206 — OTel spans not enriched with provenance fields | 315 |
+| G207 — `TriggerChain` not bridged to in-toto supply chain link sequence | 316 |
+| G208 — LangGraph/Mesh-LLM/Olas adapters not registered in `ExecutorRegistry` | 317 |
+| G209 — Auto-tune has no anti-thrashing mechanism | 318 |
+| G210 — No P2P market KPI command | 319 |
+| G211 — JSONL schema versioning absent | 320 |
+| G212 — New `RuntimeConfig` blocks lack explicit `#[serde(default)]` audit | 320 |
+| G220 — Cycle 46 not in CI release gate | 321 |
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S312: urace-config shared crate | [docs/sprints/2026-12-13-sprint-312-urace-config-shared-crate.md](docs/sprints/2026-12-13-sprint-312-urace-config-shared-crate.md) | [a90021a](https://github.com/joaoalbertocambauva/URACE/commit/a90021a) |
+| S313: Replayability | [docs/sprints/2026-12-13-sprint-313-replayability.md](docs/sprints/2026-12-13-sprint-313-replayability.md) | [a90021a](https://github.com/joaoalbertocambauva/URACE/commit/a90021a) |
+| S314: Audit log export | [docs/sprints/2026-12-13-sprint-314-audit-log-export.md](docs/sprints/2026-12-13-sprint-314-audit-log-export.md) | [a90021a](https://github.com/joaoalbertocambauva/URACE/commit/a90021a) |
+| S315: OTel provenance bridge | [docs/sprints/2026-12-13-sprint-315-otel-provenance-bridge.md](docs/sprints/2026-12-13-sprint-315-otel-provenance-bridge.md) | [a90021a](https://github.com/joaoalbertocambauva/URACE/commit/a90021a) |
+| S316: in-toto trigger chain bridge | [docs/sprints/2026-12-13-sprint-316-intoto-trigger-chain-bridge.md](docs/sprints/2026-12-13-sprint-316-intoto-trigger-chain-bridge.md) | [a90021a](https://github.com/joaoalbertocambauva/URACE/commit/a90021a) |
+| S317: Feature-gated class registration | [docs/sprints/2026-12-13-sprint-317-feature-gated-class-registration.md](docs/sprints/2026-12-13-sprint-317-feature-gated-class-registration.md) | [a90021a](https://github.com/joaoalbertocambauva/URACE/commit/a90021a) |
+| S318: Auto-tune anti-thrashing | [docs/sprints/2026-12-13-sprint-318-auto-tune-anti-thrashing.md](docs/sprints/2026-12-13-sprint-318-auto-tune-anti-thrashing.md) | [a90021a](https://github.com/joaoalbertocambauva/URACE/commit/a90021a) |
+| S319: P2P market KPI | [docs/sprints/2026-12-13-sprint-319-p2p-market-kpi.md](docs/sprints/2026-12-13-sprint-319-p2p-market-kpi.md) | [a90021a](https://github.com/joaoalbertocambauva/URACE/commit/a90021a) |
+| S320: Schema versioning + migration | [docs/sprints/2026-12-13-sprint-320-schema-versioning-migration.md](docs/sprints/2026-12-13-sprint-320-schema-versioning-migration.md) | [a90021a](https://github.com/joaoalbertocambauva/URACE/commit/a90021a) |
+| S321: Cycle 46 CI gate | [docs/sprints/2026-12-13-sprint-321-cycle-46-ci-gate.md](docs/sprints/2026-12-13-sprint-321-cycle-46-ci-gate.md) | [a90021a](https://github.com/joaoalbertocambauva/URACE/commit/a90021a) |
+
+</details>
+
+<details>
+<summary>Cycle 47 — Agnostic Executor + AIAgent Hybrid (Sprints 322–329) ✅ Complete</summary>
+
+**Arc:** Agnostic Executor + AIAgent Hybrid — Executor trait, ClaudeAgentAdapter, CodexAdapter, capability profiles, HybridAIAgentRouter, scope pinning, LLMApi agnostic router.
+
+**What this closes:**
+
+| Gap | Sprint |
+|-----|--------|
+| G213 — No agnostic `Executor` trait | 322 |
+| G214 — `ClaudeAgentAdapter` absent | 323 |
+| G215 — `CodexAdapter` absent | 324 |
+| G216 — No `AgentCapabilityProfile` | 325 |
+| G217 — `HybridAIAgentRouter` absent | 326 |
+| G218 — No per-scope executor class pinning | 327 |
+| G219 — LLMApi class has no agnostic multi-backend adapter | 328 |
+| G221 — Cycle 47 not in CI release gate | 329 |
+
+| Sprint | File | Commit |
+|--------|------|--------|
+| S322: Executor trait agnostic interface | [docs/sprints/2026-12-13-sprint-322-executor-trait-agnostic-interface.md](docs/sprints/2026-12-13-sprint-322-executor-trait-agnostic-interface.md) | [22dfd6d](https://github.com/joaoalbertocambauva/URACE/commit/22dfd6d) |
+| S323: Claude agent adapter | [docs/sprints/2026-12-13-sprint-323-claude-agent-adapter.md](docs/sprints/2026-12-13-sprint-323-claude-agent-adapter.md) | [22dfd6d](https://github.com/joaoalbertocambauva/URACE/commit/22dfd6d) |
+| S324: Codex adapter | [docs/sprints/2026-12-13-sprint-324-codex-adapter.md](docs/sprints/2026-12-13-sprint-324-codex-adapter.md) | [22dfd6d](https://github.com/joaoalbertocambauva/URACE/commit/22dfd6d) |
+| S325: Agent capability profiles | [docs/sprints/2026-12-13-sprint-325-agent-capability-profiles.md](docs/sprints/2026-12-13-sprint-325-agent-capability-profiles.md) | [22dfd6d](https://github.com/joaoalbertocambauva/URACE/commit/22dfd6d) |
+| S326: Hybrid AI agent router | [docs/sprints/2026-12-13-sprint-326-hybrid-ai-agent-router.md](docs/sprints/2026-12-13-sprint-326-hybrid-ai-agent-router.md) | [22dfd6d](https://github.com/joaoalbertocambauva/URACE/commit/22dfd6d) |
+| S327: Per-scope executor pinning | [docs/sprints/2026-12-13-sprint-327-per-scope-executor-pinning.md](docs/sprints/2026-12-13-sprint-327-per-scope-executor-pinning.md) | [22dfd6d](https://github.com/joaoalbertocambauva/URACE/commit/22dfd6d) |
+| S328: LLM API agnostic adapter | [docs/sprints/2026-12-13-sprint-328-llm-api-agnostic-adapter.md](docs/sprints/2026-12-13-sprint-328-llm-api-agnostic-adapter.md) | [22dfd6d](https://github.com/joaoalbertocambauva/URACE/commit/22dfd6d) |
+| S329: Cycle 47 CI gate | [docs/sprints/2026-12-13-sprint-329-cycle-47-ci-gate.md](docs/sprints/2026-12-13-sprint-329-cycle-47-ci-gate.md) | [22dfd6d](https://github.com/joaoalbertocambauva/URACE/commit/22dfd6d) |
 
 </details>
 

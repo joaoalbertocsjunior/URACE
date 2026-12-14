@@ -1,6 +1,6 @@
 # Sprint 312 — `urace-config` shared crate
 
-**Date:** 2026-12-13  **Closes:** G202  **Unblocks:** Sprints 298, 300, 305, 307, 308
+**Date:** 2026-12-13  **Closes:** G202  **Unblocks:** Sprints 298, 300, 305, 307, 308  **Status:** Done
 
 ⚠️ **EXECUTION ORDER**: This sprint must be merged immediately after Sprint 287 (Cycle 41 CI gate) and BEFORE Cycle 43 begins. Despite appearing in Cycle 46 by number, it is a hard prerequisite for Sprints 298, 300, 305, and 307. CI workflow enforces this: `cycle-43-gate` depends on `urace-config-crate-proof` (Sprint 321) but Sprint 312 CI check is added to `cycle-41-gate` as an advisory dependency so it is merged first.
 

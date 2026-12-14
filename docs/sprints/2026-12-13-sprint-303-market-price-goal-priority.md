@@ -1,6 +1,6 @@
 # Sprint 303 — Market price → goal priority wiring
 
-**Date:** 2026-12-13  **Closes:** G193
+**Date:** 2026-12-13  **Closes:** G193  **Status:** Done
 
 `urace-goals/src/goal.rs` — `Goal` gains `base_priority: u8` (set once at creation equal to initial `priority`, never mutated). `apply_market_signal(boost: u8)` sets `self.priority = min(100, self.base_priority + boost)` — idempotent and reversible: when boost drops to 0 (zero bids), priority returns to `base_priority`. All existing Goal constructors set `base_priority = priority`. `#[serde(default)] base_priority: u8` on the struct; old goals without it default to `base_priority = priority` via a `#[serde(deserialize_with)]` fallback that sets `base_priority = priority` when field absent.
 

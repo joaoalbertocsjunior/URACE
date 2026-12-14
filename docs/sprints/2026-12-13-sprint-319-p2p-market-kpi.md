@@ -1,6 +1,6 @@
 # Sprint 319 — P2P market KPI command
 
-**Date:** 2026-12-13  **Closes:** G210
+**Date:** 2026-12-13  **Closes:** G210  **Status:** Done
 
 `urace-work/src/work_market.rs` — new query methods: `bid_volume_last_n_secs(capability: &str, secs: u64) -> usize`; `clearing_price_history(capability: &str, bucket_secs: u64, buckets: usize) -> Vec<(u64, f64)>` (timestamp, median price per bucket); `peer_count_by_reputation_tier(reputation_store: &ReputationStore) -> BTreeMap<ReputationTier, usize>` where `ReputationTier` = High (score > 0.8) / Medium / Low / Unknown; `borrow_supply_ratio(capability: &str) -> Option<f64>` (borrows in last 300s / supply bids in last 300s).
 

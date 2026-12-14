@@ -1,6 +1,6 @@
 # Sprint 327 — Per-scope executor class configuration and agent pinning
 
-**Date:** 2026-12-13  **Closes:** G218
+**Date:** 2026-12-13  **Closes:** G218  **Status:** Done
 
 `urace-config` crate — `ScopeExecutorPin { scope_pattern: String, executor_class: ExecutorClass, agent_id: Option<String> }`. `RuntimeConfig` gains `scope_executor_pins: Vec<ScopeExecutorPin>` (default empty — full routing freedom). Pattern matching: glob-style (`"review/*"` matches `"review/auth"`, `"review/ledger"`).
 

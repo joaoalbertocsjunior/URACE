@@ -1,6 +1,6 @@
 # Sprint 325 — `AgentCapabilityProfile` for all AIAgent implementations
 
-**Date:** 2026-12-13  **Closes:** G216
+**Date:** 2026-12-13  **Closes:** G216  **Status:** Done
 
 `urace-executor/src/capability_profile.rs` — `CapabilityDimension` enum: `Planning`, `Reasoning`, `CodeGeneration`, `CodeReview`, `Refactoring`, `RepoManipulation`, `TerminalExecution`, `Documentation`, `Architecture`, `QuickFix`. `AgentCapabilityProfile { agent_id: String, class: ExecutorClass, scores: HashMap<CapabilityDimension, f64> }` where scores are static priors in [0.0, 1.0].
 

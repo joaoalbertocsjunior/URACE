@@ -1,6 +1,6 @@
 # Sprint 328 — LLMApi class agnostic multi-backend adapter
 
-**Date:** 2026-12-13  **Closes:** G219
+**Date:** 2026-12-13  **Closes:** G219  **Status:** Done
 
 `urace-adapters/src/llm_api.rs` (Sprint 308) created `LlmApiAdapter` for a single OpenAI-compatible endpoint. This sprint makes the LLMApi class fully agnostic with a priority chain across all registered backends.
 

@@ -1,6 +1,6 @@
 # Sprint 317 — Feature-gated executor class registration for Cycle 38 adapters
 
-**Date:** 2026-12-13  **Closes:** G208
+**Date:** 2026-12-13  **Closes:** G208  **Status:** Done
 
 Cycle 38 (Sprints 267–269) created LangGraph, Mesh-LLM, and Olas adapters behind Cargo feature flags (`default = []`). Sprint 283 created `ExecutorRegistry` but left these unregistered. This sprint closes the gap.
 

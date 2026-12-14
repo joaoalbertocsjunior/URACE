@@ -1,6 +1,6 @@
 # Sprint 314 — Audit log export
 
-**Date:** 2026-12-13  **Closes:** G205
+**Date:** 2026-12-13  **Closes:** G205  **Status:** Done
 
 `urace/src/cli_runtime.rs` — `urace audit export [--from <epoch>] [--to <epoch>] [--format json|csv|text] [--out <path>]`. Distinct from `urace goals trace` (single-goal debug) — this is a time-bounded compliance report across all goals, all costs, and all settlements.
 
