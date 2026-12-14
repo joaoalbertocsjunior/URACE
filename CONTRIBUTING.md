@@ -168,7 +168,7 @@ Configuration defaults, CLI parsers, test fixtures, and operational state each l
 ## Adding a New Command
 
 1. Add handler in `core/crates/urace/src/cli/` and register it in the top-level dispatcher.
-2. Add an entry to `docs/users/cli.md` in the same PR (§62z).
+2. Document the command in `docs/` in the same PR (§62z).
 3. Add at least one test in the `urace` crate or the relevant sub-crate.
 
 ---
@@ -186,7 +186,7 @@ Configuration defaults, CLI parsers, test fixtures, and operational state each l
 
 ## Ecosystem Contributions
 
-UI-layer tools (IDE plugins, dashboards) build against the [urace-rpc-v1 socket contract](docs/power-users/urace-rpc-v1.md) — not against URACE internals. New RPC methods or export formats: implement in runtime first (§62z), then document.
+UI-layer tools (IDE plugins, dashboards) build against the urace-rpc-v1 socket contract — not against URACE internals. New RPC methods or export formats: implement in runtime first (§62z), then document.
 
 ---
 
@@ -198,6 +198,4 @@ Do not open a public issue. See [SECURITY.md](SECURITY.md).
 
 ## License
 
-By contributing you agree your work is licensed under the applicable project license:
-- Code contributions: [Apache 2.0](LICENSES/Apache-2.0.txt)
-- Specification contributions: [CSL 1.0](LICENSES/CSL-1.0.txt)
+By contributing you agree your work is licensed under [Apache 2.0](LICENSES/Apache-2.0.txt).
