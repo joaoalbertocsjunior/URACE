@@ -10,7 +10,7 @@ We are committed to making participation in this project a harassment-free exper
 
 **Expected behaviour:**
 - Use welcoming and inclusive language
-- Respect differing viewpoints and experiences
+- Respect differing viewpoints and experience levels
 - Accept constructive criticism gracefully
 - Focus on what is best for the project and the network
 - Show empathy toward other community members
@@ -28,10 +28,10 @@ This Code of Conduct applies in all project spaces — GitHub issues, pull reque
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behaviour may be reported to the maintainers via the contact listed in [MAINTAINERS](MAINTAINERS). All complaints will be reviewed and investigated promptly and fairly.
+Instances of abusive, harassing, or otherwise unacceptable behaviour may be reported to the maintainers via the contact listed in [SECURITY.md](SECURITY.md). All complaints will be reviewed and investigated promptly and fairly.
 
 Maintainers who do not follow or enforce this Code of Conduct in good faith may face temporary or permanent consequences as determined by other members of the project's leadership.
 
 ## Attribution
 
-This Code of Conduct is adapted from the [Contributor Covenant](https://www.contributor-covenant.org), version 2.1.
+Adapted from the [Contributor Covenant](https://www.contributor-covenant.org), version 2.1.

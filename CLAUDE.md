@@ -1,0 +1,60 @@
+# URACE — Claude Code Instructions
+
+## Project snapshot
+
+URACE is a governance-first P2P runtime for autonomous product improvement via AI agents (executors). Peers mint, list, and borrow verified software features on a P2P ledger; borrow cost is a small fraction of calling an executor directly.
+
+- **Language**: Rust — 35-crate workspace under `core/crates/`
+- **Entry point**: `core/crates/urace/src/main.rs` → `runtime_loop.rs`
+- **State files** (gitignored — never commit): `state/state.json`, `exchange/config.json`, `exchange/audit.json`
+
+## Build & test
+
+```sh
+cd core
+cargo build -j1
+cargo test --lib -j1
+```
+
+Always use `-j1` to prevent OOM. Always delegate `cargo build`/`cargo test` to the Agent tool — never inline Bash.
+
+## Hard invariants
+
+**§62z** — Never document a feature without implementing it in the same PR. Never add a doc section for a flag, command, or behavior that does not exist in the code.
+
+**Authority boundary** — All execution paths go through `urace-authority`. The reserved phrases `override authority`, `bypass authority`, `ignore authority` trigger rejection at the `GovernanceGuard`. Never route around `resolve()` / `resolve_with_budget()`.
+
+**Mint gate** — `score_delta > 0` is enforced before any UCR token mint. Never call the mint path without a passing APS score.
+
+**Single source of truth** — Every cross-cutting constant lives in its authoritative crate. Never duplicate a protocol constant; always import from the owner. See `CONTRIBUTING.md` for the ownership table.
+
+**UNIT** — Base token unit is `100_000_000` (10^8 UCR). Never hardcode a different scale.
+
+**Two-phase upgrade** — Launcher validates candidate before activation. Exit 75 = re-validate; exit 76 = one retry. Never skip validation.
+
+## Crate ownership (key modules)
+
+| Crate | Owns |
+|-------|------|
+| `urace-authority` | Governance gate, authority resolution, fleet policy |
+| `urace-ledger` | HMAC-chained ledger, UNIT constant |
+| `urace-executor` | `Executor` trait, `ClaudeAgentAdapter`, `CodexAdapter`, `HybridAIAgentRouter` |
+| `urace-p2p` | Kademlia DHT, gossip, sybil collateral |
+| `urace-settlement` | Lightning + EVM settlement rails |
+| `urace-economics` | `AcceptanceRewardEngine`, cost model, mint logic |
+| `urace-adapters` | Adapter zoo (Cedar, OPA, OpenHands, SPIFFE, etc.) |
+| `urace-config` | Unified config crate — single source for all tunables |
+
+## Commit discipline
+
+- One logical change per PR.
+- Title format: `type: short description` (feat / fix / docs / refactor / test / chore).
+- DCO sign-off on every commit: `git commit -s`.
+- Never push without explicit per-turn user approval.
+
+## What not to do
+
+- Do not add error handling for scenarios that cannot happen in this codebase.
+- Do not introduce Python — the runtime is fully ported to Rust.
+- Do not add comments that restate what the code already says.
+- Do not use `run_in_background` for `cargo test`.
