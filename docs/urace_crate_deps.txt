@@ -1,0 +1,94 @@
+URACE — Intra-workspace Crate Dependency Map
+Generated: 2026-12-14
+35 crates total
+============================================================
+
+FOUNDATION (no workspace deps)
+--------------------------------
+urace-primitives        → []
+urace-crypto            → []
+urace-economics         → []
+urace-work-types        → []
+urace-audit-types       → []
+urace-net-types         → []
+urace-adapters          → []
+urace-config            → []
+
+LAYER 1 (depend only on foundation)
+-------------------------------------
+urace-types             → [urace-crypto]
+urace-tui               → [urace-types]
+urace-net               → [urace-types]
+urace-schema            → [urace-types]
+
+LAYER 2
+--------
+urace-authority         → [urace-crypto, urace-types]
+urace-ledger            → [urace-crypto, urace-types, urace-economics]
+
+LAYER 3
+--------
+urace-identity          → [urace-crypto, urace-ledger]
+urace-artifacts         → [urace-crypto, urace-ledger, urace-types]
+urace-settlement        → [urace-ledger, urace-types]
+urace-cost              → [urace-ledger]
+urace-goals             → [urace-authority, urace-types, urace-economics, urace-ledger]
+urace-executor          → [urace-types, urace-authority, urace-ledger]
+
+LAYER 4
+--------
+urace-p2p               → [urace-crypto, urace-net-types, urace-net, urace-types, urace-authority, urace-cost]
+urace-audit-types       → []
+
+LAYER 5
+--------
+urace-work              → [urace-authority, urace-ledger, urace-types, urace-work-types, urace-p2p, urace-cost]
+urace-p2p-analysis      → [urace-p2p]
+urace-state             → [urace-ledger, urace-authority, urace-types, urace-qualification, urace-p2p]  *
+urace-audit             → [urace-ledger, urace-audit-types, urace-settlement]
+urace-exchange          → [urace-types, urace-authority, urace-p2p, urace-work, urace-work-types]
+
+LAYER 6
+--------
+urace-qualification     → [urace-ledger, urace-authority, urace-work, urace-work-types, urace-cost, urace-p2p]
+urace-benchmarking      → [urace-qualification, urace-cost, urace-ledger]
+urace-project-work      → [urace-qualification]
+
+LAYER 7
+--------
+urace-governance        → [urace-economics, urace-qualification, urace-state, urace-p2p]
+urace-upgrade           → [urace-authority, urace-ledger, urace-governance, urace-economics]
+urace-mcp               → [urace-types, urace-authority, urace-goals, urace-ledger, urace-work, urace-audit, urace-executor]
+
+LAYER 8
+--------
+urace-product           → [urace-artifacts, urace-authority, urace-ledger, urace-goals, urace-executor, urace-types, urace-settlement, urace-benchmarking]
+urace-web               → [urace-mcp, urace-goals]
+
+TOP-LEVEL BINARY
+-----------------
+urace                   → [urace-crypto, urace-types, urace-ledger, urace-authority, urace-p2p,
+                           urace-net, urace-executor, urace-settlement, urace-identity, urace-cost,
+                           urace-work, urace-goals, urace-audit, urace-qualification, urace-tui,
+                           urace-mcp, urace-web, urace-product, urace-upgrade, urace-state,
+                           urace-benchmarking, urace-exchange, urace-governance, urace-artifacts,
+                           urace-adapters, urace-work-types, urace-audit-types]
+
+============================================================
+NOTES
+* urace-state has a circular-looking path via urace-qualification, which itself
+  depends on urace-work. Cargo resolves this correctly as urace-qualification
+  does not depend on urace-state.
+
+MOST-DEPENDED-ON CRATES (highest fan-in)
+-----------------------------------------
+urace-ledger     — depended on by 17 crates
+urace-types      — depended on by 16 crates
+urace-authority  — depended on by 14 crates
+urace-crypto     — depended on by  7 crates
+urace-p2p        — depended on by  7 crates
+urace-cost       — depended on by  4 crates
+urace-economics  — depended on by  4 crates
+urace-work       — depended on by  4 crates
+urace-work-types — depended on by  4 crates
+urace-goals      — depended on by  3 crates
