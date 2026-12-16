@@ -103,6 +103,14 @@ pub enum JournalEventKind {
         direct_usd: f64,
         net_savings_pct: f64,
     },
+    /// Emitted when actual cost deviates from estimated cost by more than 50%.
+    CostVarianceAlert {
+        operation_id: String,
+        model: String,
+        estimated_usd: f64,
+        actual_usd: f64,
+        variance_ratio: f64,
+    },
     Raw { kind: String, payload: serde_json::Value },
 }
 
