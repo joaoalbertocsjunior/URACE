@@ -267,6 +267,7 @@ mod tests {
             dependencies: vec![],
             publisher_id: "peer-alice".to_owned(),
             license_id: "MIT".to_owned(),
+            category: None,
         };
         cat.declare_atom("test-gen", desc, None).unwrap();
         cat

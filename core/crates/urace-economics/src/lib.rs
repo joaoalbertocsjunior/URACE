@@ -1,7 +1,7 @@
 //! Token economics constants and unit arithmetic for URACE.
 //!
-//! This crate is the single source of truth for `UNIT`, `PEER_CAP`,
-//! `MINT_MIN_SCORE_DELTA`, and all UCR unit-arithmetic functions.
+//! This crate is the single source of truth for `UNIT`, `MINT_MIN_SCORE_DELTA`,
+//! and all UCR unit-arithmetic functions.
 //! It has no ledger engine dependency — any crate can use these
 //! constants without pulling the full ledger.
 //!
@@ -13,12 +13,6 @@ use thiserror::Error;
 
 /// One UCR expressed in raw base units (8 decimal places, same as `ledger_primitives.py`).
 pub const UNIT: u64 = 100_000_000;
-
-/// Maximum UCR balance per peer (50 tokens, expressed as i64 for signed arithmetic).
-///
-/// This is the single source of truth — previously duplicated in
-/// `credit_ledger.rs` and `tokenomics.rs`.
-pub const PEER_CAP: i64 = 50 * UNIT as i64;
 
 /// Minimum `score_delta` required to trigger a mint.
 ///
@@ -216,12 +210,7 @@ pub fn spend_units(balance: u64, amount: u64) -> Result<u64, UnitsError> {
 mod tests {
     use super::*;
 
-    // ── PEER_CAP / MINT_MIN_SCORE_DELTA constants ─────────────────────────────
-
-    #[test]
-    fn peer_cap_is_fifty_units() {
-        assert_eq!(PEER_CAP, 50 * UNIT as i64);
-    }
+    // ── MINT_MIN_SCORE_DELTA constant ────────────────────────────────────────
 
     #[test]
     fn mint_min_score_delta_is_zero() {
@@ -257,7 +246,6 @@ mod tests {
 
     #[test]
     fn display_large_value() {
-        // 50 UCR (peer cap)
         assert_eq!(to_display(50 * UNIT), "50 UCR");
     }
 

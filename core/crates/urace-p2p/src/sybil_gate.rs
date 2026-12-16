@@ -56,6 +56,26 @@ impl SybilGate {
         self.check_and_record(peer_addr, now_unix)
     }
 
+    /// Collateral check only — no subnet rate-limit state mutation.
+    ///
+    /// Use for already-admitted peers reconnecting: they have proven collateral,
+    /// so consuming subnet quota on reconnect would penalise honest participants.
+    pub fn check_collateral_only(
+        &self,
+        collateral_locked_ucr: u128,
+        min_collateral_ucr: u128,
+    ) -> SybilAdmissionResult {
+        if min_collateral_ucr > 0 {
+            match check_collateral_admission(collateral_locked_ucr, min_collateral_ucr) {
+                CollateralAdmissionResult::InsufficientCollateral { required, provided } => {
+                    return SybilAdmissionResult::InsufficientCollateral { required, provided };
+                }
+                CollateralAdmissionResult::Admitted => {}
+            }
+        }
+        SybilAdmissionResult::Allowed
+    }
+
     /// Sliding-window gate: allow up to MAX_NEW_PEERS_PER_SUBNET_PER_HOUR per subnet per hour.
     pub fn check_and_record(&mut self, peer_addr: &str, now_unix: u64) -> SybilAdmissionResult {
         let subnet = net_utils::subnet_prefix_str(peer_addr).unwrap_or_default();
@@ -93,8 +113,11 @@ impl Default for SybilGate {
 ///
 /// Used by `check_and_record_collateral()` and `KademliaTable::with_min_collateral()`.
 /// The `P2PService` uses `kademlia::MIN_COLLATERAL_UCR` (1 000 UCR) for its routing
-/// table; this constant (1 UCR) is the absolute floor for the sybil gate.
-pub const MIN_ADMISSION_COLLATERAL_UCR: u128 = 1;
+/// table; this constant is the absolute floor for the sybil gate.
+///
+/// Set to 0.01 UCR (1_000_000 base units). Recalibrate to a USD-equivalent
+/// fraction once USDC denomination lands in urace-economics.
+pub const MIN_ADMISSION_COLLATERAL_UCR: u128 = 1_000_000;
 
 /// Result of a collateral admission check.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,7 +223,7 @@ mod tests {
         // Explicit 0 minimum (backward-compat override) always admits regardless of balance.
         let r = check_collateral_admission(0, 0);
         assert_eq!(r, CollateralAdmissionResult::Admitted);
-        // MIN_ADMISSION_COLLATERAL_UCR = 1; a peer with 0 collateral is rejected.
+        // MIN_ADMISSION_COLLATERAL_UCR = 1_000_000; a peer with 0 collateral is rejected.
         let r2 = check_collateral_admission(0, MIN_ADMISSION_COLLATERAL_UCR);
         assert_eq!(
             r2,
@@ -227,6 +250,25 @@ mod tests {
     fn collateral_admission_exact_min_admitted() {
         let r = check_collateral_admission(1_000, 1_000);
         assert_eq!(r, CollateralAdmissionResult::Admitted);
+    }
+
+    // ── check_collateral_only tests ───────────────────────────────────────────
+
+    #[test]
+    fn check_collateral_only_bypasses_rate_limit() {
+        let gate = SybilGate::new();
+        // No rate-limit state mutated — repeated calls for the same subnet always pass.
+        for _ in 0..20 {
+            let r = gate.check_collateral_only(2_000_000, MIN_ADMISSION_COLLATERAL_UCR);
+            assert_eq!(r, SybilAdmissionResult::Allowed);
+        }
+    }
+
+    #[test]
+    fn check_collateral_only_rejects_insufficient_collateral() {
+        let gate = SybilGate::new();
+        let r = gate.check_collateral_only(0, MIN_ADMISSION_COLLATERAL_UCR);
+        assert!(matches!(r, SybilAdmissionResult::InsufficientCollateral { .. }));
     }
 
     // ── check_and_record_collateral tests ──────────────────────────────────────

@@ -1,6 +1,7 @@
-//! Resolve minted initial-ledger feature IDs to verified local source modules.
+//! Resolve minted initial-ledger feature IDs to verified local Rust crate sources.
 //!
-//! Ported from `runtime/urace/local_feature_sources.py`.
+//! Tags correspond to workspace crate names with hyphens replaced by underscores
+//! (e.g. tag `"urace_authority"` → crate `core/crates/urace-authority/src/lib.rs`).
 //!
 //! This module never imports or executes source files.  It only reads bytes
 //! from disk and validates SHA-256 digests against stored manifests.
@@ -113,21 +114,37 @@ fn sha256_hex(data: &[u8]) -> String {
     hex::encode(h.finalize())
 }
 
+/// A tag is the crate name with hyphens replaced by underscores.
+/// Must be non-empty, ≤ 80 chars, ASCII alphanumeric or underscore.
 fn is_valid_module_tag(tag: &str) -> bool {
     !tag.is_empty() && tag.len() <= 80 && tag.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+/// Convert an underscore tag back to a hyphenated crate directory name.
+/// e.g. `"urace_authority"` → `"urace-authority"`
+fn tag_to_crate_dir(tag: &str) -> String {
+    tag.replace('_', "-")
+}
+
+/// Canonical relative path for a tag: `core/crates/{crate}/src/lib.rs`.
+fn tag_to_source_path(tag: &str) -> String {
+    format!("core/crates/{}/src/lib.rs", tag_to_crate_dir(tag))
+}
+
+/// A valid source path matches `core/crates/*/src/lib.rs`
+/// where the crate-name segment is non-empty and contains only
+/// alphanumeric chars and hyphens.
 fn is_valid_source_path(path: &str) -> bool {
-    let re = "runtime/urace/";
-    if !path.starts_with(re) {
+    let prefix = "core/crates/";
+    let suffix = "/src/lib.rs";
+    if !path.starts_with(prefix) || !path.ends_with(suffix) {
         return false;
     }
-    let basename = &path[re.len()..];
-    if !basename.ends_with(".py") {
-        return false;
-    }
-    let stem = &basename[..basename.len() - 3];
-    is_valid_module_tag(stem)
+    let crate_name = &path[prefix.len()..path.len() - suffix.len()];
+    !crate_name.is_empty()
+        && crate_name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
 fn is_valid_sha256(s: &str) -> bool {
@@ -145,7 +162,7 @@ fn file_digest(path: &Path) -> Result<(String, u64), SourceBindingError> {
 }
 
 /// Build the canonical source-contract JSON used for the manifest hash.
-/// Format matches Python: `{"files": [...sorted by path...], "license_id": "Apache-2.0"}`
+/// Format: `{"files": [...sorted by path...], "license_id": "Apache-2.0"}`
 fn manifest_hash(files: &[SourceFileEntry], license_id: &str) -> String {
     #[derive(Serialize)]
     struct Contract<'a> {
@@ -212,7 +229,7 @@ pub fn resolve_local_source_binding(
         .iter()
         .filter(|&&tag| is_valid_module_tag(tag))
         .filter_map(|&tag| {
-            let rel = format!("runtime/urace/{tag}.py");
+            let rel = tag_to_source_path(tag);
             if repo_root.join(&rel).is_file() {
                 Some(rel)
             } else {
@@ -263,7 +280,7 @@ pub fn resolve_local_source_binding(
     }
 
     // Verify each file on disk
-    let base = repo_root.join("runtime/urace");
+    let base = repo_root.join("core/crates");
     let base = base.canonicalize().map_err(|e| SourceBindingError::Io {
         path: base.clone(),
         source: e,
@@ -315,7 +332,7 @@ pub fn compute_local_source_binding(
         return Ok(SourceBindingResult::no_binding());
     }
 
-    let base = repo_root.join("runtime/urace");
+    let base = repo_root.join("core/crates");
     let base_canon = match base.canonicalize() {
         Ok(p) => p,
         Err(_) => return Ok(SourceBindingResult::no_binding()),
@@ -328,7 +345,7 @@ pub fn compute_local_source_binding(
         if !is_valid_module_tag(tag) {
             continue;
         }
-        let rel = format!("runtime/urace/{tag}.py");
+        let rel = tag_to_source_path(tag);
         let path = repo_root.join(&rel);
         if path.is_symlink() || !path.is_file() {
             continue;
@@ -390,7 +407,7 @@ mod tests {
 
     #[test]
     fn no_discovery_returns_no_binding() {
-        let feature = json!({ "tags": ["my_module"] });
+        let feature = json!({ "tags": ["urace_authority"] });
         let dir = temp_repo();
         let result = resolve_local_source_binding(&feature, dir.path()).unwrap();
         assert_eq!(result.status, BindingStatus::NoLocalSourceBinding);
@@ -398,21 +415,28 @@ mod tests {
     }
 
     #[test]
-    fn compute_binding_finds_tagged_file() {
+    fn compute_binding_finds_rust_crate() {
         let dir = temp_repo();
-        write_file(dir.path(), "runtime/urace/my_mod.py", b"# module");
-        let feature = json!({ "tags": ["my_mod"] });
+        write_file(
+            dir.path(),
+            "core/crates/urace-authority/src/lib.rs",
+            b"// authority crate",
+        );
+        let feature = json!({ "tags": ["urace_authority"] });
         let result = compute_local_source_binding(&feature, dir.path()).unwrap();
         assert_eq!(result.status, BindingStatus::ComputedLocalBinding);
         assert_eq!(result.source_files.len(), 1);
-        assert_eq!(result.source_files[0].path, "runtime/urace/my_mod.py");
+        assert_eq!(
+            result.source_files[0].path,
+            "core/crates/urace-authority/src/lib.rs"
+        );
         assert!(!result.executes_source);
     }
 
     #[test]
     fn compute_binding_no_files_gives_no_binding() {
         let dir = temp_repo();
-        let feature = json!({ "tags": ["nonexistent_module"] });
+        let feature = json!({ "tags": ["urace_nonexistent"] });
         let result = compute_local_source_binding(&feature, dir.path()).unwrap();
         assert_eq!(result.status, BindingStatus::NoLocalSourceBinding);
     }
@@ -421,12 +445,12 @@ mod tests {
     fn manifest_hash_is_deterministic() {
         let entries = vec![
             SourceFileEntry {
-                path: "a.py".to_owned(),
+                path: "core/crates/urace-authority/src/lib.rs".to_owned(),
                 sha256: "aa".repeat(32),
                 bytes: 10,
             },
             SourceFileEntry {
-                path: "b.py".to_owned(),
+                path: "core/crates/urace-ledger/src/lib.rs".to_owned(),
                 sha256: "bb".repeat(32),
                 bytes: 20,
             },
@@ -441,6 +465,32 @@ mod tests {
     fn invalid_tag_chars_rejected() {
         assert!(!is_valid_module_tag("bad-tag"));
         assert!(!is_valid_module_tag(""));
-        assert!(is_valid_module_tag("good_tag_123"));
+        assert!(is_valid_module_tag("urace_authority"));
+        assert!(is_valid_module_tag("urace_ledger"));
+    }
+
+    #[test]
+    fn tag_to_source_path_converts_underscores() {
+        assert_eq!(
+            tag_to_source_path("urace_authority"),
+            "core/crates/urace-authority/src/lib.rs"
+        );
+        assert_eq!(
+            tag_to_source_path("urace_ledger"),
+            "core/crates/urace-ledger/src/lib.rs"
+        );
+    }
+
+    #[test]
+    fn is_valid_source_path_accepts_rust_crate_paths() {
+        assert!(is_valid_source_path(
+            "core/crates/urace-authority/src/lib.rs"
+        ));
+        assert!(is_valid_source_path("core/crates/urace-ledger/src/lib.rs"));
+        assert!(!is_valid_source_path("runtime/urace/authority.py"));
+        assert!(!is_valid_source_path("core/crates/urace-authority/src/"));
+        assert!(!is_valid_source_path(
+            "core/crates/../../../etc/passwd/src/lib.rs"
+        ));
     }
 }

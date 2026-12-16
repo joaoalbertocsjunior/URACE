@@ -6,6 +6,7 @@
 
 pub mod text_extractor;
 pub mod analytics;
+pub mod session_context;
 pub mod product_state_inspector;
 pub mod signal_ingester;
 pub mod accepted_state_feedback;
@@ -48,3 +49,4 @@ pub use goal_learner::GoalLearner;
 pub use product_state_inspector::{ProductStateInspector, ProductStateSnapshot};
 pub use signal_ingester::{ProductSignal, SignalIngester};
 pub use accepted_state_feedback::AcceptedStateFeedback;
+pub use session_context::SessionContext;

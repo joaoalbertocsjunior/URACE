@@ -7,7 +7,7 @@
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use thiserror::Error;
 
 use crate::sybil_gate::{SybilAdmissionResult, SybilGate};
@@ -120,6 +120,8 @@ pub struct SybilGateAdmissionAdapter {
     gate: Mutex<SybilGate>,
     /// peer_id → active QuarantineToken
     quarantined: Mutex<HashMap<String, QuarantineToken>>,
+    /// peer_ids that have been admitted at least once — bypass subnet rate limit on reconnect.
+    known_peers: Mutex<HashSet<String>>,
     min_collateral_ucr: u128,
 }
 
@@ -128,6 +130,7 @@ impl SybilGateAdmissionAdapter {
         Self {
             gate: Mutex::new(SybilGate::new()),
             quarantined: Mutex::new(HashMap::new()),
+            known_peers: Mutex::new(HashSet::new()),
             min_collateral_ucr,
         }
     }
@@ -147,14 +150,23 @@ impl PeerAdmissionContract for SybilGateAdmissionAdapter {
                 reason: "peer is quarantined".into(),
             };
         }
-        let result = self.gate.lock().check_and_record_collateral(
-            peer_addr,
-            now_unix,
-            collateral_ucr,
-            self.min_collateral_ucr,
-        );
+        let is_known = self.known_peers.lock().contains(peer_id);
+        let result = if is_known {
+            // Reconnecting peer — collateral check only, no subnet quota consumed.
+            self.gate.lock().check_collateral_only(collateral_ucr, self.min_collateral_ucr)
+        } else {
+            self.gate.lock().check_and_record_collateral(
+                peer_addr,
+                now_unix,
+                collateral_ucr,
+                self.min_collateral_ucr,
+            )
+        };
         match result {
-            SybilAdmissionResult::Allowed => AdmissionDecision::Admitted,
+            SybilAdmissionResult::Allowed => {
+                self.known_peers.lock().insert(peer_id.to_string());
+                AdmissionDecision::Admitted
+            }
             SybilAdmissionResult::Blocked {
                 subnet,
                 admitted_in_window,
@@ -305,6 +317,25 @@ mod tests {
         // Now admitted (sybil gate: 0 collateral requirement, fresh subnet)
         let d2 = adapter.evaluate("peer-r", "2.2.2.2:9000", 0, 2_000);
         assert_eq!(d2, AdmissionDecision::Admitted);
+    }
+
+    #[test]
+    fn reconnecting_admitted_peer_bypasses_subnet_rate_limit() {
+        let adapter = SybilGateAdmissionAdapter::new(0);
+        let now = 1_000u64;
+        // Admit peer-1 from subnet 3.3.3.x (counts as 1 of 5 slots).
+        let d1 = adapter.evaluate("peer-1", "3.3.3.1:9000", 0, now);
+        assert_eq!(d1, AdmissionDecision::Admitted);
+        // Fill the remaining 4 slots with different peers.
+        for i in 2..=5 {
+            let _ = adapter.evaluate(&format!("peer-{i}"), &format!("3.3.3.{i}:9000"), 0, now);
+        }
+        // Subnet is now full — a new peer from 3.3.3.x would be blocked.
+        let d_new = adapter.evaluate("peer-99", "3.3.3.99:9000", 0, now);
+        assert!(matches!(d_new, AdmissionDecision::Denied { .. }), "new peer should be blocked");
+        // peer-1 reconnects from the same subnet — must be admitted without consuming quota.
+        let d_reconnect = adapter.evaluate("peer-1", "3.3.3.1:9000", 0, now + 1);
+        assert_eq!(d_reconnect, AdmissionDecision::Admitted, "reconnect must bypass rate limit");
     }
 
     #[test]

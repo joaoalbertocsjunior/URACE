@@ -32,6 +32,8 @@ pub struct ParsedIntent {
     /// Question to surface to the operator when confidence < threshold.
     /// `None` from the heuristic path; `Some` when the LLM is uncertain.
     pub clarification_question: Option<String>,
+    /// Session ID injected by `SessionContext::enrich`; `None` on the stateless path.
+    pub session_id: Option<String>,
 }
 
 /// Stateless parser — construct once, call `parse` many times.
@@ -49,7 +51,7 @@ impl IntentParser {
         let scope = scope_for(&lower);
         let priority = if URGENCY_KEYWORDS.iter().any(|kw| lower.contains(kw)) { 80 } else { 50 };
         let subtasks = split_into_subtasks(&lower);
-        ParsedIntent { title, scope, priority, subtasks, confidence: 0.5, clarification_question: None }
+        ParsedIntent { title, scope, priority, subtasks, confidence: 0.5, clarification_question: None, session_id: None }
     }
 }
 

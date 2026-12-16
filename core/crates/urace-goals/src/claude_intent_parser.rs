@@ -184,6 +184,7 @@ impl ClaudeIntentParser {
             subtasks,
             confidence,
             clarification_question,
+            session_id: None,
         }
     }
 }

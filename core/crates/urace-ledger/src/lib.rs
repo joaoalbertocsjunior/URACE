@@ -32,16 +32,17 @@ pub use compaction::{
     CompactionFieldError, CompactionIndex, CompactionManifest, CompactionMode, CompactionSummary,
     RetentionGap, RetentionPolicy,
 };
-pub use credit_ledger::{CreditError, CreditLedger, PEER_CAP, UNIT};
+pub use credit_ledger::{BatchCreditItem, CreditError, CreditLedger, UNIT};
 pub use escrow::{EscrowEntry, EscrowError, EscrowStore};
 pub use journal::{Journal, JournalError, JournalEventKind};
 pub use ledger_compaction::{compact, CompactionError, CompactionResult};
 pub use ledger_economics::{
-    auditor_reward, check_circuit_breakers, combined_rep_score, distribution_fee_units,
-    epoch_decay_amount, feature_borrow_cost_units, feature_borrow_cost_with_rep,
-    feature_complexity_score, feature_earn_cap_units, supply_pressure_multiplier, wilson_lower,
-    CircuitBreakerState, CircuitBreakerTrip, LedgerEconomics, MINT_VOLUME_CAP_24H,
-    PEER_EXODUS_THRESHOLD, PRICE_SPIKE_THRESHOLD,
+    auditor_reward, check_circuit_breakers, combined_rep_score, dag_fee_split,
+    distribution_fee_units, epoch_decay_amount, feature_borrow_cost_units,
+    feature_borrow_cost_with_rep, feature_complexity_score, feature_earn_cap_units,
+    supply_pressure_multiplier, wilson_lower, CircuitBreakerState, CircuitBreakerTrip,
+    LedgerEconomics, MINT_VOLUME_CAP_24H, PEER_EXODUS_THRESHOLD, PRICE_SPIKE_THRESHOLD,
+    DAG_DEP_WEIGHT, DAG_DIRECT_WEIGHT,
 };
 pub use ledger_reputation::{
     bootstrap_reputation, detect_reputation_laundering, discount, usage_reputation_delta,
@@ -70,8 +71,8 @@ pub use signed_ledger::{
 pub use token_ledger::{TokenLedger, TokenLedgerError, DEFAULT_BASELINE_GRANT};
 pub use tokenomics::{
     mint_amount, mint_amount_with_attestation, mint_amount_with_quality,
-    mint_on_qualified_acceptance, soft_capped_mint,
-    within_epoch_supply_cap, within_peer_cap, AttestationSet, DEFAULT_EPOCH_SUPPLY_CAP,
+    mint_on_qualified_acceptance,
+    within_epoch_supply_cap, AttestationSet, DEFAULT_EPOCH_SUPPLY_CAP,
     UCR_TO_SAT,
 };
 pub use units::{

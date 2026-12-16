@@ -4,7 +4,7 @@
 //!
 //! # Constants
 //! - `UNIT = 100_000_000` — 1 UCR token in base units (satoshi model, 8 decimals)
-//! - `PEER_CAP = 50 * UNIT` — maximum balance per peer
+//! - `PER_MINT_CAP` — single-transaction mint ceiling (not a balance ceiling)
 //!
 //! # Mint rule
 //! Tokens are minted **only** when `score_delta > 0` at a quality gate pass.
@@ -16,8 +16,12 @@
 /// 1 token = 100_000_000 base units (8 decimal places, satoshi-style).
 pub const UNIT: i64 = 100_000_000;
 
-/// Maximum UCR balance per peer (50 tokens).
-pub const PEER_CAP: i64 = 50 * UNIT;
+/// Per-transaction mint ceiling (not a balance ceiling).
+///
+/// Clamps any single mint to prevent integer overflow in arithmetic paths.
+/// Per-peer balance accumulation is unbounded; monopoly is prevented via
+/// per-category feature ownership concentration limits.
+pub const PER_MINT_CAP: i64 = 50_000 * UNIT;
 
 /// UCR to Lightning satoshi conversion rate (1:1 passthrough).
 pub const UCR_TO_SAT: i64 = 1;
@@ -48,7 +52,7 @@ pub fn mint_amount(score_delta: i64) -> Option<i64> {
         return None;
     }
     // Simple 1:1 score-delta → base-unit mapping, clamped.
-    let amount = score_delta.clamp(1, PEER_CAP);
+    let amount = score_delta.clamp(1, PER_MINT_CAP);
     Some(amount)
 }
 
@@ -63,7 +67,7 @@ pub fn mint_amount_with_quality(score_delta: i64, quality_score: f64) -> Option<
     }
     let multiplier = (quality_score / 100.0).clamp(0.5, 2.0);
     let raw = ((score_delta as f64) * multiplier).round() as i64;
-    Some(raw.clamp(1, PEER_CAP))
+    Some(raw.clamp(1, PER_MINT_CAP))
 }
 
 // ── M68 — Cross-peer score attestation ───────────────────────────────────────
@@ -119,7 +123,7 @@ pub fn mint_amount_with_attestation(
             return None;
         }
     }
-    let amount = score_delta.clamp(1, PEER_CAP);
+    let amount = score_delta.clamp(1, PER_MINT_CAP);
     Some(amount)
 }
 
@@ -137,36 +141,6 @@ pub fn within_epoch_supply_cap(epoch_minted_so_far: i64, amount: i64, epoch_cap:
     epoch_minted_so_far + amount <= epoch_cap
 }
 
-/// Returns `true` iff crediting `amount` to a peer with `balance` would not
-/// exceed `PEER_CAP`.
-pub fn within_peer_cap(balance: i64, amount: i64) -> bool {
-    balance + amount <= PEER_CAP
-}
-
-// ── M42 — Peer-cap cliff smoothing ───────────────────────────────────────────
-
-/// Soft-capped mint amount with linear tapering in the top 20% of PEER_CAP.
-///
-/// - Below 80% of PEER_CAP: returns `requested_amount` clamped to remaining headroom.
-/// - 80–100%: applies a linear taper from 100% → 50% of requested amount.
-/// - At or beyond PEER_CAP: returns 0.
-pub fn soft_capped_mint(balance_ucr: i64, requested_amount: i64) -> i64 {
-    if balance_ucr >= PEER_CAP {
-        return 0;
-    }
-    let headroom = PEER_CAP - balance_ucr;
-    let threshold = PEER_CAP * 4 / 5; // 80%
-    if balance_ucr < threshold {
-        return requested_amount.min(headroom).max(0);
-    }
-    // In the top 20%: taper linearly from 1.0 at threshold to 0.5 at PEER_CAP.
-    let top_band = (PEER_CAP - threshold) as f64; // = PEER_CAP / 5
-    let pos_in_band = (balance_ucr - threshold) as f64;
-    let fraction_used = (pos_in_band / top_band).min(1.0);
-    let taper = (1.0 - fraction_used * 0.5).max(0.0);
-    let tapered = (requested_amount as f64 * taper) as i64;
-    tapered.min(headroom).max(0)
-}
 
 #[cfg(test)]
 mod tests {
@@ -178,8 +152,8 @@ mod tests {
     }
 
     #[test]
-    fn peer_cap_constant() {
-        assert_eq!(PEER_CAP, 50 * UNIT);
+    fn per_mint_cap_constant() {
+        assert_eq!(PER_MINT_CAP, 50_000 * UNIT);
     }
 
     #[test]
@@ -209,8 +183,8 @@ mod tests {
     }
 
     #[test]
-    fn mint_amount_clamped_to_peer_cap() {
-        assert_eq!(mint_amount(PEER_CAP + 1), Some(PEER_CAP));
+    fn mint_amount_clamped_to_per_mint_cap() {
+        assert_eq!(mint_amount(PER_MINT_CAP + 1), Some(PER_MINT_CAP));
     }
 
     // M41 tests
@@ -230,44 +204,6 @@ mod tests {
         assert!(!within_epoch_supply_cap(400 * UNIT, 100 * UNIT + 1, cap));
         // Already at cap, any further mint denied
         assert!(!within_epoch_supply_cap(cap, 1, cap));
-    }
-
-    // M42 — soft cap tests
-
-    #[test]
-    fn soft_cap_below_80_percent_full_amount() {
-        // Balance at 50% of PEER_CAP — no taper
-        let balance = PEER_CAP / 2;
-        let result = soft_capped_mint(balance, 1_000_000);
-        assert_eq!(result, 1_000_000);
-    }
-
-    #[test]
-    fn soft_cap_at_90_percent_tapered() {
-        // Balance at 90% — fraction_used = 0.5, taper = 0.75
-        let balance = PEER_CAP * 9 / 10;
-        let requested = 1_000_000i64;
-        let result = soft_capped_mint(balance, requested);
-        // taper = 1 - 0.5*0.5 = 0.75; tapered = 750000; headroom = PEER_CAP/10
-        assert!(result > 0 && result < requested, "result {result} should be between 0 and {requested}");
-        assert!(result <= PEER_CAP - balance);
-    }
-
-    #[test]
-    fn soft_cap_at_100_percent_zero() {
-        assert_eq!(soft_capped_mint(PEER_CAP, 1_000_000), 0);
-        assert_eq!(soft_capped_mint(PEER_CAP + 1, 1_000_000), 0);
-    }
-
-    #[test]
-    fn peer_cap_enforcement() {
-        // Balance + amount exactly equals PEER_CAP: allowed
-        assert!(within_peer_cap(0, PEER_CAP));
-        // One over: denied
-        assert!(!within_peer_cap(0, PEER_CAP + 1));
-        assert!(!within_peer_cap(PEER_CAP, 1));
-        // Zero mint always allowed (vacuously)
-        assert!(within_peer_cap(PEER_CAP, 0));
     }
 
     // M68 — AttestationSet and mint_amount_with_attestation tests

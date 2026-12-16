@@ -19,6 +19,12 @@ pub const PROTOCOL_FEE_BPS: f64 = 50.0;
 /// Minimum net savings required after protocol fee (200 bps = 2%).
 pub const MIN_NET_SAVINGS_BPS: f64 = 200.0;
 
+/// Borrow cost ceiling: a borrow may not exceed this fraction of the equivalent direct call.
+///
+/// Enforces the core URACE promise — borrowing is always cheaper than calling the executor
+/// directly. When executor list prices drop, this ceiling automatically drops with them.
+pub const BORROW_COST_CEILING_FRACTION: f64 = 0.80;
+
 #[derive(Debug, Error)]
 pub enum BaselineError {
     #[error("pricing error: {0}")]
@@ -190,6 +196,42 @@ impl DirectCallBaseline {
             return 0.0;
         }
         (direct_usd - borrow_usd) / direct_usd * 100.0
+    }
+
+    /// Compute the maximum allowed borrow cost in UCR base units for a task.
+    ///
+    /// Uses [`BORROW_COST_CEILING_FRACTION`] of the equivalent direct-call cost.
+    /// When executor list prices drop, the ceiling drops automatically — no governance vote
+    /// required. Returns 0 if the model is not in the pricing table.
+    pub fn borrow_cost_ceiling_ucr(
+        &self,
+        model: &str,
+        input_tokens: u64,
+        output_tokens: u64,
+        ucr_rate: &crate::rate::UcrUsdRate,
+    ) -> u64 {
+        let direct_usd = self.estimate_direct_cost(model, input_tokens, output_tokens);
+        let ceiling_usd = direct_usd * BORROW_COST_CEILING_FRACTION;
+        ucr_rate.usd_to_ucr(ceiling_usd)
+    }
+
+    /// Clamp a proposed borrow cost (UCR base units) to the executor price ceiling.
+    ///
+    /// If `proposed_borrow_ucr` already satisfies the ceiling, it is returned unchanged.
+    /// If it exceeds the ceiling, the ceiling value is returned instead.
+    pub fn clamp_borrow_cost(
+        &self,
+        proposed_borrow_ucr: u64,
+        model: &str,
+        input_tokens: u64,
+        output_tokens: u64,
+        ucr_rate: &crate::rate::UcrUsdRate,
+    ) -> u64 {
+        let ceiling = self.borrow_cost_ceiling_ucr(model, input_tokens, output_tokens, ucr_rate);
+        if ceiling == 0 {
+            return proposed_borrow_ucr;
+        }
+        proposed_borrow_ucr.min(ceiling)
     }
 }
 
@@ -366,5 +408,78 @@ mod tests {
     fn savings_percent_zero_when_no_baseline() {
         let pct = DirectCallBaseline::savings_percent(0.0, 0.5);
         assert_eq!(pct, 0.0);
+    }
+
+    // ── Executor price anchor / borrow ceiling tests ──────────────────────────
+
+    #[test]
+    fn borrow_cost_ceiling_is_80_percent_of_direct() {
+        use crate::rate::UcrUsdRate;
+        let bl = DirectCallBaseline::new();
+        let rate = UcrUsdRate::default(); // 1 UCR = $0.001
+        // gpt-4o: $2.50/1M input. 1M input tokens → direct = $2.50.
+        // Ceiling = 80% of $2.50 = $2.00.
+        // $2.00 / $0.001 per UCR = 2000 UCR = 2000 * 10^8 base units.
+        let ceiling = bl.borrow_cost_ceiling_ucr("gpt-4o", 1_000_000, 0, &rate);
+        let expected = (2.0 / 0.001 * 1e8) as u64; // 2000 * 10^8
+        assert_eq!(ceiling, expected, "ceiling should be 80% of direct cost in UCR");
+    }
+
+    #[test]
+    fn borrow_cost_ceiling_drops_when_executor_prices_drop() {
+        use crate::rate::UcrUsdRate;
+        use crate::cost_model::{ModelRates, PricingTable};
+        let rate = UcrUsdRate::default();
+        let mut table = PricingTable::default_table();
+        table.insert(
+            "cheap-model",
+            ModelRates {
+                input_per_1m_usd: 0.50,
+                output_per_1m_usd: 2.50,
+                cache_write_per_1m_usd: 0.0,
+                cache_read_per_1m_usd: 0.0,
+                provider: "test",
+                rate_source: "test",
+                rate_effective: "2026-01",
+            },
+        );
+        let bl = DirectCallBaseline::with_table(table);
+        // 1M input @ $0.50 → direct = $0.50; ceiling = 80% = $0.40.
+        let ceiling = bl.borrow_cost_ceiling_ucr("cheap-model", 1_000_000, 0, &rate);
+        let expected = (0.40 / 0.001 * 1e8) as u64; // 400 * 10^8
+        assert_eq!(ceiling, expected);
+    }
+
+    #[test]
+    fn clamp_borrow_cost_passes_when_below_ceiling() {
+        use crate::rate::UcrUsdRate;
+        let bl = DirectCallBaseline::new();
+        let rate = UcrUsdRate::default();
+        // gpt-4o 1M input → ceiling ≈ 2000 UCR in base units.
+        let below_ceiling = 100 * 100_000_000_u64; // 100 UCR
+        let result = bl.clamp_borrow_cost(below_ceiling, "gpt-4o", 1_000_000, 0, &rate);
+        assert_eq!(result, below_ceiling);
+    }
+
+    #[test]
+    fn clamp_borrow_cost_caps_when_above_ceiling() {
+        use crate::rate::UcrUsdRate;
+        let bl = DirectCallBaseline::new();
+        let rate = UcrUsdRate::default();
+        let ceiling = bl.borrow_cost_ceiling_ucr("gpt-4o", 1_000_000, 0, &rate);
+        let above_ceiling = ceiling + 1;
+        let result = bl.clamp_borrow_cost(above_ceiling, "gpt-4o", 1_000_000, 0, &rate);
+        assert_eq!(result, ceiling);
+    }
+
+    #[test]
+    fn clamp_borrow_cost_passthrough_for_unknown_model() {
+        use crate::rate::UcrUsdRate;
+        let bl = DirectCallBaseline::new();
+        let rate = UcrUsdRate::default();
+        // Unknown model → ceiling = 0 → proposed cost passes through unchanged.
+        let proposed = 999 * 100_000_000_u64;
+        let result = bl.clamp_borrow_cost(proposed, "unknown-model", 100, 100, &rate);
+        assert_eq!(result, proposed);
     }
 }
