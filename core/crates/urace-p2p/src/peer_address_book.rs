@@ -163,6 +163,31 @@ impl PeerAddressBook {
         self.entries.is_empty()
     }
 
+    /// Atomically write the address book to `path` as JSON.
+    pub fn save(&self, path: &std::path::Path) -> std::io::Result<()> {
+        let snapshot: Vec<PeerAddrs> = self.entries.iter().map(|e| e.value().clone()).collect();
+        let json = serde_json::to_string_pretty(&snapshot)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+        let tmp = path.with_extension("tmp");
+        std::fs::write(&tmp, json)?;
+        std::fs::rename(&tmp, path)
+    }
+
+    /// Load an address book from `path`. Returns `Ok(Self::default())` if file not found.
+    pub fn load(path: &std::path::Path) -> std::io::Result<Self> {
+        if !path.exists() {
+            return Ok(Self::new());
+        }
+        let raw = std::fs::read_to_string(path)?;
+        let entries: Vec<PeerAddrs> = serde_json::from_str(&raw)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        let book = Self::new();
+        for entry in entries {
+            book.entries.insert(entry.peer_id.clone(), entry);
+        }
+        Ok(book)
+    }
+
     /// Serialize the entire book to JSON for gossip.
     pub fn to_json(&self) -> serde_json::Value {
         let map: std::collections::HashMap<String, Vec<String>> = self
@@ -243,5 +268,21 @@ mod tests {
         book.add_with_timestamp("peer-new", addr(8001), 9999.0);
         let top = book.top_peers(2);
         assert_eq!(top[0].0, "peer-new");
+    }
+
+    #[test]
+    fn save_and_load_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("address_book.json");
+
+        let book = PeerAddressBook::new();
+        book.add("peer-save-a", addr(9001));
+        book.add("peer-save-b", addr(9002));
+        book.save(&path).unwrap();
+
+        let loaded = PeerAddressBook::load(&path).unwrap();
+        assert_eq!(loaded.len(), 2);
+        assert!(!loaded.lookup("peer-save-a").is_empty());
+        assert!(!loaded.lookup("peer-save-b").is_empty());
     }
 }

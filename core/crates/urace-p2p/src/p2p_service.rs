@@ -5,6 +5,7 @@
 //! seam, not an implementation, exactly mirroring the Python module.
 
 use crate::kademlia::{peer_id_to_node_id, KademliaTable, BucketRefreshScheduler, MIN_COLLATERAL_UCR, NodeInfo, ALPHA};
+use crate::peer_address_book::PeerAddressBook;
 use crate::sybil_registry::{CollateralRecord, SybilRegistry};
 use crate::net_rate_limit::{NetRateLimiter, NetRateResult, NET_RATE_MESSAGES_PER_SEC};
 use crate::peer_discovery::AdmissionGate;
@@ -159,6 +160,10 @@ pub struct P2PService {
     /// Receiver for asset registration events from the runtime loop.
     /// When set, `start_async` spawns a gossip task that fans announcements to peers.
     asset_announce_rx: Option<tokio::sync::Mutex<tokio::sync::mpsc::Receiver<AssetAnnouncementMsg>>>,
+    /// Optional state directory for routing table and address book persistence.
+    pub state_dir: Option<std::path::PathBuf>,
+    /// Peer address book — maps peer_id → socket addresses.
+    pub address_book: PeerAddressBook,
 }
 
 // ── PeerCreditSink ────────────────────────────────────────────────────────────
@@ -203,7 +208,15 @@ impl P2PService {
             remote_asset_cache: Arc::new(DashMap::new()),
             peer_last_seen: Arc::new(DashMap::new()),
             asset_announce_rx: None,
+            state_dir: None,
+            address_book: PeerAddressBook::new(),
         }
+    }
+
+    /// Set a state directory for routing table and address book persistence.
+    pub fn with_state_dir(mut self, dir: std::path::PathBuf) -> Self {
+        self.state_dir = Some(dir);
+        self
     }
 
     /// Attach a receiver for asset announcement events from the runtime loop.
@@ -347,6 +360,39 @@ impl P2PService {
             tracing::info!(nat_type = ?nat.nat_type, "NAT type detected");
         }
         self.nat_check = Some(nat);
+
+        // Warm-start: load persisted routing table and address book before bootstrap ping.
+        if let Some(ref state_dir) = self.state_dir {
+            let rt_path = state_dir.join("routing_table.json");
+            if rt_path.exists() {
+                if let Ok(raw) = std::fs::read_to_string(&rt_path) {
+                    if let Ok(peers) = serde_json::from_str::<Vec<serde_json::Value>>(&raw) {
+                        let n = peers.len();
+                        self.routing_table.write().import_routing_table(peers.clone());
+                        tracing::info!(count = n, "Loaded N peers from routing table cache.");
+                    }
+                }
+            }
+            let ab_path = state_dir.join("address_book.json");
+            match PeerAddressBook::load(&ab_path) {
+                Ok(book) => {
+                    let n = book.len();
+                    if n > 0 {
+                        // Merge loaded entries into our address book.
+                        let pairs: Vec<(String, Vec<std::net::SocketAddr>)> = book
+                            .top_peers(usize::MAX)
+                            .into_iter()
+                            .map(|(id, addr)| (id, vec![addr]))
+                            .collect();
+                        self.address_book.merge(&pairs);
+                        tracing::info!(count = n, "Loaded address book from cache.");
+                    }
+                }
+                Err(e) => {
+                    tracing::debug!(error = %e, "address book load failed — cold start for address book");
+                }
+            }
+        }
 
         // B4: send bootstrap pings
         let bootstrap_addrs: Vec<String> = self
@@ -592,10 +638,30 @@ impl P2PService {
     }
 
     /// Stop the service and clear peer state.
+    ///
+    /// On graceful shutdown, persists the routing table and address book to `state_dir`
+    /// if one is configured.
     pub fn stop(&mut self) {
         self.running.store(false, Ordering::SeqCst);
         self.bootstrap_connected.store(false, Ordering::SeqCst);
         self.peers.write().clear();
+
+        if let Some(ref state_dir) = self.state_dir {
+            // Persist routing table.
+            let rt_path = state_dir.join("routing_table.json");
+            let peers = self.routing_table.read().export_routing_table();
+            if let Ok(json) = serde_json::to_string_pretty(&peers) {
+                let tmp = rt_path.with_extension("tmp");
+                if std::fs::write(&tmp, json).is_ok() {
+                    let _ = std::fs::rename(&tmp, &rt_path);
+                }
+            }
+            // Persist address book.
+            let ab_path = state_dir.join("address_book.json");
+            if let Err(e) = self.address_book.save(&ab_path) {
+                tracing::warn!(error = %e, "P2P shutdown: address book persist failed");
+            }
+        }
     }
 
     /// Announce `(peer_id, addr)` to the DHT routing table.
