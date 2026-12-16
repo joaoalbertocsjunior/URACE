@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
+pub use urace_ledger::PEER_CAP;
 
 // ---------------------------------------------------------------------------
 // Shared constants (from trial/common.py + qualification_protocol.py)
@@ -26,9 +27,6 @@ pub const MINIMUM_PER_FAMILY: usize = 6;
 
 /// Scoring threshold: score_delta must exceed this to consider improvement meaningful.
 pub const SCORE_DELTA_THRESHOLD: f64 = 0.0;
-
-/// Peer cap: 50 UCR expressed in base units (10^8 per UCR).
-pub const PEER_CAP_UCR: u64 = 50 * 100_000_000;
 
 // ---------------------------------------------------------------------------
 // TrialContext
@@ -177,6 +175,6 @@ mod tests {
         assert_eq!(ACTIVE_WALL_BUDGET_SECONDS, 480);
         assert_eq!(MINIMUM_PAIRS, 30);
         assert_eq!(MINIMUM_PER_FAMILY, 6);
-        assert_eq!(PEER_CAP_UCR, 5_000_000_000);
+        assert_eq!(PEER_CAP, 5_000_000_000);
     }
 }
