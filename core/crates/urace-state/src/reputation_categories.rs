@@ -200,6 +200,8 @@ impl ReputationCategories {
 #[derive(Clone)]
 pub struct ReputationStore {
     peers: Arc<DashMap<String, PeerReputation>>,
+    /// When set, mutations auto-persist to this path.
+    persist_path: Option<std::path::PathBuf>,
 }
 
 impl Default for ReputationStore {
@@ -212,6 +214,61 @@ impl ReputationStore {
     pub fn new() -> Self {
         ReputationStore {
             peers: Arc::new(DashMap::new()),
+            persist_path: None,
+        }
+    }
+
+    /// Create a store that auto-persists mutations to `path`.
+    pub fn with_persist_path(path: std::path::PathBuf) -> Self {
+        ReputationStore {
+            peers: Arc::new(DashMap::new()),
+            persist_path: Some(path),
+        }
+    }
+
+    /// Serialize the entire store to JSON and write atomically to `path`.
+    pub fn persist(&self, path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+        let snapshot: std::collections::HashMap<String, PeerReputation> = self
+            .peers
+            .iter()
+            .map(|e| (e.key().clone(), e.value().clone()))
+            .collect();
+        let json = serde_json::to_string_pretty(&snapshot)?;
+        let tmp = path.with_extension("tmp");
+        std::fs::write(&tmp, json)?;
+        std::fs::rename(&tmp, path)?;
+        Ok(())
+    }
+
+    /// Load a store from `path`. Returns `Ok(Self::default())` if file does not exist.
+    pub fn load(path: &std::path::Path) -> Result<Self, Box<dyn std::error::Error>> {
+        if !path.exists() {
+            return Ok(Self::new());
+        }
+        let raw = std::fs::read_to_string(path)?;
+        let snapshot: std::collections::HashMap<String, PeerReputation> =
+            serde_json::from_str(&raw)?;
+        let store = Self::new();
+        for (k, v) in snapshot {
+            store.peers.insert(k, v);
+        }
+        Ok(store)
+    }
+
+    /// Load a store from `path`, keeping `persist_path` set for auto-persistence.
+    pub fn load_with_path(
+        path: &std::path::Path,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let mut store = Self::load(path)?;
+        store.persist_path = Some(path.to_path_buf());
+        Ok(store)
+    }
+
+    fn auto_persist(&self) {
+        if let Some(ref p) = self.persist_path {
+            if let Err(e) = self.persist(p) {
+                tracing::warn!(error = %e, path = %p.display(), "reputation store: auto-persist failed");
+            }
         }
     }
 
@@ -230,11 +287,14 @@ impl ReputationStore {
             .entry(peer_id.to_owned())
             .or_insert_with(|| PeerReputation::new(peer_id));
         entry.set_score(cat, score);
+        drop(entry);
+        self.auto_persist();
     }
 
     /// Replace a peer's full reputation record.
     pub fn upsert(&self, rep: PeerReputation) {
         self.peers.insert(rep.peer_id.clone(), rep);
+        self.auto_persist();
     }
 
     /// Consensus weight for a peer under a named profile.
@@ -312,6 +372,32 @@ mod tests {
         store.upsert(rep_b);
         let ranked = store.ranked("work_quality_gate");
         assert_eq!(ranked[0].0, "peer-a");
+    }
+
+    #[test]
+    fn persist_and_load_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("reputation.json");
+
+        let store = ReputationStore::new();
+        let mut rep = PeerReputation::new("peer-persist");
+        rep.quality = 0.75;
+        rep.delivery = 0.60;
+        store.upsert(rep);
+        store.persist(&path).unwrap();
+
+        let loaded = ReputationStore::load(&path).unwrap();
+        let r = loaded.get("peer-persist");
+        assert_eq!(r.quality, 0.75);
+        assert_eq!(r.delivery, 0.60);
+    }
+
+    #[test]
+    fn load_missing_file_returns_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nonexistent.json");
+        let store = ReputationStore::load(&path).unwrap();
+        assert!(store.is_empty());
     }
 
     #[test]
