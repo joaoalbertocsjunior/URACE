@@ -320,7 +320,70 @@ impl GoalStore {
         goal.score_delta = Some(score_delta);
 
         // INVARIANT: mint only on qualified acceptance (score_delta > 0).
-        let should_mint = score_delta > 0;
+        let mut should_mint = score_delta > 0;
+
+        // Anti-laundering / wash-trade gate: suppress mint if reputation laundering
+        // or wash trades are detected on the current journal transfers.
+        if should_mint {
+            let transfers: Vec<urace_ledger::ReputationTransfer> = {
+                let rows = self.journal.verify_integrity().unwrap_or_default();
+                rows.into_iter()
+                    .filter(|e| e.kind == "REPUTATION_DELTA")
+                    .filter_map(|e| {
+                        let from = e.payload.get("from_peer")?.as_str()?.to_owned();
+                        let to = e.payload.get("to_peer")?.as_str()?.to_owned();
+                        let delta = e.payload.get("delta")?.as_f64()?;
+                        let at_unix = e.payload.get("at_unix")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0);
+                        Some(urace_ledger::ReputationTransfer { from_peer: from, to_peer: to, delta, at_unix })
+                    })
+                    .collect()
+            };
+            let laundering = urace_ledger::detect_reputation_laundering(
+                &transfers,
+                urace_ledger::LAUNDERING_CYCLE_WINDOW_SECS,
+            );
+            if !laundering.is_clean() {
+                should_mint = false;
+                self.journal.append(
+                    "MINT_SUPPRESSED",
+                    json!({
+                        "goal_id": goal_id,
+                        "reason": "reputation_laundering_detected",
+                        "bilateral": laundering.bilateral,
+                        "rings": laundering.rings,
+                    }),
+                )?;
+            }
+
+            if should_mint {
+                let wash_records: Vec<urace_ledger::TransferRecord> = transfers
+                    .iter()
+                    .map(|t| urace_ledger::TransferRecord {
+                        from_peer: t.from_peer.clone(),
+                        to_peer: t.to_peer.clone(),
+                        amount_ucr: t.delta as i64,
+                        at_unix: t.at_unix,
+                    })
+                    .collect();
+                let now = crate::goal::current_unix_secs();
+                let wash_pairs = urace_ledger::detect_wash_trades(&wash_records, now);
+                if !wash_pairs.is_empty() {
+                    should_mint = false;
+                    self.journal.append(
+                        "MINT_SUPPRESSED",
+                        json!({
+                            "goal_id": goal_id,
+                            "reason": "wash_trade_detected",
+                            "pairs": wash_pairs.iter().map(|p| {
+                                json!({"peer_a": p.peer_a, "peer_b": p.peer_b, "rate_flagged": p.rate_flagged})
+                            }).collect::<Vec<_>>(),
+                        }),
+                    )?;
+                }
+            }
+        }
 
         // Compute emission-adjusted amount using log decay curve.
         // total_issued is the sum of all prior mint_signal amounts in this journal.

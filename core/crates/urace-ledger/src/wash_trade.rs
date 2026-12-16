@@ -6,6 +6,7 @@
 //!   detection for multi-hop collusion chains up to `MAX_RING_DEPTH` hops.
 //!   Catches 3-party and longer rings that bilateral detection misses.
 
+use crate::credit_ledger::UNIT;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -26,12 +27,25 @@ pub struct TransferRecord {
     pub at_unix: u64,
 }
 
+/// Minimum combined net value flow (sum of both directions) to flag as a wash trade
+/// via the amount-floor rule. Pairs below this floor are ignored unless they exceed
+/// the rate limit.
+pub const WASH_TRADE_AMOUNT_FLOOR_UCR: i64 = 100 * UNIT;
+
+/// Maximum allowed transactions between an unordered pair per window before the
+/// pair is rate-flagged, even if the per-transaction amounts are below the floor.
+pub const WASH_TRADE_RATE_LIMIT: usize = 10;
+
 /// A detected wash-trade pair — both A→B and B→A occurred within the window.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WashTradePair {
     pub peer_a: String,
     pub peer_b: String,
     pub detected_at_unix: u64,
+    /// True when the pair was flagged because transaction count exceeded
+    /// `WASH_TRADE_RATE_LIMIT` rather than (or in addition to) the amount floor.
+    #[serde(default)]
+    pub rate_flagged: bool,
 }
 
 /// A detected N-party collusion ring: an ordered cycle A→B→C→…→A within the window.
@@ -52,47 +66,66 @@ pub struct CollusionRing {
 /// Uses `now_unix` as the reference point; records older than
 /// `now_unix - WASH_TRADE_WINDOW_SECS` are ignored.
 ///
-/// Returns one `WashTradePair` per unique unordered pair `{A, B}` where both
-/// directions were observed within the window.  The returned list is sorted
-/// by `peer_a` for deterministic output.
+/// A pair `{A, B}` is flagged when **either**:
+/// - The combined net value flow (sum of amounts in both directions) ≥
+///   `WASH_TRADE_AMOUNT_FLOOR_UCR`, **or**
+/// - The pair transacts more than `WASH_TRADE_RATE_LIMIT` times regardless
+///   of amount (`rate_flagged = true` on the returned pair).
+///
+/// Returns one `WashTradePair` per unique unordered pair `{A, B}`.
+/// The returned list is sorted by `peer_a` for deterministic output.
 pub fn detect_wash_trades(records: &[TransferRecord], now_unix: u64) -> Vec<WashTradePair> {
-
     let cutoff = now_unix.saturating_sub(WASH_TRADE_WINDOW_SECS);
 
-    // Collect the set of directed (from, to) pairs that fall inside the window.
-    let mut in_window: HashSet<(String, String)> = HashSet::new();
+    // Per canonical unordered pair: (total_amount_a_to_b + total_amount_b_to_a, tx_count).
+    let mut pair_data: HashMap<(String, String), (i64, usize)> = HashMap::new();
+    // Also track directed existence for bilateral detection.
+    let mut directed: HashSet<(String, String)> = HashSet::new();
+
     for r in records {
         if r.at_unix >= cutoff && r.at_unix <= now_unix {
-            in_window.insert((r.from_peer.clone(), r.to_peer.clone()));
+            directed.insert((r.from_peer.clone(), r.to_peer.clone()));
+            let key = canonical_pair(&r.from_peer, &r.to_peer);
+            let entry = pair_data.entry(key).or_insert((0, 0));
+            entry.0 = entry.0.saturating_add(r.amount_ucr.abs());
+            entry.1 += 1;
         }
     }
 
-    // For every directed pair, check whether the reverse also exists.
-    // Track detected unordered pairs via a canonical key to avoid duplicates.
-    let mut seen: HashMap<(String, String), bool> = HashMap::new();
+    let mut seen: HashSet<(String, String)> = HashSet::new();
     let mut result: Vec<WashTradePair> = Vec::new();
 
-    for (from, to) in &in_window {
-        if in_window.contains(&(to.clone(), from.clone())) {
-            // Canonical key: smaller peer_id first.
-            let key = if from <= to {
-                (from.clone(), to.clone())
-            } else {
-                (to.clone(), from.clone())
-            };
-            if !seen.contains_key(&key) {
-                seen.insert(key.clone(), true);
-                result.push(WashTradePair {
-                    peer_a: key.0,
-                    peer_b: key.1,
-                    detected_at_unix: now_unix,
-                });
+    for (from, to) in &directed {
+        if directed.contains(&(to.clone(), from.clone())) {
+            let key = canonical_pair(from, to);
+            if !seen.contains(&key) {
+                seen.insert(key.clone());
+                let (total_amount, tx_count) = pair_data.get(&key).copied().unwrap_or((0, 0));
+                let amount_flagged = total_amount >= WASH_TRADE_AMOUNT_FLOOR_UCR;
+                let rate_flagged = tx_count > WASH_TRADE_RATE_LIMIT;
+                if amount_flagged || rate_flagged {
+                    result.push(WashTradePair {
+                        peer_a: key.0,
+                        peer_b: key.1,
+                        detected_at_unix: now_unix,
+                        rate_flagged,
+                    });
+                }
             }
         }
     }
 
     result.sort_by(|a, b| a.peer_a.cmp(&b.peer_a).then(a.peer_b.cmp(&b.peer_b)));
     result
+}
+
+/// Return the canonical (lexicographically smaller first) unordered pair key.
+fn canonical_pair(a: &str, b: &str) -> (String, String) {
+    if a <= b {
+        (a.to_string(), b.to_string())
+    } else {
+        (b.to_string(), a.to_string())
+    }
 }
 
 /// Detect N-party collusion rings (A→B→C→…→A) within `WASH_TRADE_WINDOW_SECS`.
@@ -199,12 +232,15 @@ pub fn canonicalise_ring(mut ring: Vec<String>) -> Vec<String> {
 mod tests {
     use super::*;
 
+    // Helper: a large amount that clears the amount floor (100 * UNIT per side).
+    const BIG: i64 = 55 * UNIT; // 55 UNIT per leg → 110 UNIT combined, > floor
+
     #[test]
     fn circular_transfer_within_window_is_flagged() {
         let now = 10_000u64;
         let records = vec![
-            TransferRecord { from_peer: "A".into(), to_peer: "B".into(), amount_ucr: 100, at_unix: 9_000 },
-            TransferRecord { from_peer: "B".into(), to_peer: "A".into(), amount_ucr: 95,  at_unix: 9_500 },
+            TransferRecord { from_peer: "A".into(), to_peer: "B".into(), amount_ucr: BIG, at_unix: 9_000 },
+            TransferRecord { from_peer: "B".into(), to_peer: "A".into(), amount_ucr: BIG, at_unix: 9_500 },
         ];
         let pairs = detect_wash_trades(&records, now);
         assert_eq!(pairs.len(), 1, "one wash-trade pair expected");
@@ -217,7 +253,7 @@ mod tests {
     fn one_way_transfer_is_not_flagged() {
         let now = 10_000u64;
         let records = vec![
-            TransferRecord { from_peer: "A".into(), to_peer: "B".into(), amount_ucr: 100, at_unix: 9_000 },
+            TransferRecord { from_peer: "A".into(), to_peer: "B".into(), amount_ucr: BIG, at_unix: 9_000 },
         ];
         let pairs = detect_wash_trades(&records, now);
         assert!(pairs.is_empty(), "one-way transfer must not trigger wash-trade detection");
@@ -228,11 +264,44 @@ mod tests {
         let now = 10_000u64;
         // Both legs exist but A→B is outside the 1-hour window.
         let records = vec![
-            TransferRecord { from_peer: "A".into(), to_peer: "B".into(), amount_ucr: 100, at_unix: 1_000 }, // older than cutoff
-            TransferRecord { from_peer: "B".into(), to_peer: "A".into(), amount_ucr: 95,  at_unix: 9_500 },
+            TransferRecord { from_peer: "A".into(), to_peer: "B".into(), amount_ucr: BIG, at_unix: 1_000 }, // older than cutoff
+            TransferRecord { from_peer: "B".into(), to_peer: "A".into(), amount_ucr: BIG, at_unix: 9_500 },
         ];
         let pairs = detect_wash_trades(&records, now);
         assert!(pairs.is_empty(), "stale first leg must not form a wash-trade cycle");
+    }
+
+    #[test]
+    fn small_amount_below_floor_not_flagged_without_rate() {
+        // 1 UCR each direction → combined 2 UNIT < 100 UNIT floor, only 1 tx each → not rate-limited
+        let now = 10_000u64;
+        let records = vec![
+            TransferRecord { from_peer: "A".into(), to_peer: "B".into(), amount_ucr: UNIT, at_unix: 9_000 },
+            TransferRecord { from_peer: "B".into(), to_peer: "A".into(), amount_ucr: UNIT, at_unix: 9_500 },
+        ];
+        let pairs = detect_wash_trades(&records, now);
+        assert!(pairs.is_empty(), "small bilateral transfer below floor must not be flagged");
+    }
+
+    #[test]
+    fn rate_limit_flags_pair_regardless_of_amount() {
+        // 11 transactions between A and B in both directions, each tiny
+        let now = 10_000u64;
+        let mut records = Vec::new();
+        for i in 0..6u64 {
+            records.push(TransferRecord {
+                from_peer: "A".into(), to_peer: "B".into(), amount_ucr: 1, at_unix: 9_000 + i,
+            });
+        }
+        for i in 0..6u64 {
+            records.push(TransferRecord {
+                from_peer: "B".into(), to_peer: "A".into(), amount_ucr: 1, at_unix: 9_100 + i,
+            });
+        }
+        // 12 total transactions > WASH_TRADE_RATE_LIMIT(10)
+        let pairs = detect_wash_trades(&records, now);
+        assert_eq!(pairs.len(), 1, "rate-limited pair must be flagged");
+        assert!(pairs[0].rate_flagged, "rate_flagged must be true");
     }
 
     // ── N-party collusion ring tests ──────────────────────────────────────────
@@ -308,12 +377,13 @@ mod tests {
     #[test]
     fn multiple_independent_pairs_detected_separately() {
         let now = 10_000u64;
+        // Both pairs exceed the 100 * UNIT combined floor.
         let records = vec![
-            TransferRecord { from_peer: "A".into(), to_peer: "B".into(), amount_ucr: 100, at_unix: 9_000 },
-            TransferRecord { from_peer: "B".into(), to_peer: "A".into(), amount_ucr: 95,  at_unix: 9_200 },
-            TransferRecord { from_peer: "C".into(), to_peer: "D".into(), amount_ucr: 50,  at_unix: 9_100 },
-            TransferRecord { from_peer: "D".into(), to_peer: "C".into(), amount_ucr: 48,  at_unix: 9_300 },
-            TransferRecord { from_peer: "E".into(), to_peer: "F".into(), amount_ucr: 10,  at_unix: 9_500 },
+            TransferRecord { from_peer: "A".into(), to_peer: "B".into(), amount_ucr: BIG, at_unix: 9_000 },
+            TransferRecord { from_peer: "B".into(), to_peer: "A".into(), amount_ucr: BIG, at_unix: 9_200 },
+            TransferRecord { from_peer: "C".into(), to_peer: "D".into(), amount_ucr: BIG, at_unix: 9_100 },
+            TransferRecord { from_peer: "D".into(), to_peer: "C".into(), amount_ucr: BIG, at_unix: 9_300 },
+            TransferRecord { from_peer: "E".into(), to_peer: "F".into(), amount_ucr: BIG, at_unix: 9_500 },
             // E→F has no return leg
         ];
         let pairs = detect_wash_trades(&records, now);
