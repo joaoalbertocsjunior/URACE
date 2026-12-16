@@ -530,6 +530,52 @@ impl KademliaTable {
         self.dht_store.get(key).map(|s| s.as_str())
     }
 
+    /// Export all known peers in the routing table as a JSON-serializable list.
+    ///
+    /// Each entry has `peer_id` (string), `address` (string), and `last_seen` (f64).
+    pub fn export_routing_table(&self) -> Vec<serde_json::Value> {
+        self.buckets
+            .iter()
+            .flat_map(|b| b.nodes().iter())
+            .map(|n| {
+                serde_json::json!({
+                    "peer_id": n.peer_id,
+                    "address": n.endpoint,
+                    "last_seen": n.last_seen_secs,
+                    "collateral_locked_ucr": n.collateral_locked_ucr.to_string(),
+                })
+            })
+            .collect()
+    }
+
+    /// Import peers from a previously exported routing table JSON list.
+    ///
+    /// Malformed entries are silently skipped.
+    pub fn import_routing_table(&mut self, peers: Vec<serde_json::Value>) {
+        for entry in peers {
+            let peer_id = match entry.get("peer_id").and_then(|v| v.as_str()) {
+                Some(s) => s.to_owned(),
+                None => continue,
+            };
+            let address = match entry.get("address").and_then(|v| v.as_str()) {
+                Some(s) => s.to_owned(),
+                None => continue,
+            };
+            let last_seen = entry
+                .get("last_seen")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0);
+            let collateral: u128 = entry
+                .get("collateral_locked_ucr")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
+            let mut node = NodeInfo::with_collateral(&peer_id, &address, collateral);
+            node.last_seen_secs = last_seen;
+            self.add(node);
+        }
+    }
+
     /// Return all DHT store entries whose key starts with `prefix`.
     pub fn entries_with_prefix(&self, prefix: &str) -> Vec<(String, String)> {
         self.dht_store
@@ -852,5 +898,23 @@ mod tests {
         let mut table = KademliaTable::new("self");
         table.add(NodeInfo::with_collateral("peer-ok", "10.0.0.1:7000", MIN_COLLATERAL_UCR));
         assert_eq!(table.total_nodes(), 1);
+    }
+
+    #[test]
+    fn export_import_round_trip() {
+        let mut table = KademliaTable::with_min_collateral("self-peer", 0);
+        for i in 0..5u32 {
+            table.add(NodeInfo::new(
+                format!("peer-export-{i}"),
+                format!("{}.1.2.3:9000", i + 1),
+            ));
+        }
+        let count_before = table.total_nodes();
+        let exported = table.export_routing_table();
+        assert_eq!(exported.len(), count_before);
+
+        let mut table2 = KademliaTable::with_min_collateral("self-peer", 0);
+        table2.import_routing_table(exported);
+        assert_eq!(table2.total_nodes(), count_before);
     }
 }
