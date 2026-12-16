@@ -407,34 +407,84 @@ pub struct ReputationTransfer {
 /// Detection window for reputation laundering cycles (24 hours).
 pub const LAUNDERING_CYCLE_WINDOW_SECS: u64 = 86_400;
 
+/// Minimum transfer amount to consider for laundering detection (1% of UNIT).
+/// Transfers below this floor are ignored to suppress dust-spam false positives.
+pub const LAUNDERING_DUST_FLOOR: f64 = crate::credit_ledger::UNIT as f64 / 100.0;
+
+/// Unified report from the laundering-detection pipeline.
+///
+/// Combines bilateral cycle detection from `detect_reputation_laundering_bilateral`
+/// with N-party collusion rings from `detect_collusion_rings` (wash_trade module).
+#[derive(Debug, Clone)]
+pub struct LaunderingReport {
+    /// Peer IDs involved in bilateral (A↔B) laundering cycles.
+    pub bilateral: Vec<String>,
+    /// N-party collusion rings (each inner vec is an ordered cycle).
+    pub rings: Vec<Vec<String>>,
+}
+
+impl LaunderingReport {
+    /// Returns `true` only when no bilateral cycles and no rings were detected.
+    pub fn is_clean(&self) -> bool {
+        self.bilateral.is_empty() && self.rings.is_empty()
+    }
+}
+
 /// Detect laundering: peer X → peer Y → peer X within `window_secs`.
 ///
-/// A "laundering cycle" is when both X→Y and Y→X transfers occur within the
-/// window. Returns a deduplicated list of suspected launderer peer IDs
-/// (both endpoints of each detected cycle).
+/// Applies an amount floor: transfers where `delta < LAUNDERING_DUST_FLOOR` are
+/// ignored to suppress dust-spam false positives.
+/// Composes bilateral detection with collusion-ring detection from `wash_trade`
+/// and returns a unified `LaunderingReport`.
 pub fn detect_reputation_laundering(
+    transfers: &[ReputationTransfer],
+    window_secs: u64,
+) -> LaunderingReport {
+    let bilateral = detect_reputation_laundering_bilateral(transfers, window_secs);
+
+    // Convert ReputationTransfer to TransferRecord for collusion-ring detection.
+    // We use the latest timestamp as `now_unix` to match the wash-trade convention.
+    let now = transfers.iter().map(|t| t.at_unix).max().unwrap_or(0);
+    let transfer_records: Vec<crate::wash_trade::TransferRecord> = transfers
+        .iter()
+        .filter(|t| t.delta.abs() >= LAUNDERING_DUST_FLOOR)
+        .map(|t| crate::wash_trade::TransferRecord {
+            from_peer: t.from_peer.clone(),
+            to_peer: t.to_peer.clone(),
+            amount_ucr: t.delta as i64,
+            at_unix: t.at_unix,
+        })
+        .collect();
+    let collusion = crate::wash_trade::detect_collusion_rings(&transfer_records, now);
+    let rings: Vec<Vec<String>> = collusion.into_iter().map(|r| r.participants).collect();
+
+    LaunderingReport { bilateral, rings }
+}
+
+/// Internal bilateral-only detection: peer X → peer Y → peer X within `window_secs`.
+///
+/// Applies an amount floor: transfers where `delta < LAUNDERING_DUST_FLOOR` are
+/// ignored to suppress dust-spam false positives. Returns a sorted, deduplicated
+/// list of suspect peer IDs.
+fn detect_reputation_laundering_bilateral(
     transfers: &[ReputationTransfer],
     window_secs: u64,
 ) -> Vec<String> {
     use std::collections::{HashMap, HashSet};
 
-    // For each (from, to) pair, collect timestamps within the window.
-    // We use the latest timestamp in the slice as "now" to decide what's
-    // within the window, matching the wash-trade detection approach.
     let now = transfers.iter().map(|t| t.at_unix).max().unwrap_or(0);
     let cutoff = now.saturating_sub(window_secs);
 
-    // Build a set of (from, to) pairs that have at least one transfer in-window.
+    // Build a set of (from, to) pairs that have at least one above-floor transfer in-window.
     let mut pairs: HashMap<(String, String), bool> = HashMap::new();
     for t in transfers {
-        if t.at_unix >= cutoff {
+        if t.at_unix >= cutoff && t.delta.abs() >= LAUNDERING_DUST_FLOOR {
             pairs.insert((t.from_peer.clone(), t.to_peer.clone()), true);
         }
     }
 
     let mut suspects: HashSet<String> = HashSet::new();
     for (from, to) in pairs.keys() {
-        // Check if the reverse direction also exists in-window.
         if pairs.contains_key(&(to.clone(), from.clone())) {
             suspects.insert(from.clone());
             suspects.insert(to.clone());
@@ -911,22 +961,24 @@ mod tests {
 
     #[test]
     fn laundering_cycle_within_window_flagged() {
+        // deltas must be >= LAUNDERING_DUST_FLOOR (= UNIT/100 = 1_000_000.0)
         let transfers = vec![
-            ReputationTransfer { from_peer: "X".into(), to_peer: "Y".into(), delta: 1.0, at_unix: 1000 },
-            ReputationTransfer { from_peer: "Y".into(), to_peer: "X".into(), delta: 0.9, at_unix: 2000 },
+            ReputationTransfer { from_peer: "X".into(), to_peer: "Y".into(), delta: 2_000_000.0, at_unix: 1000 },
+            ReputationTransfer { from_peer: "Y".into(), to_peer: "X".into(), delta: 2_000_000.0, at_unix: 2000 },
         ];
-        let suspects = detect_reputation_laundering(&transfers, LAUNDERING_CYCLE_WINDOW_SECS);
-        assert!(suspects.contains(&"X".to_string()), "X should be flagged");
-        assert!(suspects.contains(&"Y".to_string()), "Y should be flagged");
+        let report = detect_reputation_laundering(&transfers, LAUNDERING_CYCLE_WINDOW_SECS);
+        assert!(report.bilateral.contains(&"X".to_string()), "X should be flagged");
+        assert!(report.bilateral.contains(&"Y".to_string()), "Y should be flagged");
+        assert!(!report.is_clean(), "report must be dirty");
     }
 
     #[test]
     fn one_way_transfer_is_clean() {
         let transfers = vec![
-            ReputationTransfer { from_peer: "X".into(), to_peer: "Y".into(), delta: 1.0, at_unix: 1000 },
+            ReputationTransfer { from_peer: "X".into(), to_peer: "Y".into(), delta: 2_000_000.0, at_unix: 1000 },
         ];
-        let suspects = detect_reputation_laundering(&transfers, LAUNDERING_CYCLE_WINDOW_SECS);
-        assert!(suspects.is_empty(), "one-way transfer must not be flagged");
+        let report = detect_reputation_laundering(&transfers, LAUNDERING_CYCLE_WINDOW_SECS);
+        assert!(report.is_clean(), "one-way transfer must not be flagged");
     }
 
     #[test]
@@ -935,12 +987,38 @@ mod tests {
         // But the cutoff is now - window = 100000 - 86400 = 13600
         // X→Y is at t=0, which is < 13600, so outside the window
         let transfers = vec![
-            ReputationTransfer { from_peer: "X".into(), to_peer: "Y".into(), delta: 1.0, at_unix: 0 },
-            ReputationTransfer { from_peer: "Y".into(), to_peer: "X".into(), delta: 0.9, at_unix: 100_000 },
+            ReputationTransfer { from_peer: "X".into(), to_peer: "Y".into(), delta: 1_000_000.0, at_unix: 0 },
+            ReputationTransfer { from_peer: "Y".into(), to_peer: "X".into(), delta: 900_000.0, at_unix: 100_000 },
         ];
-        let suspects = detect_reputation_laundering(&transfers, LAUNDERING_CYCLE_WINDOW_SECS);
+        let report = detect_reputation_laundering(&transfers, LAUNDERING_CYCLE_WINDOW_SECS);
         // Only Y→X is in the window; X→Y is not, so no cycle detected.
-        assert!(suspects.is_empty(), "stale first leg must not form a cycle");
+        assert!(report.is_clean(), "stale first leg must not form a cycle");
+    }
+
+    #[test]
+    fn dust_transfers_below_floor_not_flagged() {
+        // delta = 0.5, which is < UNIT/100 = 1_000_000.0 — should be ignored
+        let transfers = vec![
+            ReputationTransfer { from_peer: "X".into(), to_peer: "Y".into(), delta: 0.5, at_unix: 1000 },
+            ReputationTransfer { from_peer: "Y".into(), to_peer: "X".into(), delta: 0.5, at_unix: 2000 },
+        ];
+        let report = detect_reputation_laundering(&transfers, LAUNDERING_CYCLE_WINDOW_SECS);
+        assert!(report.is_clean(), "dust transfers must not trigger laundering detection");
+    }
+
+    #[test]
+    fn laundering_report_merges_rings() {
+        // A→B→C→A ring plus A↔B bilateral (all above floor)
+        let transfers = vec![
+            ReputationTransfer { from_peer: "A".into(), to_peer: "B".into(), delta: 2_000_000.0, at_unix: 1000 },
+            ReputationTransfer { from_peer: "B".into(), to_peer: "A".into(), delta: 2_000_000.0, at_unix: 1500 },
+            ReputationTransfer { from_peer: "B".into(), to_peer: "C".into(), delta: 2_000_000.0, at_unix: 2000 },
+            ReputationTransfer { from_peer: "C".into(), to_peer: "A".into(), delta: 2_000_000.0, at_unix: 2500 },
+        ];
+        let report = detect_reputation_laundering(&transfers, LAUNDERING_CYCLE_WINDOW_SECS);
+        assert!(!report.bilateral.is_empty(), "bilateral cycle must be detected");
+        assert!(!report.rings.is_empty(), "collusion ring must be detected");
+        assert!(!report.is_clean());
     }
 
     // ── Phase 2: KarmaLedger tests ────────────────────────────────────────────

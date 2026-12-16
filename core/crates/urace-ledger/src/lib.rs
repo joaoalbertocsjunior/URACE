@@ -1,6 +1,7 @@
 pub mod acceptance_reward;
 #[cfg(test)] mod pipeline_tests;
 pub mod atomic_write;
+pub mod dag_reputation;
 pub mod borrow_epoch;
 pub mod roi_ledger;
 pub mod genesis_anchor;
@@ -48,11 +49,12 @@ pub use ledger_economics::{
 };
 pub use ledger_reputation::{
     bootstrap_reputation, detect_reputation_laundering, discount, usage_reputation_delta,
-    KarmaLedger, KarmaState, PeerGenesisRecord, ReputationEntry, ReputationError, ReputationStore,
-    ReputationTransfer, DEFAULT_DECAY_RATE, GENESIS_REPUTATION_SCORE,
-    KARMA_EJECTION_THRESHOLD, KARMA_HALF_LIFE_EPOCHS, KARMA_MIN_FOR_ACTIVE,
-    LAUNDERING_CYCLE_WINDOW_SECS,
+    KarmaLedger, KarmaState, LaunderingReport, PeerGenesisRecord, ReputationEntry,
+    ReputationError, ReputationStore, ReputationTransfer, DEFAULT_DECAY_RATE,
+    GENESIS_REPUTATION_SCORE, KARMA_EJECTION_THRESHOLD, KARMA_HALF_LIFE_EPOCHS,
+    KARMA_MIN_FOR_ACTIVE, LAUNDERING_CYCLE_WINDOW_SECS, LAUNDERING_DUST_FLOOR,
 };
+pub use token_ledger::PEER_CAP;
 pub use mint_rate::{
     MintRateWindow, HONEST_PEER_FRACTION, RATE_MULTIPLIER, WINDOW_SECS,
 };
