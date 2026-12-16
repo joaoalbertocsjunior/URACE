@@ -31,8 +31,10 @@ pub use baseline::{
     MIN_NET_SAVINGS_BPS, PROTOCOL_FEE_BPS, BORROW_COST_CEILING_FRACTION,
 };
 pub use borrow_curve::{
-    compute_alpha, epoch_price_ucr, ALPHA_MIN, ALPHA_MAX, R_PIVOT,
-    IMPLEMENT_OVERHEAD_FRACTION, MIN_EPOCH_PRICE_UCR,
+    compute_alpha, epoch_price_ucr, implement_overhead_fraction,
+    ALPHA_MIN, ALPHA_MAX, R_PIVOT, MIN_EPOCH_PRICE_UCR,
+    IMPLEMENT_OVERHEAD_BASE, IMPLEMENT_OVERHEAD_PER_DEP,
+    IMPLEMENT_OVERHEAD_MAX, MAX_PROVEN_DEPS,
 };
 pub use cost_adapter::{CostAdapter, DefaultCostAdapter, NullCostAdapter};
 pub use cost_model::{ModelRates, PricingError, PricingTable};

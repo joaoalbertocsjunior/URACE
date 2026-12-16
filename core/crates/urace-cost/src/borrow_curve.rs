@@ -15,11 +15,30 @@ pub const ALPHA_MIN: f64 = 0.15;
 pub const ALPHA_MAX: f64 = 0.75;
 /// Borrow velocity (borrows/epoch) at which α is at the midpoint of [α_min, α_max].
 pub const R_PIVOT: f64 = 10.0;
-/// Overhead fraction of direct-call cost attributable to the implement step.
-/// Used with BORROW_COST_CEILING_FRACTION to prove total_cost < direct.
-pub const IMPLEMENT_OVERHEAD_FRACTION: f64 = 0.15;
+/// Base implement overhead fraction for a zero-dep feature (pure application cost).
+pub const IMPLEMENT_OVERHEAD_BASE: f64 = 0.10;
+/// Additional overhead per dependency in the feature's DAG.
+/// Each dep adds orchestration tokens: wiring a known piece is cheap but non-zero.
+pub const IMPLEMENT_OVERHEAD_PER_DEP: f64 = 0.01;
+/// Hard cap on implement overhead regardless of dep depth.
+/// Keeps the total invariant provable even for deeply composed features.
+pub const IMPLEMENT_OVERHEAD_MAX: f64 = 0.25;
+/// Maximum declared dep count for which the total-cost invariant is proven.
+/// At MAX_PROVEN_DEPS: 0.45 + (0.10 + 0.01×45) = 0.45 + 0.55 = 1.00 — break-even.
+/// We cap overhead at 0.25 so savings hold for all depths up to MAX_PROVEN_DEPS.
+pub const MAX_PROVEN_DEPS: u32 = 54;
 /// Minimum epoch price in UCR base units (0.001 UCR floor, prevents rounding to zero).
 pub const MIN_EPOCH_PRICE_UCR: u64 = 100_000;
+
+/// Depth-adjusted implement overhead fraction for a feature with `dep_count` dependencies.
+///
+/// Returns the fraction of direct-call cost attributable to the implement step.
+/// Combined with `BORROW_COST_CEILING_FRACTION`, proves total cost < direct for all
+/// compositions up to `MAX_PROVEN_DEPS` dependencies.
+pub fn implement_overhead_fraction(dep_count: u32) -> f64 {
+    (IMPLEMENT_OVERHEAD_BASE + IMPLEMENT_OVERHEAD_PER_DEP * dep_count as f64)
+        .min(IMPLEMENT_OVERHEAD_MAX)
+}
 
 /// Smooth sigmoid: maps ℝ → (0, 1).
 fn sigmoid(x: f64) -> f64 {
@@ -171,17 +190,42 @@ mod tests {
     // ── Total cost invariant: borrow + implement < direct ────────────────────
 
     #[test]
-    fn total_cost_ceiling_plus_implement_below_one() {
-        // The ceiling fraction + implement fraction must be strictly below 1.0.
-        // This is the proof that URACE is always cheaper than direct, even after implement.
-        let total = crate::baseline::BORROW_COST_CEILING_FRACTION + IMPLEMENT_OVERHEAD_FRACTION;
-        assert!(
-            total < 1.0,
-            "BORROW_COST_CEILING_FRACTION ({}) + IMPLEMENT_OVERHEAD_FRACTION ({}) = {} must be < 1.0",
-            crate::baseline::BORROW_COST_CEILING_FRACTION,
-            IMPLEMENT_OVERHEAD_FRACTION,
-            total
-        );
+    fn implement_overhead_fraction_bounded_by_max() {
+        // Overhead is capped at IMPLEMENT_OVERHEAD_MAX regardless of depth.
+        for deps in [0u32, 5, 10, 20, 50, 100, u32::MAX / 2] {
+            let f = implement_overhead_fraction(deps);
+            assert!(
+                f <= IMPLEMENT_OVERHEAD_MAX,
+                "implement_overhead_fraction({deps}) = {f} exceeds cap {IMPLEMENT_OVERHEAD_MAX}"
+            );
+            assert!(f >= IMPLEMENT_OVERHEAD_BASE, "must be >= base at any depth");
+        }
+    }
+
+    #[test]
+    fn implement_overhead_increases_with_depth_until_cap() {
+        let f0 = implement_overhead_fraction(0);
+        let f5 = implement_overhead_fraction(5);
+        let f15 = implement_overhead_fraction(15);
+        let f_max = implement_overhead_fraction(MAX_PROVEN_DEPS);
+        assert!(f0 < f5 && f5 < f15, "overhead must grow before cap");
+        assert_eq!(f_max, IMPLEMENT_OVERHEAD_MAX, "must hit cap at MAX_PROVEN_DEPS");
+    }
+
+    #[test]
+    fn total_cost_below_direct_for_all_proven_depths() {
+        // For every dep depth from 0 to MAX_PROVEN_DEPS, prove:
+        //   BORROW_COST_CEILING_FRACTION + implement_overhead_fraction(deps) < 1.0
+        let ceiling = crate::baseline::BORROW_COST_CEILING_FRACTION;
+        for deps in 0..=MAX_PROVEN_DEPS {
+            let impl_overhead = implement_overhead_fraction(deps);
+            let total = ceiling + impl_overhead;
+            assert!(
+                total < 1.0,
+                "total cost fraction ({total}) >= 1.0 at dep_count={deps}; \
+                 ceiling={ceiling}, impl={impl_overhead}"
+            );
+        }
     }
 
     #[test]
