@@ -81,19 +81,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo install cargo-audit --locked
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-audit
+          key: cargo-audit-${{ runner.os }}-0.21
+      - run: cargo install cargo-audit --locked || true
       - run: |
           cd core
           cargo audit \
-            --ignore RUSTSEC-2026-0258 \
-            --ignore RUSTSEC-2026-0459 \
-            --ignore RUSTSEC-2026-0349 \
-            --ignore RUSTSEC-2026-0346 \
-            --ignore RUSTSEC-2026-0382 \
-            --ignore RUSTSEC-2026-0098 \
-            --ignore RUSTSEC-2026-0099 \
-            --ignore RUSTSEC-2026-0104 \
-            --ignore RUSTSEC-2026-0381
+            --ignore RUSTSEC-2026-0258 \ # ignored: unpatched as of 2026-12-16, re-check by 2027-03-16
+            --ignore RUSTSEC-2026-0459 \ # ignored: unpatched as of 2026-12-16, re-check by 2027-03-16
+            --ignore RUSTSEC-2026-0349 \ # ignored: unpatched as of 2026-12-16, re-check by 2027-03-16
+            --ignore RUSTSEC-2026-0346 \ # ignored: unpatched as of 2026-12-16, re-check by 2027-03-16
+            --ignore RUSTSEC-2026-0382 \ # ignored: unpatched as of 2026-12-16, re-check by 2027-03-16
+            --ignore RUSTSEC-2026-0098 \ # ignored: unpatched as of 2026-12-16, re-check by 2027-03-16
+            --ignore RUSTSEC-2026-0099 \ # ignored: unpatched as of 2026-12-16, re-check by 2027-03-16
+            --ignore RUSTSEC-2026-0104 \ # ignored: unpatched as of 2026-12-16, re-check by 2027-03-16
+            --ignore RUSTSEC-2026-0381   # ignored: unpatched as of 2026-12-16, re-check by 2027-03-16
 
   invariants:
     name: Invariant checks
