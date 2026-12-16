@@ -168,20 +168,25 @@ pub fn from_display(s: &str) -> Result<u64, UnitsError> {
 
 // ── Chain unit conversion ────────────────────────────────────────────────────
 
-/// Convert internal 8-decimal base units to EVM-compatible on-chain units.
+/// Convert internal 8-decimal UCR units to 18-decimal EVM token units.
 ///
-/// Currently 1:1.  Reserved for future 18-decimal EVM scaling.
-#[inline]
-pub fn to_chain_units(raw: u64) -> u64 {
-    raw
+/// Multiplies by 10^10 to bridge the 10-decimal gap between UCR (8 decimals) and
+/// EVM standard tokens (18 decimals). Returns `Err` only on overflow, which cannot
+/// occur for any valid u64 input (u64::MAX * 10^10 < u128::MAX).
+pub fn to_chain_units(raw: u64) -> Result<u128, &'static str> {
+    (raw as u128)
+        .checked_mul(10_u128.pow(10))
+        .ok_or("overflow: value too large for 18-decimal EVM representation")
 }
 
-/// Convert EVM on-chain units back to internal 8-decimal base units.
-///
-/// Currently 1:1.  Reserved for future 18-decimal EVM scaling.
-#[inline]
-pub fn from_chain_units(chain: u64) -> u64 {
-    chain
+/// Convert 18-decimal EVM token units back to internal 8-decimal UCR units (floor division).
+pub fn from_chain_units(chain: u128) -> u64 {
+    (chain / 10_u128.pow(10)) as u64
+}
+
+/// Remainder after floor conversion — accumulates as dust in the EVM settlement layer.
+pub fn chain_dust(chain: u128) -> u128 {
+    chain % 10_u128.pow(10)
 }
 
 // ── Arithmetic ───────────────────────────────────────────────────────────────
@@ -323,12 +328,46 @@ mod tests {
         assert_eq!(from_display(&to_display(v)), Ok(v));
     }
 
-    // ── Chain unit stubs ──────────────────────────────────────────────────────
+    // ── Chain unit conversion (20-C) ─────────────────────────────────────────
 
     #[test]
     fn chain_units_round_trip() {
-        assert_eq!(from_chain_units(to_chain_units(UNIT)), UNIT);
-        assert_eq!(from_chain_units(to_chain_units(0)), 0);
+        assert_eq!(from_chain_units(to_chain_units(UNIT).unwrap()), UNIT);
+        assert_eq!(from_chain_units(to_chain_units(0).unwrap()), 0);
+    }
+
+    #[test]
+    fn to_chain_units_one_base_unit() {
+        assert_eq!(to_chain_units(1).unwrap(), 10_u128.pow(10));
+    }
+
+    #[test]
+    fn from_chain_units_floor_behaviour() {
+        // 10^10 - 1 is less than one full 8-decimal unit, so floor → 0.
+        assert_eq!(from_chain_units(10_u128.pow(10) - 1), 0);
+    }
+
+    #[test]
+    fn to_chain_units_u64_max_does_not_overflow() {
+        // u64::MAX * 10^10 ≈ 1.84e29, u128::MAX ≈ 3.4e38 — fits.
+        assert!(to_chain_units(u64::MAX).is_ok());
+    }
+
+    #[test]
+    fn chain_dust_one_sub_unit() {
+        assert_eq!(chain_dust(10_u128.pow(10) + 1), 1);
+    }
+
+    #[test]
+    fn chain_dust_zero_for_exact_unit() {
+        assert_eq!(chain_dust(10_u128.pow(10)), 0);
+    }
+
+    #[test]
+    fn chain_units_round_trip_several_values() {
+        for v in [0u64, 1, 100, UNIT, UNIT * 1000, u64::MAX / 2] {
+            assert_eq!(from_chain_units(to_chain_units(v).unwrap()), v);
+        }
     }
 
     // ── earn_units ────────────────────────────────────────────────────────────
