@@ -18,6 +18,7 @@
 
 #[cfg(any(test, feature = "p2p_integration_test"))]
 pub mod test_helpers;
+#[cfg(test)] mod pipeline_tests;
 
 pub mod attestation;
 pub mod net_utils;

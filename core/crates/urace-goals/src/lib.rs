@@ -7,6 +7,7 @@
 pub mod text_extractor;
 pub mod analytics;
 pub mod session_context;
+#[cfg(test)] mod pipeline_tests;
 pub mod product_state_inspector;
 pub mod signal_ingester;
 pub mod accepted_state_feedback;

@@ -153,6 +153,11 @@ impl DirectCallBaseline {
             .unwrap_or(false)
     }
 
+    /// Return all model identifiers known to the pricing table.
+    pub fn known_models(&self) -> Vec<String> {
+        self.table.models().into_iter().map(|s| s.to_owned()).collect()
+    }
+
     // ── Cost comparison helpers ────────────────────────────────────────────────
 
     /// Estimate the USD cost of calling `model` directly at list price.
@@ -481,5 +486,56 @@ mod tests {
         let proposed = 999 * 100_000_000_u64;
         let result = bl.clamp_borrow_cost(proposed, "unknown-model", 100, 100, &rate);
         assert_eq!(result, proposed);
+    }
+
+    // ── Proof: borrow cost is ALWAYS cheaper than executor direct cost ────────
+
+    #[test]
+    fn borrow_always_cheaper_than_executor_all_known_models() {
+        use crate::rate::UcrUsdRate;
+        let bl = DirectCallBaseline::new();
+        let rate = UcrUsdRate::default();
+
+        // Exhaustively verify every model in the default pricing table.
+        for model in bl.known_models() {
+            let direct = bl.estimate_direct_cost(&model, 1_000_000, 1_000);
+            if direct == 0.0 {
+                continue; // skip free-tier models
+            }
+            let ceiling = bl.borrow_cost_ceiling_ucr(&model, 1_000_000, 1_000, &rate);
+            let direct_ucr = rate.usd_to_ucr(direct);
+            assert!(
+                ceiling < direct_ucr,
+                "borrow ceiling ({ceiling}) must be < direct cost ({direct_ucr}) for model {model}"
+            );
+            assert!(
+                ceiling > 0,
+                "borrow ceiling must be > 0 for real model {model}"
+            );
+        }
+    }
+
+    #[test]
+    fn clamp_always_produces_value_below_direct_cost() {
+        use crate::rate::UcrUsdRate;
+        let bl = DirectCallBaseline::new();
+        let rate = UcrUsdRate::default();
+
+        for model in bl.known_models() {
+            let direct = bl.estimate_direct_cost(&model, 500_000, 500);
+            if direct == 0.0 { continue; }
+            let direct_ucr = rate.usd_to_ucr(direct);
+            // Even if someone proposes an absurdly high borrow cost, clamp brings it under.
+            let clamped = bl.clamp_borrow_cost(u64::MAX, &model, 500_000, 500, &rate);
+            let ceiling = bl.borrow_cost_ceiling_ucr(&model, 500_000, 500, &rate);
+            assert!(
+                clamped <= ceiling,
+                "clamped ({clamped}) must be <= ceiling ({ceiling}) for {model}"
+            );
+            assert!(
+                clamped < direct_ucr,
+                "clamped ({clamped}) must be < direct cost ({direct_ucr}) for {model}"
+            );
+        }
     }
 }

@@ -5,6 +5,7 @@ pub mod equity_auto_trade;
 pub mod feature_set;
 pub mod fragment;
 pub mod genesis_catalog;
+#[cfg(test)] mod pipeline_tests;
 pub mod set_equity;
 pub mod fragment_availability;
 pub mod fragment_store;

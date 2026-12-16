@@ -1,4 +1,5 @@
 pub mod acceptance_reward;
+#[cfg(test)] mod pipeline_tests;
 pub mod atomic_write;
 pub mod roi_ledger;
 pub mod genesis_anchor;
