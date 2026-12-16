@@ -21,9 +21,10 @@ pub const MIN_NET_SAVINGS_BPS: f64 = 200.0;
 
 /// Borrow cost ceiling: a borrow may not exceed this fraction of the equivalent direct call.
 ///
-/// Enforces the core URACE promise — borrowing is always cheaper than calling the executor
-/// directly. When executor list prices drop, this ceiling automatically drops with them.
-pub const BORROW_COST_CEILING_FRACTION: f64 = 0.80;
+/// Set to 0.45 so that `borrow + implement ≤ 0.45 + 0.15 = 0.60 < 1.0 × direct`.
+/// The 0.15 implement overhead is defined in `borrow_curve::IMPLEMENT_OVERHEAD_FRACTION`.
+/// When executor list prices drop, this ceiling drops automatically — no governance vote needed.
+pub const BORROW_COST_CEILING_FRACTION: f64 = 0.45;
 
 #[derive(Debug, Error)]
 pub enum BaselineError {
@@ -418,16 +419,16 @@ mod tests {
     // ── Executor price anchor / borrow ceiling tests ──────────────────────────
 
     #[test]
-    fn borrow_cost_ceiling_is_80_percent_of_direct() {
+    fn borrow_cost_ceiling_is_45_percent_of_direct() {
         use crate::rate::UcrUsdRate;
         let bl = DirectCallBaseline::new();
         let rate = UcrUsdRate::default(); // 1 UCR = $0.001
         // gpt-4o: $2.50/1M input. 1M input tokens → direct = $2.50.
-        // Ceiling = 80% of $2.50 = $2.00.
-        // $2.00 / $0.001 per UCR = 2000 UCR = 2000 * 10^8 base units.
+        // Ceiling = 45% of $2.50 = $1.125.
+        // $1.125 / $0.001 per UCR = 1125 UCR = 1125 * 10^8 base units.
         let ceiling = bl.borrow_cost_ceiling_ucr("gpt-4o", 1_000_000, 0, &rate);
-        let expected = (2.0 / 0.001 * 1e8) as u64; // 2000 * 10^8
-        assert_eq!(ceiling, expected, "ceiling should be 80% of direct cost in UCR");
+        let expected = (1.125 / 0.001 * 1e8) as u64; // 1125 * 10^8
+        assert_eq!(ceiling, expected, "ceiling should be 45% of direct cost in UCR");
     }
 
     #[test]
@@ -449,9 +450,9 @@ mod tests {
             },
         );
         let bl = DirectCallBaseline::with_table(table);
-        // 1M input @ $0.50 → direct = $0.50; ceiling = 80% = $0.40.
+        // 1M input @ $0.50 → direct = $0.50; ceiling = 45% = $0.225.
         let ceiling = bl.borrow_cost_ceiling_ucr("cheap-model", 1_000_000, 0, &rate);
-        let expected = (0.40 / 0.001 * 1e8) as u64; // 400 * 10^8
+        let expected = (0.225 / 0.001 * 1e8) as u64; // 225 * 10^8
         assert_eq!(ceiling, expected);
     }
 

@@ -1,6 +1,7 @@
 pub mod acceptance_reward;
 #[cfg(test)] mod pipeline_tests;
 pub mod atomic_write;
+pub mod borrow_epoch;
 pub mod roi_ledger;
 pub mod genesis_anchor;
 pub mod subset_grant;
@@ -91,6 +92,10 @@ pub use wash_trade::{
 pub use genesis_anchor::{GenesisAnchorGuard, GenesisChanged};
 pub use subset_grant::{GrantDhtBackend, SubsetGrant, SubsetGrantError, SubsetGrantLedger};
 pub use acceptance_reward::{AcceptanceRewardEngine, RewardError};
+pub use borrow_epoch::{
+    BorrowEntry, BorrowEpochLedger, EpochError, EpochSettlement, EpochState,
+    EPOCH_DURATION_SECS, PRICE_DISCOVERY_BORROWS,
+};
 
 /// Provenance tag for a credit ledger entry — identifies which settlement rail
 /// produced the credit so journal auditors can correlate entries with rail logs.

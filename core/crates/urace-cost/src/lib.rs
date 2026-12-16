@@ -13,6 +13,7 @@ pub mod auto_tuner;
 pub mod token_budget;
 pub mod budget_reservation;
 pub mod baseline;
+pub mod borrow_curve;
 pub mod cost_adapter;
 pub mod cost_model;
 pub mod cost_tracker;
@@ -27,7 +28,11 @@ pub use budget_reservation::{
 };
 pub use baseline::{
     CostComparison, DirectCallBaseline, BaselineError,
-    MIN_NET_SAVINGS_BPS, PROTOCOL_FEE_BPS,
+    MIN_NET_SAVINGS_BPS, PROTOCOL_FEE_BPS, BORROW_COST_CEILING_FRACTION,
+};
+pub use borrow_curve::{
+    compute_alpha, epoch_price_ucr, ALPHA_MIN, ALPHA_MAX, R_PIVOT,
+    IMPLEMENT_OVERHEAD_FRACTION, MIN_EPOCH_PRICE_UCR,
 };
 pub use cost_adapter::{CostAdapter, DefaultCostAdapter, NullCostAdapter};
 pub use cost_model::{ModelRates, PricingError, PricingTable};
