@@ -1,6 +1,7 @@
 //! `urace-exchange` — P2P feature market: catalog, equity, matching, policy, and runtime registry.
 // p2p_marketplace feature is OFF by default — do not add to workspace [features] default.
 
+pub mod dependency_dag;
 pub mod equity_auto_trade;
 pub mod feature_set;
 pub mod fragment;
@@ -47,3 +48,4 @@ pub use fragment::{fragment_atom, reconstruct_atom_gated, shard_fragment_id, Fea
 pub use fragment_availability::{compute_shard_commitment, prove_availability, verify_availability, ShardCommitment};
 pub use fragment_store::{FragmentStore, StoreError};
 pub use genesis_catalog::{seed_genesis_catalog, GENESIS_PUBLISHER_ID};
+pub use dependency_dag::{DagError, DagNode, DagResolution, resolve_dag};

@@ -228,6 +228,38 @@ impl FeatureEquityLedger {
             .collect()
     }
 
+    /// Issue a `ReassemblyKey` for a dependency atom without acquiring equity.
+    ///
+    /// Used when borrowing a composed feature: the root atom's equity is acquired
+    /// via `acquire()`, and each dep atom's key is issued for free since the
+    /// root's borrow cost already accounts for the composition.
+    pub fn issue_dep_key(&self, atom_id: &str, holder_id: &str) -> ReassemblyKey {
+        let issued_at = OffsetDateTime::now_utc().unix_timestamp() as u64;
+        let key_bytes = derive_key(&self.hmac_key, atom_id, holder_id, issued_at);
+        ReassemblyKey { atom_id: atom_id.to_owned(), key_bytes, issued_at }
+    }
+
+    /// Acquire equity for a root atom and issue dep keys for all transitive deps.
+    ///
+    /// Returns one `ReassemblyKey` per atom (root first, then deps in DAG order).
+    /// If `acquire()` fails, the error is returned immediately — dep keys have no
+    /// equity, so there is nothing to roll back.
+    pub fn acquire_dag(
+        &self,
+        root_atom_id: &str,
+        holder_id: &str,
+        units: u64,
+        dag: &crate::dependency_dag::DagResolution,
+    ) -> Result<Vec<ReassemblyKey>, EquityError> {
+        let mut keys = Vec::with_capacity(1 + dag.dep_nodes.len());
+        let root_key = self.acquire(root_atom_id, holder_id, units)?;
+        keys.push(root_key);
+        for node in &dag.dep_nodes {
+            keys.push(self.issue_dep_key(&node.atom_id, holder_id));
+        }
+        Ok(keys)
+    }
+
     /// Compute the proportional split of `amount` across all current holders
     /// of `atom_id`.
     ///

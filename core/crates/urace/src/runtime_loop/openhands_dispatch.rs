@@ -218,6 +218,8 @@ pub(super) async fn register_accepted_asset(ctx: &Arc<LoopContext>, task_id: &st
             feature_id: task_id.to_owned(),
             capability_tag: tag,
             owner_peer_id: "daemon".to_owned(),
+            shard_commitments: vec![],
+            transitive_dep_count: 0,
         });
     }
 }

@@ -210,11 +210,12 @@ mod tests {
         let cat = FeatureCatalog::new();
         seed_genesis_catalog(&cat).unwrap();
 
-        // Genesis atoms have no deps — only direct publisher weight returned.
+        // Genesis atoms have no deps — all-genesis fallback returns root publisher
+        // with full 10_000 bps weight.
         let atom = cat.get("urace_authority").unwrap();
         let weights = cat.dep_publisher_weights(&atom.id);
         assert_eq!(weights.len(), 1);
         assert_eq!(weights[0].0, GENESIS_PUBLISHER_ID);
-        assert_eq!(weights[0].1, 70);
+        assert_eq!(weights[0].1, 10_000);
     }
 }

@@ -31,6 +31,26 @@ pub fn prove_availability(frags: &[FeatureFragment]) -> Vec<ShardCommitment> {
     frags.iter().map(compute_shard_commitment).collect()
 }
 
+/// Check that all atoms in a DAG have enough shards available in `store`
+/// to reconstruct them (i.e., at least `threshold` of `total_shards`).
+///
+/// Returns the atom IDs for which shard availability is insufficient.
+pub fn verify_dag_shard_availability(
+    dag: &crate::dependency_dag::DagResolution,
+    store: &crate::fragment_store::FragmentStore,
+    total_shards: usize,
+    threshold: usize,
+) -> Vec<String> {
+    let total_u8 = total_shards.min(u8::MAX as usize) as u8;
+    dag.all_atom_ids()
+        .into_iter()
+        .filter(|atom_id| {
+            let available = store.retrieve_shards_for_atom(atom_id, total_u8).len();
+            available < threshold
+        })
+        .collect()
+}
+
 /// Verify that a set of commitments covers all `expected_fragment_ids` and
 /// that every commitment string is non-empty (ruling out placeholder values).
 ///

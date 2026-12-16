@@ -205,16 +205,39 @@ pub(crate) async fn try_p2p_route(
                             &ctx.budget_window,
                         );
                         if matches!(earn_auth.outcome, urace_types::AuthorityOutcome::AutonomouslyAuthorized) {
-                            // DAG-ready: credit_batch allows proportional splits across dep chain.
-                            // Currently single-peer; dag_fee_split expansion applies when
-                            // the feature atom ID is threaded through the dispatch context.
-                            let batch = [urace_ledger::BatchCreditItem {
-                                peer_id: peer.peer_id.as_str(),
-                                amount_ucr: bid_ucr,
-                                reason: "p2p_earn",
-                                reference_id: Some(task.task_id.as_str()),
-                            }];
-                            match ctx.credit_ledger.credit_batch(&batch) {
+                            // DAG-aware fee split: look up the feature_id from the gossip cache
+                            // and resolve its transitive publisher weights.
+                            let feature_weights: Vec<(String, i64)> = {
+                                let guard_svc = svc_ref.lock().await;
+                                guard_svc.remote_cache_snapshot(capability)
+                                    .and_then(|(feature_id, _)| {
+                                        use urace_exchange::dependency_dag::resolve_dag;
+                                        resolve_dag(&feature_id, &ctx.feature_catalog).ok()
+                                            .map(|dag| {
+                                                dag.publisher_weights.iter()
+                                                    .map(|(pub_id, weight_bps)| {
+                                                        let share = (bid_ucr as u128 * *weight_bps as u128 / 10_000) as i64;
+                                                        (pub_id.clone(), share)
+                                                    })
+                                                    .collect()
+                                            })
+                                    })
+                                    .unwrap_or_else(|| vec![(peer.peer_id.clone(), bid_ucr)])
+                            };
+
+                            let batch_owned: Vec<_> = feature_weights.iter()
+                                .filter(|(_, amt)| *amt > 0)
+                                .map(|(pub_id, amt)| (pub_id.clone(), *amt))
+                                .collect();
+                            let batch_items: Vec<urace_ledger::BatchCreditItem> = batch_owned.iter()
+                                .map(|(pub_id, amt)| urace_ledger::BatchCreditItem {
+                                    peer_id: pub_id.as_str(),
+                                    amount_ucr: *amt,
+                                    reason: "p2p_earn",
+                                    reference_id: Some(task.task_id.as_str()),
+                                })
+                                .collect();
+                            match ctx.credit_ledger.credit_batch(&batch_items) {
                                 Ok(_) => {
                                     let _ = ctx.audit.record(AuditEvent::new(
                                         AuditKind::P2PPeerCredited,

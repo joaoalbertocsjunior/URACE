@@ -50,8 +50,10 @@ pub struct EpochState {
 pub struct EpochSettlement {
     pub borrow_id: String,
     pub borrower_id: String,
-    pub publisher_id: String,
-    /// What the publisher receives (DAG-split input — caller applies DAG weights).
+    /// Proportional publisher splits: (publisher_id, amount_ucr).
+    /// Amounts sum to curve_price_ucr. Empty only for free (genesis) atoms.
+    pub publisher_weights: Vec<(String, i64)>,
+    /// Total paid to publishers = sum of publisher_weights amounts.
     pub curve_price_ucr: i64,
     /// Returned to borrower: `ceiling_locked_ucr - curve_price_ucr`.
     pub refund_ucr: i64,
@@ -171,18 +173,24 @@ impl BorrowEpochLedger {
 
     /// Close `epoch_id` and produce a settlement for every borrow.
     ///
+    /// `publisher_weights` is the pre-computed DAG publisher split (publisher_id, weight_bps)
+    /// summing to 10_000. For each borrow the weights are scaled proportionally to
+    /// `epoch_price_ucr`. An empty slice produces an empty `publisher_weights` list in
+    /// each settlement (free / genesis atoms).
+    ///
     /// Returns `Vec<EpochSettlement>` — the caller must:
-    ///   1. Credit each `curve_price_ucr` to `publisher_id` via `CreditLedger::credit_batch`.
+    ///   1. Credit each `publisher_weights` amount to the respective peer via `credit_batch`.
     ///   2. Refund each `refund_ucr` to `borrower_id`.
     ///   3. Release escrow entries.
     ///
     /// Updates `cumulative_borrows` and `last_epoch_borrow_count` for the next epoch.
+    ///
+    /// Invariant: for every settlement, `sum(publisher_weights amounts) + refund_ucr == ceiling_locked_ucr`.
     pub fn close_epoch(
         &mut self,
         epoch_id: u64,
-        publisher_id: impl Into<String>,
+        publisher_weights: Vec<(String, i64)>,
     ) -> Result<Vec<EpochSettlement>, EpochError> {
-        let publisher_id = publisher_id.into();
         let epoch = self
             .epochs
             .get_mut(&epoch_id)
@@ -199,10 +207,35 @@ impl BorrowEpochLedger {
             .map(|b| {
                 let curve_price = b.epoch_price_ucr;
                 let refund = b.ceiling_locked_ucr - curve_price;
+                // Scale the input publisher_weights amounts proportionally to this borrow's
+                // epoch_price_ucr. The caller provides amounts that already sum to the
+                // intended total; we scale them so they sum to curve_price exactly.
+                let scaled_weights: Vec<(String, i64)> = if publisher_weights.is_empty() {
+                    vec![]
+                } else {
+                    let total_input: i64 = publisher_weights.iter().map(|(_, a)| a).sum();
+                    if total_input <= 0 {
+                        vec![]
+                    } else {
+                        let mut scaled: Vec<(String, i64)> = publisher_weights
+                            .iter()
+                            .map(|(pub_id, amt)| {
+                                let share = (*amt as i128 * curve_price as i128 / total_input as i128) as i64;
+                                (pub_id.clone(), share)
+                            })
+                            .collect();
+                        // Fix rounding remainder on the first (highest-weight) entry.
+                        let allocated: i64 = scaled.iter().map(|(_, a)| a).sum();
+                        if allocated != curve_price && !scaled.is_empty() {
+                            scaled[0].1 += curve_price - allocated;
+                        }
+                        scaled
+                    }
+                };
                 EpochSettlement {
                     borrow_id: b.borrow_id.clone(),
                     borrower_id: b.borrower_id.clone(),
-                    publisher_id: publisher_id.clone(),
+                    publisher_weights: scaled_weights,
                     curve_price_ucr: curve_price,
                     refund_ucr: refund,
                 }
@@ -248,7 +281,7 @@ mod tests {
         let epoch_price = 450_000_i64;
 
         let (eid, _) = open_and_borrow(&mut ledger, "feat-a", epoch_price, ceiling, "borrower-1");
-        let settlements = ledger.close_epoch(eid, "pub-1").unwrap();
+        let settlements = ledger.close_epoch(eid, vec![("pub-1".to_owned(), epoch_price)]).unwrap();
 
         assert_eq!(settlements.len(), 1);
         let s = &settlements[0];
@@ -259,6 +292,9 @@ mod tests {
         );
         assert_eq!(s.curve_price_ucr, epoch_price);
         assert_eq!(s.refund_ucr, ceiling - epoch_price);
+        // publisher_weights amounts must sum to curve_price_ucr
+        let pw_sum: i64 = s.publisher_weights.iter().map(|(_, a)| a).sum();
+        assert_eq!(pw_sum, s.curve_price_ucr);
     }
 
     #[test]
@@ -273,7 +309,7 @@ mod tests {
                 .record_borrow(eid, format!("borrower-{i}"), "feat-b", ceiling, i)
                 .unwrap();
         }
-        let settlements = ledger.close_epoch(eid, "pub-1").unwrap();
+        let settlements = ledger.close_epoch(eid, vec![("pub-1".to_owned(), epoch_price)]).unwrap();
         assert_eq!(settlements.len(), 5);
         for s in &settlements {
             assert_eq!(
@@ -281,6 +317,8 @@ mod tests {
                 ceiling,
                 "invariant must hold for every borrow"
             );
+            let pw_sum: i64 = s.publisher_weights.iter().map(|(_, a)| a).sum();
+            assert_eq!(pw_sum, s.curve_price_ucr, "publisher_weights must sum to curve_price_ucr");
         }
     }
 
@@ -291,7 +329,7 @@ mod tests {
         let mut ledger = BorrowEpochLedger::new();
         // Even if epoch_price == ceiling (worst case for borrower), no over-draw.
         let (eid, _) = open_and_borrow(&mut ledger, "feat-c", 500_000, 500_000, "b1");
-        let settlements = ledger.close_epoch(eid, "pub-1").unwrap();
+        let settlements = ledger.close_epoch(eid, vec![("pub-1".to_owned(), 500_000)]).unwrap();
         let s = &settlements[0];
         assert!(s.curve_price_ucr <= s.curve_price_ucr + s.refund_ucr);
         assert_eq!(s.refund_ucr, 0); // zero refund when ceiling == curve_price
@@ -311,9 +349,9 @@ mod tests {
     fn double_close_rejected() {
         let mut ledger = BorrowEpochLedger::new();
         let (eid, _) = open_and_borrow(&mut ledger, "feat-e", 100_000, 200_000, "b1");
-        ledger.close_epoch(eid, "pub-1").unwrap();
+        ledger.close_epoch(eid, vec![("pub-1".to_owned(), 100_000)]).unwrap();
         assert!(matches!(
-            ledger.close_epoch(eid, "pub-1"),
+            ledger.close_epoch(eid, vec![("pub-1".to_owned(), 100_000)]),
             Err(EpochError::AlreadyClosed(_))
         ));
     }
@@ -322,7 +360,7 @@ mod tests {
     fn borrow_on_closed_epoch_rejected() {
         let mut ledger = BorrowEpochLedger::new();
         let (eid, _) = open_and_borrow(&mut ledger, "feat-f", 100_000, 200_000, "b1");
-        ledger.close_epoch(eid, "pub-1").unwrap();
+        ledger.close_epoch(eid, vec![("pub-1".to_owned(), 100_000)]).unwrap();
         assert!(matches!(
             ledger.record_borrow(eid, "b2", "feat-f", 200_000, 10),
             Err(EpochError::AlreadyClosed(_))
@@ -350,7 +388,7 @@ mod tests {
         for i in 0..3 {
             ledger.record_borrow(eid1, format!("b{i}"), "feat-i", 200_000, i).unwrap();
         }
-        ledger.close_epoch(eid1, "pub-1").unwrap();
+        ledger.close_epoch(eid1, vec![("pub-1".to_owned(), 100_000)]).unwrap();
         assert_eq!(ledger.cumulative_borrows, 3);
         assert_eq!(ledger.prev_epoch_rate(), 3.0);
 
@@ -358,7 +396,7 @@ mod tests {
         let eid2 = ledger.open_epoch("feat-i", 90_000, 100).unwrap();
         ledger.record_borrow(eid2, "b3", "feat-i", 200_000, 101).unwrap();
         ledger.record_borrow(eid2, "b4", "feat-i", 200_000, 102).unwrap();
-        ledger.close_epoch(eid2, "pub-1").unwrap();
+        ledger.close_epoch(eid2, vec![("pub-1".to_owned(), 90_000)]).unwrap();
         assert_eq!(ledger.cumulative_borrows, 5);
         assert_eq!(ledger.prev_epoch_rate(), 2.0);
     }
@@ -373,8 +411,29 @@ mod tests {
         let ceiling = 2_000_000_i64;
 
         let (eid, _) = open_and_borrow(&mut ledger, "new-feat", base_price, ceiling, "pioneer");
-        let settlements = ledger.close_epoch(eid, "publisher").unwrap();
+        let settlements = ledger.close_epoch(eid, vec![("publisher".to_owned(), base_price)]).unwrap();
         assert_eq!(settlements[0].curve_price_ucr, base_price);
         assert_eq!(settlements[0].refund_ucr, ceiling - base_price);
+    }
+
+    // ── Multi-publisher DAG split ─────────────────────────────────────────────
+
+    #[test]
+    fn multi_publisher_weights_sum_to_curve_price() {
+        let mut ledger = BorrowEpochLedger::new();
+        let epoch_price = 1_000_000_i64;
+        let ceiling = 1_500_000_i64;
+        let (eid, _) = open_and_borrow(&mut ledger, "feat-dag", epoch_price, ceiling, "b1");
+
+        // 70% alice, 30% bob (pre-scaled to epoch_price)
+        let weights = vec![
+            ("alice".to_owned(), 700_000_i64),
+            ("bob".to_owned(), 300_000_i64),
+        ];
+        let settlements = ledger.close_epoch(eid, weights).unwrap();
+        let s = &settlements[0];
+        let pw_sum: i64 = s.publisher_weights.iter().map(|(_, a)| a).sum();
+        assert_eq!(pw_sum, s.curve_price_ucr, "publisher_weights must sum to curve_price_ucr");
+        assert_eq!(pw_sum + s.refund_ucr, ceiling, "settlement invariant must hold");
     }
 }

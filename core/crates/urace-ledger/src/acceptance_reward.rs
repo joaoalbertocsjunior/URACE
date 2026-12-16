@@ -71,6 +71,60 @@ impl AcceptanceRewardEngine {
 
         Ok(mint_amount)
     }
+
+    /// Distribute acceptance rewards proportionally across `publisher_weights`.
+    ///
+    /// `publisher_weights` is a slice of (publisher_id, weight_bps) where bps
+    /// sum to 10_000. Total mint is computed once then split proportionally.
+    /// Returns the total amount minted (sum across all publishers).
+    pub fn reward_acceptance_weighted(
+        &self,
+        publisher_weights: &[(String, u64)],
+        quality_score: f64,
+        baseline_score: f64,
+        work_id: &str,
+    ) -> Result<u128, RewardError> {
+        if publisher_weights.is_empty() {
+            return Ok(0);
+        }
+        let score_delta = quality_score - baseline_score;
+        if score_delta <= MINT_MIN_SCORE_DELTA {
+            return Ok(0);
+        }
+        let total_issued = *self.total_issued_ucr.lock();
+        let delta_base = (score_delta * self.epoch_target_ucr as f64) as i64;
+        let total_mint =
+            urace_economics::log_emission_amount(delta_base, total_issued, self.max_supply_ucr)
+                as u128;
+        if total_mint == 0 {
+            return Ok(0);
+        }
+
+        let total_weight: u64 = publisher_weights.iter().map(|(_, w)| w).sum();
+        if total_weight == 0 {
+            return Ok(0);
+        }
+
+        let mut total_credited: u128 = 0;
+        for (peer_id, weight) in publisher_weights {
+            let share = (total_mint * (*weight as u128)) / (total_weight as u128);
+            if share == 0 {
+                continue;
+            }
+            self.credit_ledger
+                .credit(peer_id, share as i64, "acceptance_reward_weighted", Some(work_id))
+                .map_err(|e| {
+                    if e.to_string().contains("peer cap") {
+                        RewardError::PeerCapExceeded(peer_id.clone())
+                    } else {
+                        RewardError::Ledger(e.to_string())
+                    }
+                })?;
+            total_credited += share;
+        }
+        *self.total_issued_ucr.lock() += total_credited;
+        Ok(total_credited)
+    }
 }
 
 #[cfg(test)]

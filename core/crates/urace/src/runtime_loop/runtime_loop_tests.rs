@@ -1056,20 +1056,22 @@ fn p2p_earn_credits_remote_peer() {
     assert_eq!(ledger.balance("peer-alpha").unwrap(), bid_ucr);
 }
 
-// G1: peer cap is enforced — credit over cap returns PeerCapExceeded, not a panic.
+// G1: peer cap is enforced by TokenLedger — mint over cap returns PeerCapExceeded.
 #[test]
 fn p2p_earn_respects_peer_cap() {
     let dir = TempDir::new().unwrap();
     let hmac = [0u8; 32];
-    let ledger = urace_ledger::CreditLedger::open(
-        dir.path().join("credit.jsonl"),
+    let ledger = urace_ledger::TokenLedger::open(
+        dir.path().join("token.jsonl"),
         hmac,
     ).expect("ledger open");
 
-    let err = ledger.credit("peer-beta", urace_ledger::PEER_CAP + 1, "p2p_earn", None)
-        .unwrap_err();
+    // Fill up to 48 UCR (below 50 UCR cap).
+    ledger.mint("peer-beta", 48.0, "p2p_earn").expect("first mint ok");
+    // Minting 3 more would exceed the 50 UCR cap.
+    let err = ledger.mint("peer-beta", 3.0, "p2p_earn").unwrap_err();
     assert!(
-        matches!(err, urace_ledger::CreditError::PeerCapExceeded { .. }),
+        matches!(err, urace_ledger::TokenLedgerError::PeerCapExceeded { .. }),
         "expected PeerCapExceeded, got {:?}", err
     );
 }
@@ -2273,6 +2275,8 @@ fn two_node_gossip_borrow_cycle() {
                 feature_id: "feature-gossip-a1".to_string(),
                 capability_tag: "code".to_string(),
                 owner_peer_id: a_peer_id.to_string(),
+                shard_commitments: vec![],
+                transitive_dep_count: 0,
             }).await;
 
             // ── Step 2: wait for gossip to propagate to Node B ───────────

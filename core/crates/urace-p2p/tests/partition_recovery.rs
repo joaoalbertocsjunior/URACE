@@ -78,6 +78,8 @@ async fn partition_then_reconnect_populates_remote_cache() {
         feature_id: "feat-partition-001".to_string(),
         capability_tag: "code_generation".to_string(),
         owner_peer_id: a_id.to_string(),
+        shard_commitments: vec![],
+        transitive_dep_count: 0,
     })
     .await
     .expect("send announcement");
@@ -126,6 +128,8 @@ async fn partition_then_reconnect_populates_remote_cache() {
         feature_id: "feat-partition-001".to_string(),
         capability_tag: "code_generation".to_string(),
         owner_peer_id: a_id.to_string(),
+        shard_commitments: vec![],
+        transitive_dep_count: 0,
     })
     .await
     .expect("re-send announcement");

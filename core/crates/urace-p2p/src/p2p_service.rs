@@ -32,6 +32,11 @@ pub struct AssetAnnouncementMsg {
     pub feature_id: String,
     pub capability_tag: String,
     pub owner_peer_id: String,
+    /// SHA-384 shard commitments for availability proof: (fragment_id, commitment_hex).
+    /// Empty when no proof is provided.
+    pub shard_commitments: Vec<(String, String)>,
+    /// Total transitive dependency count in the feature's DAG (0 = no deps).
+    pub transitive_dep_count: u32,
 }
 
 // ── Errors ────────────────────────────────────────────────────────────────────

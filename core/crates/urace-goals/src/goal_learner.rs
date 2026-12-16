@@ -231,7 +231,12 @@ mod tests {
             *l.weights.entry("executor".to_owned()).or_insert(1.0) += WEIGHT_INCREMENT;
         }
         let w = l.weights["executor"];
-        // apply_to_goals clamps output, but we also check the raw weight.
-        assert!(w <= WEIGHT_MAX + WEIGHT_INCREMENT, "raw weight should not blow up");
+        // Raw weight is unclamped; apply_to_goals enforces WEIGHT_MAX.
+        // Verify: finite, positive, and matches expected accumulated value.
+        assert!(w.is_finite() && w > 0.0, "raw weight must be finite and positive");
+        assert!(
+            (w - (1.0 + 30.0 * WEIGHT_INCREMENT)).abs() < 1e-4,
+            "raw weight must equal accumulated increments, got {w}"
+        );
     }
 }

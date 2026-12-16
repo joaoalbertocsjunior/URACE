@@ -471,9 +471,18 @@ impl FeatureCatalog {
                 return Err(CatalogError::Unauthorized { atom_id: atom_id_str.clone() });
             }
         }
-        let has_dependents = self.atoms.iter().any(|e| {
-            e.id != atom_id_str && e.kind.dependencies.contains(&atom_id_str)
-        });
+        // Transitive dependent check: retire is blocked if any active atom has a
+        // path to atom_id_str via its dependency DAG.
+        let has_dependents = {
+            use crate::dependency_dag::resolve_dag;
+            self.atoms.iter().any(|e| {
+                e.id != atom_id_str
+                    && e.lifecycle == Lifecycle::Active
+                    && resolve_dag(&e.id, self)
+                        .map(|dag| dag.dep_nodes.iter().any(|n| n.atom_id == atom_id_str))
+                        .unwrap_or(false)
+            })
+        };
         if has_dependents {
             return Err(CatalogError::HasDependents { atom_id: atom_id_str });
         }
@@ -547,33 +556,16 @@ impl FeatureCatalog {
         None
     }
 
-    /// Return `(publisher_id, weight)` pairs for DAG proportional fee routing.
+    /// Return `(publisher_id, weight_bps)` pairs for DAG proportional fee routing.
     ///
-    /// The direct publisher gets weight 70; each unique dependency publisher
-    /// gets weight 30 (summed if they appear in multiple deps).  Dep atoms not
-    /// present in this catalog are skipped — they may live on a remote peer.
+    /// Resolves the full transitive dependency DAG and returns depth-weighted
+    /// publisher shares normalised to 10,000 bps. Genesis publishers are excluded.
     pub fn dep_publisher_weights(&self, atom_id: &str) -> Vec<(String, u64)> {
-        const DIRECT_WEIGHT: u64 = 70;
-        const DEP_WEIGHT: u64 = 30;
-
-        let atom = match self.get(atom_id) {
-            Some(a) => a,
-            None => return vec![],
-        };
-
-        let mut weights: Vec<(String, u64)> = vec![(atom.kind.publisher_id.clone(), DIRECT_WEIGHT)];
-
-        for dep_id in &atom.kind.dependencies {
-            if let Some(dep) = self.get(dep_id) {
-                if let Some(entry) = weights.iter_mut().find(|(id, _)| id == &dep.kind.publisher_id) {
-                    entry.1 = entry.1.saturating_add(DEP_WEIGHT);
-                } else {
-                    weights.push((dep.kind.publisher_id.clone(), DEP_WEIGHT));
-                }
-            }
+        use crate::dependency_dag::resolve_dag;
+        match resolve_dag(atom_id, self) {
+            Ok(dag) => dag.publisher_weights,
+            Err(_) => vec![],
         }
-
-        weights
     }
 
     /// Return number of atoms in the catalog.

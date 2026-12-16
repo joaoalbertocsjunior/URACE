@@ -130,6 +130,11 @@ pub struct MintSignal {
     /// Whether settlement has confirmed this mint (updated externally).
     #[serde(default)]
     pub settlement_confirmed: bool,
+    /// DAG-weighted publisher shares for proportional mint distribution.
+    /// (publisher_id, weight_bps) pairs summing to 10_000.
+    /// Empty in standalone mode — settlement credits the single executor_id.
+    #[serde(default)]
+    pub publisher_weights: Vec<(String, u64)>,
 }
 
 // ── Store ────────────────────────────────────────────────────────────────────
@@ -364,6 +369,7 @@ impl GoalStore {
             executor_id: executor_id.to_owned(),
             attesting_peer_ids: attesting_peer_ids.to_vec(),
             settlement_confirmed: false,
+            publisher_weights: vec![],
         })
     }
 
@@ -434,6 +440,7 @@ impl GoalStore {
                 executor_id,
                 attesting_peer_ids,
                 settlement_confirmed: false,
+                publisher_weights: vec![],
             });
         }
         Ok(signals)

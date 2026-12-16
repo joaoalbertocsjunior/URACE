@@ -53,6 +53,8 @@ async fn gossip_asset_announcement() {
         feature_id: "feat-ml-001".to_string(),
         capability_tag: "ml_inference".to_string(),
         owner_peer_id: a_peer_id.to_string(),
+        shard_commitments: vec![],
+        transitive_dep_count: 0,
     })
     .await
     .expect("send must succeed");

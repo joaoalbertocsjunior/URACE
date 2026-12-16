@@ -701,9 +701,10 @@ mod tests {
             }, false).unwrap();
             market.submit_bid(code_gen_bid(&format!("blow{i}"), &tid, 100)).unwrap();
         }
+        // 1–2 bids: single-node fallback returns geometric mean, not None.
         assert!(
-            market.market_clearing_price("code-gen").is_none(),
-            "must return None with only 2 bids"
+            market.market_clearing_price("code-gen").is_some(),
+            "2 bids must return geometric mean (single-node fallback)"
         );
     }
 

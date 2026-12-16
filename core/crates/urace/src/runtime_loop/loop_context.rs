@@ -147,6 +147,8 @@ pub struct LoopContext {
     pub kpi_dashboard: Arc<Mutex<urace_benchmarking::KpiDashboard>>,
     /// ROI ledger — append-only record of value delivered per accepted contribution.
     pub roi_ledger: Arc<urace_ledger::RoiLedger>,
+    /// Feature catalog — seeded with genesis atoms at startup; used for DAG-aware fee routing.
+    pub feature_catalog: Arc<urace_exchange::FeatureCatalog>,
 }
 
 impl LoopContext {
@@ -611,6 +613,16 @@ impl LoopContext {
             let weights_path = root.join("state").join("goal_weights.jsonl");
             Arc::new(parking_lot::Mutex::new(urace_goals::GoalLearner::load(&weights_path)))
         };
+
+        let feature_catalog = {
+            use urace_exchange::{FeatureCatalog, seed_genesis_catalog};
+            let catalog = Arc::new(FeatureCatalog::new());
+            if let Err(e) = seed_genesis_catalog(&catalog) {
+                tracing::warn!(error = %e, "genesis catalog seeding had non-fatal errors");
+            }
+            catalog
+        };
+
         Ok(LoopContext {
             config,
             root,
@@ -665,6 +677,7 @@ impl LoopContext {
             resuming_work_id,
             kpi_dashboard,
             roi_ledger: Arc::new(urace_ledger::RoiLedger::open(state_dir.join("roi_ledger.jsonl"))),
+            feature_catalog,
         })
     }
 }
