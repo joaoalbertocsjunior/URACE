@@ -268,6 +268,7 @@ mod tests {
             publisher_id: "peer-alice".to_owned(),
             license_id: "MIT".to_owned(),
             category: None,
+            borrow_cost_ucr: None,
         };
         cat.declare_atom("test-gen", desc, None).unwrap();
         cat

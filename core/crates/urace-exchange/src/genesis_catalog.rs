@@ -134,6 +134,7 @@ pub fn seed_genesis_catalog(catalog: &FeatureCatalog) -> Result<usize, CatalogEr
             publisher_id: GENESIS_PUBLISHER_ID.to_owned(),
             license_id: "Apache-2.0".to_owned(),
             category: Some(entry.category.to_owned()),
+            borrow_cost_ucr: Some(0),
         };
         // Skip if alias already resolves (idempotent re-seed).
         if catalog.get(entry.alias).is_some() {
@@ -195,6 +196,20 @@ mod tests {
                 h.chars().all(|c| c.is_ascii_hexdigit()),
                 "hash for {} must be hex",
                 entry.alias
+            );
+        }
+    }
+
+    #[test]
+    fn genesis_atoms_have_zero_borrow_cost() {
+        let cat = FeatureCatalog::new();
+        seed_genesis_catalog(&cat).unwrap();
+        for atom in cat.list() {
+            assert_eq!(
+                atom.declared_borrow_cost(),
+                Some(0),
+                "genesis atom {} must have zero borrow cost",
+                atom.id
             );
         }
     }

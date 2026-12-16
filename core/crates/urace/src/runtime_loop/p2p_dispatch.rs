@@ -205,9 +205,16 @@ pub(crate) async fn try_p2p_route(
                             &ctx.budget_window,
                         );
                         if matches!(earn_auth.outcome, urace_types::AuthorityOutcome::AutonomouslyAuthorized) {
-                            match ctx.credit_ledger.credit(
-                                &peer.peer_id, bid_ucr, "p2p_earn", Some(task.task_id.as_str()),
-                            ) {
+                            // DAG-ready: credit_batch allows proportional splits across dep chain.
+                            // Currently single-peer; dag_fee_split expansion applies when
+                            // the feature atom ID is threaded through the dispatch context.
+                            let batch = [urace_ledger::BatchCreditItem {
+                                peer_id: peer.peer_id.as_str(),
+                                amount_ucr: bid_ucr,
+                                reason: "p2p_earn",
+                                reference_id: Some(task.task_id.as_str()),
+                            }];
+                            match ctx.credit_ledger.credit_batch(&batch) {
                                 Ok(_) => {
                                     let _ = ctx.audit.record(AuditEvent::new(
                                         AuditKind::P2PPeerCredited,
@@ -218,9 +225,6 @@ pub(crate) async fn try_p2p_route(
                                             "amount_ucr": bid_ucr,
                                         }),
                                     ));
-                                }
-                                Err(urace_ledger::credit_ledger::CreditError::PeerCapExceeded { cap, would_reach }) => {
-                                    warn!(peer_id = %peer.peer_id, task_id = %task.task_id, cap, would_reach, "P2P peer UCR cap exceeded — credit skipped");
                                 }
                                 Err(e) => {
                                     warn!(error = %e, peer_id = %peer.peer_id, task_id = %task.task_id, "P2P peer credit failed");

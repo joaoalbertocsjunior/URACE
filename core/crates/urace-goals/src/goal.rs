@@ -104,6 +104,10 @@ pub struct Goal {
     /// ID of the WorkMarket bid window that motivated this goal's creation, if any.
     #[serde(default)]
     pub market_signal_id: Option<String>,
+    /// Session ID from the operator session that proposed this goal.
+    /// Set by SessionContext::enrich; None for goals created programmatically.
+    #[serde(default)]
+    pub session_id: Option<String>,
 }
 
 /// Returned by `GoalStore::complete` and surfaced by `GoalStore::pending_mint_signals`.
@@ -733,6 +737,7 @@ impl Default for Goal {
             authority_grant_id: None,
             trigger_chain: Vec::new(),
             market_signal_id: None,
+            session_id: None,
         }
     }
 }

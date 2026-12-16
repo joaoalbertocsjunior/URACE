@@ -1020,14 +1020,15 @@ pub struct ProposeArgs {
 
 pub async fn handle_propose(root: &Path, args: &ProposeArgs, json_mode: bool) -> Result<()> {
     use urace_authority::authority::{AuthorityConfig, BudgetWindow, Objective, resolve_with_config};
-    use urace_goals::{Goal, GoalStatus, GoalStore, IntentParser, current_unix_secs};
+    use urace_goals::{Goal, GoalStatus, GoalStore, IntentParser, SessionContext, current_unix_secs};
     use urace_types::AuthorityOutcome;
 
     let raw_text = args.text.as_deref()
         .or(args.title.as_deref())
         .unwrap_or("general improvement");
 
-    let parsed = IntentParser::parse(raw_text);
+    let session = SessionContext::new();
+    let parsed = session.enrich(IntentParser::parse(raw_text));
     let title = args.title.clone().unwrap_or_else(|| parsed.title.clone());
     let scope = args.scope.clone().unwrap_or_else(|| parsed.scope.clone());
     let priority = parsed.priority;
@@ -1104,6 +1105,7 @@ pub async fn handle_propose(root: &Path, args: &ProposeArgs, json_mode: bool) ->
         pass_count: 0,
         priority: 0,
         created_by: Some("operator_propose".to_string()),
+        session_id: parsed.session_id.clone(),
         ..Default::default()
     };
 

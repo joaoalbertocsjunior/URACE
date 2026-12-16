@@ -133,6 +133,11 @@ pub struct AtomDescriptor {
     /// Optional — omit for genesis/no-owner features and for uncategorised atoms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
+    /// Publisher-declared fixed borrow cost in UCR base units.
+    /// `Some(0)` = public good (genesis primitive, free to borrow).
+    /// `None` = cost computed dynamically from LOC/dependency/test metrics.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub borrow_cost_ucr: Option<i64>,
 }
 
 /// A fully declared feature atom stored in the catalog.
@@ -168,6 +173,15 @@ pub struct FeatureAtom {
     /// different natural languages or with different identifier styles will
     /// produce the same fingerprint and be blocked.
     pub semantic_fingerprint: Option<String>,
+}
+
+impl FeatureAtom {
+    /// Publisher-declared borrow cost, or `None` to use the dynamic cost model.
+    ///
+    /// Genesis atoms return `Some(0)` — they are free to borrow.
+    pub fn declared_borrow_cost(&self) -> Option<i64> {
+        self.kind.borrow_cost_ucr
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -668,6 +682,7 @@ mod tests {
             publisher_id: "peer-alice".to_owned(),
             license_id: "MIT".to_owned(),
             category: None,
+            borrow_cost_ucr: None,
         }
     }
 
@@ -685,6 +700,7 @@ mod tests {
             publisher_id: publisher.to_owned(),
             license_id: "MIT".to_owned(),
             category: Some(category.to_owned()),
+            borrow_cost_ucr: None,
         }
     }
 
@@ -837,6 +853,7 @@ mod tests {
             publisher_id: "peer-alice".to_owned(),
             license_id: "MIT".to_owned(),
             category: None,
+            borrow_cost_ucr: None,
         }
     }
 
@@ -973,6 +990,7 @@ mod tests {
                 publisher_id: "peer-alice".to_owned(),
                 license_id: "MIT".to_owned(),
                 category: None,
+                borrow_cost_ucr: None,
             };
             cat.declare_atom(&format!("u{i}"), d, None).unwrap();
         }
