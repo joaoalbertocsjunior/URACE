@@ -95,7 +95,7 @@ fn build_env() -> Environment<'static> {
     let mut env = Environment::new();
 
     // `tojson` is not built into minijinja — register it so templates can safely
-    // embed Rust values into <script> blocks (e.g. `window.__URACE_TOKEN__ = {{ token | tojson }}`).
+    // embed Rust values into <script> blocks without XSS risk.
     env.add_filter("tojson", |value: minijinja::Value| -> minijinja::Value {
         let s = value.to_string();
         let json = serde_json::to_string(&s).unwrap_or_else(|_| "null".to_string());
@@ -208,5 +208,40 @@ mod tests {
         // We test the parsing step, not the actual serve (which requires a real socket).
         let result: Result<std::net::SocketAddr, _> = "not_an_address:0".parse();
         assert!(result.is_err(), "expected parse error for invalid address");
+    }
+
+    // ── SEC-8 — Bearer token must not appear in HTML responses ───────────────
+
+    #[test]
+    fn test_html_response_no_bearer_token() {
+        // SEC-8: the HTML templates must not embed __URACE_TOKEN__ or render a
+        // bearer token value directly into the page body (XSS vector).
+        let env = build_env();
+
+        let token_value = "super-secret-bearer-token-12345";
+
+        // Render all page templates that accept a `token` context variable.
+        let page_templates = [
+            "base.html",
+            "index.html",
+            "vitals.html",
+            "sources.html",
+        ];
+
+        for name in &page_templates {
+            let tmpl = env.get_template(name).expect("template must exist");
+            // Render with the token in context — if the template embeds it, it will appear.
+            let ctx = minijinja::context!(token => token_value, active => "");
+            let rendered = tmpl.render(ctx).unwrap_or_default();
+
+            assert!(
+                !rendered.contains("__URACE_TOKEN__"),
+                "template {name} must not embed window.__URACE_TOKEN__"
+            );
+            assert!(
+                !rendered.contains(token_value),
+                "template {name} must not embed the bearer token value in HTML output"
+            );
+        }
     }
 }

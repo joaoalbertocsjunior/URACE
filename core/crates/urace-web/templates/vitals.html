@@ -11,7 +11,7 @@
 async function loadVitals() {
   try {
     const resp = await fetch('/api/vitals/', {
-      headers: {'Authorization': 'Bearer ' + window.__URACE_TOKEN__},
+      headers: {},
     });
     const data = await resp.json();
     const state = data.lifecycle_state || 'UNKNOWN';

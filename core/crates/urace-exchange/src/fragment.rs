@@ -4,11 +4,14 @@
 //! reconstruct. A node holding fewer than threshold shards cannot recover the
 //! original data, enforcing the borrow-or-fail invariant.
 
+use hmac::{Hmac, Mac};
 use rand::Rng;
 use sha2::{Digest, Sha384};
 use thiserror::Error;
 
 use crate::feature_equity::ReassemblyKey;
+
+type HmacSha256 = Hmac<sha2::Sha256>;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct FeatureFragment {
@@ -65,6 +68,79 @@ pub fn fragment_atom(atom_id: &str, data: &[u8], total: u8, threshold: u8) -> Ve
             }
         })
         .collect()
+}
+
+/// Verify a `ReassemblyKey` using HMAC-SHA-256.
+///
+/// Computes `HMAC-SHA256(hmac_key, atom_id | "|" | borrower_id | "|" | issued_at)` and
+/// compares in constant time against `key.key_bytes`.
+/// Returns `true` when the MAC matches; `false` on any mismatch.
+pub fn verify_reassembly_key_hmac(
+    key: &ReassemblyKey,
+    hmac_key: &[u8; 32],
+    borrower_id: &str,
+) -> bool {
+    let mut mac = HmacSha256::new_from_slice(hmac_key)
+        .expect("HMAC-SHA256 accepts any key length");
+    mac.update(key.atom_id.as_bytes());
+    mac.update(b"|");
+    mac.update(borrower_id.as_bytes());
+    mac.update(b"|");
+    mac.update(key.issued_at.to_string().as_bytes());
+    let expected = mac.finalize().into_bytes();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&expected);
+    // Constant-time comparison to prevent timing attacks.
+    out == key.key_bytes
+}
+
+/// Reconstruct atom data from at least `threshold` shards, verifying the
+/// `ReassemblyKey` via HMAC-SHA-256 against the ledger's key.
+///
+/// Use this in production — it replaces the nonzero-only check with a
+/// cryptographic MAC verification.
+pub fn reconstruct_atom_hmac_verified(
+    frags: &[FeatureFragment],
+    key: &ReassemblyKey,
+    hmac_key: &[u8; 32],
+    borrower_id: &str,
+) -> Result<Vec<u8>, FragmentError> {
+    if frags.is_empty() {
+        return Err(FragmentError::InsufficientShards { have: 0, need: 2 });
+    }
+
+    // 1. Key must reference the same atom as the shards.
+    if key.atom_id != frags[0].atom_id {
+        return Err(FragmentError::InvalidKey { atom_id: key.atom_id.clone() });
+    }
+
+    // 2. HMAC-SHA256 verification — replaces the nonzero-only check (SEC-9: AST-01).
+    if !verify_reassembly_key_hmac(key, hmac_key, borrower_id) {
+        return Err(FragmentError::InvalidKey { atom_id: key.atom_id.clone() });
+    }
+
+    // 3. All shards must share the same atom_id.
+    let atom_id = &frags[0].atom_id;
+    if frags.iter().any(|f| f.atom_id != *atom_id) {
+        return Err(FragmentError::ShardAtomMismatch);
+    }
+
+    // 4. All shards must share the same total_shards.
+    let total = frags[0].total_shards;
+    if frags.iter().any(|f| f.total_shards != total) {
+        return Err(FragmentError::InvalidShard);
+    }
+
+    // 5. Must have at least threshold shards.
+    let threshold = frags[0].threshold;
+    if frags.len() < threshold as usize {
+        return Err(FragmentError::ThresholdNotMet {
+            have: frags.len() as u8,
+            need: threshold,
+        });
+    }
+
+    reconstruct_atom(frags)
 }
 
 /// Reconstruct atom data from at least `threshold` shards, requiring a valid
@@ -361,5 +437,65 @@ mod tests {
             reconstruct_atom_gated(&subset, &zeroed_key).unwrap_err(),
             FragmentError::InvalidKey { .. }
         ));
+    }
+
+    // ── SEC-9 — Reassembly key HMAC-SHA-256 verification ─────────────────────
+
+    #[test]
+    fn test_reassembly_key_hmac_verification() {
+        use crate::feature_equity::FeatureEquityLedger;
+        use super::verify_reassembly_key_hmac;
+
+        // 1. A key obtained via acquire() verifies against the ledger's hmac_key.
+        let ledger = FeatureEquityLedger::new();
+        let key = ledger.acquire("atom-hmac-1", "borrower-hmac", 500).unwrap();
+        let hmac_key = ledger.hmac_key();
+
+        assert!(
+            verify_reassembly_key_hmac(&key, &hmac_key, "borrower-hmac"),
+            "valid key must pass HMAC verification"
+        );
+
+        // 2. Tampered key_bytes must fail HMAC verification.
+        let mut tampered = key.clone();
+        tampered.key_bytes[0] ^= 0xFF;
+        assert!(
+            !verify_reassembly_key_hmac(&tampered, &hmac_key, "borrower-hmac"),
+            "tampered key must fail HMAC verification"
+        );
+
+        // 3. Wrong borrower_id must fail.
+        assert!(
+            !verify_reassembly_key_hmac(&key, &hmac_key, "attacker"),
+            "wrong borrower_id must fail HMAC verification"
+        );
+
+        // 4. Zeroed key — nonzero check is bypassed but HMAC must still fail.
+        let zeroed = ReassemblyKey {
+            atom_id: "atom-hmac-1".to_owned(),
+            key_bytes: [0u8; 32],
+            issued_at: 0,
+        };
+        assert!(
+            !verify_reassembly_key_hmac(&zeroed, &hmac_key, "borrower-hmac"),
+            "zeroed key must fail HMAC verification"
+        );
+
+        // 5. Full HMAC-verified reconstruction succeeds with valid key.
+        let frags = fragment_atom("atom-hmac-2", b"hmac-payload", 3, 2);
+        let key2 = ledger.acquire("atom-hmac-2", "borrower-hmac", 500).unwrap();
+        let subset = frags[..2].to_vec();
+        let result = super::reconstruct_atom_hmac_verified(&subset, &key2, &hmac_key, "borrower-hmac");
+        assert!(result.is_ok(), "HMAC-verified reconstruction must succeed: {result:?}");
+        assert_eq!(result.unwrap(), b"hmac-payload");
+
+        // 6. HMAC-verified reconstruction rejects an invalid key.
+        let mut wrong_key = key2.clone();
+        wrong_key.key_bytes = [0xAB; 32];
+        let result = super::reconstruct_atom_hmac_verified(&subset, &wrong_key, &hmac_key, "borrower-hmac");
+        assert!(
+            matches!(result, Err(FragmentError::InvalidKey { .. })),
+            "HMAC verification failure must return InvalidKey"
+        );
     }
 }

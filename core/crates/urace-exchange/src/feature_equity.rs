@@ -149,6 +149,14 @@ impl FeatureEquityLedger {
         }
     }
 
+    /// Return the ledger's HMAC key for use in key verification.
+    ///
+    /// Required by `verify_reassembly_key_hmac` and `reconstruct_atom_hmac_verified`
+    /// to perform full cryptographic validation of a `ReassemblyKey`.
+    pub fn hmac_key(&self) -> [u8; 32] {
+        self.hmac_key
+    }
+
     /// Grant or add `units` basis points of `atom_id` to `holder_id`.
     ///
     /// Returns a `ReassemblyKey` on success — the cryptographic proof that

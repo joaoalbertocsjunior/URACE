@@ -44,7 +44,10 @@ pub use local_feature_sources::{
 pub use runtime_features::{FeatureRegistry, RegistryError, RuntimeFeature};
 pub use feature_set::{build_set, FeatureSet, SetCompositionError};
 pub use set_equity::{SetBorrowError, SetEquityLedger};
-pub use fragment::{fragment_atom, reconstruct_atom_gated, shard_fragment_id, FeatureFragment, FragmentError};
+pub use fragment::{
+    fragment_atom, reconstruct_atom_gated, reconstruct_atom_hmac_verified,
+    verify_reassembly_key_hmac, shard_fragment_id, FeatureFragment, FragmentError,
+};
 pub use fragment_availability::{compute_shard_commitment, prove_availability, verify_availability, ShardCommitment};
 pub use fragment_store::{FragmentStore, StoreError};
 pub use genesis_catalog::{seed_genesis_catalog, GENESIS_PUBLISHER_ID};

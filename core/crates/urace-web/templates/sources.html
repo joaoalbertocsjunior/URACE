@@ -17,8 +17,8 @@
 </div>
 
 <script>
-const TOKEN = window.__URACE_TOKEN__;
-const headers = { 'Authorization': 'Bearer ' + TOKEN, 'Content-Type': 'application/json' };
+// SEC-8: token removed from client-side JS; use server-side session for browser auth.
+const headers = { 'Content-Type': 'application/json' };
 
 async function loadKinds() {
   try {

@@ -9,12 +9,12 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <script src="https://unpkg.com/htmx.org@1.9.12"></script>
   <link rel="stylesheet" href="/static/style.css">
-  <script>window.__URACE_TOKEN__ = {{ token | tojson }};</script>
+  <!-- SEC-8: bearer token is NOT embedded in HTML; use server-side session for browser auth -->
 </head>
 <body>
 <script>
   document.addEventListener('htmx:configRequest', function(e) {
-    e.detail.headers['Authorization'] = 'Bearer ' + window.__URACE_TOKEN__;
+    // Token is not injected client-side; API routes enforce auth via server-side session.
   });
   document.addEventListener('htmx:afterRequest', function(e) {
     if (e.detail.elt && e.detail.elt.id === 'inbox-badge-trigger') {

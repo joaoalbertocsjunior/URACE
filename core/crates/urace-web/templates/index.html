@@ -51,7 +51,7 @@
 </div>
 
 <script>
-const TOKEN = window.__URACE_TOKEN__;
+// SEC-8: token removed from client-side JS; use server-side session for browser auth.
 
 function escHtml(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -60,7 +60,7 @@ function escHtml(s) {
 async function loadDaemon() {
   const card = document.getElementById('dash-daemon-card');
   try {
-    const r = await fetch('/api/daemon/status', {headers:{'Authorization':'Bearer '+TOKEN}});
+    const r = await fetch('/api/daemon/status');
     const data = await r.json();
     const running = data.status === 'running';
     const dotCls = running ? 'running' : 'stopped';
@@ -92,7 +92,7 @@ async function loadDaemon() {
 }
 
 async function daemonAction(action) {
-  await fetch('/api/daemon/' + action, {method:'POST', headers:{'Authorization':'Bearer '+TOKEN}});
+  await fetch('/api/daemon/' + action, {method:'POST'});
   setTimeout(loadDaemon, 800);
 }
 
@@ -107,7 +107,7 @@ async function loadStats() {
 
   // vitals
   try {
-    const r = await fetch('/api/vitals/', {headers:{'Authorization':'Bearer '+TOKEN}});
+    const r = await fetch('/api/vitals/');
     if (r.ok) {
       const d = await r.json();
       set('stat-cycles', d.cycle_count ?? 0);
@@ -118,7 +118,7 @@ async function loadStats() {
 
   // goals
   try {
-    const r = await fetch('/api/goals/', {headers:{'Authorization':'Bearer '+TOKEN}});
+    const r = await fetch('/api/goals/');
     if (r.ok) {
       const d = await r.json();
       const goals = d.goals || d;
@@ -128,7 +128,7 @@ async function loadStats() {
 
   // inbox
   try {
-    const r = await fetch('/api/inbox/count', {headers:{'Authorization':'Bearer '+TOKEN}});
+    const r = await fetch('/api/inbox/count');
     if (r.ok) {
       const d = await r.json();
       set('stat-inbox', d.count ?? '—');
@@ -137,7 +137,7 @@ async function loadStats() {
 
   // sources
   try {
-    const r = await fetch('/api/sources/', {headers:{'Authorization':'Bearer '+TOKEN}});
+    const r = await fetch('/api/sources/');
     if (r.ok) {
       const d = await r.json();
       const srcs = d.sources || d;

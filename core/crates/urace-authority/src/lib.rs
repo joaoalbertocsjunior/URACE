@@ -4,6 +4,8 @@ pub mod destination;
 pub mod fleet_policy;
 pub mod governance_guard;
 pub mod intent_trace;
+pub mod pdp;
+pub mod pep;
 pub mod policy_store;
 
 pub use authority::{
@@ -17,6 +19,15 @@ pub use fleet_policy::{FleetPolicy, FleetPolicyError, PolicyRule, PolicyStore};
 pub use governance_guard::{GovernanceGuard, GovernanceGuardError, HumanOverrideToken};
 pub use policy_store::{
     ExchangePolicy, ExchangePolicyStore, PolicyStoreError, PROTOCOL_VERSION, SCHEMA,
+};
+
+pub use pdp::{
+    AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest,
+    AuthorityRef, Operation, PipelineConfig, PrincipalId, Resource,
+};
+pub use pep::{
+    AuthorizationError, CliEnforcementPoint, EconomicLedgerEnforcementPoint,
+    EnforcementPoint, HttpApiEnforcementPoint, P2PEnforcementPoint,
 };
 
 // regex_lite is a no-std-compatible regex engine (MIT), no PCRE dependency.

@@ -73,7 +73,8 @@ pub use gossip_registry::{
     GossipRegistryError, MAX_GOSSIP_PAYLOAD_BYTES,
 };
 pub use gossip_integrity::{
-    verify_gossip, verify_typed_gossip, GossipVerifyResult, SignedGossip, GOSSIP_MAX_AGE_SECS,
+    gate_inbound_gossip, verify_gossip, verify_typed_gossip,
+    GossipInboundVerdict, GossipVerifyResult, SignedGossip, GOSSIP_MAX_AGE_SECS,
 };
 pub use consensus::{
     consensus_threshold, select_canonical_fork, ForkCandidate, SealProposal, SealVote,

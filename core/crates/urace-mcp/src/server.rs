@@ -10,9 +10,11 @@
 //!   POST /webhooks/github     — inbound GitHub webhook → goal creation (§62z gated)
 
 use axum::{
+    body::Body,
     extract::State,
-    http::StatusCode,
-    response::{IntoResponse, Json},
+    http::{Request, StatusCode},
+    middleware::{self, Next},
+    response::{IntoResponse, Json, Response},
     routing::{get, post},
     Router,
 };
@@ -284,6 +286,8 @@ pub struct McpServerConfig {
     pub goal_store: Option<Arc<urace_goals::GoalStore>>,
     /// Live runtime handle — when set, MCP tools query in-process stores instead of stubs.
     pub runtime: RuntimeHandle,
+    /// Bearer token required on all MCP routes. Empty string disables auth (dev-only).
+    pub bearer_token: Option<String>,
 }
 
 impl std::fmt::Debug for McpServerConfig {
@@ -299,6 +303,7 @@ impl std::fmt::Debug for McpServerConfig {
             .field("runtime.audit", &self.runtime.audit.as_ref().map(|_| "<AuditLedger>"))
             .field("runtime.work_market", &self.runtime.work_market.as_ref().map(|_| "<WorkMarket>"))
             .field("runtime.executor_pool", &self.runtime.executor_pool.as_ref().map(|_| "<ExecutorPool>"))
+            .field("bearer_token", &self.bearer_token.as_ref().map(|_| "<redacted>"))
             .finish()
     }
 }
@@ -312,6 +317,7 @@ impl Default for McpServerConfig {
             constraints: vec![],
             goal_store: None,
             runtime: RuntimeHandle::default(),
+            bearer_token: None,
         }
     }
 }
@@ -324,6 +330,40 @@ struct AppState {
     config: Arc<McpServerConfig>,
     goal_store: Option<Arc<urace_goals::GoalStore>>,
     runtime: RuntimeHandle,
+    /// Configured bearer token; `None` means auth is disabled (dev mode).
+    bearer_token: Option<Arc<String>>,
+}
+
+// ── Bearer token middleware ───────────────────────────────────────────────────
+
+/// Axum middleware that enforces bearer token authentication on all MCP routes.
+///
+/// When `bearer_token` is `None`, the middleware is a no-op (dev mode only).
+/// When set, the `Authorization: Bearer <token>` header must be present, non-empty,
+/// and match the configured secret exactly. Missing or invalid token → 401.
+async fn require_bearer_token(
+    State(state): State<AppState>,
+    req: Request<Body>,
+    next: Next,
+) -> Response {
+    if let Some(expected) = &state.bearer_token {
+        let authorized = req
+            .headers()
+            .get(axum::http::header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .map(|token| !token.is_empty() && token == expected.as_str())
+            .unwrap_or(false);
+
+        if !authorized {
+            return (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({"error": "unauthorized", "detail": "missing or invalid bearer token"})),
+            )
+                .into_response();
+        }
+    }
+    next.run(req).await
 }
 
 // ── McpServer ─────────────────────────────────────────────────────────────────
@@ -351,11 +391,13 @@ impl McpServer {
         if runtime.goal_store.is_none() {
             runtime.goal_store = self.config.goal_store.clone();
         }
+        let bearer_token = self.config.bearer_token.clone().map(Arc::new);
         let state = AppState {
             registry: Arc::new(self.registry.clone()),
             config: Arc::new(self.config.clone()),
             goal_store: merged_goal_store,
             runtime,
+            bearer_token,
         };
 
         Router::new()
@@ -363,6 +405,10 @@ impl McpServer {
             .route("/mcp/tools/list", post(tools_list_handler))
             .route("/mcp/tools/call", post(tools_call_handler))
             .route("/webhooks/github", post(handle_github_webhook))
+            .route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                require_bearer_token,
+            ))
             .with_state(state)
     }
 
@@ -1019,5 +1065,75 @@ mod tests {
 
         let resp = send(router, Method::POST, "/mcp/tools/call", Some(request)).await;
         assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    }
+
+    // ── SEC-7 — MCP route client authentication ───────────────────────────────
+
+    async fn send_with_token(
+        router: Router,
+        method: Method,
+        uri: &str,
+        body: Option<Value>,
+        token: Option<&str>,
+    ) -> axum::response::Response {
+        let mut req_builder = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("content-type", "application/json");
+
+        if let Some(t) = token {
+            req_builder = req_builder.header("Authorization", format!("Bearer {t}"));
+        }
+
+        let req = if let Some(body) = body {
+            req_builder
+                .body(axum::body::Body::from(serde_json::to_string(&body).unwrap()))
+                .unwrap()
+        } else {
+            req_builder.body(axum::body::Body::empty()).unwrap()
+        };
+
+        router.oneshot(req).await.unwrap()
+    }
+
+    fn make_server_with_token(token: &str) -> McpServer {
+        let mut authority_config = HashMap::new();
+        authority_config.insert("delegated".into(), json!(["local implementation changes"]));
+        authority_config.insert("reserved".into(), json!([]));
+
+        McpServer::new(McpServerConfig {
+            authority_config,
+            bearer_token: Some(token.to_owned()),
+            ..Default::default()
+        })
+    }
+
+    #[tokio::test]
+    async fn test_mcp_route_rejects_unauthenticated() {
+        // SEC-7: routes with bearer_token set must reject missing/invalid tokens.
+        let server = make_server_with_token("secret-token");
+        let router = server.router();
+
+        // No token → 401.
+        let resp = send_with_token(router.clone(), Method::GET, "/mcp/health", None, None).await;
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "missing token must return 401");
+
+        // Wrong token → 401.
+        let resp = send_with_token(router.clone(), Method::GET, "/mcp/health", None, Some("wrong")).await;
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "wrong token must return 401");
+
+        // Correct token → 200.
+        let resp = send_with_token(router.clone(), Method::GET, "/mcp/health", None, Some("secret-token")).await;
+        assert_eq!(resp.status(), StatusCode::OK, "valid token must return 200");
+    }
+
+    #[tokio::test]
+    async fn test_mcp_route_tools_list_rejects_unauthenticated() {
+        // POST /mcp/tools/list also requires auth when bearer_token is configured.
+        let server = make_server_with_token("my-mcp-secret");
+        let router = server.router();
+
+        let resp = send_with_token(router, Method::POST, "/mcp/tools/list", Some(json!({})), None).await;
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     }
 }

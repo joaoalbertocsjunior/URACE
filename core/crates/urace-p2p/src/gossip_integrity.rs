@@ -87,6 +87,45 @@ pub fn verify_typed_gossip(env: &GossipEnvelope, now_secs: u64) -> GossipVerifyR
     }
 }
 
+// ── SEC-11 — Live inbound gossip verification gate ────────────────────────────
+
+/// Result of the inbound gossip admission decision.
+#[derive(Debug, Clone, PartialEq)]
+pub enum GossipInboundVerdict {
+    /// Structural checks pass; message may be processed.
+    Accept,
+    /// Message must be dropped — do not process or forward.
+    Drop(String),
+}
+
+/// Inbound gossip gate: verify structural integrity of a `GossipEnvelope` before
+/// processing it on the live P2P path.
+///
+/// This is the enforcement point for SEC-11 (CRY-01): all inbound gossip must
+/// pass structural Ed25519 format checks before the payload is acted upon.
+/// Messages with invalid or missing signatures are dropped immediately.
+///
+/// Full Ed25519 key verification (public-key lookup + math) is performed by
+/// `validate_envelope_with_key` once the peer's public key is resolved.
+/// This function is the fast-path gate that runs on every inbound message.
+pub fn gate_inbound_gossip(env: &GossipEnvelope, now_secs: u64) -> GossipInboundVerdict {
+    match verify_typed_gossip(env, now_secs) {
+        GossipVerifyResult::Valid => GossipInboundVerdict::Accept,
+        GossipVerifyResult::MissingSignature => {
+            GossipInboundVerdict::Drop("missing signature".to_owned())
+        }
+        GossipVerifyResult::InvalidSignature => {
+            GossipInboundVerdict::Drop("invalid signature format".to_owned())
+        }
+        GossipVerifyResult::Expired { age_secs } => {
+            GossipInboundVerdict::Drop(format!("message expired: {age_secs}s old"))
+        }
+        GossipVerifyResult::WrongMessageKind => {
+            GossipInboundVerdict::Drop("wrong message kind".to_owned())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,6 +176,62 @@ mod tests {
             verify_gossip(&msg, now),
             GossipVerifyResult::Valid,
             "non-empty hex sig within TTL must be valid"
+        );
+    }
+
+    // ── SEC-11 — Live inbound gate ────────────────────────────────────────────
+
+    use crate::gossip_registry::GossipMessageKind;
+    use crate::gossip_registry::GossipEnvelope;
+
+    fn make_envelope(sig: &str, signed_at: u64) -> GossipEnvelope {
+        GossipEnvelope {
+            kind: GossipMessageKind::PeerAnnounce,
+            payload: b"{}".to_vec(),
+            signer_peer_id: "peer-sec11".into(),
+            signature_hex: sig.to_string(),
+            signed_at_secs: signed_at,
+            nonce_hex: None,
+        }
+    }
+
+    #[test]
+    fn test_gossip_inbound_requires_valid_signature() {
+        // SEC-11 (CRY-01): gossip inbound gate must reject missing/invalid signatures.
+        let now = 1_000_100u64;
+        let fresh = 1_000_000u64;
+
+        // 1. No signature → Drop.
+        let env_no_sig = make_envelope("", fresh);
+        let verdict = gate_inbound_gossip(&env_no_sig, now);
+        assert!(
+            matches!(verdict, GossipInboundVerdict::Drop(_)),
+            "missing signature must be dropped: {verdict:?}"
+        );
+
+        // 2. Invalid hex (wrong length) → Drop.
+        let env_bad_sig = make_envelope("deadbeef", fresh); // too short
+        let verdict = gate_inbound_gossip(&env_bad_sig, now);
+        assert!(
+            matches!(verdict, GossipInboundVerdict::Drop(_)),
+            "invalid signature format must be dropped: {verdict:?}"
+        );
+
+        // 3. Expired message → Drop.
+        let env_expired = make_envelope(&"ab".repeat(64), fresh - 1000);
+        let verdict = gate_inbound_gossip(&env_expired, now + 1000);
+        assert!(
+            matches!(verdict, GossipInboundVerdict::Drop(_)),
+            "expired message must be dropped: {verdict:?}"
+        );
+
+        // 4. Valid structural signature → Accept (full Ed25519 math is caller's responsibility).
+        let env_valid = make_envelope(&"ab".repeat(64), fresh);
+        let verdict = gate_inbound_gossip(&env_valid, now);
+        assert_eq!(
+            verdict,
+            GossipInboundVerdict::Accept,
+            "structurally valid signature must be accepted"
         );
     }
 }
