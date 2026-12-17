@@ -1,12 +1,16 @@
 pub mod authority;
 pub mod cognitive_resume;
+pub mod delegation_credential;
 pub mod destination;
+pub mod dsse;
 pub mod fleet_policy;
 pub mod governance_guard;
 pub mod intent_trace;
+pub mod message_envelope;
 pub mod pdp;
 pub mod pep;
 pub mod policy_store;
+pub mod revocation;
 
 pub use authority::{
     check_mtime_changed, classify_operation, resolve, resolve_with_budget, resolve_with_class,
@@ -29,6 +33,11 @@ pub use pep::{
     AuthorizationError, CliEnforcementPoint, EconomicLedgerEnforcementPoint,
     EnforcementPoint, HttpApiEnforcementPoint, P2PEnforcementPoint,
 };
+
+pub use message_envelope::{MessageEnvelope, EnvelopeError, MAX_ENVELOPE_BYTES};
+pub use dsse::{DsseEnvelope, DsseError, DsseSignature};
+pub use delegation_credential::{DelegationCredential, CapabilityAttenuation, DelegationError};
+pub use revocation::RevocationRegistry;
 
 // regex_lite is a no-std-compatible regex engine (MIT), no PCRE dependency.
 // Used only in authority.rs for weakening-verb pattern matching.
