@@ -3,6 +3,8 @@
 
 pub mod bootstrap;
 pub mod bypass_guard;
+pub mod health_server;
+pub mod metrics;
 pub mod chain_units_audit;
 pub mod dod_proof;
 pub mod module_audit;

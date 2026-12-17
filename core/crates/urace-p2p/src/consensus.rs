@@ -6,9 +6,11 @@
 //! - Vote deduplication: each peer_id may cast at most one vote per seal_hash.
 
 use dashmap::DashMap;
+use ed25519_dalek::Verifier;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
+use thiserror::Error;
 
 fn now_secs() -> f64 {
     SystemTime::now()
@@ -181,6 +183,157 @@ pub fn select_canonical_fork(candidates: &[ForkCandidate]) -> Option<&ForkCandid
             .cmp(&b.row_count)
             .then_with(|| b.seal_hash.cmp(&a.seal_hash)) // smaller hash wins tie
     })
+}
+
+// ── 19-C: BFT Consensus round ─────────────────────────────────────────────────
+
+/// Errors from BFT round operations.
+#[derive(Debug, Error, PartialEq, Eq, Clone)]
+pub enum ConsensusError {
+    #[error("invalid or missing signature from peer {0}")]
+    InvalidSignature(String),
+    #[error("equivocation detected: peer {0} voted for two different seal hashes")]
+    Equivocation(String),
+    #[error("duplicate vote from peer {0}")]
+    DuplicateVote(String),
+}
+
+/// Timeout for a consensus round view before triggering a view-change.
+pub const ROUND_TIMEOUT_SECS: u64 = 10;
+
+/// A single BFT consensus round.
+///
+/// Tracks signed votes for seal proposals, detects equivocation, and enforces
+/// supermajority finality. Supports view-change via `advance_view()`.
+pub struct BftRound {
+    /// Current view number (starts at 0, incremented by view-change).
+    pub view: u64,
+    /// seal_hash → (peer_id → vote). Only verified votes are stored.
+    votes: HashMap<String, HashMap<String, SealVote>>,
+    /// peer_id → all votes cast (for equivocation detection).
+    equivocation_evidence: HashMap<String, Vec<SealVote>>,
+    /// Whether supermajority finality has been reached.
+    pub finalized: bool,
+    /// Total number of peers in the network (used for supermajority calculation).
+    network_size: usize,
+}
+
+impl BftRound {
+    /// Create a new BFT round for a network of `network_size` peers.
+    pub fn new(network_size: usize) -> Self {
+        BftRound {
+            view: 0,
+            votes: HashMap::new(),
+            equivocation_evidence: HashMap::new(),
+            finalized: false,
+            network_size,
+        }
+    }
+
+    /// Add a signed vote to the round.
+    ///
+    /// Verifies the Ed25519 signature. The signed message is
+    /// `seal_hash.as_bytes()` concatenated with `peer_id.as_bytes()`.
+    /// `peer_id` must be a 64-hex-char Ed25519 verifying key.
+    ///
+    /// Returns `Err(ConsensusError::InvalidSignature)` when verification fails.
+    /// Returns `Err(ConsensusError::Equivocation)` when the peer votes for two
+    /// different seal_hashes — both votes are discarded.
+    pub fn add_vote(&mut self, vote: SealVote) -> Result<(), ConsensusError> {
+        self.verify_signature(&vote)?;
+
+        // Equivocation check.
+        let evidence = self.equivocation_evidence.entry(vote.peer_id.clone()).or_default();
+        if let Some(prior) = evidence.first() {
+            if prior.seal_hash != vote.seal_hash {
+                evidence.push(vote.clone());
+                for bucket in self.votes.values_mut() {
+                    bucket.remove(&vote.peer_id);
+                }
+                return Err(ConsensusError::Equivocation(vote.peer_id));
+            }
+            if evidence.iter().any(|v| v.seal_hash == vote.seal_hash) {
+                return Err(ConsensusError::DuplicateVote(vote.peer_id));
+            }
+        }
+        evidence.push(vote.clone());
+
+        let bucket = self.votes.entry(vote.seal_hash.clone()).or_default();
+        bucket.entry(vote.peer_id.clone()).or_insert(vote);
+
+        self.check_finality();
+        Ok(())
+    }
+
+    fn verify_signature(&self, vote: &SealVote) -> Result<(), ConsensusError> {
+        let sig_bytes = hex::decode(&vote.signature_hex)
+            .map_err(|_| ConsensusError::InvalidSignature(vote.peer_id.clone()))?;
+        let pubkey_bytes = hex::decode(&vote.peer_id)
+            .map_err(|_| ConsensusError::InvalidSignature(vote.peer_id.clone()))?;
+        if pubkey_bytes.len() != 32 {
+            return Err(ConsensusError::InvalidSignature(vote.peer_id.clone()));
+        }
+        let pubkey_arr: [u8; 32] = pubkey_bytes
+            .try_into()
+            .map_err(|_| ConsensusError::InvalidSignature(vote.peer_id.clone()))?;
+        let verifying_key = ed25519_dalek::VerifyingKey::from_bytes(&pubkey_arr)
+            .map_err(|_| ConsensusError::InvalidSignature(vote.peer_id.clone()))?;
+        if sig_bytes.len() != 64 {
+            return Err(ConsensusError::InvalidSignature(vote.peer_id.clone()));
+        }
+        let sig_arr: [u8; 64] = sig_bytes
+            .try_into()
+            .map_err(|_| ConsensusError::InvalidSignature(vote.peer_id.clone()))?;
+        let signature = ed25519_dalek::Signature::from_bytes(&sig_arr);
+        let mut msg = vote.seal_hash.as_bytes().to_vec();
+        msg.extend_from_slice(vote.peer_id.as_bytes());
+        verifying_key
+            .verify(&msg, &signature)
+            .map_err(|_| ConsensusError::InvalidSignature(vote.peer_id.clone()))
+    }
+
+    fn check_finality(&mut self) {
+        if self.finalized {
+            return;
+        }
+        let threshold = consensus_threshold(self.network_size);
+        for bucket in self.votes.values() {
+            if bucket.len() >= threshold {
+                self.finalized = true;
+                return;
+            }
+        }
+    }
+
+    /// Return equivocation evidence for `peer_id`, if any.
+    pub fn equivocation_evidence(&self, peer_id: &str) -> Option<&Vec<SealVote>> {
+        self.equivocation_evidence.get(peer_id)
+    }
+
+    /// Number of verified votes for `seal_hash`.
+    pub fn vote_count(&self, seal_hash: &str) -> usize {
+        self.votes.get(seal_hash).map(|b| b.len()).unwrap_or(0)
+    }
+
+    /// Advance to the next view, returning the new proposer from `peers`.
+    ///
+    /// Clears votes but preserves equivocation evidence.
+    pub fn advance_view(&mut self, peers: &[String]) -> String {
+        self.view += 1;
+        self.votes.clear();
+        self.finalized = false;
+        self.current_proposer(peers)
+    }
+
+    /// Return `sorted_peers[view % len]`.
+    pub fn current_proposer(&self, peers: &[String]) -> String {
+        if peers.is_empty() {
+            return String::new();
+        }
+        let mut sorted = peers.to_vec();
+        sorted.sort();
+        sorted[(self.view as usize) % sorted.len()].clone()
+    }
 }
 
 // ── M27 — State root verification ────────────────────────────────────────────
@@ -401,5 +554,72 @@ mod tests {
         assert_eq!(verifier.peer_count(), 1);
         verifier.record_root("peer-b", "new-root");
         assert_eq!(verifier.quorum_root(), Some("new-root"));
+    }
+
+    // ── 19-C: BFT round tests ─────────────────────────────────────────────────
+
+    fn make_keypair() -> (ed25519_dalek::SigningKey, String) {
+        use ed25519_dalek::SigningKey;
+        use rand::rngs::OsRng;
+        let sk = SigningKey::generate(&mut OsRng);
+        let pk_hex = hex::encode(sk.verifying_key().as_bytes());
+        (sk, pk_hex)
+    }
+
+    fn make_signed_vote(sk: &ed25519_dalek::SigningKey, pk_hex: &str, seal_hash: &str) -> SealVote {
+        use ed25519_dalek::Signer;
+        let mut msg = seal_hash.as_bytes().to_vec();
+        msg.extend_from_slice(pk_hex.as_bytes());
+        let sig = sk.sign(&msg);
+        SealVote::new(pk_hex, seal_hash, hex::encode(sig.to_bytes()))
+    }
+
+    #[test]
+    fn bft_unsigned_vote_rejected() {
+        let mut round = BftRound::new(3);
+        let vote = SealVote::new("not-a-hex-key", "hash-x", "badhex");
+        assert!(matches!(
+            round.add_vote(vote),
+            Err(ConsensusError::InvalidSignature(_))
+        ));
+    }
+
+    #[test]
+    fn bft_equivocation_detected() {
+        let (sk, pk_hex) = make_keypair();
+        let mut round = BftRound::new(3);
+        let v1 = make_signed_vote(&sk, &pk_hex, "hash-A");
+        let v2 = make_signed_vote(&sk, &pk_hex, "hash-B");
+        round.add_vote(v1).expect("first vote should be accepted");
+        let err = round.add_vote(v2).unwrap_err();
+        assert!(matches!(err, ConsensusError::Equivocation(_)));
+        assert_eq!(round.vote_count("hash-A"), 0);
+        assert_eq!(round.vote_count("hash-B"), 0);
+    }
+
+    #[test]
+    fn bft_finality_requires_supermajority() {
+        // network_size=3 → threshold=2
+        let mut round = BftRound::new(3);
+        let (sk1, pk1) = make_keypair();
+        let (sk2, pk2) = make_keypair();
+        let v1 = make_signed_vote(&sk1, &pk1, "hash-fin");
+        round.add_vote(v1).unwrap();
+        assert!(!round.finalized, "one vote is not enough for supermajority");
+        let v2 = make_signed_vote(&sk2, &pk2, "hash-fin");
+        round.add_vote(v2).unwrap();
+        assert!(round.finalized, "two votes on network of 3 should finalize (threshold=2)");
+    }
+
+    #[test]
+    fn bft_view_change_selects_next_proposer() {
+        let peers = vec!["charlie".to_owned(), "alice".to_owned(), "bob".to_owned()];
+        // Sorted: ["alice", "bob", "charlie"]
+        let mut round = BftRound::new(3);
+        assert_eq!(round.view, 0);
+        assert_eq!(round.current_proposer(&peers), "alice");
+        let p1 = round.advance_view(&peers);
+        assert_eq!(round.view, 1);
+        assert_eq!(p1, "bob");
     }
 }

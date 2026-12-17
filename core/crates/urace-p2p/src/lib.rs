@@ -53,6 +53,8 @@ pub mod peer_task_router;
 pub mod pattern_registry;
 pub mod peer_improvement;
 pub mod transport_adapter_impl;
+pub mod mdns;
+pub mod peer_revalidation;
 
 pub use transport_adapter_impl::UdpTransportAdapter;
 

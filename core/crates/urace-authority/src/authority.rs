@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use urace_types::{AuthorityOutcome, AuthorityResolution};
 
 /// Lightweight projection of an asset-subset reference embedded in an Objective.
@@ -146,6 +147,10 @@ pub struct AuthorityConfig {
     /// Operator-reserved decision phrases (matches `authority_config["reserved"]`).
     #[serde(default)]
     pub reserved: Vec<String>,
+    /// Monotonically incrementing counter, bumped each time the policy file changes on disk.
+    /// Shared with `start_policy_watcher` so it can signal live reloads.
+    #[serde(skip)]
+    pub policy_version: Arc<AtomicU64>,
 }
 
 impl Default for AuthorityConfig {
@@ -166,6 +171,7 @@ impl Default for AuthorityConfig {
                 "financial_operations".to_owned(),
             ],
             reserved: vec![],
+            policy_version: Arc::new(AtomicU64::new(0)),
         }
     }
 }
@@ -204,7 +210,12 @@ impl AuthorityConfig {
             })
             .unwrap_or_default();
 
-        AuthorityConfig { autonomy, delegated, reserved }
+        AuthorityConfig { autonomy, delegated, reserved, policy_version: Arc::new(AtomicU64::new(0)) }
+    }
+
+    /// Return the current policy version counter value.
+    pub fn policy_version(&self) -> u64 {
+        self.policy_version.load(Ordering::SeqCst)
     }
 
     /// Convert to the raw `HashMap` format expected by the low-level `resolve()`.
@@ -230,6 +241,55 @@ impl AuthorityConfig {
         );
         m
     }
+}
+
+// ── Policy watcher ────────────────────────────────────────────────────────────
+
+/// Check whether a file's mtime has changed relative to a known previous value.
+///
+/// Returns the new mtime on change, or `None` if unchanged or unreadable.
+/// Extracted as a pure function for unit-testability (21-C).
+pub fn check_mtime_changed(
+    path: &std::path::Path,
+    previous_mtime: Option<std::time::SystemTime>,
+) -> Option<std::time::SystemTime> {
+    let meta = std::fs::metadata(path).ok()?;
+    let mtime = meta.modified().ok()?;
+    match previous_mtime {
+        None => Some(mtime),
+        Some(prev) if mtime != prev => Some(mtime),
+        _ => None,
+    }
+}
+
+/// Spawn a background thread that polls `config_path` for mtime changes every 60 seconds.
+///
+/// When the file changes, `policy_version` is incremented with `SeqCst` ordering and
+/// `on_change` is called. The thread runs for the lifetime of the process.
+pub fn start_policy_watcher(
+    config_path: std::path::PathBuf,
+    policy_version: Arc<AtomicU64>,
+    on_change: impl Fn() + Send + 'static,
+) {
+    std::thread::spawn(move || {
+        let mut last_mtime: Option<std::time::SystemTime> = std::fs::metadata(&config_path)
+            .ok()
+            .and_then(|m| m.modified().ok());
+
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(60));
+            if let Some(new_mtime) = check_mtime_changed(&config_path, last_mtime) {
+                let old = policy_version.fetch_add(1, Ordering::SeqCst);
+                let new = old + 1;
+                tracing::info!(
+                    path = %config_path.display(),
+                    "policy-version-changed: {old} → {new}"
+                );
+                last_mtime = Some(new_mtime);
+                on_change();
+            }
+        }
+    });
 }
 
 // ── BudgetWindow ──────────────────────────────────────────────────────────────
@@ -1319,6 +1379,7 @@ mod tests {
             autonomy: Autonomy::Full,
             delegated: vec![],
             reserved: vec![],
+            ..Default::default()
         };
         let bw = BudgetWindow::from_autonomy(&Autonomy::Full);
         let r = resolve_with_config(&obj("implementation", "add feature"), &cfg, None, &[], &bw);
@@ -1332,6 +1393,7 @@ mod tests {
             autonomy: Autonomy::Full,
             delegated: vec![],
             reserved: vec![],
+            ..Default::default()
         };
         let bw = BudgetWindow::unlimited();
         let r = resolve_with_config(
@@ -1350,6 +1412,7 @@ mod tests {
             autonomy: Autonomy::Full,
             delegated: vec![],
             reserved: vec!["launch missiles".into()],
+            ..Default::default()
         };
         let bw = BudgetWindow::unlimited();
         let r = resolve_with_config(
@@ -1368,6 +1431,7 @@ mod tests {
             autonomy: Autonomy::Balanced,
             delegated: vec!["local implementation changes".into()],
             reserved: vec![],
+            ..Default::default()
         };
         let bw = BudgetWindow::from_autonomy(&Autonomy::Balanced);
         let r = resolve_with_config(&obj("implementation", "add feature"), &cfg, None, &[], &bw);
@@ -1380,6 +1444,7 @@ mod tests {
             autonomy: Autonomy::Balanced,
             delegated: vec![],
             reserved: vec![],
+            ..Default::default()
         };
         let bw = BudgetWindow::from_autonomy(&Autonomy::Balanced);
         let r = resolve_with_config(&obj("implementation", "add feature"), &cfg, None, &[], &bw);
@@ -1392,6 +1457,7 @@ mod tests {
             autonomy: Autonomy::Conservative,
             delegated: vec!["local implementation changes".into()],
             reserved: vec![],
+            ..Default::default()
         };
         // Create a budget with capacity 1.
         let bw = BudgetWindow::new(3600, 1);
@@ -1412,6 +1478,7 @@ mod tests {
             autonomy: Autonomy::Balanced,
             delegated: vec!["local implementation changes".into()],
             reserved: vec![],
+            ..Default::default()
         };
         // Artificially tiny window.
         let bw = BudgetWindow::new(3600, 1);
@@ -1431,6 +1498,7 @@ mod tests {
                 "runtime self-evolution and re-bootstrap with validated rollback".into(),
             ],
             reserved: vec![],
+            ..Default::default()
         }
     }
 
@@ -1440,6 +1508,7 @@ mod tests {
             autonomy: Autonomy::Full,
             delegated: vec![],
             reserved: vec![],
+            ..Default::default()
         };
         let bw = BudgetWindow::unlimited();
         let r = resolve_with_class(
@@ -1510,6 +1579,7 @@ mod tests {
             autonomy: Autonomy::Full,
             delegated: vec![], // no financial_operations delegation
             reserved: vec![],
+            ..Default::default()
         };
         let bw = BudgetWindow::unlimited();
         let r = resolve_with_config(
@@ -1526,6 +1596,7 @@ mod tests {
             autonomy: Autonomy::Full,
             delegated: vec!["financial_operations".into()],
             reserved: vec![],
+            ..Default::default()
         };
         let bw = BudgetWindow::unlimited();
         let r = resolve_with_config(
@@ -1560,6 +1631,7 @@ mod tests {
             autonomy: Autonomy::Full,
             delegated: vec![],
             reserved: vec![],
+            ..Default::default()
         };
         let policy = HashMap::from([("mode".to_string(), Value::String("DISABLED".into()))]);
         let bw = BudgetWindow::unlimited();
@@ -1582,6 +1654,7 @@ mod tests {
             autonomy: Autonomy::Full,
             delegated: vec!["local implementation changes".to_owned()],
             reserved: vec![],
+            ..Default::default()
         };
         let bw = BudgetWindow::unlimited();
         let sink = MemoryAuditSink::new();
@@ -1615,6 +1688,7 @@ mod tests {
             autonomy: Autonomy::Balanced,
             delegated: vec![],
             reserved: vec![],
+            ..Default::default()
         };
         let bw = BudgetWindow::from_autonomy(&Autonomy::Balanced);
         let sink = MemoryAuditSink::new();
@@ -1698,5 +1772,47 @@ mod tests {
         // If this ever starts returning true, the limitation has been addressed —
         // update this test accordingly.
         let _ = blocked; // acknowledged limitation; not asserting either direction
+    }
+
+    // ── 21-C: policy watcher tests ────────────────────────────────────────────
+
+    #[test]
+    fn check_mtime_changed_detects_new_file() {
+        use tempfile::NamedTempFile;
+        let f = NamedTempFile::new().unwrap();
+        let result = check_mtime_changed(f.path(), None);
+        assert!(result.is_some(), "first call with no previous mtime should return Some");
+    }
+
+    #[test]
+    fn check_mtime_changed_no_change_returns_none() {
+        use tempfile::NamedTempFile;
+        let f = NamedTempFile::new().unwrap();
+        let mtime = std::fs::metadata(f.path()).unwrap().modified().unwrap();
+        let result = check_mtime_changed(f.path(), Some(mtime));
+        assert!(result.is_none(), "unchanged mtime must return None");
+    }
+
+    #[test]
+    fn check_mtime_changed_detects_modification() {
+        use tempfile::NamedTempFile;
+        let f = NamedTempFile::new().unwrap();
+        let old_epoch = std::time::SystemTime::UNIX_EPOCH;
+        let result = check_mtime_changed(f.path(), Some(old_epoch));
+        assert!(result.is_some(), "mtime newer than UNIX_EPOCH should be detected as changed");
+    }
+
+    #[test]
+    fn policy_version_starts_at_zero() {
+        let cfg = AuthorityConfig::default();
+        assert_eq!(cfg.policy_version(), 0);
+    }
+
+    #[test]
+    fn policy_version_increments_on_arc_mutation() {
+        let cfg = AuthorityConfig::default();
+        let pv = cfg.policy_version.clone();
+        pv.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(cfg.policy_version(), 1);
     }
 }

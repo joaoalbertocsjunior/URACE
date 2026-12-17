@@ -171,6 +171,12 @@ pub async fn run_loop(
     let interval_secs = ctx.config.sources.auto_sync_interval_s.max(1);
     let mut tick = interval(Duration::from_secs(interval_secs));
 
+    // 21-D: start health server.
+    {
+        let health_state = Arc::new(std::sync::Mutex::new(crate::health_server::HealthState::new()));
+        crate::health_server::start_health_server(health_state, 9090);
+    }
+
     // F6: start P2P service if enabled.
     if let Some(ref svc) = ctx.p2p_service {
         let state_dir = ctx.root.join("state");
@@ -258,6 +264,13 @@ pub async fn run_loop(
                         );
                         debug!(outcome = %outcome, "cycle complete");
                         cycles_run += 1;
+                        // 21-E: update Prometheus gauges.
+                        crate::metrics::CYCLE_NUMBER.set(cycles_run as f64);
+                        if let Some(ref svc) = ctx.p2p_service {
+                            if let Ok(guard) = svc.try_lock() {
+                                crate::metrics::ACTIVE_PEERS.set(guard.peer_count() as f64);
+                            }
+                        }
                         if outcome == "shutdown_sentinel" {
                             break;
                         }

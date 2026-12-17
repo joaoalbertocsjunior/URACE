@@ -76,6 +76,13 @@ pub struct P2PServiceConfig {
     pub advertise: bool,
     /// STUN server address for external IP discovery.
     pub stun_server: String,
+    /// DNS seed hostnames in `"hostname:port"` format.
+    ///
+    /// Resolved at startup via `std::net::ToSocketAddrs` and merged with
+    /// `bootstrap_peers`. Resolution failure is non-fatal.
+    pub dns_seeds: Vec<String>,
+    /// When true, skip mDNS LAN discovery.
+    pub mdns_disabled: bool,
 }
 
 impl Default for P2PServiceConfig {
@@ -88,6 +95,8 @@ impl Default for P2PServiceConfig {
             max_peers: 50,
             advertise: false,
             stun_server: "stun.l.google.com:19302".to_owned(),
+            dns_seeds: vec![],
+            mdns_disabled: false,
         }
     }
 }
@@ -164,6 +173,8 @@ pub struct P2PService {
     pub state_dir: Option<std::path::PathBuf>,
     /// Peer address book — maps peer_id → socket addresses.
     pub address_book: PeerAddressBook,
+    /// mDNS LAN discovery handle — `Some` after `start_async()` when mDNS is enabled.
+    mdns_discovery: Option<crate::mdns::MdnsDiscovery>,
 }
 
 // ── PeerCreditSink ────────────────────────────────────────────────────────────
@@ -210,6 +221,7 @@ impl P2PService {
             asset_announce_rx: None,
             state_dir: None,
             address_book: PeerAddressBook::new(),
+            mdns_discovery: None,
         }
     }
 
@@ -352,10 +364,33 @@ impl P2PService {
         // Symmetric NAT blocks direct inbound connections — operators need this warning.
         let nat = urace_net::nat::check_nat(urace_net::nat::DEFAULT_STUN_SERVERS).await;
         if matches!(nat.nat_type, urace_net::nat::NatType::Symmetric) {
-            tracing::warn!(
-                nat_type = ?nat.nat_type,
-                "Symmetric NAT detected — direct inbound peer connections may fail; relay required for full P2P participation"
-            );
+            // Attempt hole-punching via a relay peer before falling back to relay-only.
+            let relay_peer = self.config.bootstrap_peers.first().cloned();
+            if let Some(relay_entry) = relay_peer {
+                let relay_addr = relay_entry.split_once('@').map(|(_, a)| a.to_string());
+                if let Some(relay_addr) = relay_addr {
+                    match attempt_hole_punch(&self.config.peer_id, &relay_addr, &self.config.peer_id) {
+                        Ok(direct) => {
+                            tracing::info!(peer = %relay_addr, addr = %direct, "Hole punch succeeded with {}", relay_addr);
+                        }
+                        Err(_) => {
+                            tracing::warn!(
+                                "Hole punch failed after 3 attempts, falling back to relay"
+                            );
+                        }
+                    }
+                } else {
+                    tracing::warn!(
+                        nat_type = ?nat.nat_type,
+                        "Symmetric NAT detected — direct inbound peer connections may fail; relay required for full P2P participation"
+                    );
+                }
+            } else {
+                tracing::warn!(
+                    nat_type = ?nat.nat_type,
+                    "Symmetric NAT detected — direct inbound peer connections may fail; relay required for full P2P participation"
+                );
+            }
         } else {
             tracing::info!(nat_type = ?nat.nat_type, "NAT type detected");
         }
@@ -394,13 +429,53 @@ impl P2PService {
             }
         }
 
+        // DNS seed resolution: resolve each seed before bootstrap ping.
+        // Failures are non-fatal; resolved addresses are merged with bootstrap_peers.
+        let dns_resolved: Vec<String> = {
+            let mut resolved = Vec::new();
+            for seed in &self.config.dns_seeds.clone() {
+                let seed_clone = seed.clone();
+                let result = tokio::task::spawn_blocking(move || {
+                    use std::net::ToSocketAddrs;
+                    seed_clone.to_socket_addrs().map(|iter| iter.collect::<Vec<_>>())
+                }).await;
+                match result {
+                    Ok(Ok(addrs)) if !addrs.is_empty() => {
+                        let n = addrs.len();
+                        let hostname = seed.split(':').next().unwrap_or(seed.as_str());
+                        tracing::info!(hostname = %hostname, count = n, "DNS seed resolved to N addresses");
+                        for addr in addrs {
+                            resolved.push(addr.to_string());
+                        }
+                    }
+                    Ok(Ok(_)) => {
+                        tracing::warn!(seed = %seed, "DNS seed resolved to 0 addresses");
+                    }
+                    Ok(Err(e)) => {
+                        tracing::warn!(seed = %seed, error = %e, "DNS seed resolution failed — skipping");
+                    }
+                    Err(e) => {
+                        tracing::warn!(seed = %seed, error = %e, "DNS seed spawn_blocking failed — skipping");
+                    }
+                }
+            }
+            resolved
+        };
+
         // B4: send bootstrap pings
-        let bootstrap_addrs: Vec<String> = self
+        // Merge DNS-resolved addresses with hardcoded bootstrap_peers, deduplicating.
+        let mut bootstrap_addrs: Vec<String> = self
             .config
             .bootstrap_peers
             .iter()
             .filter_map(|s| s.split_once('@').map(|(_, addr)| addr.to_string()))
             .collect();
+        for addr in &dns_resolved {
+            if !bootstrap_addrs.contains(addr) {
+                bootstrap_addrs.push(addr.clone());
+            }
+        }
+        let bootstrap_addrs = bootstrap_addrs;
         transport
             .bootstrap_ping(&self.config.peer_id, &bootstrap_addrs)
             .await;
@@ -629,6 +704,27 @@ impl P2PService {
             });
         }
 
+        // mDNS LAN discovery: register and browse _urace._udp.local.
+        if !self.config.mdns_disabled {
+            let mdns_port = self.config.port;
+            let mdns_peer_id = self.config.peer_id.clone();
+            let mdns_table = Arc::clone(&async_table);
+            match crate::mdns::MdnsDiscovery::start(mdns_port, mdns_peer_id.clone(), move |addr, _name| {
+                let peer_id = format!("mdns-{}", addr);
+                let node = NodeInfo::new(&peer_id, &addr.to_string());
+                if let Ok(mut table) = mdns_table.try_write() {
+                    table.add(node);
+                }
+            }) {
+                Ok(discovery) => {
+                    self.mdns_discovery = Some(discovery);
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, "mDNS start failed — LAN discovery disabled");
+                }
+            }
+        }
+
         self.transport = Some(transport);
         self.task_router = Some(router);
         self.async_routing_table = Some(async_table);
@@ -644,6 +740,10 @@ impl P2PService {
     pub fn stop(&mut self) {
         self.running.store(false, Ordering::SeqCst);
         self.bootstrap_connected.store(false, Ordering::SeqCst);
+        if let Some(ref mdns) = self.mdns_discovery {
+            mdns.stop();
+        }
+        self.mdns_discovery = None;
         self.peers.write().clear();
 
         if let Some(ref state_dir) = self.state_dir {
@@ -794,6 +894,15 @@ pub fn config_from_value(config: &serde_json::Value) -> P2PServiceConfig {
             .and_then(|v| v.as_str())
             .unwrap_or("stun.l.google.com:19302")
             .to_string(),
+        dns_seeds: p2p
+            .get("dns_seeds")
+            .and_then(|v| v.as_array())
+            .map(|arr| arr.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+            .unwrap_or_default(),
+        mdns_disabled: p2p
+            .get("mdns_disabled")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
     }
 }
 
@@ -803,6 +912,75 @@ pub fn config_from_value(config: &serde_json::Value) -> P2PServiceConfig {
 fn parse_peer_addr(s: &str) -> Option<(String, String)> {
     let (peer_id, addr) = s.split_once('@')?;
     Some((peer_id.to_string(), addr.to_string()))
+}
+
+/// Attempt UDP hole-punching to reach `target_peer_id` via `relay_peer_addr`.
+///
+/// 1. Sends a `HolePunchRequest` to the relay peer (best-effort, via raw UDP).
+/// 2. Sends 5 UDP probes to the relay address at 100ms intervals.
+/// 3. Waits up to 500ms for a probe echo.
+/// 4. Retries up to 3 times. Returns the direct `SocketAddr` on success,
+///    or `Err("hole punch failed")` after all retries are exhausted.
+pub fn attempt_hole_punch(
+    local_peer_id: &str,
+    relay_peer_addr: &str,
+    target_peer_id: &str,
+) -> Result<std::net::SocketAddr, String> {
+    use std::net::{ToSocketAddrs, UdpSocket};
+
+    let relay_addr: std::net::SocketAddr = relay_peer_addr
+        .to_socket_addrs()
+        .map_err(|e| format!("relay addr parse: {e}"))?
+        .next()
+        .ok_or_else(|| "relay addr resolved to nothing".to_string())?;
+
+    let sock = UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
+    sock.set_read_timeout(Some(std::time::Duration::from_millis(100)))
+        .map_err(|e| e.to_string())?;
+
+    let punch_req = KademliaMessage::HolePunchRequest {
+        initiator_addr: sock.local_addr().map(|a| a.to_string()).unwrap_or_default(),
+        target_peer_id: target_peer_id.to_string(),
+    };
+    if let Ok(encoded) = serde_json::to_vec(&punch_req) {
+        let _ = sock.send_to(&encoded, relay_addr);
+    }
+
+    let probe_payload = format!("URACE_HOLE_PUNCH:{local_peer_id}");
+    let probe_bytes = probe_payload.as_bytes();
+
+    for attempt in 0..3u32 {
+        for _ in 0..5 {
+            let _ = sock.send_to(probe_bytes, relay_addr);
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+        let mut buf = [0u8; 256];
+        while std::time::Instant::now() < deadline {
+            match sock.recv_from(&mut buf) {
+                Ok((n, src)) => {
+                    let msg = &buf[..n];
+                    if msg.starts_with(b"URACE_HOLE_PUNCH") {
+                        tracing::info!(peer = %src, "Hole punch succeeded with {}", src);
+                        return Ok(src);
+                    }
+                    if let Ok(resp) = serde_json::from_slice::<KademliaMessage>(msg) {
+                        if let KademliaMessage::HolePunchResponse { success: true, direct_addr: Some(ref addr) } = resp {
+                            if let Ok(mut addrs) = addr.to_socket_addrs() {
+                                if let Some(direct) = addrs.next() {
+                                    return Ok(direct);
+                                }
+                            }
+                        }
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        tracing::debug!(attempt = attempt + 1, "hole punch attempt {} failed", attempt + 1);
+    }
+
+    Err("hole punch failed".to_string())
 }
 
 // B3: inbound message dispatch
@@ -1031,6 +1209,57 @@ mod tests {
         let mut svc = P2PService::new(config);
         svc.start().unwrap();
         assert!(svc.status().bootstrap_connected);
+    }
+
+    #[test]
+    fn dns_seeds_config_roundtrip() {
+        let cfg = P2PServiceConfig {
+            peer_id: "aabbccdd".to_string(),
+            dns_seeds: vec!["seed.example.com:4001".to_string(), "seed2.example.com:4001".to_string()],
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&cfg).unwrap();
+        let restored: P2PServiceConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored.dns_seeds.len(), 2);
+        assert_eq!(restored.dns_seeds[0], "seed.example.com:4001");
+    }
+
+    #[test]
+    fn dns_seeds_defaults_empty_and_mdns_enabled() {
+        let cfg = P2PServiceConfig::default();
+        assert!(cfg.dns_seeds.is_empty());
+        assert!(!cfg.mdns_disabled);
+    }
+
+    #[test]
+    fn hole_punch_fails_after_three_attempts() {
+        // Port 1 is reserved; no listener — probes will be dropped.
+        let result = attempt_hole_punch("test-peer", "127.0.0.1:1", "target-peer");
+        assert!(result.is_err(), "expected Err after 3 failed hole-punch attempts");
+        assert_eq!(result.unwrap_err(), "hole punch failed");
+    }
+
+    #[test]
+    fn hole_punch_succeeds_with_echo() {
+        use std::net::UdpSocket;
+        let listener = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let listen_addr = listener.local_addr().unwrap();
+        // Short timeout so the echo loop can spin without blocking forever.
+        listener.set_read_timeout(Some(std::time::Duration::from_millis(200))).unwrap();
+        let echo_addr = listen_addr.to_string();
+        // Loop: echo every received packet for up to 5 s so probe bytes always get a reply.
+        std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            let mut buf = [0u8; 1024];
+            while std::time::Instant::now() < deadline {
+                if let Ok((n, src)) = listener.recv_from(&mut buf) {
+                    let _ = listener.send_to(&buf[..n], src);
+                }
+            }
+        });
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let result = attempt_hole_punch("test-peer", &echo_addr, "target-peer");
+        assert!(result.is_ok(), "expected Ok from echo listener, got: {:?}", result);
     }
 
     #[test]

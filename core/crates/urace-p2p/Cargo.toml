@@ -31,6 +31,9 @@ uuid.workspace        = true
 urace-cost            = { path = "../urace-cost" }
 petgraph.workspace    = true
 governor.workspace    = true
+rand.workspace        = true
+mdns-sd               = "0.11"
+flume                 = "0.11"
 
 [features]
 p2p_integration_test = []

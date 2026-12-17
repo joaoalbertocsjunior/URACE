@@ -10,6 +10,8 @@
 //! - `urace status` reads state from `~/.urace/state.json`.
 
 pub mod bootstrap;
+pub mod health_server;
+pub mod metrics;
 pub mod span_recorder;
 pub mod telemetry;
 pub mod source_adapter;

@@ -381,6 +381,8 @@ impl RuntimeConfig {
                 stun_server: default_stun_server(),
                 max_bids_per_peer_per_window: default_max_bids_per_peer(),
                 bid_rate_window_secs: default_bid_rate_window_secs(),
+                dns_seeds: vec![],
+                mdns_disabled: false,
             },
             executor: ExecutorConfig {
                 enabled: true,
@@ -532,6 +534,12 @@ pub struct NetworkConfig {
     /// Rolling window for bid rate limiting (seconds). Default 60.
     #[serde(default = "default_bid_rate_window_secs")]
     pub bid_rate_window_secs: u64,
+    /// DNS seed hostnames in `"hostname:port"` format. Resolved at startup, non-fatal on failure.
+    #[serde(default)]
+    pub dns_seeds: Vec<String>,
+    /// When true, skip mDNS LAN discovery.
+    #[serde(default)]
+    pub mdns_disabled: bool,
 }
 
 fn default_stun_server() -> String { "stun.l.google.com:19302".to_owned() }
@@ -553,6 +561,8 @@ impl Default for NetworkConfig {
             stun_server: default_stun_server(),
             max_bids_per_peer_per_window: 100,
             bid_rate_window_secs: 60,
+            dns_seeds: vec![],
+            mdns_disabled: false,
         }
     }
 }

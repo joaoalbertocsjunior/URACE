@@ -13,7 +13,7 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 use tracing::{error, info, warn};
 use urace_audit::{AuditLedger};
-use urace_authority::{AuthorityConfig, BudgetWindow};
+use urace_authority::{start_policy_watcher, AuthorityConfig, BudgetWindow};
 use hex;
 use urace_goals::{GoalStore, TelemetryEmitter};
 use urace_p2p::p2p_service::{P2PService, P2PServiceConfig};
@@ -335,6 +335,13 @@ impl LoopContext {
 
         let budget_window = BudgetWindow::from_autonomy(&authority_config.autonomy);
 
+        // 21-C: start background policy watcher.
+        {
+            let pv = authority_config.policy_version.clone();
+            let cfg_path = root.join("config.json");
+            start_policy_watcher(cfg_path, pv, || {});
+        }
+
         // Settlement — default rail is "none" (internal UCR accounting only).
         // Operator may set "min_settle_threshold" and "settlement_rail" in a future
         // operator config extension; for now we use SettlementConfig::default().
@@ -565,6 +572,8 @@ impl LoopContext {
                 max_peers: 50,
                 advertise: config.network.advertise,
                 stun_server: config.network.stun_server.clone(),
+                dns_seeds: config.network.dns_seeds.clone(),
+                mdns_disabled: config.network.mdns_disabled,
             };
             let adapter: Arc<dyn urace_executor::ExecutorAdapter> =
                 Arc::new(ExecutorPoolAdapter::new(Arc::clone(&executor_pool)));

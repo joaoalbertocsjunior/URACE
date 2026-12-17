@@ -8,8 +8,10 @@ use super::LoopContext;
 
 pub(crate) async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSignal, goal_id: &str) {
     if !signal.should_mint {
+        crate::metrics::MINT_ATTEMPTS.with_label_values(&["suppressed"]).inc();
         return;
     }
+    crate::metrics::MINT_ATTEMPTS.with_label_values(&["minted"]).inc();
 
     // M68: attestation gate — in P2P mode require ≥ 2 distinct peers.
     let is_p2p = ctx.p2p_service.is_some();

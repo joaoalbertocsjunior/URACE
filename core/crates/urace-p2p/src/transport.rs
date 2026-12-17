@@ -116,6 +116,20 @@ pub enum KademliaMessage {
         capability_tag: String,
         owner_peer_id: String,
     },
+    /// Hole-punch coordination: sent to a relay peer to initiate simultaneous-open.
+    HolePunchRequest {
+        /// External address of the initiator (IP:port).
+        initiator_addr: String,
+        /// Peer ID of the target peer to punch through to.
+        target_peer_id: String,
+    },
+    /// Relay returns direct address if the hole-punch coordination succeeded.
+    HolePunchResponse {
+        /// Whether the relay was able to forward the punch request.
+        success: bool,
+        /// Direct socket address of the target, if known by the relay.
+        direct_addr: Option<String>,
+    },
 }
 
 /// A node contact record for routing table exchange.
@@ -166,6 +180,8 @@ impl KademliaMessage {
             KademliaMessage::TaskBidResponse { transaction_id, .. } => transaction_id,
             KademliaMessage::LedgerCredit { .. } => "",
             KademliaMessage::AssetAnnouncement { .. } => "",
+            KademliaMessage::HolePunchRequest { .. } => "",
+            KademliaMessage::HolePunchResponse { .. } => "",
         }
     }
 }

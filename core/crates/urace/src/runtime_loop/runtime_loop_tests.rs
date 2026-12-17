@@ -1923,6 +1923,8 @@ fn remote_asset_cache_lookup_skips_executor() {
             max_peers: 4,
             advertise: false,
             stun_server: String::new(),
+            dns_seeds: vec![],
+            mdns_disabled: true,
         };
         let svc = P2PService::new(p2p_cfg);
         svc.remote_asset_cache.insert(
@@ -2233,6 +2235,8 @@ fn two_node_gossip_borrow_cycle() {
                 max_peers: 10,
                 advertise: false,
                 stun_server: String::new(),
+                dns_seeds: vec![],
+                mdns_disabled: true,
             });
             b_svc.start_async().await.expect("Node B start_async failed");
             let b_port = b_svc.transport.as_ref().unwrap().local_addr().port();
@@ -2251,6 +2255,8 @@ fn two_node_gossip_borrow_cycle() {
                 max_peers: 10,
                 advertise: false,
                 stun_server: String::new(),
+                dns_seeds: vec![],
+                mdns_disabled: true,
             })
             .with_asset_announcer(a_announce_rx);
             a_svc.start_async().await.expect("Node A start_async failed");

@@ -7,10 +7,10 @@ pub mod intent_trace;
 pub mod policy_store;
 
 pub use authority::{
-    classify_operation, resolve, resolve_with_budget, resolve_with_class, resolve_with_config,
-    timelock_elapsed, AuthorityConfig, Autonomy, BudgetWindow, HIGH_VALUE_TIMELOCK_SECS,
-    BALANCED_BUDGET_MAX_OPS, BALANCED_BUDGET_WINDOW_SECS, CONSERVATIVE_BUDGET_MAX_OPS,
-    Objective, OperationClass, SessionBudget,
+    check_mtime_changed, classify_operation, resolve, resolve_with_budget, resolve_with_class,
+    resolve_with_config, start_policy_watcher, timelock_elapsed, AuthorityConfig, Autonomy,
+    BudgetWindow, HIGH_VALUE_TIMELOCK_SECS, BALANCED_BUDGET_MAX_OPS, BALANCED_BUDGET_WINDOW_SECS,
+    CONSERVATIVE_BUDGET_MAX_OPS, Objective, OperationClass, SessionBudget,
 };
 pub use destination::{anchor_from_config, drift_score, DriftOutcome, DRIFT_BLOCK, DRIFT_FLAG};
 pub use fleet_policy::{FleetPolicy, FleetPolicyError, PolicyRule, PolicyStore};

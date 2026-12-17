@@ -302,7 +302,7 @@ impl SettlementManager {
                 SettlementManager {
                     rail: SettlementRail::Lightning,
                     evm: None,
-                    mesh_llm: Some(MeshLlmPassthrough::new(endpoint)),
+                    mesh_llm: MeshLlmPassthrough::new(endpoint).ok(),
                     managed_lightning: None,
                     #[cfg(feature = "lightning")]
                     lightning_adapter: None,

@@ -27,3 +27,9 @@ real_p2p_test = []
 tempfile = "3"
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
 urace-p2p = { path = "../urace-p2p" }
+criterion = { version = "0.5", features = ["html_reports"] }
+urace-authority = { path = "../urace-authority" }
+
+[[bench]]
+name = "core_benchmarks"
+harness = false

@@ -1,0 +1,31 @@
+[package]
+name = "urace-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Fuzz targets are NOT part of the main workspace build.
+# Run with: cargo fuzz run fuzz_authority_resolve
+# (requires `cargo install cargo-fuzz` and nightly toolchain)
+
+[dependencies]
+libfuzzer-sys = "0.4"
+
+[dependencies.urace-authority]
+path = "../../urace-authority"
+
+[dependencies.urace-ledger]
+path = "../../urace-ledger"
+
+[[bin]]
+name = "fuzz_authority_resolve"
+path = "fuzz_targets/fuzz_authority_resolve.rs"
+doc = false
+
+[[bin]]
+name = "fuzz_ledger_hmac"
+path = "fuzz_targets/fuzz_ledger_hmac.rs"
+doc = false

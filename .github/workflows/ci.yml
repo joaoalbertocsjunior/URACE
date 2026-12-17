@@ -66,12 +66,37 @@ jobs:
         timeout-minutes: 5
       - name: Cargo package list (publish readiness)
         run: cargo package --list --manifest-path core/Cargo.toml -p urace
+      - name: Run benchmarks (smoke)
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo bench --manifest-path core/Cargo.toml -p urace-benchmarking -- --test
+        # --test flag runs each bench as a single-iteration test (no baseline stored)
       - name: Onboarding test
         if: matrix.os == 'ubuntu-latest'
         run: bash scripts/onboarding_test.sh
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY_TEST }}
         timeout-minutes: 10
+
+  integration-multi-node:
+    name: Multi-node integration
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    needs: [test]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Build test binary
+        run: cargo build --manifest-path core/Cargo.toml -p urace-p2p --features full_p2p_test -j1
+      - name: Run P2P two-node test
+        run: cargo test --manifest-path core/Cargo.toml -p urace-p2p --features full_p2p_test -- --test-threads=1 two_node_full_borrow_cycle
+        timeout-minutes: 3
+      - name: Run partition recovery test
+        run: cargo test --manifest-path core/Cargo.toml -p urace-p2p --features full_p2p_test -- --test-threads=1 partition_then_reconnect_populates_remote_cache
+        timeout-minutes: 3
 
   audit:
     name: Security audit

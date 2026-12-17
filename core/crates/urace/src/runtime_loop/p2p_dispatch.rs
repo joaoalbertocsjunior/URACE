@@ -16,6 +16,61 @@ use urace_qualification::{QualityScorer, QualityScoringInput};
 use urace_work::WorkTask;
 use super::{LoopContext, attempt_single_node_acceptance, advance_goal_from_task, append_savings_record, utc_now};
 
+// ── Exponential backoff retry ─────────────────────────────────────────────────
+
+/// Exponential backoff state for P2P dispatch retries.
+///
+/// `next_delay_ms()` computes a capped delay with deterministic ±10% jitter
+/// so retry storms across many peers are spread without requiring `rand`.
+#[derive(Debug, Clone)]
+pub struct RetryState {
+    pub attempts: u32,
+    /// Initial delay in milliseconds (default: 1 000).
+    pub base_delay_ms: u64,
+    /// Maximum delay in milliseconds (default: 60 000).
+    pub max_delay_ms: u64,
+}
+
+impl RetryState {
+    pub fn new() -> Self {
+        RetryState {
+            attempts: 0,
+            base_delay_ms: 1_000,
+            max_delay_ms: 60_000,
+        }
+    }
+
+    /// Return the next delay duration in milliseconds, capped at `max_delay_ms`.
+    ///
+    /// Applies deterministic ±10% jitter using the attempt counter — no external
+    /// RNG dependency.
+    pub fn next_delay_ms(&self) -> u64 {
+        let exp = self.base_delay_ms.saturating_mul(1u64 << self.attempts.min(10));
+        let capped = exp.min(self.max_delay_ms);
+        // ±10% jitter using deterministic formula (no rand needed):
+        // jitter_pct ∈ [0, 20] — maps to [-10%, +10%] of capped.
+        let jitter_pct = (self.attempts as u64 * 7 + 3) % 21; // 0–20
+        let jitter = capped / 10 * jitter_pct / 10;
+        capped.saturating_add(jitter).saturating_sub(capped / 10)
+    }
+
+    /// Reset attempts on a successful dispatch.
+    pub fn record_success(&mut self) {
+        self.attempts = 0;
+    }
+
+    /// Increment attempt counter on failure.
+    pub fn record_failure(&mut self) {
+        self.attempts = self.attempts.saturating_add(1);
+    }
+}
+
+impl Default for RetryState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Step 0b: remote gossip-cache lookup.
 ///
 /// Checks the DashMap populated by inbound AssetAnnouncement gossip messages.
@@ -436,13 +491,19 @@ pub(crate) async fn try_p2p_route(
                     *n += 1;
                     *n
                 };
+                let retry_state = RetryState {
+                    attempts: attempt.saturating_sub(1),
+                    base_delay_ms: 1_000,
+                    max_delay_ms: 60_000,
+                };
+                let backoff_ms = retry_state.next_delay_ms();
                 let mode = LifecycleFailureMode::ProviderNetworkOutage {
                     provider_id: peer.peer_id.clone(),
                     attempt,
                 };
                 match ctx.failure_handler.prescribe(&mode) {
-                    Ok(LifecycleFailureAction::RetryWithBackoff { delay_secs }) => {
-                        warn!(error = %e, task_id = %task.task_id, delay_secs, "P2P dispatch failed — will retry");
+                    Ok(LifecycleFailureAction::RetryWithBackoff { .. }) => {
+                        warn!(error = %e, task_id = %task.task_id, backoff_ms, "P2P dispatch failed — will retry");
                     }
                     Err(LifecycleFailureError::BackoffExceeded { .. }) => {
                         warn!(error = %e, task_id = %task.task_id, "P2P dispatch exceeded retries — falling through to local");
@@ -482,4 +543,56 @@ async fn is_peer_circuit_open(ctx: &Arc<LoopContext>, peer_id: &str) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod retry_state_tests {
+    use super::RetryState;
+
+    #[test]
+    fn attempts_zero_returns_base_delay_range() {
+        let rs = RetryState { attempts: 0, base_delay_ms: 1_000, max_delay_ms: 60_000 };
+        let delay = rs.next_delay_ms();
+        // base * 2^0 = 1000, jitter ±10% → [900, 1100]
+        assert!(delay >= 900 && delay <= 1100, "attempts=0 delay={delay} not in [900,1100]");
+    }
+
+    #[test]
+    fn attempts_one_returns_approx_two_seconds() {
+        let rs = RetryState { attempts: 1, base_delay_ms: 1_000, max_delay_ms: 60_000 };
+        let delay = rs.next_delay_ms();
+        // base * 2^1 = 2000, jitter ±10% → [1800, 2200]
+        assert!(delay >= 1800 && delay <= 2200, "attempts=1 delay={delay} not in [1800,2200]");
+    }
+
+    #[test]
+    fn attempts_ten_caps_at_max_delay() {
+        let rs = RetryState { attempts: 10, base_delay_ms: 1_000, max_delay_ms: 60_000 };
+        let delay = rs.next_delay_ms();
+        // base * 2^10 = 1 024 000 > 60 000 → capped, jitter stays within ±10% of 60 000
+        assert!(delay <= 66_000 && delay >= 54_000, "attempts=10 delay={delay} not in [54000,66000]");
+    }
+
+    #[test]
+    fn record_success_resets_attempts() {
+        let mut rs = RetryState { attempts: 7, base_delay_ms: 1_000, max_delay_ms: 60_000 };
+        rs.record_success();
+        assert_eq!(rs.attempts, 0);
+    }
+
+    #[test]
+    fn record_failure_increments_attempts() {
+        let mut rs = RetryState::new();
+        rs.record_failure();
+        assert_eq!(rs.attempts, 1);
+        rs.record_failure();
+        assert_eq!(rs.attempts, 2);
+    }
+
+    #[test]
+    fn record_failure_saturates_at_u32_max() {
+        let mut rs = RetryState { attempts: u32::MAX, base_delay_ms: 1_000, max_delay_ms: 60_000 };
+        rs.record_failure(); // must not panic
+        assert_eq!(rs.attempts, u32::MAX);
+    }
 }
