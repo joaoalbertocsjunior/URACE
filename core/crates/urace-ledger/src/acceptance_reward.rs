@@ -275,4 +275,33 @@ mod tests {
             "authority path must remain protected regardless of UCR balance"
         );
     }
+
+    /// SEC-5 (ECO-01): credit must not be issued when APS acceptance fails
+    /// (quality_score <= baseline_score means APS rejects the work).
+    #[test]
+    fn test_no_credit_before_acceptance() {
+        let dir = tempdir().unwrap();
+        let (ledger, engine) = make_engine(dir.path());
+
+        // Case 1: quality equals baseline — no acceptance, no credit.
+        let mint = engine
+            .reward_acceptance("peer-aps", 0.5, 0.5, "work-aps-eq")
+            .unwrap();
+        assert_eq!(mint, 0, "equal quality/baseline must yield zero credit");
+        assert_eq!(ledger.balance("peer-aps").unwrap(), 0);
+
+        // Case 2: quality below baseline — APS rejects, no credit.
+        let mint = engine
+            .reward_acceptance("peer-aps", 0.3, 0.8, "work-aps-neg")
+            .unwrap();
+        assert_eq!(mint, 0, "quality below baseline must yield zero credit");
+        assert_eq!(ledger.balance("peer-aps").unwrap(), 0);
+
+        // Case 3: quality above baseline — APS accepts, credit is issued.
+        let mint = engine
+            .reward_acceptance("peer-aps", 0.9, 0.5, "work-aps-pos")
+            .unwrap();
+        assert!(mint > 0, "quality above baseline must issue credit after acceptance");
+        assert_eq!(ledger.balance("peer-aps").unwrap(), mint as i64);
+    }
 }

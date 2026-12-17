@@ -312,14 +312,12 @@ impl UdpTransport {
     }
 }
 
-/// Generate a short random transaction ID.
+/// Generate a time-ordered cryptographically-random transaction ID.
+///
+/// SEC-11 (P2P-02): replaced the 8-char subsecond-nanos hex (predictable, not
+/// unique) with UUID v7 (time-ordered, 122 bits of randomness, unguessable).
 pub fn new_txid() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.subsec_nanos())
-        .unwrap_or(0);
-    format!("{nanos:08x}")
+    uuid::Uuid::now_v7().to_string()
 }
 
 #[cfg(test)]

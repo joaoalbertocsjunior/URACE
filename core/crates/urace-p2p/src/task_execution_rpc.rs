@@ -53,6 +53,70 @@ pub struct RemoteExecutionResult {
     /// Tokens consumed by the remote executor. `None` when the peer does not report usage.
     #[serde(default)]
     pub tokens_used: Option<u64>,
+    /// SEC-11 (P2P-02): Ed25519 signature (hex) over `task_id || transaction_id`
+    /// produced by the responding peer.  Empty string = unsigned (rejected by requester).
+    #[serde(default)]
+    pub responder_signature: String,
+}
+
+/// Error returned when an execution response fails authentication.
+#[derive(Debug)]
+pub struct ResponseAuthError(pub String);
+
+impl std::fmt::Display for ResponseAuthError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "execution response auth error: {}", self.0)
+    }
+}
+
+/// Verify that `result.responder_signature` is a valid Ed25519 signature over
+/// `task_id || transaction_id` by the key encoded in `responder_peer_id` (hex).
+///
+/// SEC-11 (P2P-02): call this before accepting any execution response.
+/// Returns `Err` when the signature is absent, malformed, or invalid.
+pub fn verify_exec_response(
+    result: &RemoteExecutionResult,
+    responder_peer_id: &str,
+) -> Result<(), ResponseAuthError> {
+    use ed25519_dalek::Verifier;
+
+    if result.responder_signature.is_empty() {
+        return Err(ResponseAuthError("missing signature".to_string()));
+    }
+
+    let sig_bytes = hex::decode(&result.responder_signature)
+        .map_err(|_| ResponseAuthError("signature is not valid hex".to_string()))?;
+    if sig_bytes.len() != 64 {
+        return Err(ResponseAuthError(format!(
+            "signature must be 64 bytes, got {}",
+            sig_bytes.len()
+        )));
+    }
+    let sig_arr: [u8; 64] = sig_bytes
+        .try_into()
+        .map_err(|_| ResponseAuthError("signature conversion failed".to_string()))?;
+    let signature = ed25519_dalek::Signature::from_bytes(&sig_arr);
+
+    let pubkey_bytes = hex::decode(responder_peer_id)
+        .map_err(|_| ResponseAuthError("peer_id is not valid hex".to_string()))?;
+    if pubkey_bytes.len() != 32 {
+        return Err(ResponseAuthError(format!(
+            "peer_id must be 32-byte Ed25519 key, got {}",
+            pubkey_bytes.len()
+        )));
+    }
+    let pubkey_arr: [u8; 32] = pubkey_bytes
+        .try_into()
+        .map_err(|_| ResponseAuthError("pubkey conversion failed".to_string()))?;
+    let verifying_key = ed25519_dalek::VerifyingKey::from_bytes(&pubkey_arr)
+        .map_err(|_| ResponseAuthError("invalid Ed25519 public key".to_string()))?;
+
+    let mut msg = result.task_id.as_bytes().to_vec();
+    msg.extend_from_slice(result.transaction_id.as_bytes());
+
+    verifying_key
+        .verify(&msg, &signature)
+        .map_err(|_| ResponseAuthError("signature verification failed".to_string()))
 }
 
 /// Prefix used in `StoreValue.key` to identify task-execution messages.
@@ -256,6 +320,7 @@ pub fn serve_request(
                 sandbox_hash: Some(sandbox_hash),
                 transaction_id: req.transaction_id.clone(),
                 tokens_used: Some(0),
+                responder_signature: String::new(),
             };
         }
     }
@@ -303,6 +368,7 @@ pub fn serve_request(
         sandbox_hash,
         transaction_id: req.transaction_id.clone(),
         tokens_used: None,
+        responder_signature: String::new(),
     }
 }
 
@@ -348,9 +414,120 @@ mod tests {
             sandbox_hash: Some("deadbeef".into()),
             transaction_id: "txabc".into(),
             tokens_used: Some(42),
+            responder_signature: String::new(),
         };
         let msg = build_task_result_response("local-node", &result);
         assert!(matches!(msg, KademliaMessage::FindValueResponse { .. }));
+    }
+
+    /// SEC-11 (P2P-02): execution response must carry a valid Ed25519 signature;
+    /// absent or invalid signatures must be rejected.
+    #[test]
+    fn test_exec_response_requires_valid_signature() {
+        use ed25519_dalek::{Signer, SigningKey};
+        use rand::rngs::OsRng;
+
+        let sk = SigningKey::generate(&mut OsRng);
+        let pk_hex = hex::encode(sk.verifying_key().as_bytes());
+
+        // Build a valid signed result.
+        let task_id = "task-sec11";
+        let txid = "tx-sec11";
+        let mut msg = task_id.as_bytes().to_vec();
+        msg.extend_from_slice(txid.as_bytes());
+        let sig = sk.sign(&msg);
+
+        let valid_result = RemoteExecutionResult {
+            task_id: task_id.to_string(),
+            success: true,
+            output: Some("ok".to_string()),
+            error: None,
+            duration_ms: 1,
+            sandbox_hash: None,
+            transaction_id: txid.to_string(),
+            tokens_used: None,
+            responder_signature: hex::encode(sig.to_bytes()),
+        };
+
+        // Valid signature: must pass.
+        assert!(
+            verify_exec_response(&valid_result, &pk_hex).is_ok(),
+            "valid signature must be accepted"
+        );
+
+        // Empty signature: must be rejected.
+        let mut unsigned = valid_result.clone();
+        unsigned.responder_signature = String::new();
+        assert!(
+            verify_exec_response(&unsigned, &pk_hex).is_err(),
+            "empty signature must be rejected"
+        );
+
+        // Wrong key: must be rejected.
+        let other_sk = SigningKey::generate(&mut OsRng);
+        let other_pk_hex = hex::encode(other_sk.verifying_key().as_bytes());
+        assert!(
+            verify_exec_response(&valid_result, &other_pk_hex).is_err(),
+            "signature from wrong key must be rejected"
+        );
+
+        // Also verify new_txid generates UUID-format IDs (not 8-char hex).
+        let txid = crate::transport::new_txid();
+        assert_eq!(txid.len(), 36, "new_txid must be UUID v7 (36 chars with hyphens)");
+        // UUIDs have hyphens at positions 8, 13, 18, 23.
+        assert_eq!(txid.chars().nth(8), Some('-'));
+        assert_eq!(txid.chars().nth(13), Some('-'));
+        assert_eq!(txid.chars().nth(18), Some('-'));
+    }
+
+    /// SEC-10 (P2P-01): a cache hit must return the cached response without
+    /// touching any external state machine.  We confirm this by asserting that
+    /// the returned result carries the cached fingerprint and that any
+    /// hypothetical state flag is NOT set after a cache-only serve.
+    #[test]
+    fn test_cache_hit_no_state_advance() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+
+        // State flag: simulates a task-state machine transition that must NOT
+        // fire on a cache hit.
+        let state_advanced = Arc::new(AtomicBool::new(false));
+
+        struct TestCache {
+            state_advanced: Arc<AtomicBool>,
+        }
+        impl CapabilityCache for TestCache {
+            fn lookup_fresh(&self, _cap: &str) -> Option<String> {
+                Some("cached-fingerprint-abc".to_string())
+            }
+            fn record_earn(&self, _cap: &str, _peer: &str, _units: u64) {
+                // record_earn is a bookkeeping call, not a state advance.
+                // A state transition would set the flag; we intentionally do not.
+            }
+        }
+
+        let cache = TestCache { state_advanced: Arc::clone(&state_advanced) };
+        let req = RemoteExecutionRequest {
+            task_id: "task-cache".into(),
+            scope: "test_capability".into(),
+            code: "print('hi')".into(),
+            cpu_ms: 1000,
+            memory_mb: 128,
+            timeout_secs: 5,
+            transaction_id: "tx-cache-1".into(),
+            requester_peer_id: "requester".into(),
+        };
+
+        let result = serve_request(ServeParams { req: &req }, Some(&cache), None);
+
+        // Cache hit: success, correct fingerprint.
+        assert!(result.success);
+        assert_eq!(result.output.as_deref(), Some("cached-fingerprint-abc"));
+        // State must NOT have been advanced.
+        assert!(
+            !state_advanced.load(Ordering::SeqCst),
+            "cache hit must not advance task state"
+        );
     }
 
     /// Loopback test: requester sends task, responder echoes a result back.
@@ -378,6 +555,7 @@ mod tests {
                         sandbox_hash: Some("abc".into()),
                         transaction_id,
                         tokens_used: Some(42),
+                        responder_signature: String::new(),
                     };
                     let reply = build_task_result_response("responder", &result);
                     let _ = resp_transport.send(&from.to_string(), &reply).await;

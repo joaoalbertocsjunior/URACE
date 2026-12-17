@@ -104,11 +104,48 @@ impl VoteCollector {
         }
     }
 
-    /// Add a vote. Silently drops duplicate votes from the same peer_id.
-    pub fn add_vote(&self, vote: SealVote) {
+    /// Add a vote after verifying its Ed25519 signature.
+    ///
+    /// SEC-3 (CON-01): only verified votes are counted toward quorum.
+    /// The signed message is `seal_hash.as_bytes() || peer_id.as_bytes()`.
+    /// `peer_id` must be a 64-hex-char Ed25519 verifying key.
+    ///
+    /// Returns `Err(ConsensusError::InvalidSignature)` when verification fails.
+    /// Silently drops duplicate votes from the same peer_id on success.
+    pub fn add_vote(&self, vote: SealVote) -> Result<(), ConsensusError> {
+        // Verify signature before accepting the vote.
+        Self::verify_vote_signature(&vote)?;
         let mut bucket = self.votes.entry(vote.seal_hash.clone()).or_default();
         // Each peer may cast at most one vote per seal_hash.
         bucket.entry(vote.peer_id.clone()).or_insert(vote);
+        Ok(())
+    }
+
+    fn verify_vote_signature(vote: &SealVote) -> Result<(), ConsensusError> {
+        let sig_bytes = hex::decode(&vote.signature_hex)
+            .map_err(|_| ConsensusError::InvalidSignature(vote.peer_id.clone()))?;
+        let pubkey_bytes = hex::decode(&vote.peer_id)
+            .map_err(|_| ConsensusError::InvalidSignature(vote.peer_id.clone()))?;
+        if pubkey_bytes.len() != 32 {
+            return Err(ConsensusError::InvalidSignature(vote.peer_id.clone()));
+        }
+        let pubkey_arr: [u8; 32] = pubkey_bytes
+            .try_into()
+            .map_err(|_| ConsensusError::InvalidSignature(vote.peer_id.clone()))?;
+        let verifying_key = ed25519_dalek::VerifyingKey::from_bytes(&pubkey_arr)
+            .map_err(|_| ConsensusError::InvalidSignature(vote.peer_id.clone()))?;
+        if sig_bytes.len() != 64 {
+            return Err(ConsensusError::InvalidSignature(vote.peer_id.clone()));
+        }
+        let sig_arr: [u8; 64] = sig_bytes
+            .try_into()
+            .map_err(|_| ConsensusError::InvalidSignature(vote.peer_id.clone()))?;
+        let signature = ed25519_dalek::Signature::from_bytes(&sig_arr);
+        let mut msg = vote.seal_hash.as_bytes().to_vec();
+        msg.extend_from_slice(vote.peer_id.as_bytes());
+        verifying_key
+            .verify(&msg, &signature)
+            .map_err(|_| ConsensusError::InvalidSignature(vote.peer_id.clone()))
     }
 
     /// Returns the number of distinct peers that have voted for `seal_hash`.
@@ -431,19 +468,31 @@ mod tests {
         }
     }
 
+    fn make_vc_vote(sk: &ed25519_dalek::SigningKey, pk_hex: &str, seal_hash: &str) -> SealVote {
+        use ed25519_dalek::Signer;
+        let mut msg = seal_hash.as_bytes().to_vec();
+        msg.extend_from_slice(pk_hex.as_bytes());
+        let sig = sk.sign(&msg);
+        SealVote::new(pk_hex, seal_hash, hex::encode(sig.to_bytes()))
+    }
+
     #[test]
     fn test_vote_deduplication() {
+        let (sk, pk) = make_keypair();
         let vc = VoteCollector::new();
-        vc.add_vote(SealVote::new("peer-a", "hash-1", "sig1"));
-        vc.add_vote(SealVote::new("peer-a", "hash-1", "sig2")); // duplicate peer
+        vc.add_vote(make_vc_vote(&sk, &pk, "hash-1")).unwrap();
+        // duplicate from same peer — silently dropped, no error.
+        let _ = vc.add_vote(make_vc_vote(&sk, &pk, "hash-1"));
         assert_eq!(vc.vote_count("hash-1"), 1);
     }
 
     #[test]
     fn test_not_finalized_below_threshold() {
+        let (sk1, pk1) = make_keypair();
+        let (sk2, pk2) = make_keypair();
         let vc = VoteCollector::new();
-        vc.add_vote(SealVote::new("peer-a", "hash-2", "sig1"));
-        vc.add_vote(SealVote::new("peer-b", "hash-2", "sig2"));
+        vc.add_vote(make_vc_vote(&sk1, &pk1, "hash-2")).unwrap();
+        vc.add_vote(make_vc_vote(&sk2, &pk2, "hash-2")).unwrap();
         // threshold for N=6 is 4
         assert!(!vc.is_finalized("hash-2", 4));
     }
@@ -451,8 +500,9 @@ mod tests {
     #[test]
     fn test_finalized_at_threshold() {
         let vc = VoteCollector::new();
-        for i in 0..4u64 {
-            vc.add_vote(SealVote::new(format!("peer-{}", i), "hash-3", "sig"));
+        let pairs: Vec<_> = (0..4).map(|_| make_keypair()).collect();
+        for (sk, pk) in &pairs {
+            vc.add_vote(make_vc_vote(sk, pk, "hash-3")).unwrap();
         }
         assert!(vc.is_finalized("hash-3", 4));
         assert!(vc.finalized_at("hash-3").is_some());
@@ -609,6 +659,50 @@ mod tests {
         let v2 = make_signed_vote(&sk2, &pk2, "hash-fin");
         round.add_vote(v2).unwrap();
         assert!(round.finalized, "two votes on network of 3 should finalize (threshold=2)");
+    }
+
+    /// SEC-3 (CON-01): VoteCollector must verify Ed25519 signatures; unsigned or
+    /// invalid-signature votes must be rejected and never counted toward quorum.
+    #[test]
+    fn test_bft_vote_requires_valid_signature() {
+        let (sk, pk_hex) = make_keypair();
+        let vc = VoteCollector::new();
+
+        // 1. Valid signed vote: must be accepted.
+        let valid = make_vc_vote(&sk, &pk_hex, "hash-signed");
+        assert!(
+            vc.add_vote(valid).is_ok(),
+            "valid signed vote must be accepted"
+        );
+        assert_eq!(vc.vote_count("hash-signed"), 1);
+
+        // 2. Vote with empty signature_hex: must be rejected.
+        let unsigned = SealVote::new(&pk_hex, "hash-unsigned", "");
+        assert!(
+            matches!(
+                vc.add_vote(unsigned),
+                Err(ConsensusError::InvalidSignature(_))
+            ),
+            "empty signature must be rejected"
+        );
+        assert_eq!(vc.vote_count("hash-unsigned"), 0);
+
+        // 3. Vote with wrong-key signature: must be rejected.
+        let (other_sk, _other_pk) = make_keypair();
+        // Sign "hash-wrong" with other_sk but claim pk_hex as voter.
+        use ed25519_dalek::Signer;
+        let mut msg = b"hash-wrong".to_vec();
+        msg.extend_from_slice(pk_hex.as_bytes());
+        let bad_sig = other_sk.sign(&msg);
+        let wrong_key_vote = SealVote::new(&pk_hex, "hash-wrong", hex::encode(bad_sig.to_bytes()));
+        assert!(
+            matches!(
+                vc.add_vote(wrong_key_vote),
+                Err(ConsensusError::InvalidSignature(_))
+            ),
+            "wrong-key signature must be rejected"
+        );
+        assert_eq!(vc.vote_count("hash-wrong"), 0);
     }
 
     #[test]
