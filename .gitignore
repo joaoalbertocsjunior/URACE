@@ -30,6 +30,7 @@
 /core/*
 !/core/Cargo.toml
 !/core/Cargo.lock
+!/core/deny.toml
 !/core/crates/
 /core/crates/*
 !/core/crates/urace-adapters/

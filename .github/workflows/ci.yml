@@ -147,3 +147,63 @@ jobs:
       # Exit codes preserved
       - name: Launcher exit codes
         run: grep -r "EXIT_REVALIDATE.*75\|EXIT_ONE_RETRY.*76" core/crates/urace-upgrade/src/
+
+  deny:
+    name: Cargo Deny (licenses + advisories)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v1
+        with:
+          manifest-path: core/Cargo.toml
+          command: check licenses advisories sources
+
+  sbom:
+    name: Generate SBOM
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - name: Install cargo-cyclonedx
+        run: cargo install cargo-cyclonedx --locked
+      - name: Generate SBOM
+        run: cd core && cargo cyclonedx --format json --override-filename urace-sbom
+      - name: Upload SBOM
+        uses: actions/upload-artifact@v4
+        with:
+          name: urace-sbom
+          path: core/urace-sbom.cdx.json
+          retention-days: 90
+
+  provenance:
+    name: SLSA Provenance (Level 1)
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - name: Build release binary
+        run: cd core && cargo build --release -p urace -j1
+      - name: Generate provenance attestation
+        run: |
+          cat > provenance.json << EOF
+          {
+            "_type": "https://in-toto.io/Statement/v0.1",
+            "subject": [{"name": "urace", "digest": {"sha256": "$(sha256sum core/target/release/urace | cut -d' ' -f1)"}}],
+            "predicateType": "https://slsa.dev/provenance/v1",
+            "predicate": {
+              "buildType": "https://github.com/actions/runner",
+              "builder": {"id": "https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"},
+              "invocation": {
+                "configSource": {"uri": "https://github.com/${{ github.repository }}", "digest": {"sha1": "${{ github.sha }}"}},
+                "parameters": {}
+              }
+            }
+          }
+          EOF
+      - name: Upload provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: slsa-provenance
+          path: provenance.json

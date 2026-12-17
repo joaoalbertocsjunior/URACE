@@ -1,4 +1,5 @@
 pub mod artifact_store;
+pub mod intoto_verify;
 pub mod subset;
 pub mod chunk_store;
 pub mod content_store;
