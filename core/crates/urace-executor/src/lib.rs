@@ -97,6 +97,16 @@ pub use codex_adapter::CodexAdapter;
 pub use capability_profile::{AgentCapabilityProfile, CapabilityDimension, ProfileRegistry};
 pub use hybrid_router::HybridAIAgentRouter;
 pub use solo_executor::SoloExecutor;
+// Wave 5 — Wasmtime executor isolation + universal execution contract
+pub mod wasm_executor;
+pub mod execution_contract;
+pub use wasm_executor::{WasmExecutor, WasmExecutionResult, WasmExecutionError};
+pub use execution_contract::{
+    ExecutionRequest as ContractRequest, ExecutionResponse,
+    AuthorityGrant, AllowedOperation, ResourceBudget, IsolationLevel,
+    OutputFormat, EvidenceRequirements, ExecutionStatus as ContractStatus,
+    ResourceConsumed, FailureClass,
+};
 pub use lifecycle_failure::{
     LifecycleFailureAction, LifecycleFailureError, LifecycleFailureHandler, LifecycleFailureMode,
     PauseReason,
@@ -854,6 +864,34 @@ pub fn authority_check(
     Ok(())
 }
 
+/// EXE-3 / API-2 — Authority gate for universal execution requests.
+///
+/// Validates that every `execution_contract::ExecutionRequest` carries a non-empty,
+/// non-expired authority grant before the executor is allowed to run.
+pub struct ExecutorGate;
+
+impl ExecutorGate {
+    /// Return `Ok(())` if the request is authorised to proceed, or `Err` with
+    /// a human-readable reason if the grant is missing, expired, or the
+    /// execution deadline has already passed.
+    pub fn authorize_request(req: &execution_contract::ExecutionRequest) -> Result<(), String> {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+        if req.authority_grant.grant_id.is_empty() {
+            return Err("missing authority grant".to_owned());
+        }
+        if req.authority_grant.is_expired(now_ms) {
+            return Err("authority grant expired".to_owned());
+        }
+        if req.is_expired(now_ms) {
+            return Err("execution deadline exceeded".to_owned());
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1079,5 +1117,29 @@ mod tests {
             assert_sandbox_active(&r, true),
             Err(SandboxAdmissionError::SeccompNotActive(_))
         ));
+    }
+
+    // ── ExecutorGate tests (EXE-3 / API-2) ───────────────────────────────────
+
+    #[test]
+    fn test_gate_rejects_missing_grant() {
+        let r = execution_contract::ExecutionRequest::new("p", "i");
+        assert!(ExecutorGate::authorize_request(&r).is_err());
+    }
+
+    #[test]
+    fn test_gate_rejects_expired_grant() {
+        let mut r = execution_contract::ExecutionRequest::new("p", "i");
+        r.authority_grant.grant_id = "g1".to_owned();
+        r.authority_grant.expiration_ms = 1; // already expired
+        assert!(ExecutorGate::authorize_request(&r).is_err());
+    }
+
+    #[test]
+    fn test_gate_accepts_valid_grant() {
+        let mut r = execution_contract::ExecutionRequest::new("p", "i");
+        r.authority_grant.grant_id = "g1".to_owned();
+        r.authority_grant.expiration_ms = u64::MAX; // never expires
+        assert!(ExecutorGate::authorize_request(&r).is_ok());
     }
 }

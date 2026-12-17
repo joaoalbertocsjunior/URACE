@@ -29,6 +29,11 @@ urace-authority       = { path = "../urace-authority" }
 urace-ledger          = { path = "../urace-ledger" }
 libc                  = "0.2"
 axum                  = { workspace = true, optional = true }
+# Wave 5 — Wasmtime-based executor isolation + universal execution contract.
+wasmtime              = { version = "25", features = ["cranelift", "component-model", "async"] }
+wasmtime-wasi         = { version = "25" }
+uuid                  = { workspace = true }
+anyhow.workspace      = true
 
 [dev-dependencies]
 tempfile = "3"
@@ -36,6 +41,7 @@ secrecy.workspace = true
 reqwest.workspace = true
 axum = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net"] }
+wat = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 seccompiler = "0.3"
