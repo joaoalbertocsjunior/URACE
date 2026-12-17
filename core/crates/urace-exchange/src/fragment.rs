@@ -99,6 +99,9 @@ pub fn verify_reassembly_key_hmac(
 ///
 /// Use this in production — it replaces the nonzero-only check with a
 /// cryptographic MAC verification.
+#[deprecated(note = "Use EncryptedArtifactStore (urace-artifacts::encrypted_store) instead. \
+    Shamir secret sharing is being replaced by ChaCha20Poly1305 content-addressed \
+    encrypted artifact storage.")]
 pub fn reconstruct_atom_hmac_verified(
     frags: &[FeatureFragment],
     key: &ReassemblyKey,
@@ -148,6 +151,9 @@ pub fn reconstruct_atom_hmac_verified(
 ///
 /// The key must reference the same `atom_id` as the shards. This is the
 /// public reconstruction path — use this in production code.
+#[deprecated(note = "Use EncryptedArtifactStore (urace-artifacts::encrypted_store) instead. \
+    Shamir secret sharing is being replaced by ChaCha20Poly1305 content-addressed \
+    encrypted artifact storage.")]
 pub fn reconstruct_atom_gated(
     frags: &[FeatureFragment],
     key: &ReassemblyKey,
