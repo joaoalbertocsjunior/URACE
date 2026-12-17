@@ -43,6 +43,7 @@ pub mod claude_agent_adapter;
 pub mod codex_adapter;
 pub mod capability_profile;
 pub mod hybrid_router;
+pub mod solo_executor;
 
 pub use capabilities::{
     builtins, select_skill, CapabilityAttestation, SkillContract, SKILL_VOCABULARY,
@@ -95,6 +96,7 @@ pub use claude_agent_adapter::ClaudeAgentAdapter;
 pub use codex_adapter::CodexAdapter;
 pub use capability_profile::{AgentCapabilityProfile, CapabilityDimension, ProfileRegistry};
 pub use hybrid_router::HybridAIAgentRouter;
+pub use solo_executor::SoloExecutor;
 pub use lifecycle_failure::{
     LifecycleFailureAction, LifecycleFailureError, LifecycleFailureHandler, LifecycleFailureMode,
     PauseReason,

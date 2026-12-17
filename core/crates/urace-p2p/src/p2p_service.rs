@@ -83,6 +83,10 @@ pub struct P2PServiceConfig {
     pub dns_seeds: Vec<String>,
     /// When true, skip mDNS LAN discovery.
     pub mdns_disabled: bool,
+    /// When true, disable all network binding, peer discovery, and gossip.
+    /// All work is handled locally via SoloExecutor.
+    #[serde(default)]
+    pub solo_mode: bool,
 }
 
 impl Default for P2PServiceConfig {
@@ -97,6 +101,7 @@ impl Default for P2PServiceConfig {
             stun_server: "stun.l.google.com:19302".to_owned(),
             dns_seeds: vec![],
             mdns_disabled: false,
+            solo_mode: false,
         }
     }
 }
@@ -341,6 +346,13 @@ impl P2PService {
     pub async fn start_async(&mut self) -> Result<(), P2PError> {
         if self.running.load(Ordering::SeqCst) {
             return Err(P2PError::AlreadyRunning);
+        }
+
+        // Solo mode: skip all network binding, peer discovery, and gossip.
+        if self.config.solo_mode {
+            self.running.store(true, Ordering::SeqCst);
+            tracing::info!("P2P service started in solo mode — no network binding");
+            return Ok(());
         }
 
         // B1: bind UDP transport
@@ -919,6 +931,10 @@ pub fn config_from_value(config: &serde_json::Value) -> P2PServiceConfig {
             .get("mdns_disabled")
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
+        solo_mode: p2p
+            .get("solo_mode")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
     }
 }
 
@@ -1360,6 +1376,22 @@ mod tests {
         // The authority_config field must be populated (non-default implies it was
         // explicitly set, not silently constructed inside start_async).
         assert!(Arc::strong_count(&svc.authority_config) >= 1);
+    }
+
+    /// 25-A: solo_mode=true must start without binding any UDP/TCP port.
+    #[tokio::test]
+    async fn test_solo_mode_starts_without_network() {
+        let cfg = P2PServiceConfig {
+            peer_id: "solo-node".to_string(),
+            solo_mode: true,
+            port: 0,
+            ..Default::default()
+        };
+        let mut svc = P2PService::new(cfg);
+        svc.start_async().await.unwrap();
+        assert!(svc.is_running());
+        assert!(svc.transport.is_none(), "solo mode must not bind a UDP transport");
+        assert!(svc.task_router.is_none(), "solo mode must not create a task router");
     }
 
     /// Two peers start_async on loopback, exchange a Ping, and each populates

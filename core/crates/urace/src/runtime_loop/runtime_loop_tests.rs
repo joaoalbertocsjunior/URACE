@@ -1925,6 +1925,7 @@ fn remote_asset_cache_lookup_skips_executor() {
             stun_server: String::new(),
             dns_seeds: vec![],
             mdns_disabled: true,
+            solo_mode: false,
         };
         let svc = P2PService::new(p2p_cfg);
         svc.remote_asset_cache.insert(

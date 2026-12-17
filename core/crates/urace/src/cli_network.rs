@@ -170,6 +170,7 @@ async fn handle_bootstrap_node(root: &Path, cmd: BootstrapNodeCmd, json_mode: bo
                 stun_server: "stun.l.google.com:19302".to_owned(),
                 dns_seeds: vec![],
                 mdns_disabled: false,
+                solo_mode: false,
             };
             let mut svc = urace_p2p::p2p_service::P2PService::new(cfg);
             svc.start_async().await

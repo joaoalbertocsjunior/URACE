@@ -574,6 +574,7 @@ impl LoopContext {
                 stun_server: config.network.stun_server.clone(),
                 dns_seeds: config.network.dns_seeds.clone(),
                 mdns_disabled: config.network.mdns_disabled,
+                solo_mode: false,
             };
             let adapter: Arc<dyn urace_executor::ExecutorAdapter> =
                 Arc::new(ExecutorPoolAdapter::new(Arc::clone(&executor_pool)));
