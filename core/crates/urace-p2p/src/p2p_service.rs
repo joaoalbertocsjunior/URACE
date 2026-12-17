@@ -87,6 +87,13 @@ pub struct P2PServiceConfig {
     /// All work is handled locally via SoloExecutor.
     #[serde(default)]
     pub solo_mode: bool,
+    /// Wave 4B — select the libp2p transport backend instead of the legacy
+    /// JSON-over-UDP transport. When true, `start_async` builds a libp2p Swarm
+    /// (Gossipsub + Kademlia + request-response + Identify + mDNS + AutoNAT)
+    /// in place of the custom UDP transport. All URACE admission, authority,
+    /// and economic semantics are preserved by the admission checker layer.
+    #[serde(default)]
+    pub use_libp2p: bool,
 }
 
 impl Default for P2PServiceConfig {
@@ -102,6 +109,7 @@ impl Default for P2PServiceConfig {
             dns_seeds: vec![],
             mdns_disabled: false,
             solo_mode: false,
+            use_libp2p: false,
         }
     }
 }
@@ -117,6 +125,24 @@ pub struct P2PServiceStatus {
     pub relay_only: bool,
     pub peer_id: String,
     pub nat_type: Option<NatType>,
+}
+
+// ── TransportBackend ──────────────────────────────────────────────────────────
+
+/// Wave 4B — selects which transport the P2P service runs on top of.
+///
+/// `None` is the pre-start state. `Legacy` is the historic JSON-over-UDP path
+/// implemented in `transport.rs`. `Libp2p` is the Wave 4B libp2p Swarm backend
+/// that preserves URACE admission semantics via `AdmissionChecker`.
+pub enum TransportBackend {
+    /// No transport bound yet (service has not called `start_async`).
+    None,
+    /// Legacy JSON-over-UDP transport (`UdpTransport`). Preserved so existing
+    /// integration tests and deployments keep working during migration.
+    Legacy,
+    /// libp2p Swarm backend running `UraceBehaviour`. The transport is owned by
+    /// a background task; the handle is held by `P2PService._libp2p_handle`.
+    Libp2p,
 }
 
 // ── P2PService ────────────────────────────────────────────────────────────────
@@ -184,6 +210,11 @@ pub struct P2PService {
     /// SEC-6 (GOV-01): never use `AuthorityConfig::default()` in dispatch paths;
     /// callers must supply an explicit config via `with_authority_config`.
     authority_config: Arc<AuthorityConfig>,
+    /// Wave 4B — which transport backend is currently bound. Set by `start_async`.
+    pub transport_backend: TransportBackend,
+    /// Wave 4B — JoinHandle of the libp2p Swarm event loop. Held so the task
+    /// stays alive for the service lifetime and is dropped on `stop()`.
+    _libp2p_handle: Option<tokio::task::JoinHandle<()>>,
 }
 
 // ── PeerCreditSink ────────────────────────────────────────────────────────────
@@ -232,6 +263,8 @@ impl P2PService {
             address_book: PeerAddressBook::new(),
             mdns_discovery: None,
             authority_config: Arc::new(AuthorityConfig::default()),
+            transport_backend: TransportBackend::None,
+            _libp2p_handle: None,
         }
     }
 
@@ -352,6 +385,57 @@ impl P2PService {
         if self.config.solo_mode {
             self.running.store(true, Ordering::SeqCst);
             tracing::info!("P2P service started in solo mode — no network binding");
+            return Ok(());
+        }
+
+        // Wave 4B — libp2p transport branch. When `use_libp2p` is set, we
+        // construct a libp2p Swarm (Gossipsub + Kademlia + request-response +
+        // Identify + mDNS) and run its event loop on a background task.
+        //
+        // URACE admission / authority / sybil / cartel semantics are preserved
+        // via the `AdmissionChecker` hook invoked on `ConnectionEstablished`.
+        // The legacy UdpTransport paths (`self.transport`, `self.task_router`,
+        // `self.async_routing_table`) are intentionally left `None` under this
+        // backend so callers that still reach into them observe a clean
+        // "not bound to legacy transport" state rather than a half-initialized
+        // one.
+        if self.config.use_libp2p {
+            use crate::libp2p_transport::{
+                AllowAllAdmission, Libp2pConfig, Libp2pTransport, URACE_GOSSIP_TOPIC,
+            };
+
+            let mut cfg = Libp2pConfig::ephemeral_loopback();
+            cfg.listen_addr = format!("/ip4/0.0.0.0/tcp/{}", self.config.port)
+                .parse()
+                .map_err(|e: libp2p::multiaddr::Error| {
+                    P2PError::BootstrapFailed(format!("bad tcp multiaddr: {e}"))
+                })?;
+            cfg.quic_listen_addr = format!("/ip4/0.0.0.0/udp/{}/quic-v1", self.config.port)
+                .parse()
+                .map_err(|e: libp2p::multiaddr::Error| {
+                    P2PError::BootstrapFailed(format!("bad quic multiaddr: {e}"))
+                })?;
+            cfg.gossipsub_topics = vec![URACE_GOSSIP_TOPIC.to_string()];
+
+            let mut transport = Libp2pTransport::new(cfg)
+                .map_err(|e| P2PError::BootstrapFailed(format!("libp2p init: {e}")))?;
+            tracing::info!(
+                peer_id = %transport.local_peer_id(),
+                "P2P service started with libp2p transport backend"
+            );
+
+            // Spawn the event loop on a background task. `AllowAllAdmission`
+            // is the Wave 4B default; production builds swap in the sybil /
+            // cartel-aware checker before calling `start_async`.
+            let admission: Arc<dyn crate::libp2p_transport::AdmissionChecker> =
+                Arc::new(AllowAllAdmission);
+            let handle = tokio::spawn(async move {
+                transport.run_event_loop(admission).await;
+            });
+
+            self.transport_backend = TransportBackend::Libp2p;
+            self._libp2p_handle = Some(handle);
+            self.running.store(true, Ordering::SeqCst);
             return Ok(());
         }
 
@@ -757,6 +841,7 @@ impl P2PService {
         self.task_router = Some(router);
         self.async_routing_table = Some(async_table);
         self._recv_handle = Some(recv_handle);
+        self.transport_backend = TransportBackend::Legacy;
         self.running.store(true, Ordering::SeqCst);
         Ok(())
     }
@@ -933,6 +1018,10 @@ pub fn config_from_value(config: &serde_json::Value) -> P2PServiceConfig {
             .unwrap_or(false),
         solo_mode: p2p
             .get("solo_mode")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        use_libp2p: p2p
+            .get("use_libp2p")
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
     }

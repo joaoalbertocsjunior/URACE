@@ -4,6 +4,16 @@
 //! Kademlia DHT messages. It is the layer that makes the routing table
 //! talk to real peers instead of operating on injected test data.
 //!
+//! # Wave 4B — superseded by libp2p
+//!
+//! New deployments should prefer [`crate::libp2p_transport::Libp2pTransport`],
+//! which runs a rust-libp2p 0.54 Swarm (Gossipsub + Kademlia + request-response
+//! + Identify + mDNS + AutoNAT) in place of this custom JSON-over-UDP stack.
+//! Select the new backend by setting `P2PServiceConfig::use_libp2p = true`.
+//! This module is retained in-tree so existing integration tests and
+//! deployments continue to work during migration; new call sites should
+//! not grow against the UDP transport API.
+//!
 //! # Message format
 //! Messages are JSON-encoded and length-prefixed within a single UDP datagram.
 //! Max message size: 1472 bytes (Ethernet MTU - UDP/IP headers, no fragmentation).

@@ -171,6 +171,7 @@ async fn handle_bootstrap_node(root: &Path, cmd: BootstrapNodeCmd, json_mode: bo
                 dns_seeds: vec![],
                 mdns_disabled: false,
                 solo_mode: false,
+                use_libp2p: false,
             };
             let mut svc = urace_p2p::p2p_service::P2PService::new(cfg);
             svc.start_async().await

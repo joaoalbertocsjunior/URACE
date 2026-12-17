@@ -35,6 +35,19 @@ rand.workspace        = true
 mdns-sd               = "0.11"
 flume                 = "0.11"
 
+# Wave 4B — rust-libp2p transport backend.
+# Replaces the custom JSON-over-UDP transport with Swarm + Gossipsub + Kademlia +
+# request-response. Preserves URACE authority/admission semantics as a middleware
+# layer on top of libp2p primitives.
+libp2p                = { version = "0.54", features = [
+    "tcp", "quic", "noise", "yamux",
+    "kad", "gossipsub", "request-response",
+    "mdns", "identify", "autonat",
+    "macros", "tokio",
+] }
+futures               = { workspace = true }
+async-trait           = "0.1"
+
 [features]
 p2p_integration_test = []
 full_p2p_test = ["p2p_integration_test"]
