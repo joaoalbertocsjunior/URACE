@@ -16,6 +16,10 @@
 //! - `WorkPolicy::default()` has `max_budget_ucr=0` and `require_authority_check=true`;
 //!   any leniency must be explicitly configured.
 
+pub mod capability;
+pub mod composition_engine;
+pub mod equivalence;
+pub mod gap_detector;
 pub mod any_planner;
 pub mod codex_planner;
 pub mod commit_reveal;
