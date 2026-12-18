@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title_suffix %} — Settlement{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1>Settlement</h1>
+</div>
+
+<div class="card">
+  <div class="card-title">Status</div>
+  <div class="card-body">
+    <div id="status-content"><span class="muted">Loading…</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">Request Payout</div>
+  <div class="card-body">
+    <form id="settle-form">
+      <div class="form-row">
+        <label>Amount (units)</label>
+        <input type="number" id="settle-amount" min="1" value="1000">
+      </div>
+      <div class="form-row">
+        <label>Destination</label>
+        <input type="text" id="settle-destination" placeholder="invoice or address">
+      </div>
+      <div class="form-row">
+        <label>Rail</label>
+        <select id="settle-rail">
+          <option value="lightning">Lightning</option>
+          <option value="evm">EVM</option>
+        </select>
+      </div>
+      <button type="submit" class="btn-primary">Request</button>
+    </form>
+    <pre id="settle-result" style="display:none"></pre>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">History</div>
+  <div class="card-body">
+    <div id="history-content"><span class="muted">Loading…</span></div>
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  loadStatus();
+  loadHistory();
+
+  document.getElementById('settle-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    requestSettlement();
+  });
+});
+
+async function loadStatus() {
+  try {
+    const r = await fetch('/api/settlement/status');
+    const d = await r.json();
+    const ucr = (d.balance_units / 100000000).toFixed(8);
+    const err = d.error ? '<p class="error-text">' + escHtml(d.error) + '</p>' : '';
+    document.getElementById('status-content').innerHTML =
+      '<table class="data-table"><tbody>' +
+      '<tr><th>Balance (UCR)</th><td><code>' + ucr + '</code></td></tr>' +
+      '<tr><th>Pending</th><td>' + (d.pending_entitlements ?? 0) + '</td></tr>' +
+      '<tr><th>Rail</th><td>' + escHtml(d.rail ?? 'none') + '</td></tr>' +
+      '</tbody></table>' + err;
+  } catch (_) {
+    document.getElementById('status-content').innerHTML = '<span class="muted">unavailable</span>';
+  }
+}
+
+async function loadHistory() {
+  try {
+    const r = await fetch('/api/settlement/history');
+    const d = await r.json();
+    const receipts = d.receipts ?? [];
+    if (receipts.length === 0) {
+      document.getElementById('history-content').innerHTML = '<span class="muted">No history yet.</span>';
+      return;
+    }
+    const rows = receipts.map(function (rec) {
+      return '<tr>' +
+        '<td>' + escHtml(String(rec.id ?? '')) + '</td>' +
+        '<td>' + escHtml(String(rec.amount ?? '')) + '</td>' +
+        '<td>' + escHtml(String(rec.rail ?? '')) + '</td>' +
+        '<td>' + escHtml(String(rec.status ?? '')) + '</td>' +
+        '<td>' + escHtml(String(rec.ts ?? '')) + '</td>' +
+        '</tr>';
+    }).join('');
+    document.getElementById('history-content').innerHTML =
+      '<table class="data-table"><thead><tr><th>ID</th><th>Amount</th><th>Rail</th><th>Status</th><th>Time</th></tr></thead><tbody>' + rows + '</tbody></table>';
+  } catch (_) {
+    document.getElementById('history-content').innerHTML = '<span class="muted">unavailable</span>';
+  }
+}
+
+async function requestSettlement() {
+  const amount = parseInt(document.getElementById('settle-amount').value, 10);
+  const destination = document.getElementById('settle-destination').value;
+  const rail = document.getElementById('settle-rail').value;
+  const resultEl = document.getElementById('settle-result');
+  resultEl.style.display = 'block';
+  resultEl.textContent = 'Requesting…';
+  try {
+    const r = await fetch('/api/settlement/request', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({amount: amount, destination: destination, rail: rail})
+    });
+    const d = await r.json();
+    resultEl.textContent = JSON.stringify(d, null, 2);
+  } catch (e) {
+    resultEl.textContent = 'Error: ' + e.message;
+  }
+}
+
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+</script>
+{% endblock %}

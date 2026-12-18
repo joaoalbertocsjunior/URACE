@@ -57,6 +57,8 @@ pub async fn serve(root: PathBuf, port: u16, bind: &str, token: String) -> Resul
         .route("/fleet", axum::routing::get(routes::pages::fleet))
         .route("/portfolio", axum::routing::get(routes::pages::portfolio))
         .route("/sources", axum::routing::get(routes::pages::sources))
+        .route("/settlement", axum::routing::get(routes::pages::settlement))
+        .route("/onboarding", axum::routing::get(routes::pages::onboarding))
         // api routes
         .nest("/api/vitals", routes::vitals::router())
         .nest("/api/goals", routes::goals::router())
@@ -78,6 +80,8 @@ pub async fn serve(root: PathBuf, port: u16, bind: &str, token: String) -> Resul
         .nest("/api/skills", routes::skills::router())
         .nest("/api/tasks", routes::tasks::router())
         .nest("/api/shell", routes::shell::router())
+        .nest("/api/settlement", routes::settlement::router())
+        .nest("/api/onboarding", routes::onboarding::router())
         .route("/api/events", axum::routing::get(routes::events::sse_events))
         .route("/metrics", axum::routing::get(routes::prom::prometheus_metrics))
         // static files
@@ -152,6 +156,10 @@ fn build_env() -> Environment<'static> {
     env.add_template("sources.html", include_str!("../templates/sources.html"))
         .unwrap();
     env.add_template("index.html", include_str!("../templates/index.html"))
+        .unwrap();
+    env.add_template("settlement.html", include_str!("../templates/settlement.html"))
+        .unwrap();
+    env.add_template("onboarding.html", include_str!("../templates/onboarding.html"))
         .unwrap();
     env
 }

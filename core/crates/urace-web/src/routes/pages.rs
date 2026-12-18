@@ -86,3 +86,11 @@ pub async fn portfolio(State(s): State<AppState>) -> Html<String> {
 pub async fn sources(State(s): State<AppState>) -> Html<String> {
     render(&s, "sources.html", "sources")
 }
+
+pub async fn settlement(State(s): State<AppState>) -> Html<String> {
+    render(&s, "settlement.html", "settlement")
+}
+
+pub async fn onboarding(State(s): State<AppState>) -> Html<String> {
+    render(&s, "onboarding.html", "onboarding")
+}

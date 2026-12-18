@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title_suffix %} — Onboarding{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1>Get Started</h1>
+</div>
+
+<div class="card">
+  <div class="card-title">Try in 5 minutes</div>
+  <div class="card-body">
+    <ol id="onboarding-steps"><li class="muted">Loading…</li></ol>
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  loadSteps();
+});
+
+async function loadSteps() {
+  try {
+    const r = await fetch('/api/onboarding/steps');
+    const d = await r.json();
+    const steps = d.steps ?? [];
+    const html = steps.map(function (s) {
+      return '<li><strong>' + escHtml(s.title) + '</strong> — <code>' + escHtml(s.detail) + '</code></li>';
+    }).join('');
+    document.getElementById('onboarding-steps').innerHTML = html || '<li class="muted">No steps.</li>';
+  } catch (_) {
+    document.getElementById('onboarding-steps').innerHTML = '<li class="muted">unavailable</li>';
+  }
+}
+
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+</script>
+{% endblock %}
