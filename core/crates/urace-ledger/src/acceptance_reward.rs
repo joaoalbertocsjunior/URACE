@@ -4,6 +4,7 @@ use std::sync::Arc;
 use crate::credit_ledger::CreditLedger;
 use urace_economics::{
     log_emission_amount, EconomicEntitlement, EntitlementReason, MINT_MIN_SCORE_DELTA,
+    BASE_REWARD_PER_SCORE_DELTA,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -54,7 +55,9 @@ impl AcceptanceRewardEngine {
             return None;
         }
         let total_issued = *self.total_issued_ucr.lock();
-        let amount = log_emission_amount(score_delta, total_issued, self.max_supply_ucr);
+        let scaled_delta = (score_delta.unsigned_abs() as u64)
+            .saturating_mul(BASE_REWARD_PER_SCORE_DELTA) as i64;
+        let amount = log_emission_amount(scaled_delta, total_issued, self.max_supply_ucr);
         if amount <= 0 {
             return None;
         }

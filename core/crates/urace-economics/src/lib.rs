@@ -97,7 +97,7 @@ pub fn should_reward(
     if score_delta <= 0 {
         return None;
     }
-    let amount = score_delta.unsigned_abs() as u64;
+    let amount = (score_delta.unsigned_abs() as u64).saturating_mul(BASE_REWARD_PER_SCORE_DELTA);
     Some(EconomicEntitlement::new(
         account_id,
         amount,
@@ -121,6 +121,10 @@ pub fn should_mint(score_delta: f64) -> bool {
 
 /// One UCR expressed in raw base units (8 decimal places, same as `ledger_primitives.py`).
 pub const UNIT: u64 = 100_000_000;
+
+/// Base reward per unit of score delta. Governance may adjust this.
+/// Default: 1 UNIT per point of score improvement.
+pub const BASE_REWARD_PER_SCORE_DELTA: u64 = UNIT;
 
 /// Minimum `score_delta` required to trigger a mint.
 ///
@@ -322,6 +326,28 @@ pub fn spend_units(balance: u64, amount: u64) -> Result<u64, UnitsError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ── should_reward ─────────────────────────────────────────────────────────
+
+    #[test]
+    fn should_reward_one_point_equals_one_unit() {
+        let ent = should_reward("alice", 1, 0, 0, "auth-ref").unwrap();
+        assert_eq!(ent.amount_units, UNIT); // 1 score point = 1 UNIT, not 1 base unit
+    }
+
+    #[test]
+    fn should_reward_zero_or_negative_returns_none() {
+        assert!(should_reward("alice", 0, 0, 0, "auth-ref").is_none());
+        assert!(should_reward("alice", -3, 0, 0, "auth-ref").is_none());
+    }
+
+    #[test]
+    fn should_reward_scales_with_score_delta() {
+        let ent2 = should_reward("alice", 2, 0, 0, "auth-ref").unwrap();
+        let ent5 = should_reward("alice", 5, 0, 0, "auth-ref").unwrap();
+        assert_eq!(ent2.amount_units, 2 * UNIT);
+        assert_eq!(ent5.amount_units, 5 * UNIT);
+    }
 
     // ── MINT_MIN_SCORE_DELTA constant ────────────────────────────────────────
 
