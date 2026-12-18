@@ -138,6 +138,9 @@ jobs:
       # §62z — authority tests pass
       - name: Authority outcomes
         run: cargo test --manifest-path core/Cargo.toml -p urace-authority
+      # Wave 12 — adversarial invariant tests (AUTH-001..AUTH-010, SEC-001..SEC-012)
+      - name: Adversarial invariant tests
+        run: cargo test --manifest-path core/Cargo.toml --lib -j1 -p urace-authority adversarial
       # Ledger — UNIT constant is exactly 100_000_000
       - name: UNIT constant
         run: grep -r "UNIT.*100_000_000\|100_000_000.*UNIT" core/crates/urace-ledger/src/

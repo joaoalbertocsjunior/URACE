@@ -1,5 +1,5 @@
 URACE — Intra-workspace Crate Dependency Map
-Generated: 2026-12-14
+Generated: 2026-12-17
 35 crates total
 ============================================================
 
@@ -79,12 +79,14 @@ NOTES
 * urace-state has a circular-looking path via urace-qualification, which itself
   depends on urace-work. Cargo resolves this correctly as urace-qualification
   does not depend on urace-state.
+* Wave 4B added the libp2p transport backend to `urace-p2p` (replaces custom JSON-over-UDP).
+* Wave 5 added the Wasmtime sandbox executor to `urace-executor`.
 
 MOST-DEPENDED-ON CRATES (highest fan-in)
 -----------------------------------------
 urace-ledger     — depended on by 17 crates
 urace-types      — depended on by 16 crates
-urace-authority  — depended on by 14 crates
+urace-authority  — depended on by 14 crates (+ `urace-economics` as dev-dep, Wave 12 adversarial tests)
 urace-crypto     — depended on by  7 crates
 urace-p2p        — depended on by  7 crates
 urace-cost       — depended on by  4 crates

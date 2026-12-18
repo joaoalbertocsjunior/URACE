@@ -32,6 +32,12 @@ Always use `-j1` to prevent OOM. Always delegate `cargo build`/`cargo test` to t
 
 **Two-phase upgrade** — Launcher validates candidate before activation. Exit 75 = re-validate; exit 76 = one retry. Never skip validation.
 
+**PDP/PEP boundary** — All operations pass through `AuthorizationPipeline` in `urace-authority/src/pdp.rs`; PEPs enforce decisions at every trust boundary (Wave 4).
+
+**Delegation attenuation** — `child ⊆ parent` enforced in `delegation_credential.rs::check_attenuation`. Never grant a child capability absent from the parent (Wave 7).
+
+**Economic separation of duties** — A contributor must not verify their own claim; enforced in `urace-economics/src/duties.rs::check_contributor_not_verifier` (Wave 9).
+
 ## Crate ownership (key modules)
 
 | Crate | Owns |
