@@ -94,3 +94,7 @@ pub async fn settlement(State(s): State<AppState>) -> Html<String> {
 pub async fn onboarding(State(s): State<AppState>) -> Html<String> {
     render(&s, "onboarding.html", "onboarding")
 }
+
+pub async fn economics(State(s): State<AppState>) -> Html<String> {
+    render(&s, "economics.html", "economics")
+}

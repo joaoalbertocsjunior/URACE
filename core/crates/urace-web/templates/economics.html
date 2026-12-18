@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block title_suffix %} — Economics{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1>Economics</h1>
+</div>
+
+<div class="card">
+  <div class="card-title">Economic Entitlements</div>
+  <div class="card-body">
+    <div id="entitlements-content"><span class="muted">Loading…</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">Relay Incentives</div>
+  <div class="card-body">
+    <div id="relay-content"><span class="muted">Loading…</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">Bootstrap Rewards</div>
+  <div class="card-body">
+    <div id="bootstrap-content"><span class="muted">Loading…</span></div>
+  </div>
+</div>
+
+<script>
+function fmtUcr(units) {
+  return (units / 100000000).toFixed(4) + ' UCR';
+}
+
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function trunc8(s) {
+  return escHtml(String(s).slice(0, 8));
+}
+
+async function loadEntitlements() {
+  try {
+    const r = await fetch('/api/economics/entitlements');
+    const d = await r.json();
+    const items = d.entitlements ?? [];
+    const el = document.getElementById('entitlements-content');
+    if (items.length === 0) {
+      el.innerHTML = '<span class="muted">No entitlements yet.</span>';
+      return;
+    }
+    const rows = items.map(function (e) {
+      return '<tr>' +
+        '<td><code>' + trunc8(e.id ?? '') + '</code></td>' +
+        '<td>' + escHtml(String(e.account_id ?? '')) + '</td>' +
+        '<td><code>' + fmtUcr(e.amount_units ?? 0) + '</code></td>' +
+        '<td>' + escHtml(String(e.reason ?? '')) + '</td>' +
+        '<td>' + escHtml(String(e.epoch ?? '')) + '</td>' +
+        '</tr>';
+    }).join('');
+    el.innerHTML =
+      '<table class="data-table"><thead><tr>' +
+      '<th>ID</th><th>Account</th><th>Amount</th><th>Reason</th><th>Epoch</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table>';
+  } catch (_) {
+    document.getElementById('entitlements-content').innerHTML = '<span class="muted">unavailable</span>';
+  }
+}
+
+async function loadRelay() {
+  try {
+    const r = await fetch('/api/economics/relay');
+    const d = await r.json();
+    const items = d.relay_credits ?? [];
+    const el = document.getElementById('relay-content');
+    if (items.length === 0) {
+      el.innerHTML = '<span class="muted">No relay credits yet.</span>';
+      return;
+    }
+    const rows = items.map(function (e) {
+      return '<tr>' +
+        '<td>' + escHtml(String(e.peer_id ?? '')) + '</td>' +
+        '<td><code>' + trunc8(e.task_id ?? '') + '</code></td>' +
+        '<td><code>' + fmtUcr(e.credit_amount ?? 0) + '</code></td>' +
+        '</tr>';
+    }).join('');
+    el.innerHTML =
+      '<table class="data-table"><thead><tr>' +
+      '<th>Peer</th><th>Task ID</th><th>Credit</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table>';
+  } catch (_) {
+    document.getElementById('relay-content').innerHTML = '<span class="muted">unavailable</span>';
+  }
+}
+
+async function loadBootstrap() {
+  try {
+    const r = await fetch('/api/economics/bootstrap');
+    const d = await r.json();
+    const items = d.bootstrap_rewards ?? [];
+    const el = document.getElementById('bootstrap-content');
+    if (items.length === 0) {
+      el.innerHTML = '<span class="muted">No bootstrap rewards yet.</span>';
+      return;
+    }
+    const rows = items.map(function (e) {
+      return '<tr>' +
+        '<td>' + escHtml(String(e.bootstrap_peer ?? '')) + '</td>' +
+        '<td>' + escHtml(String(e.new_peer ?? '')) + '</td>' +
+        '<td><code>' + fmtUcr(e.amount ?? 0) + '</code></td>' +
+        '</tr>';
+    }).join('');
+    el.innerHTML =
+      '<table class="data-table"><thead><tr>' +
+      '<th>Bootstrap Peer</th><th>New Peer</th><th>Amount</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table>';
+  } catch (_) {
+    document.getElementById('bootstrap-content').innerHTML = '<span class="muted">unavailable</span>';
+  }
+}
+
+function loadAll() {
+  loadEntitlements();
+  loadRelay();
+  loadBootstrap();
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+  loadAll();
+  setInterval(loadAll, 15000);
+});
+</script>
+{% endblock %}
