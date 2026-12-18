@@ -22,6 +22,7 @@ mainline.workspace    = true
 ed25519-dalek.workspace = true
 secrecy.workspace     = true
 rust_decimal.workspace = true
+urace-economics       = { path = "../urace-economics" }
 urace-crypto          = { path = "../urace-crypto" }
 urace-net-types       = { path = "../urace-net-types" }
 urace-net             = { path = "../urace-net" }

@@ -15,7 +15,7 @@ use thiserror::Error;
 use urace_types::CreditEntry;
 use uuid::Uuid;
 
-pub const UNIT: i64 = 100_000_000;
+pub const UNIT: i64 = urace_economics::UNIT as i64;
 
 #[derive(Debug, Error)]
 pub enum CreditError {

@@ -17,6 +17,7 @@
 //!  10. Context and risk          — context risk score must be acceptable.
 //!  11. Final decision            — Allow, Deny(reason), or Escalate.
 
+use crate::revocation::RevocationRegistry;
 use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -55,6 +56,10 @@ pub struct AuthorizationRequest {
     pub nonce: [u8; 16],
     /// Wall-clock timestamp (seconds since UNIX epoch) at request creation.
     pub timestamp: u64,
+    /// Optional credential ID checked against `RevocationRegistry` in step 9.
+    pub delegation_ref: Option<String>,
+    /// Epoch at which the delegation credential was issued; used by step 9 epoch check.
+    pub grant_epoch: Option<u64>,
 }
 
 // ── AuthorizationDecision ─────────────────────────────────────────────────────
@@ -115,14 +120,18 @@ impl Default for PipelineConfig {
 ///
 /// AUTH-007 (fail-closed): any pipeline step that returns an error produces
 /// `Deny`, never an implicit `Allow`.
+///
+/// Note: step_policy() is currently a no-op pending Cedar policy bundle
+/// configuration. See the `cedar-policy` feature flag.
 pub struct AuthorizationPipeline {
     config: PipelineConfig,
+    revocation_registry: Option<RevocationRegistry>,
 }
 
 impl AuthorizationPipeline {
     /// Construct a new pipeline with the given configuration.
     pub fn new(config: PipelineConfig) -> Self {
-        AuthorizationPipeline { config }
+        AuthorizationPipeline { config, revocation_registry: None }
     }
 
     /// Construct a pipeline with default configuration (permissive, for testing).
@@ -131,6 +140,12 @@ impl AuthorizationPipeline {
         // Add a wildcard scope so read tests pass without scope config.
         config.allowed_scopes.push("*".to_owned());
         Self::new(config)
+    }
+
+    /// Attach a `RevocationRegistry` so step 9 checks credential and epoch revocation.
+    pub fn with_revocation_registry(mut self, r: RevocationRegistry) -> Self {
+        self.revocation_registry = Some(r);
+        self
     }
 
     /// Evaluate an `AuthorizationRequest` through the full pipeline.
@@ -296,14 +311,23 @@ impl AuthorizationPipeline {
     /// AUTH-007: on any evaluation error (Cedar unavailable, parse error, etc.)
     /// the result must be `Err` → caller must Deny, never Allow.
     fn step_policy(&self, _req: &AuthorizationRequest) -> Result<(), String> {
-        // No Cedar policy file is configured → allow (open policy, controlled by scope/budget).
-        // If Cedar were wired, an evaluation error would return Err here.
+        // Cedar policy evaluation is deferred until a policy bundle is configured.
+        // The scope (step_scope) and budget (step_budget) gates already enforce
+        // the primary authorization boundaries. Cedar would add attribute-based
+        // fine-grained control. Enable with the `cedar-policy` feature flag
+        // when a Cedar policy file is available.
+        #[cfg(feature = "cedar-policy")]
+        {
+            // TODO: load policy bundle from self.policy_path, evaluate req
+            return Err("cedar-policy feature not yet implemented".to_string());
+        }
         Ok(())
     }
 
     /// Step 9: Revocation and expiration check (AUTH-006).
     ///
     /// Grants older than `max_grant_lifetime_secs` are expired.
+    /// When a `RevocationRegistry` is attached, also checks credential and epoch revocation.
     fn step_revocation(&self, req: &AuthorizationRequest) -> Result<(), String> {
         let now_secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -316,6 +340,18 @@ impl AuthorizationPipeline {
                 "grant expired (AUTH-006): age {}s > max {}s",
                 age_secs, self.config.max_grant_lifetime_secs
             ));
+        }
+        if let Some(reg) = &self.revocation_registry {
+            if let Some(cred_id) = &req.delegation_ref {
+                if reg.is_revoked(cred_id) {
+                    return Err("credential revoked".to_string());
+                }
+            }
+            if let Some(epoch) = req.grant_epoch {
+                if !reg.is_epoch_valid(&req.principal_id.0, epoch) {
+                    return Err("credential epoch invalid".to_string());
+                }
+            }
         }
         Ok(())
     }
@@ -346,6 +382,8 @@ mod tests {
                 .duration_since(UNIX_EPOCH)
                 .map(|d| d.as_secs())
                 .unwrap_or(0),
+            delegation_ref: None,
+            grant_epoch: None,
         }
     }
 
@@ -424,6 +462,46 @@ mod tests {
         assert!(
             matches!(decision, AuthorizationDecision::Deny(_)),
             "self-authorization must be denied (AUTH-001): {decision:?}"
+        );
+    }
+
+    #[test]
+    fn test_revoked_credential_denied_at_step9() {
+        use crate::revocation::RevocationRegistry;
+
+        let reg = RevocationRegistry::new();
+        reg.revoke_credential("cred-test-99");
+
+        let pipeline = AuthorizationPipeline::permissive()
+            .with_revocation_registry(reg);
+
+        let mut req = fresh_req();
+        req.delegation_ref = Some("cred-test-99".to_owned());
+
+        let decision = pipeline.evaluate(&req);
+        assert!(
+            matches!(decision, AuthorizationDecision::Deny(_)),
+            "revoked credential must be denied at step9: {decision:?}"
+        );
+    }
+
+    #[test]
+    fn test_invalid_epoch_denied_at_step9() {
+        use crate::revocation::RevocationRegistry;
+
+        let reg = RevocationRegistry::new();
+        reg.revoke_principal_epoch("peer-alice"); // epoch advances to 1
+
+        let pipeline = AuthorizationPipeline::permissive()
+            .with_revocation_registry(reg);
+
+        let mut req = fresh_req();
+        req.grant_epoch = Some(0); // epoch 0 is now invalid
+
+        let decision = pipeline.evaluate(&req);
+        assert!(
+            matches!(decision, AuthorizationDecision::Deny(_)),
+            "invalid epoch must be denied at step9: {decision:?}"
         );
     }
 }

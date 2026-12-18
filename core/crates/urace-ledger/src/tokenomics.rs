@@ -14,7 +14,7 @@
 //! UCR↔SAT conversion rate is 1:1 (settlement deferred to `urace-settlement`).
 
 /// 1 token = 100_000_000 base units (8 decimal places, satoshi-style).
-pub const UNIT: i64 = 100_000_000;
+pub const UNIT: i64 = urace_economics::UNIT as i64;
 
 /// Per-transaction mint ceiling (not a balance ceiling).
 ///

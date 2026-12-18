@@ -17,7 +17,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
-pub const UNIT: i64 = 100_000_000;
+pub const UNIT: i64 = urace_economics::UNIT as i64;
 pub const PEER_CAP: i64 = 50 * UNIT;
 pub const DEFAULT_BASELINE_GRANT: i64 = 3; // 3 UCR on first quality pass
 

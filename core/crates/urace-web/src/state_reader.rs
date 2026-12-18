@@ -208,7 +208,7 @@ pub struct LedgerPoint {
     pub balance_unit: f64,
 }
 
-const UCR_UNIT: i64 = 100_000_000;
+const UCR_UNIT: i64 = urace_economics::UNIT as i64;
 
 /// Read `state/cost_journal.jsonl` and return a time-ordered series of cost points.
 ///

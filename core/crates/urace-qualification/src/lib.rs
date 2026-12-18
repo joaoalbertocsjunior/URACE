@@ -82,5 +82,5 @@ pub use quality_scorer::{
     HeuristicQualityScorer, QualityScorer, QualityScoringInput, QualityScorerError,
 };
 
-/// 1 UCR = 100_000_000 base units (10^8, satoshi-style).
-pub const UNIT: u64 = 100_000_000;
+/// 1 UCR = 100_000_000 base units (10^8, satoshi-style). Single source: urace-economics.
+pub use urace_economics::UNIT;

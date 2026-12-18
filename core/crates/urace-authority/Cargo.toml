@@ -23,6 +23,9 @@ serde_bytes           = "0.11"
 urace-crypto          = { path = "../urace-crypto" }
 urace-types           = { path = "../urace-types" }
 
+[features]
+cedar-policy = []
+
 [dev-dependencies]
 rand.workspace       = true
 tempfile.workspace   = true

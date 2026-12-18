@@ -189,7 +189,7 @@ async fn metrics_snapshot(root: &std::path::Path) -> Value {
     let cycle_last_id = state.get("last_cycle_id").cloned().unwrap_or(Value::Null);
 
     // UCR unit = 10^8; convert to display units.
-    const UNIT: i64 = 100_000_000;
+    const UNIT: i64 = urace_economics::UNIT as i64;
     let earned_unit = credits.earned_ucr as f64 / UNIT as f64;
     let spent_unit = credits.spent_ucr as f64 / UNIT as f64;
     let net_unit = credits.net_ucr as f64 / UNIT as f64;

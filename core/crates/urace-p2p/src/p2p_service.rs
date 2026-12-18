@@ -20,9 +20,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
-use urace_authority::{AuthorityConfig, BudgetWindow, Objective};
+use urace_authority::{AuthorityConfig, BudgetWindow, Objective, RevocationRegistry};
 use urace_authority::resolve_with_config;
 use urace_types::{AuthorityOutcome, ExecutorAdapter};
+use crate::delegation_verifier::DelegationVerifier;
 
 // ── Gossip payload ─────────────────────────────────────────────────────────────
 
@@ -215,6 +216,9 @@ pub struct P2PService {
     /// Wave 4B — JoinHandle of the libp2p Swarm event loop. Held so the task
     /// stays alive for the service lifetime and is dropped on `stop()`.
     _libp2p_handle: Option<tokio::task::JoinHandle<()>>,
+    /// Delegation credential verifier — verifies inbound task requests that carry
+    /// a DelegationCredential. Fail-closed: any error rejects the request.
+    pub delegation_verifier: DelegationVerifier,
 }
 
 // ── PeerCreditSink ────────────────────────────────────────────────────────────
@@ -265,6 +269,7 @@ impl P2PService {
             authority_config: Arc::new(AuthorityConfig::default()),
             transport_backend: TransportBackend::None,
             _libp2p_handle: None,
+            delegation_verifier: DelegationVerifier::new(RevocationRegistry::new()),
         }
     }
 
@@ -631,9 +636,10 @@ impl P2PService {
         let authority_config2 = Arc::clone(&authority_config);
         let remote_cache2 = Arc::clone(&self.remote_asset_cache);
         let peer_last_seen2 = Arc::clone(&self.peer_last_seen);
+        let delegation_verifier2 = self.delegation_verifier.clone();
         tokio::spawn(async move {
             while let Some(msg) = rx.recv().await {
-                handle_inbound(msg, &table2, &transport2, &local_id, executor2.clone(), asset_registry2.clone(), credit_sink2.clone(), Arc::clone(&rate_limiter2), Arc::clone(&authority_config2), Arc::clone(&remote_cache2), Arc::clone(&peer_last_seen2)).await;
+                handle_inbound(msg, &table2, &transport2, &local_id, executor2.clone(), asset_registry2.clone(), credit_sink2.clone(), Arc::clone(&rate_limiter2), Arc::clone(&authority_config2), Arc::clone(&remote_cache2), Arc::clone(&peer_last_seen2), delegation_verifier2.clone()).await;
             }
         });
 
@@ -898,6 +904,12 @@ impl P2PService {
 
     /// Register a peer in the sybil registry with a collateral record.
     ///
+    /// When the sybil registry has a `DoubleEntryLedger` attached (via
+    /// `SybilRegistry::with_ledger`), the peer's ledger account must have a
+    /// balance >= `collateral_ucr`; the amount is debited from the peer account
+    /// and credited to `collateral_escrow`. Registration fails without a real
+    /// ledger debit, preventing fictitious collateral claims.
+    ///
     /// This should be called alongside `CartelGuard::register_chunk()` to satisfy
     /// the `RegistrationTimeLock` invariant documented in CLAUDE.md.
     pub fn register_peer_collateral(
@@ -914,7 +926,10 @@ impl P2PService {
             subnet,
             master_pubkey: None,
         };
-        self.sybil_registry.lock().register(record)
+        self.sybil_registry
+            .lock()
+            .register_with_ledger(record)
+            .map_err(|e| e.to_string())
     }
 
     /// Return a snapshot of the service status.
@@ -1117,6 +1132,7 @@ async fn handle_inbound(
     authority_config: Arc<AuthorityConfig>,
     remote_asset_cache: Arc<DashMap<String, (String, String)>>,
     peer_last_seen: Arc<DashMap<String, std::time::Instant>>,
+    delegation_verifier: DelegationVerifier,
 ) {
     let from_addr = msg.from.to_string();
     // Rate-limit check: drop messages that exceed per-peer budget.
@@ -1210,6 +1226,35 @@ async fn handle_inbound(
                             "P2P task rejected by §62z authority gate"
                         );
                         return;
+                    }
+                }
+                // Delegation credential verification — fail-closed: any error rejects
+                // the request before any application logic runs (task #29).
+                if let Some(credential) = &req.delegation_credential {
+                    use ed25519_dalek::VerifyingKey;
+                    // Reconstruct the issuer's verifying key from the credential's `iss` field.
+                    let issuer_key_result = hex::decode(&credential.iss)
+                        .ok()
+                        .and_then(|b| b.try_into().ok())
+                        .and_then(|arr: [u8; 32]| VerifyingKey::from_bytes(&arr).ok());
+                    match issuer_key_result {
+                        Some(issuer_key) => {
+                            if let Err(e) = delegation_verifier.verify_inbound_credential(credential, &issuer_key) {
+                                tracing::warn!(
+                                    task_id = %req.task_id,
+                                    "P2P task rejected: delegation verification failed: {:?}", e
+                                );
+                                return;
+                            }
+                        }
+                        None => {
+                            tracing::warn!(
+                                task_id = %req.task_id,
+                                iss = %credential.iss,
+                                "P2P task rejected: delegation credential has invalid issuer key"
+                            );
+                            return;
+                        }
                     }
                 }
                 // Serve via capability cache or executor (Sprint 75).
@@ -1465,6 +1510,66 @@ mod tests {
         // The authority_config field must be populated (non-default implies it was
         // explicitly set, not silently constructed inside start_async).
         assert!(Arc::strong_count(&svc.authority_config) >= 1);
+    }
+
+    /// task-29: inbound task-exec requests that carry a revoked delegation credential
+    /// must be rejected before any application logic runs.
+    #[test]
+    fn test_revoked_delegation_credential_rejected_in_dispatch() {
+        use crate::delegation_verifier::{DelegationVerifier, DelegationVerificationError};
+        use urace_authority::{CapabilityAttenuation, DelegationCredential, RevocationRegistry};
+        use ed25519_dalek::SigningKey;
+        use rand::rngs::OsRng;
+
+        let issuer = SigningKey::generate(&mut OsRng);
+        let subject = SigningKey::generate(&mut OsRng);
+        let credential = DelegationCredential::issue(
+            &issuer,
+            &subject.verifying_key(),
+            "*",
+            vec![CapabilityAttenuation {
+                with: "urace:product".to_owned(),
+                can: vec!["read".to_owned()],
+                caveats: vec![],
+            }],
+            vec![],
+            3600,
+        );
+
+        // Wire a verifier with the credential pre-revoked.
+        let registry = RevocationRegistry::new();
+        registry.revoke_credential(&credential.cid);
+        let verifier = DelegationVerifier::new(registry);
+
+        // Build a RemoteExecutionRequest with the revoked credential.
+        let req = crate::task_execution_rpc::RemoteExecutionRequest {
+            task_id: "task-revoked".into(),
+            scope: "implementation".into(),
+            code: "print('hi')".into(),
+            cpu_ms: 1000,
+            memory_mb: 128,
+            timeout_secs: 5,
+            transaction_id: "tx-revoked".into(),
+            requester_peer_id: "requester".into(),
+            delegation_credential: Some(credential.clone()),
+        };
+
+        // Reproduce the dispatch guard: reconstruct issuer key from credential.iss.
+        let issuer_key_result = hex::decode(&credential.iss)
+            .ok()
+            .and_then(|b| b.try_into().ok())
+            .and_then(|arr: [u8; 32]| ed25519_dalek::VerifyingKey::from_bytes(&arr).ok());
+        let issuer_key = issuer_key_result.expect("valid issuer key");
+
+        let result = verifier.verify_inbound_credential(
+            req.delegation_credential.as_ref().unwrap(),
+            &issuer_key,
+        );
+        assert_eq!(
+            result,
+            Err(DelegationVerificationError::Revoked),
+            "revoked credential must be rejected before dispatch"
+        );
     }
 
     /// 25-A: solo_mode=true must start without binding any UDP/TCP port.

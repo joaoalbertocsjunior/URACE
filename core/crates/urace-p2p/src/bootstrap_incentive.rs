@@ -9,8 +9,7 @@
 use serde::{Deserialize, Serialize};
 
 /// One-time introduction reward paid to the bootstrap peer: 100 × UNIT.
-/// UNIT = 100_000_000 (10^8 UCR).
-pub const BOOTSTRAP_REWARD: u64 = 100 * 100_000_000;
+pub const BOOTSTRAP_REWARD: u64 = 100 * urace_economics::UNIT;
 
 /// Record of a peer introduction by a bootstrap node.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

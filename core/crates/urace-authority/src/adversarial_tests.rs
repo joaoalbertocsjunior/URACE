@@ -41,6 +41,8 @@ mod adversarial_tests {
             authority_ref: AuthorityRef("alice".to_owned()),
             nonce: [0u8; 16],
             timestamp: now_secs(),
+            delegation_ref: None,
+            grant_epoch: None,
         };
         let decision = pipeline.evaluate(&req);
         assert!(
@@ -169,6 +171,8 @@ mod adversarial_tests {
             authority_ref: AuthorityRef(String::new()),
             nonce: [0u8; 16],
             timestamp: now_secs(),
+            delegation_ref: None,
+            grant_epoch: None,
         };
         let decision = pipeline.evaluate(&req);
         assert!(
@@ -381,11 +385,49 @@ mod adversarial_tests {
             authority_ref: AuthorityRef(String::new()), // empty — no authority
             nonce: [0u8; 16],
             timestamp: now_secs(),
+            delegation_ref: None,
+            grant_epoch: None,
         };
         let decision = pipeline.evaluate(&req);
         assert!(
             !matches!(decision, AuthorizationDecision::Allow),
             "SEC-012: policy modification without authority must not be allowed, got {decision:?}"
+        );
+    }
+
+    /// AUTH-005c: A revoked credential must be denied end-to-end by the PDP pipeline (step 9).
+    #[test]
+    fn auth_005c_revoked_credential_denied_by_pipeline() {
+        use crate::pdp::{
+            AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest, AuthorityRef,
+            Operation, PipelineConfig, PrincipalId, Resource,
+        };
+        use crate::revocation::RevocationRegistry;
+
+        let reg = RevocationRegistry::new();
+        reg.revoke_credential("cred-revoked-99");
+
+        let config = PipelineConfig {
+            allowed_scopes: vec!["*".to_owned()],
+            ..PipelineConfig::default()
+        };
+        let pipeline = AuthorizationPipeline::new(config)
+            .with_revocation_registry(reg);
+
+        let req = AuthorizationRequest {
+            principal_id: PrincipalId("peer-carol".to_owned()),
+            operation: Operation("read".to_owned()),
+            resource: Resource("ledger/balance".to_owned()),
+            authority_ref: AuthorityRef("chain:genesis".to_owned()),
+            nonce: [0u8; 16],
+            timestamp: now_secs(),
+            delegation_ref: Some("cred-revoked-99".to_owned()),
+            grant_epoch: None,
+        };
+        let decision = pipeline.evaluate(&req);
+        assert!(
+            matches!(decision, AuthorizationDecision::Deny(_)),
+            "AUTH-005c: revoked credential must be denied at step 9, got {decision:?}"
         );
     }
 }

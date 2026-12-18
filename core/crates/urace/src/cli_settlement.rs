@@ -191,7 +191,7 @@ pub async fn handle_settle_status(root: &Path, json_mode: bool) -> Result<()> {
         .map(|l| l.verify_sequence_integrity())
         .unwrap_or(true); // absent ledger is not tampered
 
-    const UNIT: u64 = 100_000_000;
+    const UNIT: u64 = urace_economics::UNIT;
     let pending_unit = pending_ucr as f64 / UNIT as f64;
 
     let fingerprint_path = state_dir.join("settlement_config.fingerprint");

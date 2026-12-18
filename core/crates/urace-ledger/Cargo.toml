@@ -31,3 +31,4 @@ tokio.workspace      = true
 urace-crypto         = { path = "../urace-crypto" }
 urace-types          = { path = "../urace-types" }
 urace-economics      = { path = "../urace-economics" }
+tracing.workspace    = true

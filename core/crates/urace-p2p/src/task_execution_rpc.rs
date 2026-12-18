@@ -38,6 +38,10 @@ pub struct RemoteExecutionRequest {
     pub transaction_id: String,
     #[serde(default)]
     pub requester_peer_id: String,
+    /// Optional delegation credential presented by the requester.
+    /// When present, the responder verifies it before serving the request.
+    #[serde(default)]
+    pub delegation_credential: Option<urace_authority::DelegationCredential>,
 }
 
 /// Result received from a remote executor.
@@ -189,6 +193,7 @@ impl TaskExecutionRpc {
             timeout_secs,
             transaction_id: txid.clone(),
             requester_peer_id: local_node_id.to_owned(),
+            delegation_credential: None,
         };
 
         let req_value = serde_json::to_value(&req)
@@ -395,6 +400,7 @@ mod tests {
             timeout_secs: 30,
             transaction_id: "txabc".into(),
             requester_peer_id: String::new(),
+            delegation_credential: None,
         };
         let key = format!("{TASK_EXEC_KEY_PREFIX}txabc");
         let v = serde_json::to_value(&req).unwrap();
@@ -516,6 +522,7 @@ mod tests {
             timeout_secs: 5,
             transaction_id: "tx-cache-1".into(),
             requester_peer_id: "requester".into(),
+            delegation_credential: None,
         };
 
         let result = serve_request(ServeParams { req: &req }, Some(&cache), None);

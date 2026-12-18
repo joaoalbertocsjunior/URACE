@@ -201,7 +201,7 @@ mod tests {
     use tempfile::tempdir;
 
     const KEY: [u8; 32] = *b"urace-escrow-key-32bytes--------";
-    const UNIT: i64 = 100_000_000;
+    const UNIT: i64 = urace_economics::UNIT as i64;
 
     fn open(dir: &tempfile::TempDir) -> EscrowStore {
         EscrowStore::open(dir.path().join("escrow.jsonl"), KEY).unwrap()

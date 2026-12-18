@@ -18,8 +18,8 @@ use time::OffsetDateTime;
 // Constants
 // ---------------------------------------------------------------------------
 
-/// 100 UCR = 100_000_000 indivisible units (UNIT).
-pub const UNIT: u64 = 100_000_000;
+/// 1 UCR = UNIT base units. Single source: urace-economics.
+pub use urace_economics::UNIT;
 
 /// Listings expire after 30 days (seconds).
 pub const LISTING_EXPIRY_SECONDS: i64 = 30 * 86_400;

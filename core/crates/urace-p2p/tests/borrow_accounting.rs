@@ -47,6 +47,7 @@ fn make_req(scope: &str, code: &str, requester_peer_id: &str) -> RemoteExecution
         timeout_secs: 10,
         transaction_id: "txid-1".into(),
         requester_peer_id: requester_peer_id.into(),
+        delegation_credential: None,
     }
 }
 

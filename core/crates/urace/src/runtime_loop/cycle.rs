@@ -203,7 +203,7 @@ async fn poll_sources(ctx: &Arc<LoopContext>) -> String {
 }
 
 /// Check whether the on-disk intent document hash matches `accepted_state.active_intent_revision`.
-/// Emits an `IntentMismatch` audit event and sets `ctx.intent_mismatch = true` on divergence.
+/// Emits an `IntentMismatch` audit event and stores `true` into `ctx.intent_mismatch` on divergence.
 /// Clears the flag when hashes match (i.e. operator has acknowledged the change).
 pub(super) async fn check_intent_mismatch(ctx: &Arc<LoopContext>) {
     let disk_hash = crate::intent::IntentCorpus::current_revision_hash(&ctx.root);
@@ -220,13 +220,7 @@ pub(super) async fn check_intent_mismatch(ctx: &Arc<LoopContext>) {
         && !stored_rev.is_empty()
         && disk_hash != stored_rev;
 
-    // Safety: interior mutability via Arc — we cast through a raw pointer here only
-    // because LoopContext is Arc-shared and intent_mismatch is a plain bool updated
-    // only from the single cycle task. This avoids adding a Mutex for a bool flag.
-    // SAFETY: run_one_cycle is never called concurrently for the same ctx.
-    #[allow(clippy::cast_ref_to_mut)]
-    let ctx_mut = unsafe { &mut *(Arc::as_ptr(ctx) as *mut LoopContext) };
-    ctx_mut.intent_mismatch = mismatch;
+    ctx.intent_mismatch.store(mismatch, std::sync::atomic::Ordering::SeqCst);
 
     if mismatch {
         warn!(disk_hash = %disk_hash, stored_rev = %stored_rev,
@@ -255,7 +249,7 @@ async fn run_auto_plan(ctx: &Arc<LoopContext>) {
         return;
     }
     // Suspend AI planning when the intent document changed without acknowledgment.
-    if ctx.intent_mismatch {
+    if ctx.intent_mismatch.load(std::sync::atomic::Ordering::Acquire) {
         return;
     }
     let goals = ctx.goal_store.active_goals();

@@ -44,6 +44,8 @@ pub mod units;
 pub mod wash_trade;
 pub mod persistent_ledger;
 pub use persistent_ledger::{PersistenceError, PersistentLedger};
+pub mod shared_persistence;
+pub use shared_persistence::SharedPersistence;
 
 pub use atomic_write::{atomic_append_jsonl, atomic_write};
 pub use roi_ledger::{RoiEntry, RoiLedger};

@@ -2,6 +2,7 @@ use parking_lot::Mutex;
 use std::sync::Arc;
 
 use crate::credit_ledger::CreditLedger;
+use crate::tokenomics::within_epoch_supply_cap;
 use urace_economics::{
     log_emission_amount, EconomicEntitlement, EntitlementReason, MINT_MIN_SCORE_DELTA,
     BASE_REWARD_PER_SCORE_DELTA,
@@ -20,6 +21,8 @@ pub struct AcceptanceRewardEngine {
     total_issued_ucr: Arc<Mutex<u128>>,
     max_supply_ucr: u128,
     epoch_target_ucr: u128,
+    /// Hard cap on total UCR issued in the current epoch (base units). `0` = uncapped.
+    epoch_supply_cap: u128,
 }
 
 impl AcceptanceRewardEngine {
@@ -33,12 +36,20 @@ impl AcceptanceRewardEngine {
             total_issued_ucr: Arc::new(Mutex::new(0)),
             max_supply_ucr,
             epoch_target_ucr,
+            epoch_supply_cap: 0,
         }
     }
 
+    /// Set the epoch supply cap (base units). `0` leaves the engine uncapped.
+    pub fn with_epoch_supply_cap(mut self, cap: u128) -> Self {
+        self.epoch_supply_cap = cap;
+        self
+    }
+
     /// Wave 9 (ECO-SPEC-1): compute an economic entitlement without issuing any
-    /// native token. Returns `Some` only when `score_delta > MINT_MIN_SCORE_DELTA`;
-    /// the amount is scaled by the current logarithmic emission rate.
+    /// native token. Returns `None` if `score_delta <= MINT_MIN_SCORE_DELTA` OR if
+    /// the epoch supply cap has been reached. Otherwise returns `Some` scaled by the
+    /// current logarithmic emission rate.
     ///
     /// No side effects — the caller decides whether to settle via an external
     /// `SettlementAdapter` or hand the entitlement to an auditor. The internal
@@ -59,6 +70,15 @@ impl AcceptanceRewardEngine {
             .saturating_mul(BASE_REWARD_PER_SCORE_DELTA) as i64;
         let amount = log_emission_amount(scaled_delta, total_issued, self.max_supply_ucr);
         if amount <= 0 {
+            return None;
+        }
+        let epoch_cap = self.epoch_supply_cap as i64;
+        if epoch_cap > 0 && !within_epoch_supply_cap(total_issued as i64, amount, epoch_cap) {
+            tracing::warn!(
+                total_issued,
+                epoch_cap,
+                "epoch supply cap reached — entitlement suppressed"
+            );
             return None;
         }
         Some(EconomicEntitlement::new(
@@ -93,6 +113,18 @@ impl AcceptanceRewardEngine {
             log_emission_amount(delta_base, total_issued, self.max_supply_ucr) as u128;
 
         if mint_amount == 0 {
+            return Ok(0);
+        }
+
+        let epoch_cap = self.epoch_supply_cap as i64;
+        if epoch_cap > 0
+            && !within_epoch_supply_cap(total_issued as i64, mint_amount as i64, epoch_cap)
+        {
+            tracing::warn!(
+                total_issued,
+                epoch_cap,
+                "epoch supply cap reached — reward suppressed"
+            );
             return Ok(0);
         }
 
@@ -362,6 +394,53 @@ mod tests {
         // No native token minted — counter and balance unchanged.
         assert_eq!(*engine.total_issued_ucr.lock(), total_before);
         assert_eq!(ledger.balance("peer-ent").unwrap_or(0), bal_before);
+    }
+
+    // ── M41 — epoch supply cap enforcement ──────────────────────────────────
+
+    #[test]
+    fn reward_acceptance_blocked_at_epoch_cap() {
+        let dir = tempdir().unwrap();
+        let ledger = Arc::new(
+            CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap(),
+        );
+        // epoch_supply_cap = 100 — small cap; epoch_target_ucr kept at 1_000_000 for emission scaling.
+        let engine = AcceptanceRewardEngine::new(Arc::clone(&ledger), DEFAULT_MAX_SUPPLY_UCR, 1_000_000)
+            .with_epoch_supply_cap(100);
+
+        // Pre-fill total_issued right at the cap so any further mint is blocked.
+        *engine.total_issued_ucr.lock() = 100;
+
+        let mint = engine
+            .reward_acceptance("peer-cap", 0.9, 0.5, "work-cap")
+            .unwrap();
+
+        assert_eq!(mint, 0, "reward_acceptance must return 0 when epoch cap is reached");
+        assert_eq!(
+            ledger.balance("peer-cap").unwrap(),
+            0,
+            "no credit must be issued when epoch cap is reached"
+        );
+    }
+
+    #[test]
+    fn compute_entitlement_blocked_at_epoch_cap() {
+        let dir = tempdir().unwrap();
+        let ledger = Arc::new(
+            CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap(),
+        );
+        // epoch_supply_cap = 100 — small cap; emission scaling unaffected.
+        let engine = AcceptanceRewardEngine::new(Arc::clone(&ledger), DEFAULT_MAX_SUPPLY_UCR, 1_000_000)
+            .with_epoch_supply_cap(100);
+
+        // Pre-fill total_issued right at the cap.
+        *engine.total_issued_ucr.lock() = 100;
+
+        let ent = engine.compute_entitlement("peer-cap-ent", 500, "work-cap", 1, "auth-cap");
+        assert!(
+            ent.is_none(),
+            "compute_entitlement must return None when epoch supply cap is reached"
+        );
     }
 
     /// SEC-5 (ECO-01): credit must not be issued when APS acceptance fails

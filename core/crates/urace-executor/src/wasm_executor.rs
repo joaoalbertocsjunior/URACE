@@ -4,15 +4,28 @@
 //! - WASI interface (wasmtime-wasi)
 //! - Fuel-based CPU budget
 //! - Memory limit
-//! - No host credentials exposed
+//! - Only a small allowlist of env keys is forwarded; stdout is captured, not inherited.
 //!
 //! This complements the existing Linux seccomp/cgroup backend by providing a
 //! platform-independent, deterministic, WASM-level sandbox boundary.
 
 use uuid::Uuid;
 use wasmtime::{Config, Engine, Linker, Module, Store};
+use wasmtime_wasi::pipe::MemoryOutputPipe;
 use wasmtime_wasi::preview1::WasiP1Ctx;
 use wasmtime_wasi::WasiCtxBuilder;
+
+/// Env keys that are safe to forward into a WASM module.
+/// All other keys — including secrets, tokens, and API keys — are stripped.
+const SAFE_ENV_KEYS: &[&str] = &["RUST_LOG", "HOME", "PATH", "TMPDIR", "TEMP", "TMP"];
+
+/// Filter an env map down to only the keys on the allowlist.
+pub fn filter_env_for_wasm(env: &[(String, String)]) -> Vec<(String, String)> {
+    env.iter()
+        .filter(|(k, _)| SAFE_ENV_KEYS.iter().any(|safe| k.eq_ignore_ascii_case(safe)))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
+}
 
 /// Wasmtime executor configured with fuel + memory caps.
 pub struct WasmExecutor {
@@ -45,11 +58,14 @@ impl WasmExecutor {
         args: Vec<String>,
         env: Vec<(String, String)>,
     ) -> Result<WasmExecutionResult, WasmExecutionError> {
-        // Build a WASI preview1 context — no host dirs, no network, no host credentials.
+        // Build a WASI preview1 context — no host dirs, no network.
+        // Only allowlisted env keys are forwarded; stdout is captured into a pipe.
+        let stdout_pipe = MemoryOutputPipe::new(usize::MAX);
         let mut builder = WasiCtxBuilder::new();
         builder.args(&args);
-        builder.envs(&env);
-        builder.inherit_stdout();
+        let filtered_env = filter_env_for_wasm(&env);
+        builder.envs(&filtered_env);
+        builder.stdout(stdout_pipe.clone());
         let wasi: WasiP1Ctx = builder.build_p1();
 
         // Store carries the WASI context plus the memory limiter.
@@ -84,11 +100,13 @@ impl WasmExecutor {
 
         let fuel_remaining = store.get_fuel().map_err(WasmExecutionError::WasmtimeError)?;
         let fuel_consumed = self.fuel_limit.saturating_sub(fuel_remaining);
+        let captured = stdout_pipe.contents();
+        let output = String::from_utf8_lossy(&captured).into_owned();
         Ok(WasmExecutionResult {
             execution_id: Uuid::now_v7().to_string(),
             fuel_consumed,
             success: true,
-            output: String::new(),
+            output,
         })
     }
 }
@@ -108,7 +126,7 @@ pub struct WasmExecutionResult {
     pub fuel_consumed: u64,
     /// True if the module ran to completion without a trap other than exit.
     pub success: bool,
-    /// Captured stdout (populated by future WASI pipe wiring).
+    /// Captured stdout from the WASI pipe.
     pub output: String,
 }
 
@@ -159,6 +177,27 @@ impl wasmtime::ResourceLimiter for MemoryLimiter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_filter_env_strips_non_allowlisted_keys() {
+        let input = vec![
+            ("RUST_LOG".to_string(), "debug".to_string()),
+            ("SECRET_API_KEY".to_string(), "top-secret".to_string()),
+            ("HOME".to_string(), "/home/user".to_string()),
+            ("AWS_SECRET_ACCESS_KEY".to_string(), "aws-secret".to_string()),
+            ("PATH".to_string(), "/usr/bin".to_string()),
+            ("DATABASE_PASSWORD".to_string(), "hunter2".to_string()),
+        ];
+        let filtered = filter_env_for_wasm(&input);
+        let keys: Vec<&str> = filtered.iter().map(|(k, _)| k.as_str()).collect();
+        assert!(keys.contains(&"RUST_LOG"), "RUST_LOG should be allowed");
+        assert!(keys.contains(&"HOME"), "HOME should be allowed");
+        assert!(keys.contains(&"PATH"), "PATH should be allowed");
+        assert!(!keys.contains(&"SECRET_API_KEY"), "SECRET_API_KEY must be stripped");
+        assert!(!keys.contains(&"AWS_SECRET_ACCESS_KEY"), "AWS_SECRET_ACCESS_KEY must be stripped");
+        assert!(!keys.contains(&"DATABASE_PASSWORD"), "DATABASE_PASSWORD must be stripped");
+        assert_eq!(filtered.len(), 3);
+    }
 
     #[test]
     fn test_wasm_executor_new() {
