@@ -1,5 +1,8 @@
 pub mod authority;
 pub mod cognitive_resume;
+
+#[cfg(test)]
+mod adversarial_tests;
 pub mod delegation_credential;
 pub mod destination;
 pub mod dsse;
