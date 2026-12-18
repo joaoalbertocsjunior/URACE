@@ -46,6 +46,7 @@ pub mod kademlia;
 pub mod p2p_capabilities;
 pub mod transport;
 pub mod libp2p_transport;
+pub mod delegation_verifier;
 pub mod peer_address_book;
 pub mod peer_discovery;
 pub mod peer_exchange;
@@ -94,6 +95,8 @@ pub use transport::{
     new_txid, InboundMessage, KademliaMessage, NodeContact, TransportError, UdpTransport,
     MAX_UDP_PAYLOAD, RPC_TIMEOUT_SECS,
 };
+// Delegation credential verification for inbound P2P application messages.
+pub use delegation_verifier::{DelegationVerifier, DelegationVerificationError};
 // Wave 4B — libp2p transport backend.
 pub use libp2p_transport::{
     AdmissionChecker, AllowAllAdmission, DenyAllAdmission, Libp2pConfig, Libp2pGossipBridge,
