@@ -67,6 +67,7 @@
 !/core/crates/urace-work/
 !/core/crates/urace-work-types/
 !/core/crates/urace-adapters/
+!/core/crates/urace-capabilities/
 !/core/crates/urace-config/
 !/core/crates/urace/
 
