@@ -9,7 +9,112 @@
 //! On-chain (EVM) scaling is 1:1 for now; `to_chain_units` / `from_chain_units`
 //! are stubs for future 18-decimal EVM settlement.
 
+pub mod duties;
+pub mod funding;
+pub mod settlement_instruction;
+pub mod double_entry;
+pub mod contribution;
+
+pub use duties::{
+    check_contributor_not_verifier, check_verifier_not_attributing_own, ClaimStatus,
+    ContributionClaim, ContributionError, DutiesError,
+};
+pub use funding::{FundingError, FundingSource};
+pub use settlement_instruction::{
+    InternalSettlementAdapter, SettlementAdapter, SettlementInstruction, SettlementRail,
+    SettlementStatus,
+};
+pub use double_entry::{Account, AccountType, DoubleEntryLedger, LedgerEntry, LedgerError};
+// contribution re-exports the same types as duties for the ECO-SPEC-3 namespace.
+pub use contribution::{ClaimStatus as ContributionClaimStatus, ContributionClaim as Contribution};
+
 use thiserror::Error;
+
+// ── EconomicEntitlement ───────────────────────────────────────────────────────
+
+/// Reason a contributor received an economic entitlement.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub enum EntitlementReason {
+    ContributionReward { score_delta: i64 },
+    RelayFee { task_id: String },
+    BootstrapReward { new_peer_id: String },
+    GovernanceReward,
+    Other(String),
+}
+
+/// An economic entitlement record — replaces direct UCR token minting.
+///
+/// Entitlements are issued when `score_delta > 0`; settlement via external
+/// adapters converts them into actual value transfer on the chosen rail.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct EconomicEntitlement {
+    pub entitlement_id: String,
+    pub account_id: String,
+    /// Internal UCR accounting units (10^8 scale).
+    pub amount_units: u64,
+    pub reason: EntitlementReason,
+    pub epoch: u64,
+    pub authority_ref: String,
+    pub created_at_ms: u64,
+}
+
+impl EconomicEntitlement {
+    pub fn new(
+        account_id: impl Into<String>,
+        amount_units: u64,
+        reason: EntitlementReason,
+        epoch: u64,
+        authority_ref: impl Into<String>,
+    ) -> Self {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+        Self {
+            entitlement_id: uuid::Uuid::now_v7().to_string(),
+            account_id: account_id.into(),
+            amount_units,
+            reason,
+            epoch,
+            authority_ref: authority_ref.into(),
+            created_at_ms: now,
+        }
+    }
+}
+
+/// Returns `Some(EconomicEntitlement)` when `score_delta > 0`; `None` otherwise.
+/// No side effects — callers own settlement via `SettlementAdapter`.
+pub fn should_reward(
+    account_id: &str,
+    score_delta: i64,
+    baseline: i64,
+    epoch: u64,
+    authority_ref: &str,
+) -> Option<EconomicEntitlement> {
+    if score_delta <= 0 {
+        return None;
+    }
+    let amount = score_delta.unsigned_abs() as u64;
+    Some(EconomicEntitlement::new(
+        account_id,
+        amount,
+        EntitlementReason::ContributionReward {
+            score_delta: score_delta - baseline,
+        },
+        epoch,
+        authority_ref,
+    ))
+}
+
+/// Returns `true` when `score_delta > MINT_MIN_SCORE_DELTA`.
+///
+/// # Deprecation
+/// Use `should_reward` instead — it returns an `EconomicEntitlement` without
+/// issuing native tokens, in line with the Wave 9 economic redesign.
+#[deprecated(since = "0.9.0", note = "use `should_reward` instead")]
+pub fn should_mint(score_delta: f64) -> bool {
+    score_delta > MINT_MIN_SCORE_DELTA
+}
 
 /// One UCR expressed in raw base units (8 decimal places, same as `ledger_primitives.py`).
 pub const UNIT: u64 = 100_000_000;

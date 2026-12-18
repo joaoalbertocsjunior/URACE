@@ -1,0 +1,194 @@
+//! Separation of duties enforcement for economic operations.
+//!
+//! A contributor must not verify their own claim (enforced here).
+//! Wave 9 (ECO-SPEC-3) adds the `ContributionClaim` state machine so the
+//! submit → verify → attribute flow is traceable and auditable.
+
+#[derive(Debug, PartialEq)]
+pub enum DutiesError {
+    SelfVerification { contributor: String },
+    SelfAttribution { verifier: String },
+    UnauthorizedSettlement { initiator: String },
+}
+
+pub fn check_contributor_not_verifier(
+    contributor_id: &str,
+    verifier_id: &str,
+) -> Result<(), DutiesError> {
+    if contributor_id == verifier_id {
+        return Err(DutiesError::SelfVerification {
+            contributor: contributor_id.to_owned(),
+        });
+    }
+    Ok(())
+}
+
+pub fn check_verifier_not_attributing_own(
+    verifier_id: &str,
+    attribution_target: &str,
+) -> Result<(), DutiesError> {
+    if verifier_id == attribution_target {
+        return Err(DutiesError::SelfAttribution {
+            verifier: verifier_id.to_owned(),
+        });
+    }
+    Ok(())
+}
+
+// ── ContributionClaim (ECO-SPEC-3) ───────────────────────────────────────────
+
+/// Lifecycle of a single contribution claim.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum ClaimStatus {
+    Submitted,
+    UnderReview,
+    Verified,
+    Rejected,
+    Attributed,
+}
+
+/// A contribution claim travels submit → verify → attribute.
+/// Separation of duties is enforced at verify-time: the verifier cannot be the
+/// original contributor.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ContributionClaim {
+    pub claim_id: String,
+    pub contributor_id: String,
+    pub work_ref: String,
+    pub artifact_digest: String,
+    pub status: ClaimStatus,
+    pub submitted_at_ms: u64,
+    pub verifier_id: Option<String>,
+    pub attributed_amount: Option<u64>,
+}
+
+impl ContributionClaim {
+    pub fn submit(contributor_id: &str, work_ref: &str, artifact_digest: &str) -> Self {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+        Self {
+            claim_id: uuid::Uuid::now_v7().to_string(),
+            contributor_id: contributor_id.to_owned(),
+            work_ref: work_ref.to_owned(),
+            artifact_digest: artifact_digest.to_owned(),
+            status: ClaimStatus::Submitted,
+            submitted_at_ms: now,
+            verifier_id: None,
+            attributed_amount: None,
+        }
+    }
+
+    /// Record the verifier, enforcing `verifier_id != contributor_id`.
+    pub fn verify(&mut self, verifier_id: &str) -> Result<(), ContributionError> {
+        if verifier_id == self.contributor_id {
+            return Err(ContributionError::SelfVerification);
+        }
+        if matches!(self.status, ClaimStatus::Verified | ClaimStatus::Attributed) {
+            return Err(ContributionError::AlreadyVerified);
+        }
+        self.verifier_id = Some(verifier_id.to_owned());
+        self.status = ClaimStatus::Verified;
+        Ok(())
+    }
+
+    /// Record the attributed amount — only valid once `status == Verified`.
+    pub fn attribute(&mut self, amount_units: u64) -> Result<(), ContributionError> {
+        if self.status != ClaimStatus::Verified {
+            return Err(ContributionError::NotVerified);
+        }
+        self.attributed_amount = Some(amount_units);
+        self.status = ClaimStatus::Attributed;
+        Ok(())
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum ContributionError {
+    SelfVerification,
+    NotVerified,
+    AlreadyVerified,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn contributor_is_verifier_returns_err() {
+        let result = check_contributor_not_verifier("alice", "alice");
+        assert_eq!(
+            result,
+            Err(DutiesError::SelfVerification {
+                contributor: "alice".to_owned()
+            })
+        );
+    }
+
+    #[test]
+    fn different_contributor_and_verifier_returns_ok() {
+        assert!(check_contributor_not_verifier("alice", "bob").is_ok());
+    }
+
+    #[test]
+    fn verifier_self_attribution_returns_err() {
+        let result = check_verifier_not_attributing_own("carol", "carol");
+        assert_eq!(
+            result,
+            Err(DutiesError::SelfAttribution {
+                verifier: "carol".to_owned()
+            })
+        );
+    }
+
+    // ── ContributionClaim tests (ECO-SPEC-3) ─────────────────────────────────
+
+    #[test]
+    fn test_contributor_cannot_self_verify() {
+        let mut claim = ContributionClaim::submit("alice", "work-1", "sha256:abc");
+        let err = claim.verify("alice");
+        assert_eq!(err, Err(ContributionError::SelfVerification));
+        // Status must remain Submitted on rejection.
+        assert_eq!(claim.status, ClaimStatus::Submitted);
+        assert!(claim.verifier_id.is_none());
+    }
+
+    #[test]
+    fn test_verify_then_attribute() {
+        let mut claim = ContributionClaim::submit("alice", "work-2", "sha256:def");
+        assert_eq!(claim.status, ClaimStatus::Submitted);
+
+        claim.verify("bob").unwrap();
+        assert_eq!(claim.status, ClaimStatus::Verified);
+        assert_eq!(claim.verifier_id.as_deref(), Some("bob"));
+
+        claim.attribute(500).unwrap();
+        assert_eq!(claim.status, ClaimStatus::Attributed);
+        assert_eq!(claim.attributed_amount, Some(500));
+    }
+
+    #[test]
+    fn test_attribute_requires_verified() {
+        let mut claim = ContributionClaim::submit("alice", "work-3", "sha256:ghi");
+        let err = claim.attribute(100);
+        assert_eq!(err, Err(ContributionError::NotVerified));
+        assert_eq!(claim.status, ClaimStatus::Submitted);
+    }
+
+    #[test]
+    fn test_double_verify_rejected() {
+        let mut claim = ContributionClaim::submit("alice", "work-4", "sha256:jkl");
+        claim.verify("bob").unwrap();
+        let err = claim.verify("carol");
+        assert_eq!(err, Err(ContributionError::AlreadyVerified));
+    }
+
+    #[test]
+    fn test_claim_id_is_uuid_v7() {
+        let claim = ContributionClaim::submit("alice", "work-5", "sha256:mno");
+        // UUID v7 strings are 36 chars with the version nibble '7' at index 14.
+        assert_eq!(claim.claim_id.len(), 36);
+        assert_eq!(claim.claim_id.chars().nth(14), Some('7'));
+    }
+}

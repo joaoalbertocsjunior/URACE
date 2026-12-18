@@ -1,3 +1,6 @@
+pub mod double_entry;
+pub use double_entry::{DoubleEntryLedger, EconomicEvent, LedgerError};
+
 pub mod artifact_dedup;
 pub use artifact_dedup::{ArtifactAttributionTracker, DuplicateArtifactError};
 pub mod acceptance_reward;

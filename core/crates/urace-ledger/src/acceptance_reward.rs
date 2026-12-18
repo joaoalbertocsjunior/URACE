@@ -2,7 +2,9 @@ use parking_lot::Mutex;
 use std::sync::Arc;
 
 use crate::credit_ledger::CreditLedger;
-use urace_economics::{log_emission_amount, MINT_MIN_SCORE_DELTA};
+use urace_economics::{
+    log_emission_amount, EconomicEntitlement, EntitlementReason, MINT_MIN_SCORE_DELTA,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum RewardError {
@@ -31,6 +33,40 @@ impl AcceptanceRewardEngine {
             max_supply_ucr,
             epoch_target_ucr,
         }
+    }
+
+    /// Wave 9 (ECO-SPEC-1): compute an economic entitlement without issuing any
+    /// native token. Returns `Some` only when `score_delta > MINT_MIN_SCORE_DELTA`;
+    /// the amount is scaled by the current logarithmic emission rate.
+    ///
+    /// No side effects — the caller decides whether to settle via an external
+    /// `SettlementAdapter` or hand the entitlement to an auditor. The internal
+    /// `total_issued_ucr` counter is NOT bumped by this method.
+    pub fn compute_entitlement(
+        &self,
+        peer_id: &str,
+        score_delta: i64,
+        work_ref: &str,
+        epoch: u64,
+        authority_ref: &str,
+    ) -> Option<EconomicEntitlement> {
+        if (score_delta as f64) <= MINT_MIN_SCORE_DELTA {
+            return None;
+        }
+        let total_issued = *self.total_issued_ucr.lock();
+        let amount = log_emission_amount(score_delta, total_issued, self.max_supply_ucr);
+        if amount <= 0 {
+            return None;
+        }
+        Some(EconomicEntitlement::new(
+            peer_id,
+            amount as u64,
+            EntitlementReason::ContributionReward {
+                score_delta,
+            },
+            epoch,
+            format!("{authority_ref}:{work_ref}"),
+        ))
     }
 
     pub fn reward_acceptance(
@@ -274,6 +310,55 @@ mod tests {
             result.is_err(),
             "authority path must remain protected regardless of UCR balance"
         );
+    }
+
+    // ── Wave 9 (ECO-SPEC-1): compute_entitlement tests ──────────────────────
+
+    #[test]
+    fn compute_entitlement_positive_delta_issues_entitlement() {
+        let dir = tempdir().unwrap();
+        let (_, engine) = make_engine(dir.path());
+
+        let ent = engine
+            .compute_entitlement("peer-ent", 500, "work-1", 7, "auth-A")
+            .expect("positive score_delta must yield Some(EconomicEntitlement)");
+
+        assert_eq!(ent.account_id, "peer-ent");
+        assert!(ent.amount_units > 0);
+        assert_eq!(ent.epoch, 7);
+        assert!(ent.authority_ref.contains("work-1"));
+        // Verify the entitlement_id is a UUID v7 (36 chars, version nibble '7').
+        assert_eq!(ent.entitlement_id.len(), 36);
+        assert_eq!(ent.entitlement_id.chars().nth(14), Some('7'));
+    }
+
+    #[test]
+    fn compute_entitlement_zero_or_negative_delta_returns_none() {
+        let dir = tempdir().unwrap();
+        let (_, engine) = make_engine(dir.path());
+
+        assert!(engine
+            .compute_entitlement("peer-ent", 0, "work-zero", 0, "auth-A")
+            .is_none());
+        assert!(engine
+            .compute_entitlement("peer-ent", -5, "work-neg", 0, "auth-A")
+            .is_none());
+    }
+
+    #[test]
+    fn compute_entitlement_has_no_side_effects() {
+        let dir = tempdir().unwrap();
+        let (ledger, engine) = make_engine(dir.path());
+
+        let total_before = *engine.total_issued_ucr.lock();
+        let bal_before = ledger.balance("peer-ent").unwrap_or(0);
+
+        let ent = engine.compute_entitlement("peer-ent", 100, "work-ns", 0, "auth-A");
+        assert!(ent.is_some());
+
+        // No native token minted — counter and balance unchanged.
+        assert_eq!(*engine.total_issued_ucr.lock(), total_before);
+        assert_eq!(ledger.balance("peer-ent").unwrap_or(0), bal_before);
     }
 
     /// SEC-5 (ECO-01): credit must not be issued when APS acceptance fails
