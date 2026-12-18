@@ -1,3 +1,8 @@
+# Gate matrix (as of Wave 10-12):
+# - cargo test --lib: unit + adversarial tests (AUTH-001..SEC-012)
+# - cargo build: compilation gate
+# - cargo deny check: license + advisory + supply chain gate
+# - SBOM: see sbom.yml
 name: CI
 
 on:
@@ -56,6 +61,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
+      - name: Cargo build
+        working-directory: core
+        run: cargo build -j1
+      - name: Cargo deny
+        working-directory: core
+        run: cargo deny check
       - name: Run tests
         run: cargo test --manifest-path core/Cargo.toml --workspace --lib -j1
       - name: Run doc tests

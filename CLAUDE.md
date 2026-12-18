@@ -38,6 +38,12 @@ Always use `-j1` to prevent OOM. Always delegate `cargo build`/`cargo test` to t
 
 **Economic separation of duties** — A contributor must not verify their own claim; enforced in `urace-economics/src/duties.rs::check_contributor_not_verifier` (Wave 9).
 
+**Composition authority invariant** — Composition cannot amplify authority scope — a composed capability's authority must be ⊆ union of constituent fragment authorities. Enforced in `urace-exchange/src/composition.rs::check_authority_amplification`.
+
+**Evidence grade invariant** — No E0 claim satisfies E3+ acceptance. Evidence grade is part of QualityScorer input; unverified (E0) claims score 0.0 after discount.
+
+**Gap-bridge invariant** — Executor gap-closing tasks are authority-gated same as any other execution — dispatched via the same AuthorizationPipeline path.
+
 ## Crate ownership (key modules)
 
 | Crate | Owns |
