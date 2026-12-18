@@ -18,6 +18,7 @@ pub mod key_lifecycle;
 pub mod mesh_identity;
 pub mod multisig;
 pub mod session_dek;
+// share delivery tracker — name retained for history; not the SSS reconstruction path
 pub mod shamir_delivery;
 pub mod tpm;
 

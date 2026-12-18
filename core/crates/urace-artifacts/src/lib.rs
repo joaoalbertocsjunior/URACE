@@ -15,6 +15,7 @@ pub mod remote_assets;
 pub mod oci_package;
 pub mod encrypted_artifact;
 pub mod intoto_attestation;
+pub use encrypted_artifact::{AuthorizedKeyBroker, EncryptedArtifact, EncryptionError, KeyBroker, KeyNotFound};
 
 pub use artifact_store::{ArtifactError, ArtifactMeta, ArtifactStore};
 pub use chunk_store::{ChunkError, ChunkStore, EncryptedChunk};
@@ -33,6 +34,8 @@ pub use subset::{
     TIER_MULTIPLIER_RESTRICTED,
 };
 pub use provenance::{
+    sign_dsse, verify_dsse,
+    InTotoStatement, InTotoSubject, InTotoPredicate,
     ProvenanceCompositionRow, ProvenanceEdge, ProvenanceError, ProvenanceGraph, ProvenanceNode,
     ProvenanceStake, StakeStore,
 };

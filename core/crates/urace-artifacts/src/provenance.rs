@@ -1,8 +1,14 @@
-//! Provenance graph and staking.
+//! Provenance graph, staking, and DSSE/in-toto attestation helpers.
 //!
 //! Ports `provenance_graph.py` (DAG + weight resolution) and `provenance_stake.py`
 //! (append-only stake records). No ledger interaction — that remains in the Python
 //! exchange layer. This crate models the data structures and graph traversal.
+//!
+//! # DSSE/in-toto (AST-4)
+//! [`sign_dsse`] and [`verify_dsse`] wrap `urace_authority::DsseEnvelope` using
+//! Pre-Authentication Encoding (PAE): `"DSSEv1" + len(payload_type) + payload_type +
+//! len(payload) + payload`. [`InTotoStatement`] follows the in-toto v0.1 schema with a
+//! SLSA v1 predicate.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -543,5 +549,126 @@ mod tests {
             (total - 1.0).abs() < 1e-9,
             "weights don't sum to 1: {total}"
         );
+    }
+}
+
+// ── DSSE / in-toto helpers (AST-4) ───────────────────────────────────────────
+
+/// Sign `payload` with `signing_key` and wrap in a `DsseEnvelope`.
+///
+/// PAE construction: `"DSSEv1" + SP + len(payload_type) + SP + payload_type +
+/// SP + len(payload) + SP + payload`.
+pub fn sign_dsse(
+    payload: &[u8],
+    payload_type: &str,
+    signing_key: &ed25519_dalek::SigningKey,
+) -> urace_authority::DsseEnvelope {
+    urace_authority::DsseEnvelope::sign(payload_type, payload, signing_key)
+}
+
+/// Verify a `DsseEnvelope` signature and return the raw payload bytes on success.
+pub fn verify_dsse(
+    envelope: &urace_authority::DsseEnvelope,
+    verifying_key: &ed25519_dalek::VerifyingKey,
+) -> Result<Vec<u8>, String> {
+    envelope.verify(verifying_key).map_err(|e| format!("{e:?}"))?;
+    envelope.payload_bytes().map_err(|e| format!("{e:?}"))
+}
+
+/// Minimal in-toto v0.1 statement with a SLSA v1 provenance predicate.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct InTotoStatement {
+    #[serde(rename = "_type")]
+    pub statement_type: String,
+    /// Subject artifacts being attested.
+    pub subject: Vec<InTotoSubject>,
+    #[serde(rename = "predicateType")]
+    pub predicate_type: String,
+    pub predicate: InTotoPredicate,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct InTotoSubject {
+    pub name: String,
+    /// Digest map — e.g. `{"sha256": "<hex>"}`.
+    pub digest: HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct InTotoPredicate {
+    pub builder_id: String,
+    pub build_type: String,
+    pub invocation: serde_json::Value,
+    pub materials: Vec<serde_json::Value>,
+}
+
+impl InTotoStatement {
+    pub fn new_slsa(
+        subject_name: &str,
+        subject_sha256: &str,
+        builder_id: &str,
+    ) -> Self {
+        Self {
+            statement_type: "https://in-toto.io/Statement/v0.1".to_owned(),
+            subject: vec![InTotoSubject {
+                name: subject_name.to_owned(),
+                digest: [("sha256".to_owned(), subject_sha256.to_owned())].into(),
+            }],
+            predicate_type: "https://slsa.dev/provenance/v1".to_owned(),
+            predicate: InTotoPredicate {
+                builder_id: builder_id.to_owned(),
+                build_type: "https://urace.dev/build/v1".to_owned(),
+                invocation: serde_json::Value::Null,
+                materials: vec![],
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod dsse_tests {
+    use super::*;
+    use ed25519_dalek::SigningKey;
+    use rand::rngs::OsRng;
+
+    #[test]
+    fn test_sign_dsse_verify_roundtrip() {
+        let key = SigningKey::generate(&mut OsRng);
+        let payload = b"urace-dsse-test-payload";
+        let envelope = sign_dsse(payload, "application/vnd.urace.test+json", &key);
+        let recovered = verify_dsse(&envelope, &key.verifying_key())
+            .expect("verify_dsse must succeed for a freshly signed envelope");
+        assert_eq!(recovered, payload, "recovered payload must match original");
+    }
+
+    #[test]
+    fn test_verify_dsse_wrong_key_fails() {
+        let key1 = SigningKey::generate(&mut OsRng);
+        let key2 = SigningKey::generate(&mut OsRng);
+        let envelope = sign_dsse(b"payload", "application/vnd.urace.test+json", &key1);
+        assert!(
+            verify_dsse(&envelope, &key2.verifying_key()).is_err(),
+            "wrong key must fail verify_dsse"
+        );
+    }
+
+    #[test]
+    fn test_in_toto_statement_serialization() {
+        let stmt = InTotoStatement::new_slsa("artifact.wasm", "cafebabe", "urace-builder");
+        let bytes = serde_json::to_vec(&stmt).unwrap();
+        let restored: InTotoStatement = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(stmt, restored);
+        assert!(restored.subject[0].digest.contains_key("sha256"));
+    }
+
+    #[test]
+    fn test_dsse_intoto_roundtrip() {
+        let key = SigningKey::generate(&mut OsRng);
+        let stmt = InTotoStatement::new_slsa("cap.wasm", "deadbeef", "builder-1");
+        let payload = serde_json::to_vec(&stmt).unwrap();
+        let envelope = sign_dsse(&payload, "application/vnd.in-toto+json", &key);
+        let recovered_bytes = verify_dsse(&envelope, &key.verifying_key()).unwrap();
+        let recovered_stmt: InTotoStatement = serde_json::from_slice(&recovered_bytes).unwrap();
+        assert_eq!(stmt, recovered_stmt, "deserialized statement must match original");
     }
 }

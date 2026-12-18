@@ -79,6 +79,17 @@ impl EncryptedArtifact {
     }
 }
 
+/// Authority-controlled key broker interface.
+///
+/// Callers present an `artifact_id` and a `grant_ref` (opaque string referencing a verified
+/// authority grant) to obtain the decryption key for the named artifact.
+/// The in-memory implementation (`AuthorizedKeyBroker`) skips grant verification — production
+/// deployments implement this trait with an authority round-trip.
+pub trait KeyBroker {
+    type Error: std::fmt::Debug;
+    fn release_key(&self, artifact_id: &str, grant_ref: &str) -> Result<[u8; KEY_SIZE], Self::Error>;
+}
+
 /// Holds encryption keys indexed by ID; releases them only via an authority-verified path.
 ///
 /// In production, callers must present a verified `AuthorityGrant` before invoking
@@ -98,8 +109,8 @@ impl AuthorizedKeyBroker {
         self.keys.insert(key_id.to_owned(), key);
     }
 
-    /// Release the key for `key_id`. Callers must verify their `AuthorityGrant` before invoking.
-    pub fn release_key(&self, key_id: &str) -> Option<[u8; KEY_SIZE]> {
+    /// Look up the key for `key_id` without authority verification; for internal use.
+    pub fn get_key_direct(&self, key_id: &str) -> Option<[u8; KEY_SIZE]> {
         self.keys.get(key_id).copied()
     }
 
@@ -111,6 +122,17 @@ impl AuthorizedKeyBroker {
 impl Default for AuthorizedKeyBroker {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[derive(Debug)]
+pub struct KeyNotFound(pub String);
+
+impl KeyBroker for AuthorizedKeyBroker {
+    type Error = KeyNotFound;
+    /// Release key for `artifact_id`; `grant_ref` is accepted as-is in this stub.
+    fn release_key(&self, artifact_id: &str, _grant_ref: &str) -> Result<[u8; KEY_SIZE], Self::Error> {
+        self.keys.get(artifact_id).copied().ok_or_else(|| KeyNotFound(artifact_id.to_owned()))
     }
 }
 
@@ -152,13 +174,29 @@ mod tests {
     fn test_key_broker_register_release() {
         let mut broker = AuthorizedKeyBroker::new();
         broker.register_key("broker-key-1", TEST_KEY);
-        let released = broker.release_key("broker-key-1");
+        let released = broker.get_key_direct("broker-key-1");
         assert_eq!(released, Some(TEST_KEY), "released key must match registered key");
     }
 
     #[test]
     fn test_key_broker_missing_key() {
         let broker = AuthorizedKeyBroker::new();
-        assert_eq!(broker.release_key("nonexistent"), None, "unknown key must return None");
+        assert_eq!(broker.get_key_direct("nonexistent"), None, "unknown key must return None");
+    }
+
+    #[test]
+    fn test_key_broker_trait_release_key_ok() {
+        use super::KeyBroker;
+        let mut broker = AuthorizedKeyBroker::new();
+        broker.register_key("artifact-abc", TEST_KEY);
+        let key = broker.release_key("artifact-abc", "grant-ref-1").expect("key must be released");
+        assert_eq!(key, TEST_KEY);
+    }
+
+    #[test]
+    fn test_key_broker_trait_release_key_missing() {
+        use super::KeyBroker;
+        let broker = AuthorizedKeyBroker::new();
+        assert!(broker.release_key("not-registered", "grant-1").is_err());
     }
 }

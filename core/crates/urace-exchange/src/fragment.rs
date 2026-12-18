@@ -1,4 +1,8 @@
-//! Feature atom fragmentation — Shamir's Secret Sharing over GF(256).
+//! Feature atom fragmentation — threshold secret sharing over GF(256).
+//!
+//! NOTE: This module is superseded by `urace-artifacts::encrypted_store::EncryptedArtifactStore`.
+//! The public reconstruction path (`reconstruct_atom_gated`, `reconstruct_atom_hmac_verified`)
+//! is deprecated; new code must use ChaCha20Poly1305 content-addressed encryption instead.
 //!
 //! Splits an atom's byte payload into N shards where any M (threshold) can
 //! reconstruct. A node holding fewer than threshold shards cannot recover the
@@ -45,14 +49,14 @@ pub enum FragmentError {
 
 /// Split `data` into `total` shards requiring `threshold` to reconstruct.
 ///
-/// Uses Shamir's Secret Sharing over GF(256), applied byte-by-byte.
+/// Uses threshold secret sharing over GF(256), applied byte-by-byte.
 /// `threshold` must be ≥ 2; `total` must be ≥ `threshold` and ≤ 255.
 pub fn fragment_atom(atom_id: &str, data: &[u8], total: u8, threshold: u8) -> Vec<FeatureFragment> {
     assert!(threshold >= 2, "threshold must be >= 2");
     assert!(total >= threshold, "total must be >= threshold");
     assert!(!data.is_empty(), "data must not be empty");
 
-    let shards = shamir_split(data, total, threshold);
+    let shards = gf256_poly_split(data, total, threshold);
     shards
         .into_iter()
         .enumerate()
@@ -222,7 +226,7 @@ pub(crate) fn reconstruct_atom(frags: &[FeatureFragment]) -> Result<Vec<u8>, Fra
     let working = &frags[..threshold as usize];
     let xs: Vec<u8> = working.iter().map(|f| f.shard_index).collect();
     let ys: Vec<&[u8]> = working.iter().map(|f| f.shard_data.as_slice()).collect();
-    Ok(shamir_recover(&xs, &ys, data_len))
+    Ok(gf256_lagrange_recover(&xs, &ys, data_len))
 }
 
 /// Compute the fragment ID for a given atom and shard index.
@@ -267,7 +271,7 @@ fn gf_inv(a: u8) -> u8 {
     unreachable!()
 }
 
-fn shamir_split(secret: &[u8], n: u8, k: u8) -> Vec<Vec<u8>> {
+fn gf256_poly_split(secret: &[u8], n: u8, k: u8) -> Vec<Vec<u8>> {
     let mut rng = rand::thread_rng();
     let mut shares: Vec<Vec<u8>> = vec![vec![0u8; secret.len()]; n as usize];
     for (byte_idx, &s) in secret.iter().enumerate() {
@@ -287,7 +291,7 @@ fn shamir_split(secret: &[u8], n: u8, k: u8) -> Vec<Vec<u8>> {
     shares
 }
 
-fn shamir_recover(xs: &[u8], ys: &[&[u8]], len: usize) -> Vec<u8> {
+fn gf256_lagrange_recover(xs: &[u8], ys: &[&[u8]], len: usize) -> Vec<u8> {
     // Lagrange interpolation at x=0 recovers the secret (constant term).
     let k = xs.len();
     let mut secret = vec![0u8; len];

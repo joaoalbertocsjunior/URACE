@@ -15,6 +15,8 @@ pub use reconciliation::{find_divergence, ReconciliationRecord, ReconciliationSt
 
 pub mod artifact_dedup;
 pub use artifact_dedup::{ArtifactAttributionTracker, DuplicateArtifactError};
+pub mod artifact_attribution;
+pub use artifact_attribution::{ArtifactAttributionLedger, ArtifactAttributionRecord, AttributionError};
 pub mod acceptance_reward;
 #[cfg(test)] mod pipeline_tests;
 pub mod atomic_write;
