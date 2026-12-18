@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block title_suffix %} — Composition{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1>Composition Graph</h1>
+</div>
+
+<div class="card">
+  <div class="card-title">Capabilities</div>
+  <div class="card-body">
+    <div id="capabilities-content"><span class="muted">Loading…</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">Dependency Graph</div>
+  <div class="card-body">
+    <div id="graph-content"><span class="muted">Loading…</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">Gaps</div>
+  <div class="card-body">
+    <div id="gaps-content"><span class="muted">Loading…</span></div>
+  </div>
+</div>
+
+<script>
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function trunc8(s) {
+  return escHtml(String(s).slice(0, 8));
+}
+
+async function loadCapabilities() {
+  const el = document.getElementById('capabilities-content');
+  try {
+    const r = await fetch('/api/composition/capabilities');
+    const d = await r.json();
+    const items = d.capabilities ?? [];
+    if (items.length === 0) {
+      el.innerHTML = '<span class="muted">No capabilities registered.</span>';
+      return;
+    }
+    const rows = items.map(function (c) {
+      return '<tr>' +
+        '<td><code>' + trunc8(c.id ?? '') + '</code></td>' +
+        '<td>' + escHtml(String(c.name ?? '')) + '</td>' +
+        '<td><code>' + escHtml(String(c.lifecycle ?? '')) + '</code></td>' +
+        '<td>' + escHtml(String(c.fragment_count ?? 0)) + '</td>' +
+        '<td><code>' + escHtml(String(c.authority_ref ?? '')) + '</code></td>' +
+        '</tr>';
+    }).join('');
+    el.innerHTML =
+      '<table class="data-table"><thead><tr>' +
+      '<th>ID</th><th>Name</th><th>Lifecycle</th><th>Fragments</th><th>Authority</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table>';
+  } catch (_) {
+    el.innerHTML = '<span class="muted">unavailable</span>';
+  }
+}
+
+async function loadGraph() {
+  const el = document.getElementById('graph-content');
+  try {
+    const r = await fetch('/api/composition/graph');
+    const d = await r.json();
+    const nodes = d.nodes ?? [];
+    const edges = d.edges ?? [];
+    if (nodes.length === 0 && edges.length === 0) {
+      el.innerHTML = '<span class="muted">No graph data.</span>';
+      return;
+    }
+    let lines = [];
+    lines.push('nodes (' + nodes.length + '):');
+    nodes.forEach(function (n) {
+      const contracts = (n.contracts ?? []).join(', ') || '—';
+      lines.push('  [' + escHtml(n.kind ?? '?') + '] ' + trunc8(n.id ?? '') + ' ' + escHtml(n.name ?? '') + '  contracts: ' + escHtml(contracts));
+    });
+    lines.push('');
+    lines.push('edges (' + edges.length + '):');
+    edges.forEach(function (e) {
+      const contracts = (e.required_contracts ?? []).join(', ') || '—';
+      lines.push('  ' + trunc8(e.from ?? '') + ' → ' + trunc8(e.to ?? '') + '  required: ' + escHtml(contracts) + '  assurance: ' + escHtml(String(e.min_assurance ?? 0)));
+    });
+    el.innerHTML = '<pre class="code-block">' + lines.join('\n') + '</pre>';
+  } catch (_) {
+    el.innerHTML = '<span class="muted">unavailable</span>';
+  }
+}
+
+async function loadGaps() {
+  const el = document.getElementById('gaps-content');
+  try {
+    const r = await fetch('/api/composition/gaps');
+    const d = await r.json();
+    const items = d.gaps ?? [];
+    if (items.length === 0) {
+      el.innerHTML = '<span class="muted">No unresolved gaps.</span>';
+      return;
+    }
+    const rows = items.map(function (g) {
+      return '<tr>' +
+        '<td><code>' + trunc8(g.target_fragment ?? '') + '</code></td>' +
+        '<td>' + escHtml(String(g.missing_fragment_name ?? g.target_fragment ?? '')) + '</td>' +
+        '<td><code>' + trunc8(g.source_fragment ?? '') + '</code></td>' +
+        '<td>' + escHtml((g.required_contracts ?? []).join(', ') || '—') + '</td>' +
+        '</tr>';
+    }).join('');
+    el.innerHTML =
+      '<table class="data-table"><thead><tr>' +
+      '<th>Missing Fragment</th><th>Name</th><th>Source Fragment</th><th>Required Contracts</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table>';
+  } catch (_) {
+    el.innerHTML = '<span class="muted">unavailable</span>';
+  }
+}
+
+function loadAll() {
+  loadCapabilities();
+  loadGraph();
+  loadGaps();
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+  loadAll();
+  setInterval(loadAll, 15000);
+});
+</script>
+{% endblock %}

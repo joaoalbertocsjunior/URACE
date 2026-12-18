@@ -1,4 +1,5 @@
 pub mod audit;
+pub mod composition;
 pub mod economics;
 pub mod events;
 pub mod compliance;

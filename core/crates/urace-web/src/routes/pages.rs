@@ -98,3 +98,7 @@ pub async fn onboarding(State(s): State<AppState>) -> Html<String> {
 pub async fn economics(State(s): State<AppState>) -> Html<String> {
     render(&s, "economics.html", "economics")
 }
+
+pub async fn composition(State(s): State<AppState>) -> Html<String> {
+    render(&s, "composition.html", "composition")
+}
