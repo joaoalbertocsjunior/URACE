@@ -9,16 +9,25 @@ pub use economic_ledger::{
 };
 
 pub mod ledger_signatures;
-pub use ledger_signatures::{ChainError, SignatureError, SignedLedgerEntry, verify_chain};
+pub use ledger_signatures::{
+    ChainError, SignatureError, SignedLedgerEntry, sign_entry, verify_chain, verify_chain_entries,
+};
 
 pub mod merkle_audit;
-pub use merkle_audit::{compute_merkle_root, verify_inclusion, MerkleRoot};
+pub use merkle_audit::{
+    compute_merkle_root, verify_inclusion, verify_proof, MerkleAuditTree, MerkleProof, MerkleRoot,
+};
 
 pub mod federation;
-pub use federation::{CrossFederationGrant, FederationError, FederationIdentity};
+pub use federation::{
+    CrossFederationGrant, FederationError, FederationIdentity, FederationTrustRegistry,
+};
 
 pub mod reconciliation;
-pub use reconciliation::{find_divergence, ReconciliationRecord, ReconciliationStatus};
+pub use reconciliation::{
+    find_divergence, ReconcileError, ReconciliationCoordinator, ReconciliationRecord,
+    ReconciliationSession, ReconciliationSessionStatus, ReconciliationStatus,
+};
 
 pub mod artifact_dedup;
 pub use artifact_dedup::{ArtifactAttributionTracker, DuplicateArtifactError};

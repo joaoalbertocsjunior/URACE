@@ -107,6 +107,61 @@ pub enum FederationError {
     SignatureInvalid,
     FederationMismatch,
     RecipientMismatch,
+    /// CHAIN-3: the grant's issuing federation is not in the trust registry.
+    UnknownFederation,
+    /// CHAIN-3: the grant's signing key does not match the registered authority key.
+    KeyMismatch,
+}
+
+// ---------------------------------------------------------------------------
+// CHAIN-3 Wave 11: FederationTrustRegistry
+// ---------------------------------------------------------------------------
+
+/// Registry of known federations. Grants are verified against registered authority keys.
+#[derive(Debug, Default)]
+pub struct FederationTrustRegistry {
+    federations: std::collections::HashMap<String, FederationIdentity>,
+}
+
+impl FederationTrustRegistry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Register a known federation so its grants can later be verified.
+    pub fn register_federation(&mut self, identity: FederationIdentity) {
+        self.federations.insert(identity.federation_id.clone(), identity);
+    }
+
+    /// Verify a cross-federation grant:
+    /// 1. Issuing federation must be registered.
+    /// 2. The registered authority key must match the key used to sign the grant.
+    /// 3. The grant must not be expired (checked against `now_ms`).
+    /// 4. The Ed25519 signature must be valid.
+    pub fn verify_cross_federation_grant(
+        &self,
+        grant: &CrossFederationGrant,
+        now_ms: u64,
+    ) -> Result<(), FederationError> {
+        // 1. federation must be registered
+        let registered = self
+            .federations
+            .get(&grant.issuing_federation)
+            .ok_or(FederationError::UnknownFederation)?;
+
+        // 2. check not expired
+        if now_ms > grant.expiration_ms {
+            return Err(FederationError::Expired);
+        }
+
+        // 3. verify signature — reuse CrossFederationGrant::verify which also checks key match
+        //    If the registered key differs from what signed the grant, verify returns
+        //    SignatureInvalid; we map that to KeyMismatch for the registry-level API.
+        grant.verify(registered, now_ms).map_err(|e| match e {
+            FederationError::SignatureInvalid => FederationError::KeyMismatch,
+            other => other,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -206,6 +261,78 @@ mod tests {
         assert_eq!(
             grant.verify(&fed_other, now_ms()),
             Err(FederationError::FederationMismatch)
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // CHAIN-3 Wave 11: FederationTrustRegistry
+    // -----------------------------------------------------------------------
+
+    fn make_registry_with(key: &SigningKey) -> (FederationTrustRegistry, FederationIdentity) {
+        let fed = make_federation(key);
+        let mut registry = FederationTrustRegistry::new();
+        registry.register_federation(fed.clone());
+        (registry, fed)
+    }
+
+    fn issue_grant(fed: &FederationIdentity, key: &SigningKey, ttl_ms: u64) -> CrossFederationGrant {
+        let key_b = SigningKey::generate(&mut OsRng);
+        let recipient_pubkey = hex::encode(key_b.verifying_key().to_bytes());
+        CrossFederationGrant::issue(
+            &fed.federation_id,
+            "fed-b",
+            &recipient_pubkey,
+            vec!["read".to_owned()],
+            ttl_ms,
+            key,
+        )
+    }
+
+    #[test]
+    fn test_registry_valid_grant_passes() {
+        let key = SigningKey::generate(&mut OsRng);
+        let (registry, fed) = make_registry_with(&key);
+        let grant = issue_grant(&fed, &key, 60_000);
+        assert!(registry.verify_cross_federation_grant(&grant, now_ms()).is_ok());
+    }
+
+    #[test]
+    fn test_registry_unknown_federation_fails() {
+        let key = SigningKey::generate(&mut OsRng);
+        let fed = make_federation(&key);
+        // do NOT register — registry is empty
+        let registry = FederationTrustRegistry::new();
+        let grant = issue_grant(&fed, &key, 60_000);
+        assert_eq!(
+            registry.verify_cross_federation_grant(&grant, now_ms()),
+            Err(FederationError::UnknownFederation)
+        );
+    }
+
+    #[test]
+    fn test_registry_tampered_signature_fails() {
+        let key = SigningKey::generate(&mut OsRng);
+        let (registry, fed) = make_registry_with(&key);
+        let mut grant = issue_grant(&fed, &key, 60_000);
+        // corrupt signature
+        let mut sig_bytes = hex::decode(&grant.signature).unwrap();
+        sig_bytes[0] ^= 0xff;
+        grant.signature = hex::encode(sig_bytes);
+        assert_eq!(
+            registry.verify_cross_federation_grant(&grant, now_ms()),
+            Err(FederationError::KeyMismatch)
+        );
+    }
+
+    #[test]
+    fn test_registry_expired_grant_fails() {
+        let key = SigningKey::generate(&mut OsRng);
+        let (registry, fed) = make_registry_with(&key);
+        let grant = issue_grant(&fed, &key, 0);
+        let future = grant.expiration_ms + 1;
+        assert_eq!(
+            registry.verify_cross_federation_grant(&grant, future),
+            Err(FederationError::Expired)
         );
     }
 }

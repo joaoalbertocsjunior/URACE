@@ -62,6 +62,107 @@ pub fn find_divergence(
     None
 }
 
+// ---------------------------------------------------------------------------
+// CHAIN-4 Wave 11: ReconciliationSession + ReconciliationCoordinator
+// ---------------------------------------------------------------------------
+
+/// Fine-grained status for the coordinator-based reconciliation protocol.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
+pub enum ReconciliationSessionStatus {
+    Initiated,
+    DivergeFound,
+    Resubmitting,
+    Resolved,
+    Failed,
+}
+
+/// A coordinator-managed reconciliation session between two peers.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ReconciliationSession {
+    pub session_id: String,
+    pub peer_a: String,
+    pub peer_b: String,
+    /// Entry ID (or Merkle root hex) where divergence was found.
+    pub divergence_point: Option<String>,
+    pub status: ReconciliationSessionStatus,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum ReconcileError {
+    SessionNotFound,
+    AlreadyResolved,
+}
+
+/// Coordinator that tracks active reconciliation sessions.
+#[derive(Debug, Default)]
+pub struct ReconciliationCoordinator {
+    sessions: std::collections::HashMap<String, ReconciliationSession>,
+}
+
+impl ReconciliationCoordinator {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Start a new reconciliation session between `peer_a` and `peer_b`.
+    pub fn initiate(&mut self, peer_a: &str, peer_b: &str) -> ReconciliationSession {
+        let session = ReconciliationSession {
+            session_id: uuid::Uuid::now_v7().to_string(),
+            peer_a: peer_a.to_owned(),
+            peer_b: peer_b.to_owned(),
+            divergence_point: None,
+            status: ReconciliationSessionStatus::Initiated,
+        };
+        self.sessions.insert(session.session_id.clone(), session.clone());
+        session
+    }
+
+    /// Compare two Merkle roots; if they differ, record the divergence and return `Some("diverged")`.
+    /// Actual per-entry exchange is async and out of scope — this is the stub coordinator decision.
+    pub fn find_divergence(
+        &mut self,
+        session_id: &str,
+        merkle_root_a: &[u8; 32],
+        merkle_root_b: &[u8; 32],
+    ) -> Option<String> {
+        if merkle_root_a == merkle_root_b {
+            if let Some(session) = self.sessions.get_mut(session_id) {
+                session.status = ReconciliationSessionStatus::Resolved;
+            }
+            return None;
+        }
+        // roots differ — record divergence
+        let note = "diverged".to_owned();
+        if let Some(session) = self.sessions.get_mut(session_id) {
+            session.divergence_point = Some(note.clone());
+            session.status = ReconciliationSessionStatus::DivergeFound;
+        }
+        Some(note)
+    }
+
+    /// Record the resolution of a session.
+    pub fn record_resolution(
+        &mut self,
+        session_id: &str,
+        resolution_note: &str,
+    ) -> Result<(), ReconcileError> {
+        let session = self
+            .sessions
+            .get_mut(session_id)
+            .ok_or(ReconcileError::SessionNotFound)?;
+        if session.status == ReconciliationSessionStatus::Resolved {
+            return Err(ReconcileError::AlreadyResolved);
+        }
+        session.status = ReconciliationSessionStatus::Resolved;
+        session.divergence_point = Some(resolution_note.to_owned());
+        Ok(())
+    }
+
+    pub fn get_session(&self, session_id: &str) -> Option<&ReconciliationSession> {
+        self.sessions.get(session_id)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,5 +220,64 @@ mod tests {
         let key = SigningKey::generate(&mut OsRng);
         let chain = build_chain(3, &key);
         assert_eq!(find_divergence(&chain, &chain), None);
+    }
+
+    // -----------------------------------------------------------------------
+    // CHAIN-4 Wave 11: ReconciliationCoordinator
+    // -----------------------------------------------------------------------
+
+    fn dummy_root(seed: u8) -> [u8; 32] {
+        [seed; 32]
+    }
+
+    #[test]
+    fn test_coordinator_initiate() {
+        let mut coord = ReconciliationCoordinator::new();
+        let session = coord.initiate("peer-a", "peer-b");
+        assert_eq!(session.peer_a, "peer-a");
+        assert_eq!(session.peer_b, "peer-b");
+        assert_eq!(session.status, ReconciliationSessionStatus::Initiated);
+        assert!(session.divergence_point.is_none());
+    }
+
+    #[test]
+    fn test_coordinator_find_divergence_when_roots_differ() {
+        let mut coord = ReconciliationCoordinator::new();
+        let session = coord.initiate("peer-a", "peer-b");
+        let result = coord.find_divergence(&session.session_id, &dummy_root(1), &dummy_root(2));
+        assert_eq!(result, Some("diverged".to_owned()));
+        let updated = coord.get_session(&session.session_id).unwrap();
+        assert_eq!(updated.status, ReconciliationSessionStatus::DivergeFound);
+    }
+
+    #[test]
+    fn test_coordinator_no_divergence_when_roots_equal() {
+        let mut coord = ReconciliationCoordinator::new();
+        let session = coord.initiate("peer-a", "peer-b");
+        let root = dummy_root(42);
+        let result = coord.find_divergence(&session.session_id, &root, &root);
+        assert_eq!(result, None);
+        let updated = coord.get_session(&session.session_id).unwrap();
+        assert_eq!(updated.status, ReconciliationSessionStatus::Resolved);
+    }
+
+    #[test]
+    fn test_coordinator_record_resolution() {
+        let mut coord = ReconciliationCoordinator::new();
+        let session = coord.initiate("peer-a", "peer-b");
+        // force a diverge first
+        coord.find_divergence(&session.session_id, &dummy_root(1), &dummy_root(2));
+        let result = coord.record_resolution(&session.session_id, "adopt-chain-a");
+        assert!(result.is_ok());
+        let updated = coord.get_session(&session.session_id).unwrap();
+        assert_eq!(updated.status, ReconciliationSessionStatus::Resolved);
+        assert_eq!(updated.divergence_point.as_deref(), Some("adopt-chain-a"));
+    }
+
+    #[test]
+    fn test_coordinator_session_not_found_error() {
+        let mut coord = ReconciliationCoordinator::new();
+        let result = coord.record_resolution("no-such-session", "note");
+        assert_eq!(result, Err(ReconcileError::SessionNotFound));
     }
 }
