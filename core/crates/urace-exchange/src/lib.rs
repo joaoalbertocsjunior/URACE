@@ -1,6 +1,13 @@
 //! `urace-exchange` — P2P feature market: catalog, equity, matching, policy, and runtime registry.
 // p2p_marketplace feature is OFF by default — do not add to workspace [features] default.
 
+// Wave 8: COMP — Native semantic composition engine
+pub mod capability_model;
+pub mod composition;
+pub mod fragment_registry;
+pub mod lifecycle;
+pub mod gap_detector;
+
 pub mod dependency_dag;
 pub mod equity_auto_trade;
 pub mod feature_set;

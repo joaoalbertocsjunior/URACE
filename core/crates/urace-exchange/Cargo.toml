@@ -32,6 +32,7 @@ urace-p2p            = { path = "../urace-p2p" }
 urace-work           = { path = "../urace-work" }
 urace-work-types     = { path = "../urace-work-types" }
 unicode-normalization = "0.1"
+pg = { package = "petgraph", version = "0.6" }
 tokio = { version = "1", features = ["sync"] }
 
 [dev-dependencies]
