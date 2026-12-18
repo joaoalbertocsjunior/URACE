@@ -85,6 +85,11 @@ anyhow         = "1"
 # Async
 tokio          = { version = "1", features = ["full"] }
 
+# Persistence — SQLite via rusqlite (shared with ldk-node's libsqlite3-sys to avoid
+# native-library link conflicts). Wrapped via `tokio::task::spawn_blocking` at use
+# sites for async compatibility.
+rusqlite       = { version = "0.28", features = ["bundled"] }
+
 # CLI
 clap           = { version = "4", features = ["derive"] }
 

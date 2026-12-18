@@ -14,6 +14,9 @@ pub mod funding;
 pub mod settlement_instruction;
 pub mod double_entry;
 pub mod contribution;
+pub mod economic_store;
+
+pub use economic_store::{EconomicStore, StoreError};
 
 pub use duties::{
     check_contributor_not_verifier, check_verifier_not_attributing_own, ClaimStatus,

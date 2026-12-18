@@ -128,6 +128,24 @@ impl DoubleEntryLedger {
         state.accounts.get(account_id).map(|a| a.balance)
     }
 
+    /// Seed an account's balance from an external funding source (settlement
+    /// rail, bootstrap grant, DB rehydration, etc.). Returns `Err` for zero
+    /// amount or unknown account. Only `DoubleEntryLedger::record()` should
+    /// be used for routine transfers — this is for out-of-band balance moves.
+    pub fn seed_balance(&self, account_id: &str, amount: u64) -> Result<(), LedgerError> {
+        if amount == 0 {
+            return Err(LedgerError::InvalidAmount);
+        }
+        let mut state = self.state.write().expect("ledger lock poisoned");
+        match state.accounts.get_mut(account_id) {
+            Some(acc) => {
+                acc.balance = acc.balance.saturating_add(amount);
+                Ok(())
+            }
+            None => Err(LedgerError::AccountNotFound(account_id.to_owned())),
+        }
+    }
+
     pub fn entries_for(&self, account_id: &str) -> Vec<LedgerEntry> {
         let state = self.state.read().expect("ledger lock poisoned");
         state
