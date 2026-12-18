@@ -12,15 +12,16 @@ tempfile = "3"
 urace-authority = { path = "../urace-authority" }
 
 [dependencies]
-serde.workspace      = true
-serde_json.workspace = true
-hmac.workspace       = true
-sha2.workspace       = true
-hex.workspace        = true
-thiserror.workspace  = true
-parking_lot.workspace = true
-uuid.workspace       = true
-rand.workspace       = true
+serde.workspace          = true
+serde_json.workspace     = true
+hmac.workspace           = true
+sha2.workspace           = true
+hex.workspace            = true
+ed25519-dalek.workspace  = true
+rand.workspace           = true
+thiserror.workspace      = true
+parking_lot.workspace    = true
+uuid.workspace           = true
 flate2.workspace     = true
 libc.workspace       = true
 serde_json_canonicalizer.workspace = true

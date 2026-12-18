@@ -1,6 +1,18 @@
 pub mod double_entry;
 pub use double_entry::{DoubleEntryLedger, EconomicEvent, LedgerError};
 
+pub mod ledger_signatures;
+pub use ledger_signatures::{ChainError, SignatureError, SignedLedgerEntry, verify_chain};
+
+pub mod merkle_audit;
+pub use merkle_audit::{compute_merkle_root, verify_inclusion, MerkleRoot};
+
+pub mod federation;
+pub use federation::{CrossFederationGrant, FederationError, FederationIdentity};
+
+pub mod reconciliation;
+pub use reconciliation::{find_divergence, ReconciliationRecord, ReconciliationStatus};
+
 pub mod artifact_dedup;
 pub use artifact_dedup::{ArtifactAttributionTracker, DuplicateArtifactError};
 pub mod acceptance_reward;
