@@ -11,6 +11,10 @@ pub mod oci_layout;
 pub mod provenance;
 pub mod provenance_tier;
 pub mod remote_assets;
+// Wave 6 — AST-2/3/4
+pub mod oci_package;
+pub mod encrypted_artifact;
+pub mod intoto_attestation;
 
 pub use artifact_store::{ArtifactError, ArtifactMeta, ArtifactStore};
 pub use chunk_store::{ChunkError, ChunkStore, EncryptedChunk};
