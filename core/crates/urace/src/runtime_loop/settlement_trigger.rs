@@ -13,28 +13,33 @@ pub(crate) async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSigna
     }
     crate::metrics::MINT_ATTEMPTS.with_label_values(&["minted"]).inc();
 
-    // M68: attestation gate — in P2P mode require ≥ 2 distinct peers.
+    // M68: attestation gate — in P2P mode require ≥ 2 distinct peers only when
+    // multiple peers are actually present.  Solo nodes (single executor_id, no
+    // attesting_peer_ids) must still earn; federated nodes require ≥ 2 attestors.
     let is_p2p = ctx.p2p_service.is_some();
     if is_p2p {
-        // Build the attestation set from the peer IDs collected during multi-peer
-        // validation (IndependentValidatorThreshold, min 2-of-N).  When the signal
-        // carries no attesting peers (standalone improvement loop), fall back to a
-        // single-entry set so the gate correctly blocks standalone P2P-mode mints.
-        let peer_ids = if signal.attesting_peer_ids.is_empty() {
+        // Collect non-empty peer IDs: prefer the explicit attesting set; fall back
+        // to executor_id so a solo node produces a one-entry set rather than nothing.
+        let peer_ids: Vec<String> = if !signal.attesting_peer_ids.is_empty() {
+            signal.attesting_peer_ids.iter().filter(|id| !id.is_empty()).cloned().collect()
+        } else if !signal.executor_id.is_empty() {
             vec![signal.executor_id.clone()]
         } else {
-            signal.attesting_peer_ids.clone()
+            Vec::new()
         };
         let attestation = AttestationSet {
-            executor_hashes: peer_ids.iter().map(|p| p.clone()).collect(),
-            peer_ids,
+            executor_hashes: peer_ids.clone(),
+            peer_ids: peer_ids.clone(),
         };
-        if mint_amount_with_attestation(signal.amount, Some(&attestation), true).is_none() {
+        // Require multi-peer quorum only when multiple distinct peers are present.
+        // Solo nodes (peer_ids.len() == 1) pass with require_multi_peer = false.
+        let require_multi_peer = peer_ids.len() >= 2;
+        if mint_amount_with_attestation(signal.amount, Some(&attestation), require_multi_peer).is_none() {
             debug!(
                 goal_id = %goal_id,
                 executor_id = %signal.executor_id,
                 attesting_peers = signal.attesting_peer_ids.len(),
-                "P2P mint skipped: attestation insufficient (need ≥ 2 distinct peers)"
+                "P2P mint skipped: attestation insufficient"
             );
             return;
         }

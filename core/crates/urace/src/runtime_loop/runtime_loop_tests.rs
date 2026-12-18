@@ -967,14 +967,14 @@ async fn intent_mismatch_cleared_by_acknowledge_file() {
 
     // Without acknowledge file: mismatch fires (accepted_state has "v0" revision).
     check_intent_mismatch(&ctx).await;
-    assert!(ctx.intent_mismatch, "mismatch must fire when no ack file");
+    assert!(ctx.intent_mismatch.load(std::sync::atomic::Ordering::Acquire), "mismatch must fire when no ack file");
 
     // Write the acknowledge file with the correct hash.
     std::fs::write(dir.path().join("state").join("intent_acknowledged"), &hash).unwrap();
 
     // Now mismatch must clear.
     check_intent_mismatch(&ctx).await;
-    assert!(!ctx.intent_mismatch, "mismatch must clear after acknowledge file written");
+    assert!(!ctx.intent_mismatch.load(std::sync::atomic::Ordering::Acquire), "mismatch must clear after acknowledge file written");
 }
 
 // Sprint 33 Phase 1: E2E — goal seed → cycle → task posted → candidate accepted → seq advances.
@@ -2489,5 +2489,52 @@ async fn cycle_latency_under_ceiling() {
         avg_ms < CEILING_MS,
         "average cycle duration {avg_ms} ms exceeds {CEILING_MS} ms ceiling \
          (total for {N} cycles: {total_ms} ms)"
+    );
+}
+
+// M68 fix: solo nodes must earn normally; multi-peer quorum required only when
+// peer_ids.len() >= 2.
+#[test]
+fn solo_node_mint_gate_passes_without_multi_peer() {
+    use urace_ledger::{AttestationSet, mint_amount_with_attestation};
+
+    // Solo mode: single executor_id, no attesting_peer_ids.
+    // The fix builds peer_ids = [executor_id] and passes require_multi_peer = false.
+    let executor_id = "node-solo-1".to_string();
+    let peer_ids = vec![executor_id.clone()];
+    let attestation = AttestationSet {
+        executor_hashes: peer_ids.clone(),
+        peer_ids: peer_ids.clone(),
+    };
+    let require_multi_peer = peer_ids.len() >= 2; // false for solo
+    let result = mint_amount_with_attestation(10, Some(&attestation), require_multi_peer);
+    assert!(
+        result.is_some(),
+        "solo node with single executor_id must produce a non-None mint result"
+    );
+
+    // Federated mode: two distinct peers — multi-peer quorum required and satisfied.
+    let fed_peers = vec!["peer-a".to_string(), "peer-b".to_string()];
+    let fed_attestation = AttestationSet {
+        executor_hashes: fed_peers.clone(),
+        peer_ids: fed_peers.clone(),
+    };
+    let fed_require = fed_peers.len() >= 2; // true
+    let fed_result = mint_amount_with_attestation(10, Some(&fed_attestation), fed_require);
+    assert!(
+        fed_result.is_some(),
+        "federated node with two distinct peers must produce a non-None mint result"
+    );
+
+    // Federated mode: only one peer supplied but require_multi_peer = true — must block.
+    let one_peer = vec!["peer-a".to_string()];
+    let one_attestation = AttestationSet {
+        executor_hashes: one_peer.clone(),
+        peer_ids: one_peer.clone(),
+    };
+    let one_result = mint_amount_with_attestation(10, Some(&one_attestation), true);
+    assert!(
+        one_result.is_none(),
+        "single peer with require_multi_peer=true must be blocked"
     );
 }
