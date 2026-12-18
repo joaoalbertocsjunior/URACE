@@ -508,6 +508,24 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                             vec![format!("local-{}", task.task_id)],
                         ) {
                             attempt_single_node_acceptance(ctx, &task.task_id, &cid, quality_score, &local_result_hash).await;
+                            // Wave 9 (ECO-SPEC-1): issue entitlement for this accepted contribution.
+                            {
+                                let score_delta = ((quality_score - baseline_score)
+                                    * urace_ledger::credit_ledger::UNIT as f64) as i64;
+                                if let Some(ent) = ctx.acceptance_reward_engine.compute_entitlement(
+                                    "daemon",
+                                    score_delta,
+                                    &task.task_id,
+                                    0,
+                                    "work_dispatch",
+                                ) {
+                                    tracing::info!(
+                                        entitlement_id = %ent.entitlement_id,
+                                        amount = ent.amount_units,
+                                        "entitlement issued"
+                                    );
+                                }
+                            }
                             // Sprint 229: attach evidence to goal; Sprint 231: emit provenance audit event.
                             let ev_ids = vec![format!("ev-local-{}", &local_result_hash[..8])];
                             if let Some(gid) = task.task_id.strip_prefix("auto-goal-")

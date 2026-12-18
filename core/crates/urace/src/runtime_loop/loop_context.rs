@@ -10,6 +10,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use tokio::sync::Mutex;
 use tracing::{error, info, warn};
 use urace_audit::{AuditLedger};
@@ -117,7 +118,7 @@ pub struct LoopContext {
     pub intent: Arc<crate::intent::IntentCorpus>,
     /// True when `state/intent.json` hash differs from `accepted_state.active_intent_revision`.
     /// Planning is suspended until operator runs `set-intent --acknowledge`.
-    pub intent_mismatch: bool,
+    pub intent_mismatch: Arc<AtomicBool>,
     /// Broadcast channel for in-process subscribers (TUI, metrics). Lossy — slow
     /// receivers are dropped. Subscribe via `event_bcast.subscribe()`.
     pub event_bcast: tokio::sync::broadcast::Sender<RuntimeEvent>,
@@ -149,6 +150,10 @@ pub struct LoopContext {
     pub roi_ledger: Arc<urace_ledger::RoiLedger>,
     /// Feature catalog — seeded with genesis atoms at startup; used for DAG-aware fee routing.
     pub feature_catalog: Arc<urace_exchange::FeatureCatalog>,
+    /// Wave 9 (ECO-SPEC-1): entitlement engine — computes economic entitlements post-acceptance
+    /// without side effects. Shared handle so work_dispatch and p2p_dispatch can call
+    /// `compute_entitlement()` after reconciliation passes.
+    pub acceptance_reward_engine: Arc<AcceptanceRewardEngine>,
 }
 
 impl LoopContext {
@@ -508,6 +513,9 @@ impl LoopContext {
             1_000_000_000_u128,
             10_000_u128,
         ));
+        // Keep a second handle so LoopContext fields (work_dispatch, p2p_dispatch) can call
+        // compute_entitlement() without going through AcceptedStateStore internals.
+        let acceptance_reward_engine = Arc::clone(&reward_engine);
         let accepted_state = Arc::new(
             AcceptedStateStore::with_reward_engine(
                 state_dir.join("accepted_state.json"),
@@ -675,7 +683,7 @@ impl LoopContext {
             stub_mint_suppressed_total: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             paused_work_ids: Arc::new(parking_lot::Mutex::new(std::collections::HashSet::new())),
             intent,
-            intent_mismatch: false,
+            intent_mismatch: Arc::new(AtomicBool::new(false)),
             event_bcast: tokio::sync::broadcast::channel(64).0,
             asset_registry,
             peer_improvement: Arc::new(parking_lot::Mutex::new(urace_p2p::ImprovementLoop::new())),
@@ -689,6 +697,7 @@ impl LoopContext {
             kpi_dashboard,
             roi_ledger: Arc::new(urace_ledger::RoiLedger::open(state_dir.join("roi_ledger.jsonl"))),
             feature_catalog,
+            acceptance_reward_engine,
         })
     }
 }

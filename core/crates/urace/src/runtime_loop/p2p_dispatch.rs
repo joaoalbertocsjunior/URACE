@@ -466,6 +466,25 @@ pub(crate) async fn try_p2p_route(
                     ) {
                         debug!(work_id = %work_id, cid = %cid, peer_id = %peer.peer_id, "P2P candidate registered");
                         attempt_single_node_acceptance(ctx, &work_id, &cid, p2p_quality_score, &ev_id).await;
+                        // Wave 9 (ECO-SPEC-1): issue entitlement for this accepted P2P contribution.
+                        {
+                            let score_delta = (p2p_quality_score
+                                * urace_ledger::credit_ledger::UNIT as f64) as i64;
+                            if let Some(ent) = ctx.acceptance_reward_engine.compute_entitlement(
+                                &peer.peer_id,
+                                score_delta,
+                                &work_id,
+                                0,
+                                "p2p_dispatch",
+                            ) {
+                                tracing::info!(
+                                    entitlement_id = %ent.entitlement_id,
+                                    amount = ent.amount_units,
+                                    peer_id = %peer.peer_id,
+                                    "entitlement issued"
+                                );
+                            }
+                        }
                     }
                 }
                 debug!(task_id = %task.task_id, duration_ms, "task executed remotely via P2P");
