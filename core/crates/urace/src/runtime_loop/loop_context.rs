@@ -154,6 +154,10 @@ pub struct LoopContext {
     /// without side effects. Shared handle so work_dispatch and p2p_dispatch can call
     /// `compute_entitlement()` after reconciliation passes.
     pub acceptance_reward_engine: Arc<AcceptanceRewardEngine>,
+    /// 25-B — relay incentive ledger: issues credit to relay peers after APS acceptance.
+    pub relay_ledger: Arc<parking_lot::Mutex<urace_p2p::relay_incentive::RelayLedger>>,
+    /// 25-C — bootstrap introduction ledger: issues one-time reward to bootstrap peers.
+    pub introduction_ledger: Arc<parking_lot::Mutex<urace_p2p::bootstrap_incentive::IntroductionLedger>>,
 }
 
 impl LoopContext {
@@ -698,6 +702,8 @@ impl LoopContext {
             roi_ledger: Arc::new(urace_ledger::RoiLedger::open(state_dir.join("roi_ledger.jsonl"))),
             feature_catalog,
             acceptance_reward_engine,
+            relay_ledger: Arc::new(parking_lot::Mutex::new(urace_p2p::relay_incentive::RelayLedger::new())),
+            introduction_ledger: Arc::new(parking_lot::Mutex::new(urace_p2p::bootstrap_incentive::IntroductionLedger::new())),
         })
     }
 }

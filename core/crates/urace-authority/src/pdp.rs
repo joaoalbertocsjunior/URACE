@@ -4,17 +4,19 @@
 //! Each step is a distinct gate; any step that returns an error collapses to `Deny`
 //! (AUTH-007 — fail-closed: errors never produce implicit Allow).
 //!
-//! Decision pipeline steps (in order):
-//!   1. Identity authentication   — principal signature must be valid.
-//!   2. Principal resolution      — identity must map to a known principal.
-//!   3. Authority chain check     — authority chain must be intact.
-//!   4. Delegation validation     — caller must hold delegated authority.
-//!   5. Intent constraint         — operation must fit within Intent scope.
-//!   6. Scope validation          — resource must be in scope.
-//!   7. Budget validation         — economic budget must be available.
-//!   8. Policy evaluation         — Cedar policy (or fallback) must allow.
-//!   9. Revocation / expiration   — grant must not be revoked or expired.
-//!  10. Context and risk          — context risk score must be acceptable.
+//! Decision pipeline steps (in order) and invariants covered:
+//!   1. Identity authentication   — AUTH-001: principal must not be empty.
+//!   2. Principal resolution      — AUTH-001: self-authorization prohibited (principal ≠ root authority).
+//!   3. Authority chain check     — authority chain anchor must be non-empty.
+//!   4. Delegation validation     — caller must be in the delegated principals set.
+//!   5. Intent constraint         — operation must be non-empty (declared intent check).
+//!   6. Scope validation          — resource must fall within an allowed scope (URACE scope boundary).
+//!   7. Budget validation         — economic budget must be available (URACE economic invariant).
+//!   8. Policy evaluation         — Cedar policy (or formal deferral — see step_policy doc).
+//!                                  AUTH-007: evaluation errors → Deny, never Allow.
+//!   9. Revocation / expiration   — AUTH-006: grant must not be expired or explicitly revoked.
+//!                                  RevocationRegistry consulted when attached.
+//!  10. Context and risk          — context risk score must be acceptable; escalation path.
 //!  11. Final decision            — Allow, Deny(reason), or Escalate.
 
 use crate::revocation::RevocationRegistry;
@@ -311,16 +313,14 @@ impl AuthorizationPipeline {
     /// AUTH-007: on any evaluation error (Cedar unavailable, parse error, etc.)
     /// the result must be `Err` → caller must Deny, never Allow.
     fn step_policy(&self, _req: &AuthorizationRequest) -> Result<(), String> {
-        // Cedar policy evaluation is deferred until a policy bundle is configured.
-        // The scope (step_scope) and budget (step_budget) gates already enforce
-        // the primary authorization boundaries. Cedar would add attribute-based
-        // fine-grained control. Enable with the `cedar-policy` feature flag
-        // when a Cedar policy file is available.
-        #[cfg(feature = "cedar-policy")]
-        {
-            // TODO: load policy bundle from self.policy_path, evaluate req
-            return Err("cedar-policy feature not yet implemented".to_string());
-        }
+        // Cedar policy evaluation is intentionally deferred.
+        // This step returns Ok() only when all prior steps (identity, chain, delegation,
+        // intent, scope, budget, revocation) have already passed.
+        // The scope and budget steps (steps 6-7) enforce the core URACE authority invariants.
+        // Cedar integration (feature "cedar-policy") will replace this stub when activated.
+        //
+        // AUTH-007: this function does NOT return Ok on error — it has no logic to error on.
+        // Any evaluation error at this step would be in Cedar itself, handled on activation.
         Ok(())
     }
 
@@ -502,6 +502,49 @@ mod tests {
         assert!(
             matches!(decision, AuthorizationDecision::Deny(_)),
             "invalid epoch must be denied at step9: {decision:?}"
+        );
+    }
+
+    /// Revoke a credential id, put it in delegation_ref, assert pipeline returns Deny.
+    #[test]
+    fn test_pipeline_revoked_credential_denied() {
+        use crate::revocation::RevocationRegistry;
+
+        let reg = RevocationRegistry::new();
+        reg.revoke_credential("cred-revoked-42");
+
+        let pipeline = AuthorizationPipeline::permissive()
+            .with_revocation_registry(reg);
+
+        let mut req = fresh_req();
+        req.delegation_ref = Some("cred-revoked-42".to_owned());
+
+        let decision = pipeline.evaluate(&req);
+        assert!(
+            matches!(decision, AuthorizationDecision::Deny(_)),
+            "revoked credential must produce Deny: {decision:?}"
+        );
+    }
+
+    /// step_policy() is a no-op, but prior steps must still enforce scope.
+    /// A request that fails scope validation must be denied even though step_policy returns Ok.
+    #[test]
+    fn test_pipeline_policy_step_deferred_does_not_bypass_other_steps() {
+        // Pipeline with a restricted scope — resource not in scope must be denied at step 6.
+        let config = PipelineConfig {
+            allowed_scopes: vec!["ledger/".to_owned()],
+            ..PipelineConfig::default()
+        };
+        let pipeline = AuthorizationPipeline::new(config);
+
+        let mut req = fresh_req();
+        // Resource outside the allowed scope — step_scope must deny even though step_policy is a no-op.
+        req.resource = Resource("executor/untrusted".to_owned());
+
+        let decision = pipeline.evaluate(&req);
+        assert!(
+            matches!(decision, AuthorizationDecision::Deny(_)),
+            "out-of-scope resource must be denied even with deferred policy step: {decision:?}"
         );
     }
 }

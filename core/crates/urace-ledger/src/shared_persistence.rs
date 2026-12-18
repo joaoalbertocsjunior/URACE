@@ -20,6 +20,94 @@ pub struct SharedPersistence {
 }
 
 impl SharedPersistence {
+    /// Open (or create) a SQLite database at `db_path` synchronously, run both
+    /// schema migrations, and enable WAL mode.
+    pub fn new(db_path: &str) -> Result<Self, rusqlite::Error> {
+        if let Some(parent) = Path::new(db_path).parent() {
+            if !parent.as_os_str().is_empty() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+        }
+        let conn = Connection::open(db_path)?;
+        let _ = conn.pragma_update(None, "journal_mode", "WAL");
+        conn.execute_batch(
+            r#"
+            CREATE TABLE IF NOT EXISTS ledger_entries (
+                entry_id       TEXT PRIMARY KEY,
+                debit_account  TEXT NOT NULL,
+                credit_account TEXT NOT NULL,
+                amount_units   INTEGER NOT NULL CHECK(amount_units > 0),
+                description    TEXT NOT NULL,
+                work_ref       TEXT,
+                timestamp_ms   INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS accounts (
+                account_id    TEXT PRIMARY KEY,
+                account_type  TEXT NOT NULL,
+                balance       INTEGER NOT NULL DEFAULT 0 CHECK(balance >= 0),
+                created_at_ms INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS economic_entitlements (
+                entitlement_id TEXT PRIMARY KEY,
+                account_id     TEXT NOT NULL,
+                amount_units   INTEGER NOT NULL,
+                reason         TEXT NOT NULL,
+                work_ref       TEXT NOT NULL,
+                authority_ref  TEXT NOT NULL,
+                created_at_ms  INTEGER NOT NULL
+            );
+            "#,
+        )?;
+        Ok(Self { conn: Arc::new(Mutex::new(conn)) })
+    }
+
+    /// Write a ledger entry and its corresponding economic entitlement atomically.
+    /// Both succeed or both fail — no partial writes.
+    pub fn record_entitlement_with_ledger_entry(
+        &self,
+        ledger_entry: &LedgerEntry,
+        entitlement: &EconomicEntitlement,
+    ) -> Result<(), PersistenceError> {
+        let mut c = self.conn.lock().expect("shared persistence lock poisoned");
+        let tx = c.transaction().map_err(|e| PersistenceError::Query(e.to_string()))?;
+
+        tx.execute(
+            "INSERT INTO ledger_entries
+             (entry_id, debit_account, credit_account, amount_units, description, work_ref, timestamp_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                ledger_entry.entry_id,
+                ledger_entry.debit_account,
+                ledger_entry.credit_account,
+                ledger_entry.amount_units as i64,
+                ledger_entry.description,
+                ledger_entry.work_ref,
+                ledger_entry.timestamp_ms as i64,
+            ],
+        )
+        .map_err(|e| PersistenceError::Query(e.to_string()))?;
+
+        let reason_json = serde_json::to_string(&entitlement.reason)
+            .map_err(|e| PersistenceError::Query(e.to_string()))?;
+        tx.execute(
+            "INSERT OR IGNORE INTO economic_entitlements
+             (entitlement_id, account_id, amount_units, reason, work_ref, authority_ref, created_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                entitlement.entitlement_id,
+                entitlement.account_id,
+                entitlement.amount_units as i64,
+                reason_json,
+                ledger_entry.work_ref.as_deref().unwrap_or(""),
+                entitlement.authority_ref,
+                entitlement.created_at_ms as i64,
+            ],
+        )
+        .map_err(|e| PersistenceError::Query(e.to_string()))?;
+
+        tx.commit().map_err(|e| PersistenceError::Query(e.to_string()))
+    }
+
     /// Open (or create) a SQLite database at `db_path`, run both schema
     /// migrations, and enable WAL mode.
     pub async fn open(db_path: &str) -> Result<Self, PersistenceError> {
@@ -313,6 +401,86 @@ mod tests {
             "entitlement must persist across reopen");
         // Single SQLite transaction means crash between the two inserts is impossible:
         // rusqlite::Transaction::commit() is atomic at the WAL level.
+    }
+
+    /// Fix 5 — sync atomic write: both ledger_entry and entitlement must persist.
+    #[test]
+    fn test_shared_persistence_atomic_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("sync_test.db").to_str().unwrap().to_owned();
+
+        let sp = SharedPersistence::new(&db_path).expect("SharedPersistence::new must succeed");
+
+        let entry = LedgerEntry::new("src", "dst", 100, "sync-test", Some("work-sync".into()));
+        let entitlement = EconomicEntitlement {
+            entitlement_id: "ent-sync-1".into(),
+            account_id: "dst".into(),
+            amount_units: 100,
+            reason: EntitlementReason::ContributionReward { score_delta: 2 },
+            epoch: 0,
+            authority_ref: "auth-sync".into(),
+            created_at_ms: 0,
+        };
+
+        sp.record_entitlement_with_ledger_entry(&entry, &entitlement)
+            .expect("sync atomic write must succeed");
+
+        // Reopen and verify both rows exist — proves atomicity survives re-open.
+        drop(sp);
+        let sp2 = SharedPersistence::new(&db_path).expect("reopen must succeed");
+        let c = sp2.conn.lock().unwrap();
+        let entry_count: i64 = c
+            .query_row("SELECT COUNT(*) FROM ledger_entries", [], |r| r.get(0))
+            .unwrap();
+        let ent_count: i64 = c
+            .query_row("SELECT COUNT(*) FROM economic_entitlements", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(entry_count, 1, "ledger entry must be persisted");
+        assert_eq!(ent_count, 1, "entitlement must be persisted");
+    }
+
+    /// Fix 5 — rollback on partial failure: if the ledger_entry INSERT fails (duplicate
+    /// PRIMARY KEY), the entire transaction rolls back — neither row is written.
+    #[test]
+    fn test_shared_persistence_rollback_on_partial_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("rollback_test.db").to_str().unwrap().to_owned();
+
+        let sp = SharedPersistence::new(&db_path).expect("SharedPersistence::new must succeed");
+
+        let entry = LedgerEntry::new("src", "dst", 50, "rollback-test", Some("work-rb".into()));
+        let entitlement = EconomicEntitlement {
+            entitlement_id: "ent-rollback-1".into(),
+            account_id: "dst".into(),
+            amount_units: 50,
+            reason: EntitlementReason::GovernanceReward,
+            epoch: 0,
+            authority_ref: "auth-rb".into(),
+            created_at_ms: 0,
+        };
+
+        // First write succeeds.
+        sp.record_entitlement_with_ledger_entry(&entry, &entitlement)
+            .expect("first write must succeed");
+
+        // Second write with the same entry_id (PRIMARY KEY conflict on ledger_entries)
+        // must cause the SQLite transaction to roll back atomically.
+        let entry2 = LedgerEntry {
+            entry_id: entry.entry_id.clone(), // duplicate PK → INSERT fails → rollback
+            ..LedgerEntry::new("src", "dst", 50, "rollback-test", Some("work-rb".into()))
+        };
+        let result = sp.record_entitlement_with_ledger_entry(&entry2, &entitlement);
+        assert!(
+            result.is_err(),
+            "duplicate ledger entry PRIMARY KEY must cause rollback"
+        );
+
+        // Verify exactly one ledger entry exists (from the first write), not two.
+        let c = sp.conn.lock().unwrap();
+        let count: i64 = c
+            .query_row("SELECT COUNT(*) FROM ledger_entries", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 1, "only one ledger entry must exist after rollback");
     }
 
     #[tokio::test]

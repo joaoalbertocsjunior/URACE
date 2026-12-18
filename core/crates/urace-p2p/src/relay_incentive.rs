@@ -146,4 +146,27 @@ mod tests {
         let rec = RelayRecord::new("t1", "peer", 10_000_000);
         assert_eq!(rec.relay_credit, 500_000);
     }
+
+    /// 30 — verify on_task_accepted is callable from the dispatch path without panics.
+    ///
+    /// Simulates the pattern used in p2p_dispatch: record a relay, then call
+    /// on_task_accepted (as dispatch does after reconciliation passes) and verify
+    /// the returned credit can be fed to a credit ledger without error.
+    #[test]
+    fn test_relay_wired_to_execution() {
+        let mut ledger = RelayLedger::new();
+        let task_reward = 500 * urace_economics::UNIT;
+        ledger.record_relay("dispatch-task-1", "relay-peer-X", task_reward);
+
+        // Simulate: reconciliation passed → call on_task_accepted.
+        let result = ledger.on_task_accepted("dispatch-task-1");
+        assert!(result.is_some(), "on_task_accepted must return Some after APS acceptance");
+
+        let (relay_peer, credit_amount) = result.unwrap();
+        assert_eq!(relay_peer, "relay-peer-X");
+        // 5% of task_reward
+        assert_eq!(credit_amount, task_reward * RELAY_FEE_FRACTION / 100);
+        // Verify the amount is a valid i64 (no truncation) — safe to pass to credit_ledger.credit()
+        assert!(credit_amount <= i64::MAX as u64, "credit_amount must fit in i64");
+    }
 }

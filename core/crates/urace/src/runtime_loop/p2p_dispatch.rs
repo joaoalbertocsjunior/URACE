@@ -485,6 +485,40 @@ pub(crate) async fn try_p2p_route(
                                 );
                             }
                         }
+                        // 25-B: relay incentive — credit relay peer if task was relayed.
+                        if let Some((relay_peer, relay_amount)) =
+                            ctx.relay_ledger.lock().on_task_accepted(&work_id)
+                        {
+                            let _ = ctx.credit_ledger.credit(
+                                &relay_peer,
+                                relay_amount as i64,
+                                "relay_fee",
+                                Some(work_id.as_str()),
+                            );
+                            tracing::info!(
+                                relay_peer = %relay_peer,
+                                amount = relay_amount,
+                                task_id = %work_id,
+                                "relay incentive credited"
+                            );
+                        }
+                        // 25-C: bootstrap incentive — credit bootstrap peer on new peer's first task.
+                        if let Some((bootstrap_peer, bootstrap_amount)) =
+                            ctx.introduction_ledger.lock().on_first_task(&peer.peer_id)
+                        {
+                            let _ = ctx.credit_ledger.credit(
+                                &bootstrap_peer,
+                                bootstrap_amount as i64,
+                                "bootstrap_reward",
+                                Some(work_id.as_str()),
+                            );
+                            tracing::info!(
+                                bootstrap_peer = %bootstrap_peer,
+                                amount = bootstrap_amount,
+                                new_peer = %peer.peer_id,
+                                "bootstrap introduction reward credited"
+                            );
+                        }
                     }
                 }
                 debug!(task_id = %task.task_id, duration_ms, "task executed remotely via P2P");

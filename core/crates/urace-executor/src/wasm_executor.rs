@@ -16,13 +16,13 @@ use wasmtime_wasi::preview1::WasiP1Ctx;
 use wasmtime_wasi::WasiCtxBuilder;
 
 /// Env keys that are safe to forward into a WASM module.
-/// All other keys — including secrets, tokens, and API keys — are stripped.
-const SAFE_ENV_KEYS: &[&str] = &["RUST_LOG", "HOME", "PATH", "TMPDIR", "TEMP", "TMP"];
+/// Only env keys in WASM_ALLOWED_ENV_KEYS are forwarded; all host credentials are stripped.
+const WASM_ALLOWED_ENV_KEYS: &[&str] = &["RUST_LOG", "WASM_BACKTRACE_DETAILS", "HOME", "PATH", "TMPDIR", "TEMP", "TMP"];
 
 /// Filter an env map down to only the keys on the allowlist.
 pub fn filter_env_for_wasm(env: &[(String, String)]) -> Vec<(String, String)> {
     env.iter()
-        .filter(|(k, _)| SAFE_ENV_KEYS.iter().any(|safe| k.eq_ignore_ascii_case(safe)))
+        .filter(|(k, _)| WASM_ALLOWED_ENV_KEYS.iter().any(|safe| k.eq_ignore_ascii_case(safe)))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect()
 }
@@ -52,6 +52,8 @@ impl WasmExecutor {
 
     /// Execute a WASI module with the given args and env, returning a result
     /// that includes the execution id (UUID v7) and fuel consumed.
+    ///
+    /// Only env keys in WASM_ALLOWED_ENV_KEYS are forwarded; all host credentials are stripped.
     pub async fn execute_wasm(
         &self,
         wasm_bytes: &[u8],
@@ -197,6 +199,23 @@ mod tests {
         assert!(!keys.contains(&"AWS_SECRET_ACCESS_KEY"), "AWS_SECRET_ACCESS_KEY must be stripped");
         assert!(!keys.contains(&"DATABASE_PASSWORD"), "DATABASE_PASSWORD must be stripped");
         assert_eq!(filtered.len(), 3);
+    }
+
+    /// Verify that credential keys passed to execute_wasm are stripped before
+    /// reaching the WASM sandbox — the safe_env vec must not contain them.
+    #[test]
+    fn test_wasm_executor_strips_credentials() {
+        let env = vec![
+            ("AWS_SECRET_KEY".to_string(), "secret".to_string()),
+            ("RUST_LOG".to_string(), "info".to_string()),
+            ("DATABASE_PASSWORD".to_string(), "hunter2".to_string()),
+        ];
+        let safe_env = filter_env_for_wasm(&env);
+        let keys: Vec<&str> = safe_env.iter().map(|(k, _)| k.as_str()).collect();
+        assert!(!keys.contains(&"AWS_SECRET_KEY"), "AWS_SECRET_KEY must be stripped");
+        assert!(!keys.contains(&"DATABASE_PASSWORD"), "DATABASE_PASSWORD must be stripped");
+        assert!(keys.contains(&"RUST_LOG"), "RUST_LOG must be forwarded");
+        assert_eq!(safe_env.len(), 1, "only RUST_LOG passes the allowlist filter");
     }
 
     #[test]

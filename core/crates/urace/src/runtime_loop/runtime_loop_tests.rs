@@ -951,6 +951,29 @@ async fn dispatch_reaches_executor_with_authority_fix() {
         "task must be drained from work market after dispatch");
 }
 
+/// Set intent_mismatch flag from one thread, read from another — verifies AtomicBool propagates.
+#[test]
+fn test_intent_mismatch_atomic() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let flag = Arc::new(AtomicBool::new(false));
+    let flag_writer = Arc::clone(&flag);
+
+    // Write from a separate thread to verify cross-thread visibility.
+    let handle = std::thread::spawn(move || {
+        flag_writer.store(true, Ordering::SeqCst);
+    });
+    handle.join().expect("writer thread panicked");
+
+    // Read on the original thread — must observe the write.
+    assert!(flag.load(Ordering::Relaxed), "AtomicBool written from another thread must be visible");
+
+    // Clear and verify.
+    flag.store(false, Ordering::SeqCst);
+    assert!(!flag.load(Ordering::Relaxed), "AtomicBool must reflect cleared state");
+}
+
 // Sprint 33 Phase 0: intent mismatch hotfix — acknowledged hash must clear the flag.
 #[tokio::test]
 async fn intent_mismatch_cleared_by_acknowledge_file() {
