@@ -201,6 +201,39 @@ mod tests {
         assert_eq!(filtered.len(), 3);
     }
 
+    /// SEC-006 (Wave 12 — TST-ADV): Executor cannot access host credentials via env filter.
+    ///
+    /// Verifies that `filter_env_for_wasm` strips `AWS_SECRET_KEY` and `DATABASE_PASSWORD`
+    /// from the environment before it reaches the WASM sandbox boundary.
+    ///
+    /// Note: SEC-006 is placed here (urace-executor::wasm_executor) rather than in
+    /// urace-authority::adversarial_tests because urace-executor depends on urace-authority
+    /// at compile time, so a reverse dev-dependency would create a cycle.
+    #[test]
+    fn sec_006_executor_cannot_access_host_credentials() {
+        let env = vec![
+            ("AWS_SECRET_KEY".to_string(), "AKIA1234SECRET".to_string()),
+            ("DATABASE_PASSWORD".to_string(), "s3cr3t-db-pass".to_string()),
+            ("RUST_LOG".to_string(), "warn".to_string()),
+            ("HOME".to_string(), "/root".to_string()),
+        ];
+        let filtered = filter_env_for_wasm(&env);
+        let keys: Vec<&str> = filtered.iter().map(|(k, _)| k.as_str()).collect();
+        assert!(
+            !keys.contains(&"AWS_SECRET_KEY"),
+            "SEC-006: AWS_SECRET_KEY must not appear in filtered env"
+        );
+        assert!(
+            !keys.contains(&"DATABASE_PASSWORD"),
+            "SEC-006: DATABASE_PASSWORD must not appear in filtered env"
+        );
+        // Confirm at least one safe key survives so the test is not vacuously true.
+        assert!(
+            keys.contains(&"RUST_LOG") || keys.contains(&"HOME"),
+            "SEC-006: at least one allowlisted key must survive filtering"
+        );
+    }
+
     /// Verify that credential keys passed to execute_wasm are stripped before
     /// reaching the WASM sandbox — the safe_env vec must not contain them.
     #[test]

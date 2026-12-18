@@ -122,4 +122,34 @@ mod tests {
         ledger.record(rec("cap-3", "carol", digest(0xCC), 5)).unwrap();
         assert!(ledger.already_attributed(&digest(0xCC)));
     }
+
+    /// SCEN-3 (Wave 12 — TST-ADV): Double-credit attempt must be rejected.
+    ///
+    /// An adversary records artifact digest D for contributor A (epoch 1), then
+    /// attempts to record the same digest D again for contributor B (epoch 2).
+    /// The second record must return `AlreadyAttributed` so no double credit is issued.
+    ///
+    /// Note: SCEN-3 is placed here (urace-ledger::artifact_attribution) rather than in
+    /// urace-authority::adversarial_tests because urace-ledger depends on urace-authority
+    /// at compile time, so a reverse dev-dependency would create a cycle.
+    #[test]
+    fn scen_3_double_credit_attempt_rejected() {
+        let mut ledger = ArtifactAttributionLedger::new();
+        let shared_digest = digest(0xDE); // artifact digest D
+
+        // First attribution — legitimate.
+        ledger
+            .record(rec("artifact-D", "contributor-A", shared_digest, 1))
+            .expect("SCEN-3: first attribution must succeed");
+
+        // Second attribution with the same digest — must be rejected.
+        let err = ledger
+            .record(rec("artifact-D-clone", "contributor-B", shared_digest, 2))
+            .expect_err("SCEN-3: double-credit attempt must return AlreadyAttributed");
+
+        assert!(
+            matches!(err, AttributionError::AlreadyAttributed { .. }),
+            "SCEN-3: error must be AlreadyAttributed, got {err:?}"
+        );
+    }
 }

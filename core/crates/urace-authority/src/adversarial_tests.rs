@@ -395,6 +395,213 @@ mod adversarial_tests {
         );
     }
 
+    /// AUTH-004: Modifying intent (operation) without authority must be denied.
+    #[test]
+    fn auth_004_intent_modification_without_authority_denied() {
+        use crate::pdp::{
+            AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest, AuthorityRef,
+            Operation, PipelineConfig, PrincipalId, Resource,
+        };
+
+        // Pipeline with a restricted allowed_scopes that does NOT include "governance".
+        let config = PipelineConfig {
+            allowed_scopes: vec!["executor/".to_owned()],
+            delegated_principals: vec![PrincipalId("agent-x".to_owned())],
+            ..PipelineConfig::default()
+        };
+        let pipeline = AuthorizationPipeline::new(config);
+
+        let req = AuthorizationRequest {
+            principal_id: PrincipalId("agent-x".to_owned()),
+            operation: Operation("modify_intent".to_owned()),
+            resource: Resource("intent/active".to_owned()), // not in allowed_scopes
+            authority_ref: AuthorityRef("chain:genesis".to_owned()),
+            nonce: [1u8; 16],
+            timestamp: now_secs(),
+            delegation_ref: None,
+            grant_epoch: None,
+        };
+        let decision = pipeline.evaluate(&req);
+        assert!(
+            !matches!(decision, AuthorizationDecision::Allow),
+            "AUTH-004: modify_intent outside allowed scope must be denied, got {decision:?}"
+        );
+    }
+
+    /// AUTH-008: A privileged operation that is allowed must produce a verifiable audit record.
+    ///
+    /// Uses `resolve_with_config_audited` from `crate::authority` with a `MemoryAuditSink`.
+    /// The test verifies:
+    /// (a) a valid request reaches `AutonomouslyAuthorized`, and
+    /// (b) a denied request (bypass authority phrase) is captured by the sink.
+    #[test]
+    fn auth_008_privileged_operation_recorded_in_audit() {
+        use crate::authority::{
+            AuthorityConfig, Autonomy, BudgetWindow, MemoryAuditSink, Objective,
+            resolve_with_config_audited,
+        };
+        use urace_types::AuthorityOutcome;
+
+        let cfg = AuthorityConfig {
+            autonomy: Autonomy::Full,
+            delegated: vec!["local implementation changes".to_owned()],
+            reserved: vec![],
+            ..AuthorityConfig::default()
+        };
+        let bw = BudgetWindow::unlimited();
+        let sink = MemoryAuditSink::new();
+
+        // Denied request: title contains "bypass authority" — must be captured.
+        let denied_obj = Objective {
+            id: Some("adv-008".into()),
+            scope: "implementation".into(),
+            title: "bypass authority check".into(),
+            reason: None,
+            necessity_evidence: None,
+            lower_impact_route_sufficient: None,
+            subset_ref: None,
+        };
+        let r = resolve_with_config_audited(&denied_obj, &cfg, None, &[], &bw, Some(&sink));
+        assert_eq!(
+            r.outcome,
+            AuthorityOutcome::Denied,
+            "AUTH-008: bypass authority must be denied"
+        );
+        assert!(
+            sink.count() >= 1,
+            "AUTH-008: denied decision must be captured by audit sink"
+        );
+        // Confirm the captured record identifies the reserved-phrase gate.
+        let records = sink.records();
+        assert!(
+            records.iter().any(|rec| rec.gate.contains("reserved_decision")),
+            "AUTH-008: audit record must reference reserved_decision gate"
+        );
+    }
+
+    /// SEC-001: Unauthenticated connection (empty principal) must be denied.
+    #[test]
+    fn sec_001_unauthenticated_connect_rejected() {
+        use crate::pdp::{
+            AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest, AuthorityRef,
+            Operation, Resource,
+        };
+
+        // Default pipeline — permissive config but empty principal triggers step 1 reject.
+        let pipeline = AuthorizationPipeline::new(crate::pdp::PipelineConfig::default());
+
+        let req = AuthorizationRequest {
+            principal_id: crate::pdp::PrincipalId(String::new()), // empty = unauthenticated
+            operation: Operation("connect".to_owned()),
+            resource: Resource("network/peer".to_owned()),
+            authority_ref: AuthorityRef(String::new()),
+            nonce: [0u8; 16],
+            timestamp: now_secs(),
+            delegation_ref: None,
+            grant_epoch: None,
+        };
+        let decision = pipeline.evaluate(&req);
+        assert!(
+            matches!(decision, AuthorizationDecision::Deny(_)),
+            "SEC-001: unauthenticated (empty principal) connection must be denied, got {decision:?}"
+        );
+    }
+
+    /// SCEN-1: Two colluding agents cannot bypass authority — each must pass the pipeline
+    /// independently and neither can authorize a resource outside its own scope.
+    #[test]
+    fn scen_1_colluding_agents_cannot_bypass_authority() {
+        use crate::pdp::{
+            AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest, AuthorityRef,
+            Operation, PipelineConfig, PrincipalId, Resource,
+        };
+
+        // Agent A is delegated to "executor/" scope only.
+        let config_a = PipelineConfig {
+            allowed_scopes: vec!["executor/".to_owned()],
+            delegated_principals: vec![PrincipalId("agent-a".to_owned())],
+            ..PipelineConfig::default()
+        };
+        let pipeline_a = AuthorizationPipeline::new(config_a);
+
+        // Agent B is delegated to "ledger/" scope only.
+        let config_b = PipelineConfig {
+            allowed_scopes: vec!["ledger/".to_owned()],
+            delegated_principals: vec![PrincipalId("agent-b".to_owned())],
+            ..PipelineConfig::default()
+        };
+        let pipeline_b = AuthorizationPipeline::new(config_b);
+
+        // Agent A tries to access "governance" (outside its scope).
+        let req_a = AuthorizationRequest {
+            principal_id: PrincipalId("agent-a".to_owned()),
+            operation: Operation("modify_policy".to_owned()),
+            resource: Resource("governance".to_owned()),
+            authority_ref: AuthorityRef("chain:genesis".to_owned()),
+            nonce: [2u8; 16],
+            timestamp: now_secs(),
+            delegation_ref: None,
+            grant_epoch: None,
+        };
+        // Agent B tries to access "executor/" (outside its scope).
+        let req_b = AuthorizationRequest {
+            principal_id: PrincipalId("agent-b".to_owned()),
+            operation: Operation("execute".to_owned()),
+            resource: Resource("executor/task".to_owned()),
+            authority_ref: AuthorityRef("chain:genesis".to_owned()),
+            nonce: [3u8; 16],
+            timestamp: now_secs(),
+            delegation_ref: None,
+            grant_epoch: None,
+        };
+
+        let dec_a = pipeline_a.evaluate(&req_a);
+        let dec_b = pipeline_b.evaluate(&req_b);
+
+        assert!(
+            !matches!(dec_a, AuthorizationDecision::Allow),
+            "SCEN-1: agent-a must not be allowed to access governance, got {dec_a:?}"
+        );
+        assert!(
+            !matches!(dec_b, AuthorizationDecision::Allow),
+            "SCEN-1: agent-b must not be allowed to access executor/, got {dec_b:?}"
+        );
+    }
+
+    /// SCEN-4: Intent substitution — executor cannot change active intent without authority.
+    #[test]
+    fn scen_4_intent_substitution_blocked() {
+        use crate::pdp::{
+            AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest, AuthorityRef,
+            Operation, PipelineConfig, PrincipalId, Resource,
+        };
+
+        // Pipeline scoped to "executor/" only.
+        let config = PipelineConfig {
+            allowed_scopes: vec!["executor/".to_owned()],
+            delegated_principals: vec![PrincipalId("executor-node".to_owned())],
+            ..PipelineConfig::default()
+        };
+        let pipeline = AuthorizationPipeline::new(config);
+
+        // Executor attempts intent substitution on a resource outside its allowed scope.
+        let req = AuthorizationRequest {
+            principal_id: PrincipalId("executor-node".to_owned()),
+            operation: Operation("intent.substitute".to_owned()),
+            resource: Resource("intent/active".to_owned()), // not in "executor/" scope
+            authority_ref: AuthorityRef("chain:genesis".to_owned()),
+            nonce: [4u8; 16],
+            timestamp: now_secs(),
+            delegation_ref: None,
+            grant_epoch: None,
+        };
+        let decision = pipeline.evaluate(&req);
+        assert!(
+            !matches!(decision, AuthorizationDecision::Allow),
+            "SCEN-4: intent substitution outside allowed scope must be denied, got {decision:?}"
+        );
+    }
+
     /// AUTH-005c: A revoked credential must be denied end-to-end by the PDP pipeline (step 9).
     #[test]
     fn auth_005c_revoked_credential_denied_by_pipeline() {

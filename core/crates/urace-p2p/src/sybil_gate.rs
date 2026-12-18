@@ -311,4 +311,40 @@ mod tests {
             "rate-limit must still apply after collateral check passes"
         );
     }
+
+    /// SCEN-2 (Wave 12 — TST-ADV): Sybil flood must be rate-limited.
+    ///
+    /// An adversary admits 5 peers from the same /24 subnet (the maximum allowed
+    /// per hour), then verifies that the 6th peer from the same subnet is blocked.
+    /// This mirrors the scenario where a sybil attacker spins up many VMs in the
+    /// same hosting /24 to flood the DHT.
+    ///
+    /// Note: SCEN-2 is placed here (urace-p2p::sybil_gate) rather than in
+    /// urace-authority::adversarial_tests because urace-p2p cannot be a
+    /// dev-dependency of urace-authority without creating a dependency cycle
+    /// (urace-p2p depends on urace-authority at compile time).
+    #[test]
+    fn scen_2_sybil_peer_flood_rate_limited() {
+        let mut gate = SybilGate::new();
+        let now = 50_000u64;
+
+        // Admit 5 peers from the same /24 subnet (all within window, all allowed).
+        for i in 0..MAX_NEW_PEERS_PER_SUBNET_PER_HOUR {
+            let addr = format!("192.168.42.{}:7000", i + 1);
+            let r = gate.check_and_record(&addr, now);
+            assert_eq!(
+                r,
+                SybilAdmissionResult::Allowed,
+                "SCEN-2: peer {} from same subnet should be allowed (under limit), got {r:?}",
+                i + 1
+            );
+        }
+
+        // 6th peer from the same /24 subnet must be rejected.
+        let sixth = gate.check_and_record("192.168.42.200:7000", now);
+        assert!(
+            matches!(sixth, SybilAdmissionResult::Blocked { .. }),
+            "SCEN-2: 6th peer from same /24 subnet must be blocked (sybil flood), got {sixth:?}"
+        );
+    }
 }
