@@ -281,12 +281,22 @@ pub trait RailHandler: Send + Sync {
 pub mod chain_anchor;
 pub mod config_guard;
 pub mod evm;
+pub mod instruction;
 pub mod journal_reader;
 pub mod lightning;
 pub mod managed_lightning;
 pub mod mesh_llm_passthrough;
+pub mod rail_adapters;
 pub mod settlement_manager;
 
+pub use instruction::{
+    InstructionStatus, SettlementInstruction as EcoSettlementInstruction,
+    SettlementInstructionBuilder, SettlementRail as EcoSettlementRail,
+};
+pub use rail_adapters::{
+    BankSettlementAdapter as BankRailAdapter, EvmSettlementAdapter as EvmRailAdapter,
+    LightningSettlementAdapter as LightningRailAdapter, RailAdapter, RailError, SubmitReceipt,
+};
 pub use chain_anchor::{
     AnchorReceipt, AnchorStatus, AssetEarning, AssetTransfer, ChainAnchorAdapter,
     ChainAnchorConfig, ChainAnchorError, SealRow, StakeEvent, StakeKind,

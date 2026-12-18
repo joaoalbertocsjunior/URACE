@@ -26,6 +26,7 @@ hex.workspace            = true
 ed25519-dalek.workspace  = true
 rand.workspace           = true
 urace-ledger             = { path = "../urace-ledger" }
+urace-economics          = { path = "../urace-economics" }
 parking_lot.workspace    = true
 backon.workspace         = true
 urace-types              = { path = "../urace-types" }

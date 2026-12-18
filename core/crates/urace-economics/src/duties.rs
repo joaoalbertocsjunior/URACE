@@ -9,6 +9,8 @@ pub enum DutiesError {
     SelfVerification { contributor: String },
     SelfAttribution { verifier: String },
     UnauthorizedSettlement { initiator: String },
+    /// ECO-SPEC-3: a funder must not also be the authorizer for the same claim.
+    FunderAuthorization { funder: String },
 }
 
 pub fn check_contributor_not_verifier(
@@ -30,6 +32,19 @@ pub fn check_verifier_not_attributing_own(
     if verifier_id == attribution_target {
         return Err(DutiesError::SelfAttribution {
             verifier: verifier_id.to_owned(),
+        });
+    }
+    Ok(())
+}
+
+/// ECO-SPEC-3: a funder must not also be the authorizer for the same economic action.
+pub fn check_funder_not_authorizer(
+    funder_id: &str,
+    authorizer_id: &str,
+) -> Result<(), DutiesError> {
+    if funder_id == authorizer_id {
+        return Err(DutiesError::FunderAuthorization {
+            funder: funder_id.to_owned(),
         });
     }
     Ok(())
@@ -190,5 +205,23 @@ mod tests {
         // UUID v7 strings are 36 chars with the version nibble '7' at index 14.
         assert_eq!(claim.claim_id.len(), 36);
         assert_eq!(claim.claim_id.chars().nth(14), Some('7'));
+    }
+
+    // ── check_funder_not_authorizer (ECO-SPEC-3) ─────────────────────────────
+
+    #[test]
+    fn funder_is_authorizer_returns_err() {
+        let result = check_funder_not_authorizer("treasury", "treasury");
+        assert_eq!(
+            result,
+            Err(DutiesError::FunderAuthorization {
+                funder: "treasury".to_owned()
+            })
+        );
+    }
+
+    #[test]
+    fn different_funder_and_authorizer_returns_ok() {
+        assert!(check_funder_not_authorizer("treasury", "governance").is_ok());
     }
 }

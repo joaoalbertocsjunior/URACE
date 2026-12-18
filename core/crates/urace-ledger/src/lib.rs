@@ -1,6 +1,13 @@
 pub mod double_entry;
 pub use double_entry::{DoubleEntryLedger, EconomicEvent, LedgerError};
 
+pub mod economic_ledger;
+pub use economic_ledger::{
+    AccountType as EconomicAccountType, DoubleEntryLedger as EconomicDoubleEntryLedger,
+    EconomicAccount, EconomicEvent as EconomicLedgerEvent,
+    LedgerError as EconomicLedgerError,
+};
+
 pub mod ledger_signatures;
 pub use ledger_signatures::{ChainError, SignatureError, SignedLedgerEntry, verify_chain};
 

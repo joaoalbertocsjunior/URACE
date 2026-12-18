@@ -11,6 +11,7 @@
 
 pub mod duties;
 pub mod funding;
+pub mod reconciliation;
 pub mod settlement_instruction;
 pub mod double_entry;
 pub mod contribution;
@@ -19,10 +20,14 @@ pub mod economic_store;
 pub use economic_store::{EconomicStore, StoreError};
 
 pub use duties::{
-    check_contributor_not_verifier, check_verifier_not_attributing_own, ClaimStatus,
-    ContributionClaim, ContributionError, DutiesError,
+    check_contributor_not_verifier, check_funder_not_authorizer,
+    check_verifier_not_attributing_own, ClaimStatus, ContributionClaim, ContributionError,
+    DutiesError,
 };
-pub use funding::{FundingError, FundingSource};
+pub use funding::{EntitlementFundingSource, FundingError, FundingRegistry, FundingSource};
+pub use reconciliation::{
+    Dispute, DisputeStatus, ReconciliationError, ReconciliationRegistry,
+};
 pub use settlement_instruction::{
     InternalSettlementAdapter, SettlementAdapter, SettlementInstruction, SettlementRail,
     SettlementStatus,
