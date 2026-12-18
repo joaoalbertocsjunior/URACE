@@ -1,5 +1,6 @@
 pub mod artifact_store;
 pub mod intoto_verify;
+pub use intoto_verify::{verify_intoto_provenance, InTotoVerifyError2 as InTotoProvenanceVerifyError};
 pub mod subset;
 pub mod chunk_store;
 pub mod content_store;

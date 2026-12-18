@@ -12,11 +12,12 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
+        # NOTE: unpin when SHA support lands
 
       - name: Cache cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.cargo/registry
@@ -104,7 +105,7 @@ jobs:
         run: core/target/release/urace --version | grep -q "urace"
 
       - name: Upload binary artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1 # v4.6.1
         with:
           name: urace-linux-${{ github.sha }}
           path: core/target/release/urace
@@ -115,7 +116,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [release-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p urace-p2p --test live_discovery -- two_node_loopback_discovery --test-threads=1
@@ -126,7 +127,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [release-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - run: bash scripts/bootstrap_node.sh --dry-run --port 7301 --peer-id test123
       - run: ls -l docs/BOOTSTRAP_NODE.md && wc -l docs/BOOTSTRAP_NODE.md
 
@@ -135,7 +136,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [release-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build -p urace --release
@@ -160,7 +161,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [release-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - run: bash scripts/check_file_sizes.sh
 
   clippy-refactor:
@@ -168,7 +169,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [release-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy -p urace -- --deny warnings
@@ -191,7 +192,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [release-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build settlement with lightning feature
@@ -226,7 +227,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [release-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build executor with all features
@@ -261,7 +262,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Run fragment tests
         run: cargo test -p urace-exchange -- fragment borrow_gated reconstruction_prevention availability_proof
@@ -272,7 +273,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Run set tests
         run: cargo test -p urace-exchange -- set_composition set_equity set_borrow_flow
@@ -283,7 +284,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Run adversarial tests
         run: cargo test -p urace --test feature_economy_adversarial
@@ -308,7 +309,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Run intent and decomposition tests
         run: cargo test -p urace --test propose_intent
@@ -320,7 +321,7 @@ jobs:
     timeout-minutes: 5
     needs: [intent-proof]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Run outcome synthesis, failure mining, and goal learning tests
         run: |
@@ -335,7 +336,7 @@ jobs:
     timeout-minutes: 5
     needs: [self-improvement-proof]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Run economic feedback and equity-goal tests
         run: |
@@ -363,7 +364,7 @@ jobs:
     needs: [cycle-17-gate]
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -380,7 +381,7 @@ jobs:
     needs: [ux-daemon-mutations]
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -397,7 +398,7 @@ jobs:
     needs: [cycle-17-gate]
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -429,7 +430,7 @@ jobs:
     env:
       STRIKE_API_KEY: ${{ secrets.STRIKE_API_KEY }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -451,7 +452,7 @@ jobs:
       EVM_RPC_URL: ${{ secrets.EVM_RPC_URL }}
       EVM_DEPLOYER_KEY: ${{ secrets.EVM_DEPLOYER_KEY }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -466,7 +467,7 @@ jobs:
     needs: [cycle-18-gate]
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -501,7 +502,7 @@ jobs:
     env:
       URACE_DNS_SEED: ${{ secrets.URACE_DNS_SEED }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -522,7 +523,7 @@ jobs:
       URACE_BOOTSTRAP_PEER: ${{ secrets.URACE_BOOTSTRAP_PEER }}
       URACE_LENDER_NODE: ${{ secrets.URACE_LENDER_NODE }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -539,7 +540,7 @@ jobs:
     needs: [cycle-19-gate]
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -570,7 +571,7 @@ jobs:
     env:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -587,7 +588,7 @@ jobs:
     needs: [cycle-20-gate]
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -604,7 +605,7 @@ jobs:
     needs: [cycle-20-gate]
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -633,7 +634,7 @@ jobs:
     needs: [cycle-21-gate]
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -648,7 +649,7 @@ jobs:
     needs: [cycle-21-gate]
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -663,7 +664,7 @@ jobs:
     needs: [cycle-21-gate]
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -696,7 +697,7 @@ jobs:
       OPENHANDS_URL: ${{ secrets.OPENHANDS_URL }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -713,7 +714,7 @@ jobs:
     needs: [cycle-22-gate]
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -728,7 +729,7 @@ jobs:
     needs: [cycle-22-gate]
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Verify cargo-dist metadata in workspace Cargo.toml
         run: grep -q 'cargo-dist-version' core/Cargo.toml
 
@@ -751,7 +752,7 @@ jobs:
     needs: [cycle-23-gate]
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -766,7 +767,7 @@ jobs:
     needs: [cycle-23-gate]
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -781,7 +782,7 @@ jobs:
     needs: [cycle-23-gate]
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Check work_dispatch.rs line count
         run: |
           lines=$(wc -l < core/crates/urace/src/runtime_loop/work_dispatch.rs)
@@ -808,7 +809,7 @@ jobs:
     needs: [cycle-25-gate]
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -823,7 +824,7 @@ jobs:
     needs: [cycle-25-gate]
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -838,7 +839,7 @@ jobs:
     needs: [cycle-25-gate]
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -867,7 +868,7 @@ jobs:
     needs: [cycle-24-gate]
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -898,10 +899,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-26-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Cache cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.cargo/registry
@@ -938,10 +939,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-27-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Cache cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.cargo/registry
@@ -978,10 +979,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-28-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Cache cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.cargo/registry
@@ -1018,10 +1019,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-29-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Cache cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.cargo/registry
@@ -1050,10 +1051,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-30-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Cache cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.cargo/registry
@@ -1082,10 +1083,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-31-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Cache cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.cargo/registry
@@ -1114,10 +1115,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-32-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Cache cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.cargo/registry
@@ -1146,10 +1147,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-33-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Cache cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.cargo/registry
@@ -1178,10 +1179,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-34-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Cache cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.cargo/registry
@@ -1210,10 +1211,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-35-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Cache cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.cargo/registry
@@ -1242,10 +1243,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-36-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Cache cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.cargo/registry
@@ -1274,10 +1275,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-37-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Cache cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.cargo/registry
@@ -1306,10 +1307,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-38-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Cache cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.cargo/registry
@@ -1338,10 +1339,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-39-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Cache cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.cargo/registry
@@ -1358,10 +1359,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-39-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Cache cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.cargo/registry
@@ -1378,10 +1379,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-39-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Cache cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.cargo/registry
@@ -1398,10 +1399,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-39-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Cache cargo registry
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.cargo/registry
@@ -1433,7 +1434,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-40-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Executor taxonomy tests
         run: cargo test -p urace-executor -- executor_class trust_level injection_fix per_class_validation input_schema
@@ -1456,7 +1457,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-41-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Cost provenance tests
         run: cargo test -p urace-cost -- cost_type provenance
@@ -1467,7 +1468,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-41-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Goal trigger chain tests
         run: cargo test -p urace-goals -- trigger_chain market_signal
@@ -1478,7 +1479,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-41-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: KPI query tests
         run: cargo test -p urace --lib -- goals_trace kpi_roi savings_by_class
@@ -1503,7 +1504,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-42-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Executor timeout tests
         run: cargo test -p urace-executor -- timeout
@@ -1514,7 +1515,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-42-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Token budget tests
         run: cargo test -p urace-cost -- token_budget
@@ -1525,7 +1526,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-42-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Resilience config tests
         run: cargo test -p urace --lib -- executor_unavailable_event
@@ -1550,7 +1551,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-43-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Auto-tune config tests
         run: cargo test -p urace --lib -j1 -- auto_tune_config adaptive_quality adaptive_timeout market_priority
@@ -1561,7 +1562,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-43-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Market signal tests
         run: cargo test -p urace-work --lib -j1 -- market_signal
@@ -1572,7 +1573,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-43-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Output validator config tests
         run: cargo test -p urace-executor --lib -j1 -- output_validator_config
@@ -1597,7 +1598,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-44-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Intent resilience tests
         run: cargo test -p urace-goals --lib -- fallback_llm intent_heuristic_last_resort
@@ -1608,7 +1609,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-44-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: LLM API adapter tests
         run: cargo test -p urace-adapters --lib -- llm_api
@@ -1619,7 +1620,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-44-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: I/O safety tests
         run: cargo test -p urace-executor --lib -- semantic_injection input_sanitizer
@@ -1644,7 +1645,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-45-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Config crate serde defaults test
         run: cargo test -p urace-config -- all_config_fields_have_serde_defaults
@@ -1655,7 +1656,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-45-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Build executor, goals, work
         run: cargo build -p urace-executor -p urace-goals -p urace-work
@@ -1666,7 +1667,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-45-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Replay and migration tests
         run: cargo test -p urace-ledger --lib -- replay_range migrate_adds_missing_fields
@@ -1677,7 +1678,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-45-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: OTel span tests
         run: cargo test -p urace-adapters --lib -- dispatch_span_carries_goal_id
@@ -1688,7 +1689,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-45-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: in-toto link record tests
         run: cargo test -p urace-adapters --lib -- link_record_includes_trigger_chain
@@ -1699,7 +1700,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-45-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - name: Market KPI tests
         run: cargo test -p urace-work --lib -- bid_volume clearing_price_history
@@ -1727,7 +1728,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-46-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p urace-executor --lib -j1 -- executor_trait
@@ -1738,7 +1739,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-46-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p urace-executor --lib -j1 -- profile_registry
@@ -1749,7 +1750,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-46-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p urace-executor --lib -j1 -- hybrid_router_selects_correctly subtask_routes_independently
@@ -1760,7 +1761,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-46-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p urace --lib -j1 -- executor_pin_overrides_router
@@ -1771,7 +1772,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-46-gate]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p urace-adapters --lib -j1 -- llm_router_uses_first_available
