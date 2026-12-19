@@ -24,7 +24,6 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
-        # NOTE: unpin when SHA support lands
         with:
           components: rustfmt
       - run: cargo fmt --manifest-path core/Cargo.toml --all -- --check
@@ -37,7 +36,6 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
-        # NOTE: unpin when SHA support lands
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
@@ -57,7 +55,6 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
-        # NOTE: unpin when SHA support lands
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
@@ -100,7 +97,6 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
-        # NOTE: unpin when SHA support lands
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
@@ -121,24 +117,24 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
-        # NOTE: unpin when SHA support lands
       - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ~/.cargo/bin/cargo-audit
           key: cargo-audit-${{ runner.os }}-0.21
       - run: cargo install cargo-audit --locked || true
+        # All --ignore entries: unpatched as of 2026-12-16, re-check by 2027-03-16
       - run: |
           cd core
           cargo audit \
-            --ignore RUSTSEC-2026-0258 \ # ignored: unpatched as of 2026-12-16, re-check by 2027-03-16
-            --ignore RUSTSEC-2026-0459 \ # ignored: unpatched as of 2026-12-16, re-check by 2027-03-16
-            --ignore RUSTSEC-2026-0349 \ # ignored: unpatched as of 2026-12-16, re-check by 2027-03-16
-            --ignore RUSTSEC-2026-0346 \ # ignored: unpatched as of 2026-12-16, re-check by 2027-03-16
-            --ignore RUSTSEC-2026-0382 \ # ignored: unpatched as of 2026-12-16, re-check by 2027-03-16
-            --ignore RUSTSEC-2026-0098 \ # ignored: unpatched as of 2026-12-16, re-check by 2027-03-16
-            --ignore RUSTSEC-2026-0099 \ # ignored: unpatched as of 2026-12-16, re-check by 2027-03-16
-            --ignore RUSTSEC-2026-0104 \ # ignored: unpatched as of 2026-12-16, re-check by 2027-03-16
-            --ignore RUSTSEC-2026-0381   # ignored: unpatched as of 2026-12-16, re-check by 2027-03-16
+            --ignore RUSTSEC-2026-0258 \
+            --ignore RUSTSEC-2026-0459 \
+            --ignore RUSTSEC-2026-0349 \
+            --ignore RUSTSEC-2026-0346 \
+            --ignore RUSTSEC-2026-0382 \
+            --ignore RUSTSEC-2026-0098 \
+            --ignore RUSTSEC-2026-0099 \
+            --ignore RUSTSEC-2026-0104 \
+            --ignore RUSTSEC-2026-0381
 
   invariants:
     name: Invariant checks
@@ -148,7 +144,6 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: dtolnay/rust-toolchain@stable
-        # NOTE: unpin when SHA support lands
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
@@ -164,6 +159,12 @@ jobs:
       # Mint gating — score_delta > 0 only
       - name: Mint-only-on-positive-delta
         run: grep -r "score_delta > 0\|should_mint" core/crates/urace-goals/src/ core/crates/urace-ledger/src/
+      # Economic separation of duties — contributor cannot verify own work
+      - name: Separation-of-duties enforcement
+        run: grep -r "check_contributor_not_verifier" core/crates/urace-economics/src/
+      # Composition authority amplification guard
+      - name: Composition authority amplification guard
+        run: grep -r "check_authority_amplification" core/crates/urace-exchange/src/
       # Exit codes preserved
       - name: Launcher exit codes
         run: grep -r "EXIT_REVALIDATE.*75\|EXIT_ONE_RETRY.*76" core/crates/urace-upgrade/src/
@@ -173,7 +174,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: EmbarkStudios/cargo-deny-action@v1
+      - uses: EmbarkStudios/cargo-deny-action@8371184bd11e21dcf8ac82ebf8c9c9f74ebf7268 # v2.0.6
         with:
           manifest-path: core/Cargo.toml
           command: check licenses advisories sources

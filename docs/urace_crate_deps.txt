@@ -1,181 +1,105 @@
-urace:
-  -> urace-adapters
-  -> urace-artifacts
-  -> urace-audit
-  -> urace-audit-types
-  -> urace-authority
-  -> urace-benchmarking
-  -> urace-config (via urace-runtime)
-  -> urace-cost
-  -> urace-crypto
-  -> urace-economics
-  -> urace-exchange
-  -> urace-executor
-  -> urace-goals
-  -> urace-governance
-  -> urace-identity
-  -> urace-ledger
-  -> urace-mcp
-  -> urace-net
-  -> urace-p2p
-  -> urace-product
-  -> urace-qualification
-  -> urace-runtime  [new: owns the runtime loop as a library]
-  -> urace-settlement
-  -> urace-state
-  -> urace-tui
-  -> urace-types
-  -> urace-upgrade
-  -> urace-web
-  -> urace-work
-urace-adapters: (no urace deps)
-urace-artifacts:
-  -> urace-authority
-  -> urace-crypto
-  -> urace-ledger
-  -> urace-types
-urace-audit:
-  -> urace-audit-types
-  -> urace-ledger
-  -> urace-settlement
-urace-audit-types: (no urace deps)
-urace-authority:
-  -> urace-crypto
-  -> urace-economics
-  -> urace-types
-urace-benchmarking:
-  -> urace-authority
-  -> urace-cost
-  -> urace-economics
-  -> urace-ledger
-  -> urace-p2p
-  -> urace-qualification
-urace-capabilities: (no urace deps)
-urace-config: (no urace deps)   [new: AutoApprovalPolicy, AutoApprover, AutoApprovalDecision]
-urace-cost:
-  -> urace-ledger
-urace-crypto: (no urace deps)
-urace-economics: (no urace deps)   [new: replacement.rs, score_decay.rs, quality_dimensions.rs]
-urace-exchange:
-  -> urace-authority
-  -> urace-economics
-  -> urace-p2p
-  -> urace-types
-  -> urace-work
-  [new: local_store.rs — LocalCapabilityStore, file-backed capability persistence]
-urace-executor:
-  -> urace-authority
-  -> urace-ledger
-  -> urace-types
-urace-goals:
-  -> urace-authority
-  -> urace-economics
-  -> urace-ledger
-  -> urace-types
-urace-governance:
-  -> urace-economics
-  -> urace-p2p
-  -> urace-qualification
-  -> urace-state
-urace-identity:
-  -> urace-crypto
-  -> urace-ledger
-urace-ledger:
-  -> urace-authority
-  -> urace-crypto
-  -> urace-economics
-  -> urace-types
-  [new: LedgerVerifier dual-mode Ed25519/HMAC; SignatureScheme; journal migrated to Ed25519 writes]
-urace-mcp:
-  -> urace-audit
-  -> urace-authority
-  -> urace-executor
-  -> urace-goals
-  -> urace-ledger
-  -> urace-types
-  -> urace-work
-urace-net:
-  -> urace-types
-urace-p2p:
-  -> urace-authority
-  -> urace-cost
-  -> urace-crypto
-  -> urace-economics
-  -> urace-net
-  -> urace-types
-  [new: settlement_sink.rs — SettlementSink trait, NoopSettlementSink]
-urace-p2p-analysis:
-  -> urace-p2p
-urace-product:
-  -> urace-artifacts
-  -> urace-authority
-  -> urace-benchmarking
-  -> urace-executor
-  -> urace-goals
-  -> urace-ledger
-  -> urace-settlement
-  -> urace-types
-urace-project-work:
-  -> urace-economics
-  -> urace-qualification
-urace-qualification:
-  -> urace-authority
-  -> urace-cost
-  -> urace-economics
-  -> urace-ledger
-  -> urace-p2p
-  -> urace-work
-urace-runtime: (new crate — runtime loop library)
-  -> urace-authority
-  -> urace-benchmarking
-  -> urace-cost
-  -> urace-economics
-  -> urace-exchange
-  -> urace-executor
-  -> urace-goals
-  -> urace-governance
-  -> urace-identity
-  -> urace-ledger
-  -> urace-net
-  -> urace-p2p
-  -> urace-qualification
-  -> urace-settlement
-  -> urace-state
-  -> urace-types
-  -> urace-upgrade
-  -> urace-work
-urace-schema:
-  -> urace-types
-urace-settlement:
-  -> urace-config
-  -> urace-economics
-  -> urace-ledger
-  -> urace-types
-  [new: evm_alloy.rs — AlloyEvmAdapter behind evm-alloy feature]
-urace-state:
-  -> urace-authority
-  -> urace-ledger
-  -> urace-p2p
-  -> urace-qualification
-  -> urace-types
-urace-tui:
-  -> urace-types
-urace-types:
-  -> urace-crypto
-urace-upgrade:
-  -> urace-authority
-  -> urace-economics
-  -> urace-governance
-  -> urace-ledger
-urace-web:
-  -> urace-config
-  -> urace-economics
-  -> urace-goals
-  -> urace-mcp
-  [new pages: /composition, /economics, /autoapproval, /wallet (solo sim), /settlement]
-urace-work:
-  -> urace-authority
-  -> urace-cost
-  -> urace-ledger
-  -> urace-p2p
-  -> urace-types
+URACE — Intra-workspace Crate Dependency Map
+Generated: 2026-12-19
+34 crates total
+============================================================
+
+FOUNDATION (no workspace deps)
+--------------------------------
+urace-adapters          → []
+urace-audit-types       → []
+urace-capabilities      → []
+urace-config            → []
+urace-crypto            → []
+urace-economics         → []
+
+LAYER 1 (types and thin wrappers)
+-----------------------------------
+urace-types             → [urace-crypto]
+urace-net               → [urace-types]
+urace-schema            → [urace-types]
+urace-tui               → [urace-types]
+
+LAYER 2
+--------
+urace-authority         → [urace-crypto, urace-types]
+
+LAYER 3
+--------
+urace-ledger            → [urace-authority, urace-crypto, urace-economics, urace-types]
+
+LAYER 4
+--------
+urace-artifacts         → [urace-authority, urace-crypto, urace-ledger, urace-types]
+urace-cost              → [urace-ledger]
+urace-executor          → [urace-authority, urace-ledger, urace-types]
+urace-goals             → [urace-authority, urace-economics, urace-ledger, urace-types]
+urace-identity          → [urace-crypto, urace-ledger]
+urace-settlement        → [urace-config, urace-economics, urace-ledger, urace-types]
+
+LAYER 5
+--------
+urace-audit             → [urace-audit-types, urace-ledger, urace-settlement]
+urace-p2p               → [urace-authority, urace-cost, urace-crypto, urace-economics, urace-net, urace-types]
+
+LAYER 6
+--------
+urace-p2p-analysis      → [urace-p2p]
+urace-work              → [urace-authority, urace-cost, urace-ledger, urace-p2p, urace-types]
+
+LAYER 7
+--------
+urace-exchange          → [urace-authority, urace-economics, urace-p2p, urace-types, urace-work]
+urace-qualification     → [urace-authority, urace-cost, urace-economics, urace-ledger, urace-p2p, urace-work]
+
+LAYER 8
+--------
+urace-benchmarking      → [urace-cost, urace-economics, urace-ledger, urace-qualification]
+urace-project-work      → [urace-economics, urace-qualification]
+urace-state             → [urace-authority, urace-ledger, urace-p2p, urace-qualification, urace-types]  *
+
+LAYER 9
+--------
+urace-governance        → [urace-economics, urace-p2p, urace-qualification, urace-state]
+urace-mcp               → [urace-audit, urace-authority, urace-executor, urace-goals, urace-ledger,
+                           urace-types, urace-work]
+urace-upgrade           → [urace-authority, urace-economics, urace-governance, urace-ledger]
+
+LAYER 10
+---------
+urace-product           → [urace-artifacts, urace-authority, urace-benchmarking, urace-executor,
+                           urace-goals, urace-ledger, urace-settlement, urace-types]
+urace-web               → [urace-config, urace-economics, urace-goals, urace-mcp]
+
+LAYER 11 (runtime library)
+---------------------------
+urace-runtime           → [urace-audit, urace-authority, urace-benchmarking, urace-cost, urace-crypto,
+                           urace-economics, urace-exchange, urace-executor, urace-goals, urace-governance,
+                           urace-identity, urace-ledger, urace-net, urace-p2p, urace-qualification,
+                           urace-settlement, urace-state, urace-types, urace-upgrade, urace-work]
+
+TOP-LEVEL BINARY
+-----------------
+urace                   → [urace-audit, urace-authority, urace-benchmarking, urace-cost, urace-crypto,
+                           urace-economics, urace-exchange, urace-executor, urace-goals, urace-governance,
+                           urace-identity, urace-ledger, urace-mcp, urace-net, urace-p2p, urace-product,
+                           urace-qualification, urace-runtime, urace-settlement, urace-state, urace-tui,
+                           urace-types, urace-upgrade, urace-web, urace-work]
+
+============================================================
+NOTES
+* urace-state depends on urace-qualification, which depends on urace-work and urace-p2p.
+  urace-p2p does not depend on urace-state, so there is no actual cycle.
+  Cargo resolves the graph correctly.
+
+MOST-DEPENDED-ON CRATES (highest fan-in)
+-----------------------------------------
+urace-ledger     — depended on by 17 crates
+urace-types      — depended on by 16 crates
+urace-authority  — depended on by 13 crates
+urace-economics  — depended on by 11 crates
+urace-p2p        — depended on by  8 crates
+urace-crypto     — depended on by  8 crates
+urace-qualification — depended on by  6 crates
+urace-cost       — depended on by  6 crates
+urace-work       — depended on by  5 crates
+urace-goals      — depended on by  5 crates

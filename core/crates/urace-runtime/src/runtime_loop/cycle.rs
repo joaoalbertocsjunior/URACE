@@ -606,6 +606,9 @@ async fn run_improvement_step(ctx: &Arc<LoopContext>) {
                             };
                             ctx.auto_tuner.record(model, "planning", normalised, 0.0, 0);
                         }
+                        // TODO: wire AutoApprover::evaluate here — pass policy from ctx.config,
+                        // signal.score_delta, evidence_grade, attesting_peer_ids.len(), and
+                        // signal.amount as entitlement_amount_ucr; block mint on RequiresManualReview.
                         // F4+F5: shared helper handles audit, credit, and cumulative-balance settlement.
                         handle_mint_signal(ctx, signal, &goal.goal_id).await;
                         debug!(goal_id = %goal.goal_id, delta, "goal completed by improvement step");

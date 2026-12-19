@@ -24,7 +24,11 @@ urace-crypto          = { path = "../urace-crypto" }
 urace-types           = { path = "../urace-types" }
 
 [features]
-cedar-policy = []
+cedar-policy = ["dep:cedar-policy"]
+
+[dependencies.cedar-policy]
+version  = "4"
+optional = true
 
 [dev-dependencies]
 rand.workspace       = true

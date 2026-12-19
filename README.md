@@ -26,7 +26,7 @@ Every change goes through a mandatory quality gate and a governance sandbox befo
 **Your software, always improving.**
 Set a goal. URACE handles the rest: picks the right AI agent, runs it safely, verifies the result, and publishes it to the network. You stay in control at every step.
 
-Read more: [Feature Economy](docs/FEATURE_ECONOMY.md)
+[Begin here →](docs/what-is-urace.md)
 
 ---
 

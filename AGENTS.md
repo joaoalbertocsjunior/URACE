@@ -7,18 +7,19 @@ URACE is a governance-first P2P runtime for autonomous product improvement via A
 ## Repository layout
 
 ```
-core/crates/          Rust workspace — 35 crates
+core/crates/          Rust workspace — 34 crates
   urace/              Binary entry point (main.rs → runtime_loop.rs)
+  urace-runtime/      Runtime loop library (extracted from binary)
   urace-authority/    Governance gate — ALL execution passes through here
   urace-executor/     Executor trait + adapter zoo (Claude, Codex, OpenHands)
   urace-ledger/       HMAC-chained ledger + UNIT constant
-  urace-economics/    Mint, cost model, AcceptanceRewardEngine
+  urace-economics/    Mint, cost model, score decay, replacement challenges
   urace-p2p/          Kademlia DHT, gossip, sybil collateral
   urace-settlement/   Lightning + EVM settlement
   urace-config/       Unified config — single source for all tunables
   urace-adapters/     External integrations (Cedar, OPA, SPIFFE, in-toto…)
-docs/                 Spec, economy model, feature economy
-exchange/             initial_ledger.jsonl (1,405 built-in features)
+docs/                 Crate dep map, DAG, non-technical onboarding docs
+exchange/             token_contract.json stub (identity files are gitignored)
 ```
 
 ## Build & test
@@ -27,7 +28,7 @@ exchange/             initial_ledger.jsonl (1,405 built-in features)
 cd core
 cargo build -j1
 cargo test --lib -j1                             # unit tests
-cargo test --workspace -j1                       # all tests
+cargo test --lib -j1                             # all lib tests (preferred)
 cargo test -p urace-authority -j1               # authority gate only
 cargo test -p urace -- safe_mode_100_cycle_simulation   # 100-cycle smoke
 ```

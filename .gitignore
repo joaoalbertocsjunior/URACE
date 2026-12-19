@@ -45,7 +45,6 @@
 !/core/crates/urace-ledger/
 !/core/crates/urace-mcp/
 !/core/crates/urace-net/
-!/core/crates/urace-net-types/
 !/core/crates/urace-economics/
 !/core/crates/urace-audit-types/
 !/core/crates/urace-p2p/
@@ -62,10 +61,8 @@
 !/core/crates/urace-upgrade/
 !/core/crates/urace-exchange/
 !/core/crates/urace-governance/
-!/core/crates/urace-primitives/
 !/core/crates/urace-web/
 !/core/crates/urace-work/
-!/core/crates/urace-work-types/
 !/core/crates/urace-adapters/
 !/core/crates/urace-capabilities/
 !/core/crates/urace-config/
@@ -91,4 +88,5 @@ __pycache__/
 *.pyc
 *.pyo
 /.ai-switch
+docs/.obsidian/
 !/PROGRESS.md
