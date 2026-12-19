@@ -27,6 +27,22 @@
   </div>
 </div>
 
+<section id="quality">
+  <h2>Quality Scores</h2>
+  <table class="data-table">
+    <thead><tr><th>Feature</th><th>Correctness</th><th>Security</th><th>Performance</th><th>Maintainability</th><th>Composite</th></tr></thead>
+    <tbody id="quality-body"></tbody>
+  </table>
+</section>
+
+<style>
+.score-green  { color: #22c55e; font-weight: 500; }
+.score-yellow { color: #eab308; font-weight: 500; }
+.score-red    { color: #ef4444; font-weight: 500; }
+#quality { margin-top: 1.5rem; }
+#quality h2 { font-size: 1rem; font-weight: 600; margin-bottom: 0.75rem; }
+</style>
+
 <script>
 function fmtUcr(units) {
   return (units / 100000000).toFixed(4) + ' UCR';
@@ -120,10 +136,42 @@ async function loadBootstrap() {
   }
 }
 
+function fmtScore(v) {
+  var pct = (v * 100).toFixed(1) + '%';
+  var cls = v >= 0.70 ? 'score-green' : (v >= 0.40 ? 'score-yellow' : 'score-red');
+  return '<span class="' + cls + '">' + pct + '</span>';
+}
+
+async function loadQuality() {
+  try {
+    const r = await fetch('/api/economics/quality');
+    const items = await r.json();
+    const tbody = document.getElementById('quality-body');
+    if (!Array.isArray(items) || items.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="6"><span class="muted">No quality data yet.</span></td></tr>';
+      return;
+    }
+    tbody.innerHTML = items.map(function (e) {
+      return '<tr>' +
+        '<td>' + escHtml(String(e.name ?? e.feature_id ?? '')) + '</td>' +
+        '<td>' + fmtScore(e.correctness ?? 0) + '</td>' +
+        '<td>' + fmtScore(e.security ?? 0) + '</td>' +
+        '<td>' + fmtScore(e.performance ?? 0) + '</td>' +
+        '<td>' + fmtScore(e.maintainability ?? 0) + '</td>' +
+        '<td>' + fmtScore(e.composite ?? 0) + '</td>' +
+        '</tr>';
+    }).join('');
+  } catch (_) {
+    document.getElementById('quality-body').innerHTML =
+      '<tr><td colspan="6"><span class="muted">unavailable</span></td></tr>';
+  }
+}
+
 function loadAll() {
   loadEntitlements();
   loadRelay();
   loadBootstrap();
+  loadQuality();
 }
 
 document.addEventListener('DOMContentLoaded', function () {

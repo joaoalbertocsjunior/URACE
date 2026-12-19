@@ -21,6 +21,7 @@ minijinja.workspace  = true
 futures.workspace    = true
 reqwest.workspace    = true
 sha2.workspace       = true
+urace-config   = { path = "../urace-config" }
 urace-economics = { path = "../urace-economics" }
 urace-mcp      = { path = "../urace-mcp" }
 urace-goals    = { path = "../urace-goals" }

@@ -11,11 +11,11 @@ async fn onboarding_steps(
 ) -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "steps": [
-            {"n": 1, "title": "Install & start", "detail": "urace run --solo"},
-            {"n": 2, "title": "Add a goal", "detail": "urace goal add 'improve test coverage'"},
-            {"n": 3, "title": "Watch a cycle", "detail": "urace run --cycles 1"},
-            {"n": 4, "title": "Check earnings", "detail": "urace settle status"},
-            {"n": 5, "title": "Request payout", "detail": "urace settle lightning generate-invoice --amount 1000"}
+            {"n": 1, "title": "Set up local environment", "detail": "urace init --solo"},
+            {"n": 2, "title": "Start the improvement loop", "detail": "urace run --solo"},
+            {"n": 3, "title": "Open the web UI", "detail": "http://localhost:8080"},
+            {"n": 4, "title": "Review auto-approved capabilities", "detail": "Open the Governance tab in the web UI"},
+            {"n": 5, "title": "Connect to the P2P network", "detail": "urace network bootstrap <peer-addr>  (when ready to earn real UCR)"}
         ]
     }))
 }

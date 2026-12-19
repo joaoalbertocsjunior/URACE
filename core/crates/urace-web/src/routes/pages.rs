@@ -102,3 +102,7 @@ pub async fn economics(State(s): State<AppState>) -> Html<String> {
 pub async fn composition(State(s): State<AppState>) -> Html<String> {
     render(&s, "composition.html", "composition")
 }
+
+pub async fn autoapproval(State(s): State<AppState>) -> Html<String> {
+    render(&s, "autoapproval.html", "autoapproval")
+}

@@ -61,6 +61,7 @@ pub async fn serve(root: PathBuf, port: u16, bind: &str, token: String) -> Resul
         .route("/onboarding", axum::routing::get(routes::pages::onboarding))
         .route("/economics", axum::routing::get(routes::pages::economics))
         .route("/composition", axum::routing::get(routes::pages::composition))
+        .route("/autoapproval", axum::routing::get(routes::pages::autoapproval))
         // api routes
         .nest("/api/vitals", routes::vitals::router())
         .nest("/api/goals", routes::goals::router())
@@ -86,6 +87,7 @@ pub async fn serve(root: PathBuf, port: u16, bind: &str, token: String) -> Resul
         .nest("/api/onboarding", routes::onboarding::router())
         .nest("/api/economics", routes::economics::router())
         .nest("/api/composition", routes::composition::router())
+        .nest("/api/autoapproval", routes::autoapproval::router())
         .route("/api/events", axum::routing::get(routes::events::sse_events))
         .route("/metrics", axum::routing::get(routes::prom::prometheus_metrics))
         // static files
@@ -168,6 +170,8 @@ fn build_env() -> Environment<'static> {
     env.add_template("economics.html", include_str!("../templates/economics.html"))
         .unwrap();
     env.add_template("composition.html", include_str!("../templates/composition.html"))
+        .unwrap();
+    env.add_template("autoapproval.html", include_str!("../templates/autoapproval.html"))
         .unwrap();
     env
 }

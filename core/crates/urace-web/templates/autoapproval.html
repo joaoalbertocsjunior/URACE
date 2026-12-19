@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title_suffix %} — AutoApproval{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1>AutoApproval</h1>
+</div>
+
+<div class="card">
+  <div class="card-title">Policy Settings</div>
+  <div class="card-body">
+    <div id="policy-content"><span class="muted">Loading…</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">Decision Log</div>
+  <div class="card-body">
+    <div id="log-content"><span class="muted">Loading…</span></div>
+  </div>
+</div>
+
+<style>
+.badge-approved { background: #22c55e; color: #fff; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; font-weight: 600; }
+.badge-review   { background: #eab308; color: #fff; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; font-weight: 600; }
+.policy-grid { display: grid; grid-template-columns: auto 1fr; gap: 0.5rem 1.5rem; align-items: baseline; }
+.policy-label { font-size: 0.85rem; color: var(--text-muted, #888); }
+.policy-value { font-family: 'JetBrains Mono', monospace; font-size: 0.9rem; }
+</style>
+
+<script>
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+async function loadPolicy() {
+  try {
+    const r = await fetch('/api/autoapproval/policy');
+    const p = await r.json();
+    const el = document.getElementById('policy-content');
+    el.innerHTML =
+      '<div class="policy-grid">' +
+      '<span class="policy-label">Enabled</span><span class="policy-value">' + escHtml(String(p.enabled)) + '</span>' +
+      '<span class="policy-label">Min Evidence Grade</span><span class="policy-value">' + escHtml(String(p.min_evidence_grade)) + '</span>' +
+      '<span class="policy-label">Min Peer Attestations</span><span class="policy-value">' + escHtml(String(p.min_peer_attestations)) + '</span>' +
+      '<span class="policy-label">Min Score Delta</span><span class="policy-value">' + escHtml(String(p.min_score_delta)) + '</span>' +
+      '<span class="policy-label">Epoch Budget Cap (UCR units)</span><span class="policy-value">' + escHtml(String(p.epoch_budget_cap_ucr)) + '</span>' +
+      '</div>';
+  } catch (_) {
+    document.getElementById('policy-content').innerHTML = '<span class="muted">unavailable</span>';
+  }
+}
+
+async function loadLog() {
+  try {
+    const r = await fetch('/api/autoapproval/log');
+    const items = await r.json();
+    const el = document.getElementById('log-content');
+    if (!Array.isArray(items) || items.length === 0) {
+      el.innerHTML = '<span class="muted">No decisions recorded yet.</span>';
+      return;
+    }
+    const rows = items.map(function (e) {
+      var approved = e.decision === 'Approved';
+      var badge = approved
+        ? '<span class="badge-approved">Approved</span>'
+        : '<span class="badge-review">Manual Review</span>';
+      return '<tr>' +
+        '<td><code>' + escHtml(String(e.ts ?? '')) + '</code></td>' +
+        '<td>' + escHtml(String(e.feature_id ?? '')) + '</td>' +
+        '<td>' + badge + '</td>' +
+        '<td>' + escHtml(String(e.reason ?? '')) + '</td>' +
+        '</tr>';
+    }).join('');
+    el.innerHTML =
+      '<table class="data-table"><thead><tr>' +
+      '<th>Timestamp</th><th>Feature</th><th>Decision</th><th>Reason</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table>';
+  } catch (_) {
+    document.getElementById('log-content').innerHTML = '<span class="muted">unavailable</span>';
+  }
+}
+
+function loadAll() {
+  loadPolicy();
+  loadLog();
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+  loadAll();
+  setInterval(loadAll, 15000);
+});
+</script>
+{% endblock %}

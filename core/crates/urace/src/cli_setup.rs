@@ -258,6 +258,12 @@ pub async fn handle_setup(
 // ── init ──────────────────────────────────────────────────────────────────────
 
 pub async fn handle_init(root: &Path, config_path: Option<&Path>, args: &InitArgs) -> Result<()> {
+    // Solo-mode path: initialise a project directory with config.json +
+    // capabilities subdir, then print a getting-started summary.
+    if args.solo || args.project_dir.is_some() {
+        return handle_init_solo(root, args).await;
+    }
+
     let path = config_path
         .map(|p| p.to_path_buf())
         .unwrap_or_else(config::default_config_path);
@@ -306,6 +312,46 @@ pub async fn handle_init(root: &Path, config_path: Option<&Path>, args: &InitArg
     println!();
     println!("── Setup check ──────────────────────────────────────────");
     crate::cli_runtime::handle_doctor(root, Some(&path), &cfg).await?;
+    Ok(())
+}
+
+/// Solo-mode initialisation: create ~/.urace (or --project-dir) with the
+/// capabilities subdir and a config.json with solo/auto-approval defaults.
+async fn handle_init_solo(root: &Path, args: &InitArgs) -> Result<()> {
+    let config_dir = args
+        .project_dir
+        .clone()
+        .unwrap_or_else(|| root.to_path_buf());
+
+    // 1. Create config dir + capabilities subdir (idempotent).
+    std::fs::create_dir_all(config_dir.join("capabilities"))?;
+
+    // 2. Write config.json if absent (idempotent).
+    let config_path = config_dir.join("config.json");
+    if !config_path.exists() {
+        let solo_config = serde_json::json!({
+            "solo_mode": args.solo,
+            "auto_approval": {
+                "enabled": true,
+                "min_evidence_grade": 2,
+                "min_peer_attestations": 3,
+                "min_score_delta": 0.15,
+                "epoch_budget_cap_ucr": 10_000_000_000u64
+            }
+        });
+        std::fs::write(&config_path, serde_json::to_string_pretty(&solo_config)?)?;
+        println!("Created {}", config_path.display());
+    } else {
+        println!("Already initialized at {}", config_dir.display());
+    }
+
+    // 3. Print getting-started summary.
+    println!();
+    println!("URACE is ready.");
+    println!("  Mode: {}", if args.solo { "Solo (no P2P)" } else { "Network" });
+    println!("  Config: {}", config_path.display());
+    println!();
+    println!("Next: urace run --solo");
     Ok(())
 }
 

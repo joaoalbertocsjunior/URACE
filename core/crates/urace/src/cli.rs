@@ -333,7 +333,7 @@ pub enum ExecutorCommands {
 
 // ── init ──────────────────────────────────────────────────────────────────────
 
-#[derive(Args)]
+#[derive(Args, Debug)]
 pub struct InitArgs {
     /// OpenHands server URL to pre-configure (optional).
     #[arg(long)]
@@ -353,6 +353,12 @@ pub struct InitArgs {
     /// Executor URL (alias for --openhands-url, used in non-interactive mode).
     #[arg(long)]
     pub executor_url: Option<String>,
+    /// Run in solo mode: single-node operation without P2P quorum.
+    #[arg(long, default_value_t = true)]
+    pub solo: bool,
+    /// Directory to initialise (default: ~/.urace).
+    #[arg(long)]
+    pub project_dir: Option<std::path::PathBuf>,
 }
 
 // ── run ───────────────────────────────────────────────────────────────────────
@@ -846,6 +852,38 @@ mod tests {
             assert_eq!(price, 500);
         } else {
             panic!("expected exchange ask");
+        }
+    }
+
+    #[test]
+    fn init_solo_defaults() {
+        let cli = Cli::try_parse_from(["urace", "init"]).unwrap();
+        if let Commands::Init(args) = cli.command {
+            assert!(args.solo, "solo must default to true");
+            assert!(args.project_dir.is_none());
+            assert!(!args.force);
+        } else {
+            panic!("expected init");
+        }
+    }
+
+    #[test]
+    fn init_solo_with_project_dir() {
+        let cli = Cli::try_parse_from(["urace", "init", "--project-dir", "/tmp/myproj"]).unwrap();
+        if let Commands::Init(args) = cli.command {
+            assert_eq!(args.project_dir.as_deref(), Some(std::path::Path::new("/tmp/myproj")));
+        } else {
+            panic!("expected init");
+        }
+    }
+
+    #[test]
+    fn init_no_solo() {
+        let cli = Cli::try_parse_from(["urace", "init", "--solo=false"]).unwrap();
+        if let Commands::Init(args) = cli.command {
+            assert!(!args.solo, "--solo=false must set solo to false");
+        } else {
+            panic!("expected init");
         }
     }
 }
