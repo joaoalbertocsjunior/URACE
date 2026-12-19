@@ -1,7 +1,7 @@
 //! `urace-goals` — goal lifecycle, auto-goals, analytics, and telemetry.
 //!
 //! # Key invariant
-//! `GoalStore::complete` only sets `should_mint = true` when `score_delta > 0`.
+//! `GoalStore::complete` only sets `mint_entitlement = Some(…)` when `score_delta > 0`.
 //! Zero or negative deltas never trigger minting (§CLAUDE.md token economics).
 
 pub mod text_extractor;

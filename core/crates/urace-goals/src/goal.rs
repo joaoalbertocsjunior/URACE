@@ -1,6 +1,6 @@
 //! Goal tracking: lifecycle, storage, and mint signals.
 //!
-//! INVARIANT: `GoalStore::complete` only sets `should_mint = true` when
+//! INVARIANT: `GoalStore::complete` only sets `mint_entitlement = Some(…)` when
 //! `score_delta > 0`. Zero or negative deltas never trigger minting
 //! (qualified acceptance only — from CLAUDE.md token economics).
 
@@ -8,6 +8,7 @@ use dashmap::DashMap;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use thiserror::Error;
+use urace_economics::{EconomicEntitlement, EntitlementReason};
 use urace_ledger::{Journal, JournalError};
 
 /// Return the current time as Unix seconds (monotonically non-decreasing).
@@ -112,14 +113,25 @@ pub struct Goal {
 
 /// Returned by `GoalStore::complete` and surfaced by `GoalStore::pending_mint_signals`.
 ///
-/// `should_mint` is `true` only when `score_delta > 0`
+/// `mint_entitlement` is `Some(…)` only when `score_delta > 0`
 /// (qualified acceptance only — no negative or zero deltas trigger mint).
 ///
-/// When `should_mint` is `true`, a `"mint_signal"` entry is written to the journal.
-/// Settlement picks up these entries via `GoalStore::pending_mint_signals()`.
+/// When `mint_entitlement` is `Some`, an `"entitlement_issued"` entry is written to
+/// the journal. Settlement picks up these entries via `GoalStore::pending_mint_signals()`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MintSignal {
+    /// True only when score_delta > 0 (the sole valid mint condition).
+    ///
+    /// # Deprecation
+    /// Use `mint_entitlement.is_some()` instead. This field is preserved for
+    /// backward-compatible deserialization of legacy journal entries.
+    #[deprecated(since = "0.10.0", note = "use `mint_entitlement.is_some()` instead")]
+    #[serde(default)]
     pub should_mint: bool,
+    /// Economic entitlement issued when score_delta > 0; `None` otherwise.
+    /// Replaces the `should_mint: bool` / `amount: i64` pair.
+    #[serde(default)]
+    pub mint_entitlement: Option<EconomicEntitlement>,
     pub amount: i64,
     pub goal_id: String,
     pub executor_id: String,
@@ -386,7 +398,7 @@ impl GoalStore {
         }
 
         // Compute emission-adjusted amount using log decay curve.
-        // total_issued is the sum of all prior mint_signal amounts in this journal.
+        // total_issued is the sum of all prior entitlement amounts in this journal.
         let emission_amount = if should_mint {
             let total_issued = self.total_mint_ucr();
             urace_economics::log_emission_amount(
@@ -396,6 +408,19 @@ impl GoalStore {
             )
         } else {
             0
+        };
+
+        // Build the EconomicEntitlement when mint is authorised.
+        let mint_entitlement = if should_mint && emission_amount > 0 {
+            Some(EconomicEntitlement::new(
+                executor_id,
+                emission_amount as u64,
+                EntitlementReason::ContributionReward { score_delta },
+                0, // epoch — resolved by the settlement layer
+                goal_id,
+            ))
+        } else {
+            None
         };
 
         self.journal.append(
@@ -410,23 +435,27 @@ impl GoalStore {
             }),
         )?;
 
-        // Write a separate mint_signal entry that settlement polls.
-        if should_mint {
+        // Write an entitlement_issued entry that settlement polls.
+        // The legacy "mint_signal" kind is no longer written; existing readers
+        // of "mint_signal" remain functional for replaying old journals.
+        if let Some(ref ent) = mint_entitlement {
             self.journal.append(
-                "mint_signal",
+                "entitlement_issued",
                 json!({
+                    "entitlement_id": ent.entitlement_id,
                     "goal_id": goal_id,
-                    "amount": emission_amount,
+                    "amount_units": ent.amount_units,
                     "executor_id": executor_id,
                     "attesting_peer_ids": attesting_peer_ids,
-                    "should_settle": true,
                     "settlement_confirmed": false,
                 }),
             )?;
         }
 
+        #[allow(deprecated)]
         Ok(MintSignal {
             should_mint,
+            mint_entitlement,
             amount: if should_mint { emission_amount } else { 0 },
             goal_id: goal_id.to_owned(),
             executor_id: executor_id.to_owned(),
@@ -436,25 +465,28 @@ impl GoalStore {
         })
     }
 
-    /// Sum all previously-emitted UCR amounts from mint_signal journal entries.
+    /// Sum all previously-emitted UCR amounts from both legacy `mint_signal` and
+    /// new `entitlement_issued` journal entries.
     fn total_mint_ucr(&self) -> u128 {
         self.journal
             .verify_integrity()
             .unwrap_or_default()
             .into_iter()
-            .filter(|e| e.kind == "mint_signal")
+            .filter(|e| e.kind == "mint_signal" || e.kind == "entitlement_issued")
             .filter_map(|e| {
-                let v = e.payload.get("amount")?;
+                // New entries use `amount_units`; legacy entries use `amount`.
+                let v = e.payload.get("amount_units").or_else(|| e.payload.get("amount"))?;
                 v.as_i64().map(|a| a.max(0) as u128)
             })
             .sum()
     }
 
-    /// Return all `mint_signal` journal entries where `settlement_confirmed` is false.
+    /// Return all pending mint records where `settlement_confirmed` is false.
     ///
-    /// Settlement adapters call this to discover pending mints and initiate EVM/Lightning
-    /// transactions. After confirming, the caller writes a `"mint_settlement_confirmed"`
-    /// entry (settlement does not mutate existing rows — append-only invariant).
+    /// Reads both new `entitlement_issued` and legacy `mint_signal` journal entries
+    /// so old journals continue to work after upgrade. Settlement adapters call this
+    /// to discover pending mints. After confirming, the caller writes a
+    /// `"mint_settlement_confirmed"` entry (append-only invariant).
     pub fn pending_mint_signals(&self) -> Result<Vec<MintSignal>, GoalError> {
         // Collect all confirmed goal IDs first.
         let entries = self.journal.verify_integrity()?;
@@ -469,7 +501,8 @@ impl GoalStore {
 
         let mut signals = Vec::new();
         for entry in &entries {
-            if entry.kind != "mint_signal" {
+            // Accept both new and legacy journal kinds.
+            if entry.kind != "entitlement_issued" && entry.kind != "mint_signal" {
                 continue;
             }
             let p = &entry.payload;
@@ -481,7 +514,12 @@ impl GoalStore {
             if confirmed.contains(&goal_id) {
                 continue;
             }
-            let amount = p.get("amount").and_then(|v| v.as_i64()).unwrap_or(0);
+            // New entries store amount_units; legacy entries store amount.
+            let amount = p
+                .get("amount_units")
+                .or_else(|| p.get("amount"))
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
             let executor_id = p
                 .get("executor_id")
                 .and_then(|v| v.as_str())
@@ -496,8 +534,33 @@ impl GoalStore {
                         .collect()
                 })
                 .unwrap_or_default();
+
+            // Reconstruct an EconomicEntitlement for new-format entries.
+            let mint_entitlement = if entry.kind == "entitlement_issued" && amount > 0 {
+                let entitlement_id = p
+                    .get("entitlement_id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_owned();
+                let mut ent = EconomicEntitlement::new(
+                    &executor_id,
+                    amount as u64,
+                    EntitlementReason::ContributionReward { score_delta: amount },
+                    0,
+                    &goal_id,
+                );
+                if !entitlement_id.is_empty() {
+                    ent.entitlement_id = entitlement_id;
+                }
+                Some(ent)
+            } else {
+                None
+            };
+
+            #[allow(deprecated)]
             signals.push(MintSignal {
                 should_mint: true,
+                mint_entitlement,
                 amount,
                 goal_id,
                 executor_id,
@@ -874,7 +937,7 @@ mod tests {
         let store = GoalStore::open(dir.path().join("goals.jsonl"), KEY).unwrap();
         store.create(goal("g1")).unwrap();
         let signal = store.complete("g1", 42).unwrap();
-        assert!(signal.should_mint);
+        assert!(signal.mint_entitlement.is_some(), "positive delta must yield an entitlement");
         assert_eq!(signal.amount, 42);
     }
 
@@ -884,7 +947,7 @@ mod tests {
         let store = GoalStore::open(dir.path().join("goals.jsonl"), KEY).unwrap();
         store.create(goal("g2")).unwrap();
         let signal = store.complete("g2", 0).unwrap();
-        assert!(!signal.should_mint);
+        assert!(signal.mint_entitlement.is_none(), "zero delta must not yield an entitlement");
         assert_eq!(signal.amount, 0);
     }
 
@@ -894,7 +957,7 @@ mod tests {
         let store = GoalStore::open(dir.path().join("goals.jsonl"), KEY).unwrap();
         store.create(goal("g3")).unwrap();
         let signal = store.complete("g3", -10).unwrap();
-        assert!(!signal.should_mint);
+        assert!(signal.mint_entitlement.is_none(), "negative delta must not yield an entitlement");
     }
 
     #[test]

@@ -4,11 +4,11 @@ use urace_audit::{AuditEvent, AuditKind};
 use urace_authority::authority::{Objective, resolve_with_config};
 use urace_goals::MintSignal;
 use urace_ledger::{AttestationSet, mint_amount_with_attestation};
-use urace_economics::{should_reward, settlement_instruction::{SettlementInstruction, SettlementRail}};
+use urace_economics::settlement_instruction::{SettlementInstruction, SettlementRail};
 use super::LoopContext;
 
 pub(crate) async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSignal, goal_id: &str) {
-    if !signal.should_mint {
+    if signal.mint_entitlement.is_none() {
         crate::metrics::MINT_ATTEMPTS.with_label_values(&["suppressed"]).inc();
         return;
     }
@@ -68,16 +68,10 @@ pub(crate) async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSigna
             Ok(_) => {
                 info!(goal_id = %goal_id, amount_ucr = signal.amount, "UCR credited after improvement mint");
 
-                // Wave 9: issue a formal EconomicEntitlement and persist it alongside the
-                // credit_ledger path.  EconomicStore is not yet on LoopContext (#28 TODO);
-                // we build and log the instruction so the data flow is exercised and testable.
-                if let Some(ent) = should_reward(
-                    "daemon",
-                    signal.amount as i64,  // amount already scaled by BASE_REWARD_PER_SCORE_DELTA
-                    0,
-                    0,  // epoch
-                    "settlement_trigger",
-                ) {
+                // Use the EconomicEntitlement carried on the signal (Wave 9+ path).
+                // EconomicStore is not yet on LoopContext (#28 TODO); log the instruction
+                // so the data flow is exercised and testable.
+                if let Some(ref ent) = signal.mint_entitlement {
                     let instr = SettlementInstruction::new(
                         &ent.entitlement_id,
                         "daemon",
@@ -89,7 +83,7 @@ pub(crate) async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSigna
                         entitlement_id = %ent.entitlement_id,
                         amount_units = ent.amount_units,
                         instruction_id = %instr.instruction_id,
-                        "settlement instruction created"
+                        "settlement instruction created from EconomicEntitlement"
                     );
                     // TODO(#28): pass to settlement manager once EconomicStore is on LoopContext
                 }

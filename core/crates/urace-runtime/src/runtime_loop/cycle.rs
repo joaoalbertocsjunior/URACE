@@ -574,7 +574,7 @@ async fn emit_telemetry(ctx: &Arc<LoopContext>, outcome: &str) {
 /// Each call:
 /// 1. Snapshots observable metrics (sources, failed syncs, pending work).
 /// 2. Compares with the previous cycle's metrics to compute score deltas.
-/// 3. Completes active goals whose metrics improved (score_delta > 0 → MintSignal).
+/// 3. Completes active goals whose metrics improved (score_delta > 0 → EconomicEntitlement).
 /// 4. Routes new goal suggestions through §62z before persisting.
 async fn run_improvement_step(ctx: &Arc<LoopContext>) {
     let current = snapshot_metrics(ctx).await;
@@ -594,7 +594,7 @@ async fn run_improvement_step(ctx: &Arc<LoopContext>) {
                 match ctx.goal_store.complete(&goal.goal_id, delta) {
                     Ok(signal) => {
                         // Auto-tune: record improvement signal for the planning model.
-                        if signal.should_mint {
+                        if signal.mint_entitlement.is_some() {
                             let normalised = (delta.abs() as f64 / 10.0_f64).min(1.0);
                             let active = ctx.planner.active_planners();
                             let model = if active.iter().any(|p| matches!(p, PlannerKind::Codex))

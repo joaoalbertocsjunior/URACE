@@ -1,7 +1,7 @@
 //! `urace-qualification` — qualification trial runner, scoring, receipts, and P2P cost qualification.
 //!
 //! # Key invariants
-//! - `QualificationEngine::qualify()` only sets `should_mint = true` when `score_delta > 0`.
+//! - `QualificationEngine::qualify()` only sets `mint_entitlement = Some(…)` when `score_delta > 0`.
 //! - `TrialStore` is append-only (backed by `urace_ledger::Journal`).
 //! - `UNIT = 100_000_000` (10^8 UCR base units).
 //! - Mint triggers only on qualified acceptance — never on zero or negative score_delta.

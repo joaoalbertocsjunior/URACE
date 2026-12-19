@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
+use urace_economics::{EconomicEntitlement, EntitlementReason};
 
 use crate::spec_trial::AuthorityGate;
 use crate::trial_common::{now_iso, trial_identifier, SCORE_DELTA_THRESHOLD};
@@ -111,9 +112,10 @@ pub struct ProjectRunResult {
     pub finished_at: Option<String>,
     /// Total native provider tokens consumed.
     pub tokens: Option<u64>,
-    /// True only when score_delta > 0 and acceptance passed.
-    pub should_mint: bool,
-    /// Mint amount in base UCR units (None when should_mint is false).
+    /// Economic entitlement issued when score_delta > 0 and acceptance passed; `None` otherwise.
+    #[serde(default)]
+    pub mint_entitlement: Option<EconomicEntitlement>,
+    /// Mint amount in base UCR units (None when no entitlement).
     pub mint_amount: Option<u64>,
     /// True iff active elapsed seconds did not exceed the budget.
     pub within_elapsed_budget: bool,
@@ -233,7 +235,7 @@ pub fn check_publication_authority(
 /// Mint may only occur when `score_delta > SCORE_DELTA_THRESHOLD` AND
 /// acceptance validated. This is the sole valid mint condition.
 ///
-/// Returns `(should_mint, mint_amount)`.
+/// Returns `(mint_entitlement, mint_amount)`.
 pub fn compute_mint_eligibility(
     acceptance: &AcceptanceResult,
     score_delta: f64,
@@ -248,6 +250,29 @@ pub fn compute_mint_eligibility(
     // Mint is proportional to tokens consumed, capped by UNIT.
     let raw_amount = tokens_consumed.min(UNIT);
     (true, Some(raw_amount))
+}
+
+/// Build an `EconomicEntitlement` for a qualified project run.
+///
+/// Returns `None` when `compute_mint_eligibility` would return false.
+pub fn build_mint_entitlement(
+    acceptance: &AcceptanceResult,
+    score_delta: f64,
+    tokens_consumed: u64,
+    run_id: &str,
+) -> Option<EconomicEntitlement> {
+    let (eligible, amount_opt) = compute_mint_eligibility(acceptance, score_delta, tokens_consumed);
+    if !eligible {
+        return None;
+    }
+    let amount = amount_opt?;
+    Some(EconomicEntitlement::new(
+        run_id,
+        amount,
+        EntitlementReason::ContributionReward { score_delta: score_delta as i64 },
+        0,
+        run_id,
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -321,7 +346,7 @@ pub fn start_run(decl: &ProjectDeclaration, run_id: Option<String>) -> ProjectRu
         started_at: now_iso(),
         finished_at: None,
         tokens: None,
-        should_mint: false,
+        mint_entitlement: None,
         mint_amount: None,
         within_elapsed_budget: true,
         failure_category: None,
@@ -330,7 +355,7 @@ pub fn start_run(decl: &ProjectDeclaration, run_id: Option<String>) -> ProjectRu
 
 /// Finalise a run result after acceptance.
 ///
-/// Sets `should_mint` and `mint_amount` only when score_delta > 0 and
+/// Sets `mint_entitlement` and `mint_amount` only when score_delta > 0 and
 /// acceptance passed. Closes the budget and records `finished_at`.
 pub fn finalise_run(
     result: &mut ProjectRunResult,
@@ -343,8 +368,8 @@ pub fn finalise_run(
     result.tokens = Some(tokens);
     result.finished_at = Some(now_iso());
     result.validated = acceptance.validated && acceptance.gate_passed;
-    let (should_mint, mint_amount) = compute_mint_eligibility(acceptance, score_delta, tokens);
-    result.should_mint = should_mint;
+    let (_eligible, mint_amount) = compute_mint_eligibility(acceptance, score_delta, tokens);
+    result.mint_entitlement = build_mint_entitlement(acceptance, score_delta, tokens, &result.id);
     result.mint_amount = mint_amount;
     result.within_elapsed_budget = budget.within_budget();
     if !result.within_elapsed_budget {
@@ -457,7 +482,7 @@ mod tests {
         let result = start_run(&decl, Some("run-1".to_owned()));
         assert_eq!(result.id, "run-1");
         assert!(!result.complete);
-        assert!(!result.should_mint);
+        assert!(result.mint_entitlement.is_none(), "initial state must have no entitlement");
         assert!(result.mint_amount.is_none());
         assert_eq!(result.outcome, "STARTED");
     }

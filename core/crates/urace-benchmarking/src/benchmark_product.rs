@@ -2,6 +2,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use thiserror::Error;
+use urace_economics::{EconomicEntitlement, EntitlementReason};
 
 /// URACE unit = 10^8 base units (satoshi-style).
 pub const UNIT: u64 = urace_qualification::UNIT;
@@ -259,12 +260,13 @@ pub struct TaskAcceptance {
     pub value_score: f64,
     /// score_delta > SCORE_DELTA_THRESHOLD required for mint.
     pub score_delta: f64,
-    /// True only when score_delta > 0 (§62z gate).
-    pub should_mint: bool,
+    /// Economic entitlement issued when score_delta > 0 (§62z gate); `None` otherwise.
+    #[serde(default)]
+    pub mint_entitlement: Option<EconomicEntitlement>,
 }
 
 /// Build a TaskAcceptance from a test pass/fail result.
-/// §62z: `should_mint` is set only when `score_delta > SCORE_DELTA_THRESHOLD`.
+/// §62z: `mint_entitlement` is set only when `score_delta > SCORE_DELTA_THRESHOLD`.
 pub fn score_task(
     task_id: &str,
     gap_kind: GapKind,
@@ -273,14 +275,24 @@ pub fn score_task(
 ) -> TaskAcceptance {
     let value_score = if passed { 1.0 } else { 0.0 };
     let score_delta = value_score - baseline_score;
-    let should_mint = score_delta > SCORE_DELTA_THRESHOLD;
+    let mint_entitlement = if score_delta > SCORE_DELTA_THRESHOLD {
+        Some(EconomicEntitlement::new(
+            task_id,
+            (score_delta * urace_economics::UNIT as f64) as u64,
+            EntitlementReason::ContributionReward { score_delta: score_delta as i64 },
+            0,
+            task_id,
+        ))
+    } else {
+        None
+    };
     TaskAcceptance {
         task_id: task_id.to_string(),
         gap_kind,
         passed,
         value_score,
         score_delta,
-        should_mint,
+        mint_entitlement,
     }
 }
 
@@ -330,15 +342,15 @@ mod tests {
     fn score_task_mint_gate() {
         let acc = score_task("easy-001", GapKind::Bug, true, 0.0);
         assert!(
-            acc.should_mint,
-            "passed task with zero baseline should mint"
+            acc.mint_entitlement.is_some(),
+            "passed task with zero baseline should yield an entitlement"
         );
         let no_mint = score_task("easy-001", GapKind::Bug, false, 0.0);
-        assert!(!no_mint.should_mint, "failed task must not mint");
+        assert!(no_mint.mint_entitlement.is_none(), "failed task must not yield entitlement");
         let already_scored = score_task("easy-001", GapKind::Bug, true, 1.0);
         assert!(
-            !already_scored.should_mint,
-            "no improvement = no mint (delta==0)"
+            already_scored.mint_entitlement.is_none(),
+            "no improvement = no entitlement (delta==0)"
         );
     }
 

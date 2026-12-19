@@ -16,6 +16,7 @@ hex.workspace        = true
 uuid.workspace       = true
 tracing.workspace    = true
 urace-qualification  = { path = "../urace-qualification" }
+urace-economics      = { path = "../urace-economics" }
 
 [dev-dependencies]
 tempfile = "3"

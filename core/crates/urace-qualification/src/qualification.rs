@@ -1,13 +1,14 @@
 //! Qualification engine: score_delta computation and mint-trigger logic.
 //!
 //! # Key invariants
-//! - `qualify()` only sets `should_mint = true` when `score_delta > 0`.
+//! - `qualify()` only sets `mint_entitlement = Some(…)` when `score_delta > 0`.
 //!   Zero or negative deltas NEVER trigger minting.
 //! - `UNIT = 100_000_000` (10^8 UCR base units).
 //! - Mint triggers only on qualified acceptance — never on zero or negative score_delta.
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use urace_economics::{EconomicEntitlement, EntitlementReason};
 
 use crate::mint_gate_proof::{MintGateError, MintGateProof};
 use crate::multi_evaluator::{ConsensusResult, MIN_EVALUATOR_COUNT};
@@ -51,11 +52,13 @@ pub struct QualificationResult {
     pub trial_id: String,
     pub feature_id: String,
     pub score: QualificationScore,
-    /// True only when score_delta > 0 (the sole valid mint condition).
-    pub should_mint: bool,
-    /// Mint amount in base UCR units (None when should_mint is false).
+    /// Economic entitlement issued when score_delta > 0; `None` otherwise.
+    /// Replaces the deprecated `should_mint: bool` field.
+    #[serde(default)]
+    pub mint_entitlement: Option<EconomicEntitlement>,
+    /// Mint amount in base UCR units (None when no entitlement).
     pub mint_amount: Option<u64>,
-    /// Verifiable proof that score_delta > 0 (present when should_mint is true).
+    /// Verifiable proof that score_delta > 0 (present when mint_entitlement is Some).
     /// Any recipient of this result can call `mint_proof.verify()` to confirm
     /// the mint was legitimately triggered without trusting the sender.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -79,7 +82,7 @@ impl QualificationEngine {
     ///
     /// # Invariant
     /// - Multiplier is clamped to [1.0, 1.30] regardless of caller value.
-    /// - `should_mint` invariant is unchanged: only positive deltas mint.
+    /// - `mint_entitlement` invariant is unchanged: only positive deltas mint.
     pub fn qualify_with_meta_logic(
         &self,
         trial_id: &str,
@@ -103,12 +106,19 @@ impl QualificationEngine {
         } else {
             None
         };
+        let mint_entitlement = mint_amount.map(|amount| EconomicEntitlement::new(
+            feature_id,
+            amount,
+            EntitlementReason::ContributionReward { score_delta: score.score_delta },
+            0,
+            trial_id,
+        ));
 
         Ok(QualificationResult {
             trial_id: trial_id.to_owned(),
             feature_id: feature_id.to_owned(),
             score,
-            should_mint,
+            mint_entitlement,
             mint_amount,
             mint_proof,
         })
@@ -117,12 +127,12 @@ impl QualificationEngine {
     /// Qualify a trial run. Minting is authorised **only** when `score_delta > 0`.
     ///
     /// A `MintGateProof` is generated and embedded in the result whenever
-    /// `should_mint` is true.  Downstream recipients can call
+    /// `mint_entitlement` is Some.  Downstream recipients can call
     /// `result.mint_proof.as_ref().unwrap().verify()` to confirm the mint
     /// without trusting the submitting node.
     ///
     /// # Invariant
-    /// - `result.should_mint == true` IFF `score.score_delta > 0`.
+    /// - `result.mint_entitlement.is_some()` IFF `score.score_delta > 0`.
     /// - Zero or negative score_delta never produce a mint.
     pub fn qualify(
         &self,
@@ -143,12 +153,19 @@ impl QualificationEngine {
         } else {
             (None, None)
         };
+        let mint_entitlement = mint_amount.map(|amount| EconomicEntitlement::new(
+            feature_id,
+            amount,
+            EntitlementReason::ContributionReward { score_delta: score.score_delta },
+            0,
+            trial_id,
+        ));
 
         Ok(QualificationResult {
             trial_id: trial_id.to_owned(),
             feature_id: feature_id.to_owned(),
             score,
-            should_mint,
+            mint_entitlement,
             mint_amount,
             mint_proof,
         })
@@ -193,7 +210,7 @@ impl QualificationEngine {
         }
 
         let base = self.qualify(trial_id, feature_id, baseline_score, candidate_score)?;
-        if !base.should_mint {
+        if base.mint_entitlement.is_none() {
             return Ok(base);
         }
 
@@ -202,9 +219,20 @@ impl QualificationEngine {
         let quality_factor = mean_score.clamp(0.0, 1.0);
         let scaled = ((base.mint_amount.unwrap_or(0) as f64) * quality_factor) as u64;
         let mint_amount = Some(scaled.clamp(1, peer_cap_units));
+        let score_delta = base.score.score_delta;
+        let trial_id_owned = base.trial_id.clone();
+        let feature_id_owned = base.feature_id.clone();
+        let mint_entitlement = mint_amount.map(|amount| EconomicEntitlement::new(
+            &feature_id_owned,
+            amount,
+            EntitlementReason::ContributionReward { score_delta },
+            0,
+            &trial_id_owned,
+        ));
 
         Ok(QualificationResult {
             mint_amount,
+            mint_entitlement,
             ..base
         })
     }
@@ -225,7 +253,7 @@ mod tests {
         let engine = QualificationEngine::new();
         let result = engine.qualify("trial-1", "feat-a", 100, 105).unwrap();
         assert_eq!(result.score.score_delta, 5);
-        assert!(result.should_mint, "score_delta=5 must trigger mint");
+        assert!(result.mint_entitlement.is_some(), "score_delta=5 must yield an entitlement");
         assert!(result.mint_amount.is_some());
         assert_eq!(result.mint_amount.unwrap(), 5);
         // MintGateProof must be present and verifiable
@@ -252,7 +280,7 @@ mod tests {
         let result = engine
             .qualify_with_consensus("trial-c", "feat-c", 100, 110, &consensus)
             .unwrap();
-        assert!(result.should_mint);
+        assert!(result.mint_entitlement.is_some(), "approved consensus must yield entitlement");
         assert!(result.mint_proof.is_some());
         // mean_score=0.9, raw delta=10 → scaled = floor(10 * 0.9) = 9
         assert_eq!(result.mint_amount.unwrap(), 9);
@@ -291,7 +319,7 @@ mod tests {
         let engine = QualificationEngine::new();
         let result = engine.qualify("trial-1", "feat-a", 100, 100).unwrap();
         assert_eq!(result.score.score_delta, 0);
-        assert!(!result.should_mint, "score_delta=0 must NOT trigger mint");
+        assert!(result.mint_entitlement.is_none(), "score_delta=0 must NOT yield entitlement");
         assert!(result.mint_amount.is_none());
     }
 
@@ -301,8 +329,8 @@ mod tests {
         let result = engine.qualify("trial-1", "feat-a", 100, 90).unwrap();
         assert_eq!(result.score.score_delta, -10);
         assert!(
-            !result.should_mint,
-            "negative score_delta must NOT trigger mint"
+            result.mint_entitlement.is_none(),
+            "negative score_delta must NOT yield entitlement"
         );
         assert!(result.mint_amount.is_none());
     }
@@ -318,7 +346,7 @@ mod tests {
         let engine = QualificationEngine::new();
         let huge_delta = (50 * UNIT as i64) + 1_000_000;
         let result = engine.qualify("trial-1", "feat-a", 0, huge_delta).unwrap();
-        assert!(result.should_mint);
+        assert!(result.mint_entitlement.is_some());
         assert_eq!(result.mint_amount.unwrap(), 50 * UNIT);
     }
 
@@ -329,7 +357,7 @@ mod tests {
         let result = engine
             .qualify_with_meta_logic("t1", "f1", 0, 100, 1.20)
             .unwrap();
-        assert!(result.should_mint);
+        assert!(result.mint_entitlement.is_some());
         assert_eq!(result.mint_amount.unwrap(), 120);
     }
 
@@ -357,7 +385,7 @@ mod tests {
         let result = engine
             .qualify_with_meta_logic("t", "f", 100, 90, 1.30)
             .unwrap();
-        assert!(!result.should_mint);
+        assert!(result.mint_entitlement.is_none());
         assert!(result.mint_amount.is_none());
     }
 }

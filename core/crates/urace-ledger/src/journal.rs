@@ -66,6 +66,9 @@ pub enum JournalEventKind {
     ObservationRecorded { action_id: String, success: bool, output_hash: String },
     ImprovementAccepted { action_id: String, delta: f64, metric: String },
     SecurityRisk { action_id: String, level: String, reason: String },
+    /// Retained for reading legacy journal entries.
+    /// New code should write `entitlement_issued` entries via `GoalStore::complete`.
+    #[deprecated(since = "0.10.0", note = "write `entitlement_issued` entries instead")]
     MintSignal { goal_id: String, executor_id: String, amount_ucr: u128 },
     ReputationUpdate { peer: String, global_delta: i64, product_id: Option<String> },
     CollateralLocked { peer: String, amount_ucr: u128 },
@@ -676,6 +679,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
     fn typed_event_roundtrips() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("typed.jsonl");
@@ -703,6 +707,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
     fn total_ucr_issued_sums_mint_signals() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("mint.jsonl");

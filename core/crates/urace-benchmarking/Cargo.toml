@@ -17,6 +17,7 @@ hex.workspace        = true
 uuid.workspace       = true
 tracing.workspace    = true
 urace-qualification  = { path = "../urace-qualification" }
+urace-economics      = { path = "../urace-economics" }
 urace-cost           = { path = "../urace-cost" }
 urace-ledger         = { path = "../urace-ledger" }
 
