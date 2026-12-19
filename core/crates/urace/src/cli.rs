@@ -354,7 +354,7 @@ pub struct InitArgs {
     #[arg(long)]
     pub executor_url: Option<String>,
     /// Run in solo mode: single-node operation without P2P quorum.
-    #[arg(long, default_value_t = true)]
+    #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
     pub solo: bool,
     /// Directory to initialise (default: ~/.urace).
     #[arg(long)]
