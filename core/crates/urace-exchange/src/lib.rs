@@ -8,6 +8,7 @@ pub mod fragment_registry;
 pub mod lifecycle;
 pub mod gap_detector;
 
+pub mod local_store;
 pub mod dependency_dag;
 pub mod equity_auto_trade;
 pub mod feature_set;
@@ -59,3 +60,4 @@ pub use fragment_availability::{compute_shard_commitment, prove_availability, ve
 pub use fragment_store::{FragmentStore, StoreError};
 pub use genesis_catalog::{seed_genesis_catalog, GENESIS_PUBLISHER_ID};
 pub use dependency_dag::{DagError, DagNode, DagResolution, resolve_dag};
+pub use local_store::{LocalCapabilityStore, LocalStoreError};
