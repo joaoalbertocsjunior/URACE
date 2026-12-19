@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use urace_economics::{EconomicEntitlement, EntitlementReason};
+use urace_economics::{EconomicEntitlement, EntitlementReason, QualityDimensions};
 
 use crate::mint_gate_proof::{MintGateError, MintGateProof};
 use crate::multi_evaluator::{ConsensusResult, MIN_EVALUATOR_COUNT};
@@ -63,6 +63,12 @@ pub struct QualificationResult {
     /// the mint was legitimately triggered without trusting the sender.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mint_proof: Option<MintGateProof>,
+    /// Per-dimension quality breakdown derived from `score_delta`.
+    ///
+    /// `None` for results produced before multi-dimensional scoring was introduced.
+    /// Migration path: populated via `QualityDimensions::from_scalar(score_delta)`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality_dimensions: Option<QualityDimensions>,
 }
 
 /// Qualification engine: evaluates a trial and determines minting eligibility.
@@ -117,6 +123,7 @@ impl QualificationEngine {
         Ok(QualificationResult {
             trial_id: trial_id.to_owned(),
             feature_id: feature_id.to_owned(),
+            quality_dimensions: Some(QualityDimensions::from_scalar(score.score_delta as f64)),
             score,
             mint_entitlement,
             mint_amount,
@@ -164,6 +171,7 @@ impl QualificationEngine {
         Ok(QualificationResult {
             trial_id: trial_id.to_owned(),
             feature_id: feature_id.to_owned(),
+            quality_dimensions: Some(QualityDimensions::from_scalar(score.score_delta as f64)),
             score,
             mint_entitlement,
             mint_amount,

@@ -11,6 +11,7 @@
 
 pub mod duties;
 pub mod funding;
+pub mod quality_dimensions;
 pub mod reconciliation;
 pub mod replacement;
 pub mod score_decay;
@@ -20,6 +21,7 @@ pub mod contribution;
 pub mod economic_store;
 
 pub use economic_store::{EconomicStore, StoreError};
+pub use quality_dimensions::{DimensionWeights, QualityDimensions};
 pub use replacement::{ChallengeOutcome, ReplacementRecord, ReplacementRegistry};
 pub use score_decay::{apply_decay, ScoreDecayConfig, ScoreTracker};
 
