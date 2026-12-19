@@ -553,26 +553,35 @@ mod tests {
 }
 
 // ── DSSE / in-toto helpers (AST-4) ───────────────────────────────────────────
+//
+// Option B: `dsse` crate (Apache-2.0) handles PAE construction and Ed25519
+// signing — no custom PAE code required. `InTotoStatement` structs remain
+// hand-rolled because they already match the in-toto v0.1 JSON schema.
 
-/// Sign `payload` with `signing_key` and wrap in a `DsseEnvelope`.
+/// Sign `payload` with `signing_key` and return a standard `dsse::Envelope`.
 ///
-/// PAE construction: `"DSSEv1" + SP + len(payload_type) + SP + payload_type +
-/// SP + len(payload) + SP + payload`.
+/// PAE is delegated to the `dsse` crate: `"DSSEv1" SP LEN SP type SP LEN SP payload`.
 pub fn sign_dsse(
     payload: &[u8],
     payload_type: &str,
     signing_key: &ed25519_dalek::SigningKey,
-) -> urace_authority::DsseEnvelope {
-    urace_authority::DsseEnvelope::sign(payload_type, payload, signing_key)
+) -> dsse::Envelope {
+    let signer = dsse::Ed25519Signer::from_bytes(&signing_key.to_bytes())
+        .expect("SigningKey bytes are always valid for Ed25519Signer");
+    dsse::sign(payload_type, payload, &signer)
+        .expect("dsse::sign is infallible for Ed25519")
 }
 
-/// Verify a `DsseEnvelope` signature and return the raw payload bytes on success.
+/// Verify a `dsse::Envelope` signature and return the raw payload bytes on success.
 pub fn verify_dsse(
-    envelope: &urace_authority::DsseEnvelope,
+    envelope: &dsse::Envelope,
     verifying_key: &ed25519_dalek::VerifyingKey,
 ) -> Result<Vec<u8>, String> {
-    envelope.verify(verifying_key).map_err(|e| format!("{e:?}"))?;
-    envelope.payload_bytes().map_err(|e| format!("{e:?}"))
+    let verifier = dsse::Ed25519Verifier::from_bytes(verifying_key.as_bytes())
+        .map_err(|e| format!("Ed25519Verifier::from_bytes: {e}"))?;
+    let verified = dsse::verify(envelope, &[&verifier as &dyn dsse::Verifier], 1)
+        .map_err(|e| format!("dsse::verify: {e}"))?;
+    Ok(verified.payload)
 }
 
 /// Minimal in-toto v0.1 statement with a SLSA v1 provenance predicate.
@@ -670,5 +679,30 @@ mod dsse_tests {
         let recovered_bytes = verify_dsse(&envelope, &key.verifying_key()).unwrap();
         let recovered_stmt: InTotoStatement = serde_json::from_slice(&recovered_bytes).unwrap();
         assert_eq!(stmt, recovered_stmt, "deserialized statement must match original");
+    }
+
+    /// Verify Statement JSON has the standard fields cosign/slsa-verifier expect.
+    #[test]
+    fn test_statement_serializes_to_standard_json() {
+        let stmt = InTotoStatement::new_slsa("artifact.wasm", "aabbccdd", "urace-builder");
+        let json_bytes = serde_json::to_vec(&stmt).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&json_bytes).unwrap();
+        assert_eq!(
+            v["_type"].as_str().unwrap(),
+            "https://in-toto.io/Statement/v0.1",
+            "_type must be the in-toto v0.1 URI"
+        );
+        assert!(
+            v["subject"].as_array().map(|a| !a.is_empty()).unwrap_or(false),
+            "subject must be a non-empty array"
+        );
+        assert!(
+            v["predicateType"].as_str().is_some(),
+            "predicateType must be a string"
+        );
+        assert!(
+            !v["predicate"].is_null() || v["predicate"].is_object(),
+            "predicate must be present"
+        );
     }
 }

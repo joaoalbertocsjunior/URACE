@@ -19,6 +19,8 @@ unicode-normalization = "0.1"
 base64.workspace     = true
 chacha20poly1305 = { workspace = true }
 ed25519-dalek    = { workspace = true }
+# Standard DSSE envelope (Apache-2.0); replaces hand-rolled PAE in urace-authority.
+dsse             = "0.1.7"
 urace-authority = { path = "../urace-authority" }
 urace-crypto = { path = "../urace-crypto" }
 urace-ledger = { path = "../urace-ledger" }

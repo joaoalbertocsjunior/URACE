@@ -67,11 +67,11 @@ impl ProvenanceStatement {
     pub fn sign_as_dsse(
         &self,
         signing_key: &ed25519_dalek::SigningKey,
-    ) -> Result<urace_authority::DsseEnvelope, String> {
+    ) -> Result<dsse::Envelope, String> {
         let payload = serde_json::to_vec(self).map_err(|e| e.to_string())?;
-        Ok(urace_authority::DsseEnvelope::sign(
-            "application/vnd.in-toto+json",
+        Ok(crate::provenance::sign_dsse(
             &payload,
+            "application/vnd.in-toto+json",
             signing_key,
         ))
     }
@@ -97,7 +97,7 @@ mod tests {
         let stmt = ProvenanceStatement::new_slsa("artifact.wasm", "deadbeef", "builder-1");
         let envelope = stmt.sign_as_dsse(&key).expect("sign failed");
         assert!(
-            envelope.verify(&key.verifying_key()).is_ok(),
+            crate::provenance::verify_dsse(&envelope, &key.verifying_key()).is_ok(),
             "signed envelope must verify"
         );
     }

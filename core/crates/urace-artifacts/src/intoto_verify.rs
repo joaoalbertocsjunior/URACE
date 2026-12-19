@@ -37,20 +37,16 @@ pub enum InTotoVerifyError {
 /// Verify that a DSSE envelope contains a valid in-toto provenance statement
 /// and that the named subject matches the provided artifact digest.
 pub fn verify_provenance(
-    envelope: &urace_authority::DsseEnvelope,
+    envelope: &dsse::Envelope,
     verifying_key: &ed25519_dalek::VerifyingKey,
     expected_artifact_name: &str,
     expected_sha256: &str,
 ) -> Result<InTotoStatement, InTotoVerifyError> {
-    // 1. Verify DSSE signature
-    envelope.verify(verifying_key)
-        .map_err(|e| InTotoVerifyError::DsseVerificationFailed(format!("{:?}", e)))?;
+    // 1. Verify DSSE signature and decode payload via dsse crate
+    let payload = crate::provenance::verify_dsse(envelope, verifying_key)
+        .map_err(InTotoVerifyError::DsseVerificationFailed)?;
 
-    // 2. Decode payload
-    let payload = envelope.payload_bytes()
-        .map_err(|e| InTotoVerifyError::DsseVerificationFailed(format!("{:?}", e)))?;
-
-    // 3. Parse as in-toto statement
+    // 2. Parse as in-toto statement
     let statement: InTotoStatement = serde_json::from_slice(&payload)
         .map_err(|_| InTotoVerifyError::InvalidStatementType)?;
 
@@ -58,12 +54,12 @@ pub fn verify_provenance(
         return Err(InTotoVerifyError::InvalidStatementType);
     }
 
-    // 4. Find subject
+    // 3. Find subject
     let subject = statement.subject.iter()
         .find(|s| s.name == expected_artifact_name)
         .ok_or(InTotoVerifyError::MissingSubject)?;
 
-    // 5. Verify digest
+    // 4. Verify digest
     let got_sha256 = subject.digest.get("sha256")
         .ok_or(InTotoVerifyError::MissingDigest)?;
     if got_sha256 != expected_sha256 {
@@ -89,7 +85,7 @@ pub enum InTotoVerifyError2 {
 /// Verify a DSSE envelope contains a valid in-toto statement and the artifact
 /// digest matches the expected content digest.
 pub fn verify_intoto_provenance(
-    envelope: &urace_authority::DsseEnvelope,
+    envelope: &dsse::Envelope,
     verifying_key: &ed25519_dalek::VerifyingKey,
     expected_digest: &[u8; 32],
 ) -> Result<(), InTotoVerifyError2> {
@@ -157,7 +153,7 @@ mod tests {
             "predicate": {}
         });
         let payload = serde_json::to_vec(&statement).unwrap();
-        let env = urace_authority::DsseEnvelope::sign("application/vnd.in-toto+json", &payload, &key);
+        let env = crate::provenance::sign_dsse(&payload, "application/vnd.in-toto+json", &key);
         let result = verify_provenance(&env, &key.verifying_key(), "my-artifact", "abc123");
         assert!(result.is_ok());
     }
@@ -174,7 +170,7 @@ mod tests {
             "predicate": {}
         });
         let payload = serde_json::to_vec(&statement).unwrap();
-        let env = urace_authority::DsseEnvelope::sign("application/vnd.in-toto+json", &payload, &key);
+        let env = crate::provenance::sign_dsse(&payload, "application/vnd.in-toto+json", &key);
         let result = verify_provenance(&env, &key.verifying_key(), "artifact", "wrong_hash");
         assert!(matches!(result, Err(InTotoVerifyError::TamperedArtifact { .. })));
     }
@@ -192,7 +188,7 @@ mod tests {
             "predicate": {}
         });
         let payload = serde_json::to_vec(&statement).unwrap();
-        let env = urace_authority::DsseEnvelope::sign("application/vnd.in-toto+json", &payload, &key1);
+        let env = crate::provenance::sign_dsse(&payload, "application/vnd.in-toto+json", &key1);
         let result = verify_provenance(&env, &key2.verifying_key(), "a", "h");
         assert!(matches!(result, Err(InTotoVerifyError::DsseVerificationFailed(_))));
     }
