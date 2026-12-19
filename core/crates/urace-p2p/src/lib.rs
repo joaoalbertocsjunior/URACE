@@ -59,6 +59,7 @@ pub mod mdns;
 pub mod peer_revalidation;
 pub mod relay_incentive;
 pub mod bootstrap_incentive;
+pub mod settlement_sink;
 
 pub use transport_adapter_impl::UdpTransportAdapter;
 
@@ -166,3 +167,6 @@ pub use peer_admission::{
 
 // G-10 — Reputation graph-edge anti-collusion
 pub use peer_admission::{CollisionDetector, NoOpCollisionDetector};
+
+// Settlement decoupling — P2P emits events through this trait; the binary wires the real adapter.
+pub use settlement_sink::{noop_sink, NoopSettlementSink, SettlementSink};

@@ -31,6 +31,7 @@ pub mod cli_work;
 pub mod config;
 pub mod intent;
 pub mod runtime_loop;
+pub mod settlement_sink_adapter;
 pub mod state;
 pub mod version;
 
