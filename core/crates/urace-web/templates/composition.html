@@ -14,6 +14,13 @@
 </div>
 
 <div class="card">
+  <div class="card-title">Score Health</div>
+  <div class="card-body">
+    <div id="scores-content"><span class="muted">Loading…</span></div>
+  </div>
+</div>
+
+<div class="card">
   <div class="card-title">Dependency Graph</div>
   <div class="card-body">
     <div id="graph-content"><span class="muted">Loading…</span></div>
@@ -120,10 +127,69 @@ async function loadGaps() {
   }
 }
 
+async function loadScores() {
+  const el = document.getElementById('scores-content');
+  try {
+    const r = await fetch('/api/composition/scores');
+    const items = await r.json();
+    if (!Array.isArray(items) || items.length === 0) {
+      el.innerHTML = '<span class="muted">No score data.</span>';
+      return;
+    }
+    const rows = items.map(function (f) {
+      const score = typeof f.current_score === 'number' ? f.current_score : 0;
+      const pct = Math.round(score * 100);
+      let status, statusClass;
+      if (score > 0.7) {
+        status = 'Healthy'; statusClass = 'score-healthy';
+      } else if (score >= 0.4) {
+        status = 'Decaying'; statusClass = 'score-decaying';
+      } else {
+        status = 'Critical'; statusClass = 'score-critical';
+      }
+      const challenger = f.has_challenger
+        ? ' <span class="badge badge-warn">&#x26A1; Challenger active</span>'
+        : '';
+      const bar =
+        '<div class="score-bar-track">' +
+        '<div class="score-bar-fill ' + statusClass + '" style="width:' + pct + '%"></div>' +
+        '</div>';
+      return '<tr>' +
+        '<td>' + escHtml(String(f.name ?? f.id ?? '')) + '</td>' +
+        '<td>' + bar + ' ' + pct + '%</td>' +
+        '<td>' + fmtScore(f.score_at_10) + '</td>' +
+        '<td>' + fmtScore(f.score_at_30) + '</td>' +
+        '<td>' + fmtScore(f.score_at_100) + '</td>' +
+        '<td><span class="' + statusClass + '">' + status + '</span>' + challenger + '</td>' +
+        '</tr>';
+    }).join('');
+    el.innerHTML =
+      '<style>' +
+      '.score-bar-track{display:inline-block;width:80px;height:8px;background:#e0e0e0;border-radius:4px;vertical-align:middle}' +
+      '.score-bar-fill{height:100%;border-radius:4px}' +
+      '.score-healthy{background:#4caf50;color:#2e7d32}' +
+      '.score-decaying{background:#ff9800;color:#e65100}' +
+      '.score-critical{background:#f44336;color:#b71c1c}' +
+      '.badge-warn{background:#ff9800;color:#fff;padding:1px 6px;border-radius:3px;font-size:.75em}' +
+      '</style>' +
+      '<table class="data-table"><thead><tr>' +
+      '<th>Feature</th><th>Current</th><th>In 10 epochs</th><th>In 30 epochs</th><th>In 100 epochs</th><th>Status</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table>';
+  } catch (_) {
+    el.innerHTML = '<span class="muted">unavailable</span>';
+  }
+}
+
+function fmtScore(v) {
+  if (v == null) return '—';
+  return Math.round(Number(v) * 100) + '%';
+}
+
 function loadAll() {
   loadCapabilities();
   loadGraph();
   loadGaps();
+  loadScores();
 }
 
 document.addEventListener('DOMContentLoaded', function () {

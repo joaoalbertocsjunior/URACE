@@ -20,6 +20,16 @@
   </div>
 </div>
 
+<div class="card" id="simulation-card" style="display:none">
+  <div class="card-title">Simulated Earnings (Solo Mode)</div>
+  <div class="card-body">
+    <p>Simulated UCR: <span id="sim-ucr">—</span> <span class="badge">Projected</span></p>
+    <p>Capabilities minted locally: <span id="sim-caps">—</span></p>
+    <p>Est. network earnings: <span id="sim-net">—</span></p>
+    <small>Connect to the P2P network to earn real UCR</small>
+  </div>
+</div>
+
 <div class="card">
   <div class="card-title">Request Settlement</div>
   <div class="card-body">
@@ -57,6 +67,7 @@ document.addEventListener('DOMContentLoaded', function () {
   loadBalance();
   loadOnboarding();
   loadHistory();
+  loadSimulation();
 
   document.getElementById('settle-form').addEventListener('submit', function (e) {
     e.preventDefault();
@@ -140,6 +151,25 @@ async function requestSettlement() {
   } catch (e) {
     resultEl.textContent = 'Error: ' + e.message;
   }
+}
+
+async function loadSimulation() {
+  try {
+    const r = await fetch('/api/economics/simulation');
+    const d = await r.json();
+    if (!d.solo_mode) return;
+    document.getElementById('sim-ucr').textContent = fmtUcr(d.simulated_ucr);
+    document.getElementById('sim-caps').textContent = d.capabilities_minted ?? '—';
+    document.getElementById('sim-net').textContent = fmtUcr(d.projected_network_ucr);
+    document.getElementById('simulation-card').style.display = '';
+  } catch (_) {
+    // non-fatal: simulation card stays hidden on error
+  }
+}
+
+function fmtUcr(units) {
+  if (units == null) return '—';
+  return (Number(units) / 100000000).toFixed(8) + ' UCR';
 }
 
 function escHtml(s) {
