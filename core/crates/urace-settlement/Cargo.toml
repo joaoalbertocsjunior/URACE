@@ -38,3 +38,4 @@ alloy                    = { version = "0.9", features = ["provider-http", "sign
 
 [dev-dependencies]
 tempfile.workspace       = true
+urace-config             = { path = "../urace-config" }

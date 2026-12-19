@@ -325,6 +325,9 @@ pub use lightning::LightningSettlementAdapter;
 pub use evm_alloy::{AlloyEvmAdapter, TxHash as AlloyTxHash};
 
 #[cfg(test)]
+mod integration_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
