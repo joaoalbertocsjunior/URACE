@@ -89,6 +89,7 @@ type StoreMap = HashMap<String, Capability>;
 /// Read the JSON map from `path`.  Returns an empty map if the file is absent.
 fn read_map(path: &Path) -> Result<StoreMap, LocalStoreError> {
     match std::fs::read_to_string(path) {
+        Ok(text) if text.trim().is_empty() => Ok(HashMap::new()),
         Ok(text) => Ok(serde_json::from_str(&text)?),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(HashMap::new()),
         Err(e) => Err(LocalStoreError::Io(e)),
