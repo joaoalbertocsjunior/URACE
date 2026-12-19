@@ -5,6 +5,9 @@
 //! (`urace-executor`, `urace-goals`, `urace-work`) can depend on this crate
 //! without introducing circular dependencies on `urace`.
 
+pub mod auto_approval;
+pub use auto_approval::{AutoApprovalDecision, AutoApprovalPolicy, AutoApprover};
+
 use serde::{Deserialize, Serialize};
 
 /// Resilience parameters: circuit breaker thresholds and retry stages.
