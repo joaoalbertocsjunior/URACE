@@ -1,6 +1,6 @@
 # How URACE Works
 
-← [What URACE Is](what-is-urace.md) · [Economics →](economics.md)
+← [What URACE Is](00_what-is-urace.md) · [Economics →](03_economics.md)
 
 ---
 
@@ -58,7 +58,7 @@ You run URACE on your own machine. Everything happens locally:
 - You accept or reject work yourself (or via automated criteria)
 - You earn credits for your own work
 
-**Is this valuable alone?** Yes, significantly. See [Single-Node Value](single-node.md).
+**Is this valuable alone?** Yes, significantly. See [Single-Node Value](02_single-node.md).
 
 ### P2P network (multiple nodes)
 
@@ -152,4 +152,4 @@ Autonomous in URACE means: **the system continues working without you initiating
 
 ---
 
-← [What URACE Is](what-is-urace.md) · [How the Economics Work →](economics.md)
+← [What URACE Is](00_what-is-urace.md) · [How the Economics Work →](03_economics.md)

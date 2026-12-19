@@ -1,6 +1,6 @@
 # What URACE Is
 
-← [Back to README](../README.md) · [How It Works →](how-it-works.md)
+← [Back to README](../README.md) · [How It Works →](01_how-it-works.md)
 
 ---
 
@@ -78,4 +78,4 @@ No other system enforces this boundary.
 
 ---
 
-[How It Works →](how-it-works.md)
+[How It Works →](01_how-it-works.md)

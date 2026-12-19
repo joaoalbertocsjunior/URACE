@@ -1,6 +1,6 @@
 # How the Economics Work
 
-← [How It Works](how-it-works.md) · [Getting Started →](getting-started.md)
+← [How It Works](01_how-it-works.md) · [Getting Started →](04_getting-started.md)
 
 ---
 
@@ -145,4 +145,4 @@ The blockchain is a settlement and verification rail, not the core system.
 
 ---
 
-← [How It Works](how-it-works.md) · [Getting Started →](getting-started.md)
+← [How It Works](01_how-it-works.md) · [Getting Started →](04_getting-started.md)

@@ -1,6 +1,6 @@
 # Is URACE Valuable Without a Network?
 
-← [How It Works](how-it-works.md) · [How the Economics Work →](economics.md)
+← [How It Works](01_how-it-works.md) · [How the Economics Work →](03_economics.md)
 
 ---
 
@@ -72,4 +72,4 @@ The network grows organically from individual value, not from forcing adoption. 
 
 ---
 
-← [How It Works](how-it-works.md) · [How the Economics Work →](economics.md)
+← [How It Works](01_how-it-works.md) · [How the Economics Work →](03_economics.md)

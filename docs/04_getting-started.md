@@ -1,6 +1,6 @@
 # Getting Started: Build, Run, and Explore
 
-← [Economics](economics.md)
+← [Economics](03_economics.md)
 
 ---
 
@@ -194,4 +194,4 @@ See [`CONTRIBUTING.md`](../CONTRIBUTING.md) for the crate ownership table, invar
 
 ---
 
-← [Economics](economics.md)
+← [Economics](03_economics.md)

@@ -141,6 +141,28 @@ pub fn within_epoch_supply_cap(epoch_minted_so_far: i64, amount: i64, epoch_cap:
     epoch_minted_so_far + amount <= epoch_cap
 }
 
+/// Validates a governance vote to raise the epoch supply cap.
+///
+/// Enforces two invariants:
+/// - The proposed cap must not exceed `ABSOLUTE_MAX_EPOCH_SUPPLY_CAP`.
+/// - Governance may only raise the cap, never lower it (cap == 0 means uncapped;
+///   any positive proposed_cap is a first-time bound, which is always allowed).
+///
+/// Returns `Ok(proposed_cap)` on success; `Err` with a static description otherwise.
+pub fn validate_governance_cap_raise(current_cap: i64, proposed_cap: i64) -> Result<i64, &'static str> {
+    if proposed_cap <= 0 {
+        return Err("proposed cap must be positive");
+    }
+    if proposed_cap > ABSOLUTE_MAX_EPOCH_SUPPLY_CAP {
+        return Err("proposed cap exceeds absolute ceiling");
+    }
+    // current_cap == 0 means previously uncapped; any positive value is a valid first bound.
+    if current_cap != 0 && proposed_cap <= current_cap {
+        return Err("governance may only raise the cap, not lower it");
+    }
+    Ok(proposed_cap)
+}
+
 
 #[cfg(test)]
 mod tests {
@@ -277,6 +299,46 @@ mod tests {
     fn mint_with_attestation_none_attestation_p2p_blocked() {
         // No attestation set at all in P2P mode → blocked.
         assert_eq!(mint_amount_with_attestation(10, None, true), None);
+    }
+
+    // validate_governance_cap_raise tests
+
+    #[test]
+    fn governance_raise_first_time_bound_allowed() {
+        // current_cap == 0 (uncapped) → any valid positive value accepted
+        assert_eq!(validate_governance_cap_raise(0, 500 * UNIT), Ok(500 * UNIT));
+    }
+
+    #[test]
+    fn governance_raise_increases_existing_cap() {
+        let current = 500 * UNIT;
+        assert_eq!(validate_governance_cap_raise(current, current + 1), Ok(current + 1));
+    }
+
+    #[test]
+    fn governance_raise_blocked_when_equal_or_lower() {
+        let cap = 500 * UNIT;
+        assert!(validate_governance_cap_raise(cap, cap).is_err());
+        assert!(validate_governance_cap_raise(cap, cap - 1).is_err());
+    }
+
+    #[test]
+    fn governance_raise_blocked_above_absolute_ceiling() {
+        assert!(validate_governance_cap_raise(0, ABSOLUTE_MAX_EPOCH_SUPPLY_CAP + 1).is_err());
+    }
+
+    #[test]
+    fn governance_raise_at_exact_absolute_ceiling_allowed() {
+        assert_eq!(
+            validate_governance_cap_raise(0, ABSOLUTE_MAX_EPOCH_SUPPLY_CAP),
+            Ok(ABSOLUTE_MAX_EPOCH_SUPPLY_CAP)
+        );
+    }
+
+    #[test]
+    fn governance_raise_blocked_on_nonpositive_proposed() {
+        assert!(validate_governance_cap_raise(0, 0).is_err());
+        assert!(validate_governance_cap_raise(0, -1).is_err());
     }
 
     #[test]
