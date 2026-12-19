@@ -21,7 +21,7 @@ pub mod economic_store;
 
 pub use economic_store::{EconomicStore, StoreError};
 pub use replacement::{ChallengeOutcome, ReplacementRecord, ReplacementRegistry};
-pub use score_decay::{apply_decay, ScoreDecayConfig};
+pub use score_decay::{apply_decay, ScoreDecayConfig, ScoreTracker};
 
 pub use duties::{
     check_contributor_not_verifier, check_funder_not_authorizer,
