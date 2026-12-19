@@ -32,6 +32,5 @@ reqwest               = { version = "0.12", default-features = false, features =
 urace-authority       = { path = "../urace-authority" }
 urace-ledger          = { path = "../urace-ledger" }
 urace-types           = { path = "../urace-types" }
-urace-work-types      = { path = "../urace-work-types" }
 urace-p2p             = { path = "../urace-p2p" }
 urace-cost            = { path = "../urace-cost" }

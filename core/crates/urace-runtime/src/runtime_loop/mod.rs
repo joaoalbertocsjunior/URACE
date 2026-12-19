@@ -154,7 +154,8 @@ pub enum LoopEvent {
 
 mod loop_context;
 pub use loop_context::LoopContext;
-pub(crate) use loop_context::{sanitise_goal_id, derive_peer_id, compute_midnight_utc, archive_daily_spend, derive_journal_key};
+pub(crate) use loop_context::{sanitise_goal_id, derive_peer_id, compute_midnight_utc, archive_daily_spend};
+pub use loop_context::derive_journal_key;
 
 /// Run the main daemon loop.
 ///

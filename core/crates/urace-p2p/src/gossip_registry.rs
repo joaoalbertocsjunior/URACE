@@ -1,10 +1,10 @@
 //! M16 — Typed gossip validation.
 //!
-//! Message taxonomy and envelope types live in `urace-net-types::gossip`.
+//! Message taxonomy and envelope types live in `urace-types::net::gossip`.
 //! This module owns only the validation logic (structural + Ed25519) so that
 //! adding a new application message kind requires no change here.
 
-pub use urace_net_types::{
+pub use urace_types::{
     GossipEnvelope, GossipMessageKind, GossipRegistryError, GOSSIP_MAX_AGE_SECS,
     MAX_GOSSIP_PAYLOAD_BYTES,
 };

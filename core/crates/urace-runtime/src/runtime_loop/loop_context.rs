@@ -745,7 +745,7 @@ pub(crate) fn archive_daily_spend(root: &std::path::Path, day_start_unix: u64, s
 
 /// Derive a deterministic HMAC key from the runtime root path.
 /// In production this will be superseded by identity-based key material.
-pub(crate) fn derive_journal_key(root: &Path) -> [u8; 32] {
+pub fn derive_journal_key(root: &Path) -> [u8; 32] {
     let mut h = Sha256::new();
     h.update(b"urace-journal-hmac-v1\x00");
     h.update(root.to_string_lossy().as_bytes());

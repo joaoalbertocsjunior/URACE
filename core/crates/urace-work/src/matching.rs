@@ -9,7 +9,7 @@
 use parking_lot::Mutex;
 use std::collections::HashMap;
 
-pub use urace_work_types::{WorkBid, WorkTask};
+pub use urace_types::{WorkBid, WorkTask};
 
 // ── Scoring ──────────────────────────────────────────────────────────────────
 

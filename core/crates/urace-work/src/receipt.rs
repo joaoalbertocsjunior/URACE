@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 use urace_ledger::{Journal, JournalError};
 
-pub use urace_work_types::WorkReceipt;
+pub use urace_types::WorkReceipt;
 
 #[derive(Debug, Error)]
 pub enum ReceiptError {

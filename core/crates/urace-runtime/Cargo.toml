@@ -1,0 +1,67 @@
+[package]
+name        = "urace-runtime"
+description = "URACE — core runtime loop library (integration-testable without spawning a process)"
+version.workspace    = true
+edition.workspace    = true
+license.workspace    = true
+authors.workspace    = true
+repository.workspace = true
+
+[lib]
+name = "urace_runtime"
+path = "src/lib.rs"
+
+[dependencies]
+serde.workspace       = true
+serde_json.workspace  = true
+serde_yaml.workspace  = true
+thiserror.workspace   = true
+tracing.workspace     = true
+tokio.workspace       = true
+anyhow.workspace      = true
+sha2.workspace        = true
+uuid.workspace        = true
+time.workspace        = true
+reqwest.workspace     = true
+rust_decimal.workspace = true
+secrecy.workspace      = true
+rand                   = "0.8"
+parking_lot.workspace  = true
+hex.workspace          = true
+regex.workspace        = true
+strum.workspace        = true
+strum_macros.workspace = true
+prometheus             = { version = "0.13", default-features = false, features = ["process"] }
+lazy_static            = "1"
+
+urace-crypto          = { path = "../urace-crypto", version = "0.1.0" }
+urace-types           = { path = "../urace-types", version = "0.1.0" }
+urace-ledger          = { path = "../urace-ledger", version = "0.1.0" }
+urace-authority       = { path = "../urace-authority", version = "0.1.0" }
+urace-p2p             = { path = "../urace-p2p", version = "0.1.0" }
+urace-net             = { path = "../urace-net", version = "0.1.0" }
+urace-executor        = { path = "../urace-executor", version = "0.1.0", features = ["openhands"] }
+urace-settlement      = { path = "../urace-settlement", version = "0.1.0" }
+urace-identity        = { path = "../urace-identity", version = "0.1.0" }
+urace-cost            = { path = "../urace-cost", version = "0.1.0" }
+urace-work            = { path = "../urace-work", version = "0.1.0" }
+urace-goals           = { path = "../urace-goals", version = "0.1.0" }
+urace-audit           = { path = "../urace-audit", version = "0.1.0" }
+urace-qualification   = { path = "../urace-qualification", version = "0.1.0" }
+urace-state           = { path = "../urace-state", version = "0.1.0" }
+urace-economics       = { path = "../urace-economics", version = "0.1.0" }
+urace-exchange        = { path = "../urace-exchange", version = "0.1.0" }
+urace-upgrade         = { path = "../urace-upgrade", version = "0.1.0" }
+urace-governance      = { path = "../urace-governance", version = "0.1.0" }
+urace-benchmarking    = { path = "../urace-benchmarking", version = "0.1.0" }
+sources.workspace     = true
+
+[features]
+full_p2p_test = []
+
+[dev-dependencies]
+tempfile          = "3"
+tokio.workspace   = true
+proptest          = "1"
+urace-governance  = { path = "../urace-governance" }
+urace-executor    = { path = "../urace-executor", features = ["openhands", "test-utils"] }

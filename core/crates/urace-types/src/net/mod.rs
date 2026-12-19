@@ -1,9 +1,8 @@
-//! `urace-net-types` — shared P2P message boundary types.
+//! Shared P2P message boundary types (formerly `urace-net-types`).
 //!
-//! This crate defines the gossip envelope contract that both the P2P routing
+//! This module defines the gossip envelope contract that both the P2P routing
 //! layer (`urace-p2p`) and application crates (`urace-qualification`,
-//! `urace-goals`, `urace-work`, …) depend on. Neither layer depends on the
-//! other — they meet here.
+//! `urace-goals`, `urace-work`, …) depend on.
 //!
 //! # What belongs here
 //! - Message type taxonomy (`GossipMessageKind`)

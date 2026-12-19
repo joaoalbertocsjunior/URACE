@@ -1,8 +1,4 @@
-//! Pure work-market data types: `WorkTask`, `WorkBid`, `WorkReceipt`.
-//!
-//! This crate has no dependency on `urace-authority` or `urace-ledger`.
-//! It is the boundary layer for crates that need these types without pulling
-//! in the full work-market stack.
+//! Pure work-market data types: `WorkTask`, `WorkBid`, `WorkReceipt` (formerly `urace-work-types`).
 
 use serde::{Deserialize, Serialize};
 

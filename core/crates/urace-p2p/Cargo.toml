@@ -24,7 +24,6 @@ secrecy.workspace     = true
 rust_decimal.workspace = true
 urace-economics       = { path = "../urace-economics" }
 urace-crypto          = { path = "../urace-crypto" }
-urace-net-types       = { path = "../urace-net-types" }
 urace-net             = { path = "../urace-net" }
 urace-types           = { path = "../urace-types" }
 urace-authority       = { path = "../urace-authority" }

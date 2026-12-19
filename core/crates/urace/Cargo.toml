@@ -33,6 +33,7 @@ tracing-opentelemetry.workspace = true
 tokio.workspace       = true
 clap.workspace        = true
 anyhow.workspace      = true
+urace-runtime         = { path = "../urace-runtime", version = "0.1.0" }
 urace-crypto          = { path = "../urace-crypto", version = "0.1.0" }
 urace-types           = { path = "../urace-types", version = "0.1.0" }
 urace-ledger          = { path = "../urace-ledger", version = "0.1.0" }
@@ -104,4 +105,3 @@ proptest.workspace = true
 tower             = { version = "0.4", features = ["util"] }
 urace-web         = { path = "../urace-web" }
 urace-adapters    = { path = "../urace-adapters" }
-urace-work-types  = { path = "../urace-work-types" }

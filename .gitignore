@@ -70,6 +70,7 @@
 !/core/crates/urace-capabilities/
 !/core/crates/urace-config/
 !/core/crates/urace/
+!/core/crates/urace-runtime/
 
 # Exchange: token contract stub only; initial_ledger published on stable release
 exchange/*

@@ -1,7 +1,6 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/urace-primitives",
     "crates/urace-crypto",
     "crates/urace-types",
     "crates/urace-ledger",
@@ -17,16 +16,15 @@ members = [
     "crates/urace-work",
     "crates/urace-goals",
     "crates/urace-net",
-    "crates/urace-net-types",
     "crates/urace-p2p-analysis",
     "crates/urace-benchmarking",
     "crates/urace-project-work",
     "crates/urace-economics",
     "crates/urace-audit-types",
-    "crates/urace-work-types",
     "crates/urace-upgrade",
     "crates/urace-audit",
     "crates/urace",
+    "crates/urace-runtime",
     "crates/urace-tui",
     "crates/urace-schema",
     "crates/urace-mcp",

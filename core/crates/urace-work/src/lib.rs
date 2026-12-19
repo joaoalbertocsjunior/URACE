@@ -46,7 +46,7 @@ pub use exchange_endpoint::{
     SettlementResponse, SettlementRouterConfig, SCHEMA as CREDIT_SETTLEMENT_SCHEMA,
 };
 pub use implementation_sequence::PlanningContext;
-pub use urace_work_types::{WorkBid, WorkReceipt, WorkTask};
+pub use urace_types::{WorkBid, WorkReceipt, WorkTask};
 pub use matching::{match_score, select_best_bid, DemandCounter};
 pub use any_planner::{AnyPlanner, PlannerError, PlannerKind};
 pub use codex_planner::{CodexError, CodexPlanner};

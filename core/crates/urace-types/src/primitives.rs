@@ -1,4 +1,4 @@
-//! `urace-primitives` — §62d/§62e canonical type validators and schema registry.
+//! §62d/§62e canonical type validators and schema registry (formerly `urace-primitives`).
 
 use regex_lite::Regex;
 use std::collections::HashMap;

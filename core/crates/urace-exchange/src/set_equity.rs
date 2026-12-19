@@ -201,7 +201,7 @@ mod tests {
     use crate::feature_set::build_set;
     use urace_work::work_market::WorkMarket;
     use urace_work::work_policy::WorkPolicy;
-    use urace_work_types::{WorkBid, WorkTask};
+    use urace_types::{WorkBid, WorkTask};
 
     fn open_market() -> Arc<WorkMarket> {
         Arc::new(WorkMarket::new(WorkPolicy {

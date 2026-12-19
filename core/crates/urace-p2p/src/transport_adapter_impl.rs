@@ -16,7 +16,7 @@ use std::net::UdpSocket;
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use urace_net_types::{NetError, RawBytes, TransportAdapter, TransportHandle};
+use urace_types::{NetError, RawBytes, TransportAdapter, TransportHandle};
 
 /// Maximum receive buffer size (matches `MAX_UDP_PAYLOAD` + headroom).
 const RECV_BUF_SIZE: usize = 65_536;

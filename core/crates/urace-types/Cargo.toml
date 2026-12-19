@@ -1,6 +1,6 @@
 [package]
 name        = "urace-types"
-description = "Core data types for URACE: SignedRecord, PeerInfo, SourceRecord, AuthorityOutcome, LedgerEntry"
+description = "Core data types for URACE: SignedRecord, PeerInfo, SourceRecord, AuthorityOutcome, LedgerEntry, primitives, work-market types, net boundary types"
 version.workspace    = true
 edition.workspace    = true
 license.workspace    = true
@@ -8,17 +8,19 @@ authors.workspace    = true
 repository.workspace = true
 
 [dependencies]
-serde.workspace      = true
-serde_json.workspace = true
-thiserror.workspace  = true
-time.workspace       = true
-uuid.workspace       = true
-hex.workspace        = true
-urace-crypto         = { path = "../urace-crypto" }
-stop-words.workspace = true
-whatlang.workspace   = true
-tracing.workspace    = true
-secrecy.workspace    = true
-subtle.workspace     = true
-globset.workspace    = true
+serde.workspace        = true
+serde_json.workspace   = true
+thiserror.workspace    = true
+time.workspace         = true
+uuid.workspace         = true
+hex.workspace          = true
+urace-crypto           = { path = "../urace-crypto" }
+stop-words.workspace   = true
+whatlang.workspace     = true
+tracing.workspace      = true
+secrecy.workspace      = true
+subtle.workspace       = true
+globset.workspace      = true
 rust_decimal.workspace = true
+regex-lite.workspace   = true
+strum_macros.workspace = true
