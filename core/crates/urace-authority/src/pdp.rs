@@ -101,6 +101,9 @@ pub struct PipelineConfig {
     pub budget_limit: u64,
     /// Current budget used (checked against `budget_limit`).
     pub budget_used: u64,
+    /// Cedar policy strings evaluated at step 8 when the `cedar-policy` feature is active.
+    /// Each string must be valid Cedar policy syntax. An empty slice skips Cedar evaluation.
+    pub cedar_policies: Vec<String>,
 }
 
 impl Default for PipelineConfig {
@@ -112,6 +115,7 @@ impl Default for PipelineConfig {
             allowed_scopes: vec![],
             budget_limit: u64::MAX,
             budget_used: 0,
+            cedar_policies: vec![],
         }
     }
 }
@@ -310,18 +314,41 @@ impl AuthorizationPipeline {
 
     /// Step 8: Policy evaluation.
     ///
-    /// AUTH-007: on any evaluation error (Cedar unavailable, parse error, etc.)
-    /// the result must be `Err` → caller must Deny, never Allow.
-    fn step_policy(&self, _req: &AuthorizationRequest) -> Result<(), String> {
-        // Cedar policy evaluation is intentionally deferred.
-        // This step returns Ok() only when all prior steps (identity, chain, delegation,
-        // intent, scope, budget, revocation) have already passed.
-        // The scope and budget steps (steps 6-7) enforce the core URACE authority invariants.
-        // Cedar integration (feature "cedar-policy") will replace this stub when activated.
-        //
-        // AUTH-007: this function does NOT return Ok on error — it has no logic to error on.
-        // Any evaluation error at this step would be in Cedar itself, handled on activation.
-        Ok(())
+    /// When the `cedar-policy` feature is active and `cedar_policies` is non-empty,
+    /// the request is evaluated against the Cedar policy set.
+    /// An empty `cedar_policies` slice passes through (prior steps are authoritative).
+    ///
+    /// AUTH-007: any evaluation error (parse failure, Cedar runtime error) → `Err` → Deny.
+    fn step_policy(&self, req: &AuthorizationRequest) -> Result<(), String> {
+        if self.config.cedar_policies.is_empty() {
+            // No Cedar policies configured — prior pipeline steps are authoritative.
+            return Ok(());
+        }
+
+        #[cfg(feature = "cedar-policy")]
+        {
+            let allowed = evaluate_with_cedar(
+                &req.principal_id.0,
+                &req.operation.0,
+                &req.resource.0,
+                &self.config.cedar_policies,
+            )?;
+            if !allowed {
+                return Err(format!(
+                    "Cedar policy denied principal={:?} action={:?} resource={:?}",
+                    req.principal_id.0, req.operation.0, req.resource.0,
+                ));
+            }
+            return Ok(());
+        }
+
+        #[cfg(not(feature = "cedar-policy"))]
+        {
+            // Cedar feature not compiled in; cedar_policies present but unevaluable.
+            // AUTH-007: fail-closed — deny rather than silently skip a non-empty policy set.
+            let _ = req;
+            Err("cedar-policy feature not enabled but cedar_policies is non-empty".to_owned())
+        }
     }
 
     /// Step 9: Revocation and expiration check (AUTH-006).
@@ -363,6 +390,53 @@ impl AuthorizationPipeline {
         // No elevated risk conditions in default configuration.
         Ok(())
     }
+}
+
+// ── Cedar evaluator ───────────────────────────────────────────────────────────
+
+/// Evaluate `principal`, `action`, `resource` against the given Cedar policy strings.
+///
+/// Returns `Ok(true)` when Cedar grants an Allow decision, `Ok(false)` when it
+/// denies, and `Err(reason)` on any parse or runtime failure.
+///
+/// AUTH-007: callers must treat `Err` as Deny, never as Allow.
+#[cfg(feature = "cedar-policy")]
+fn evaluate_with_cedar(
+    principal_id: &str,
+    action: &str,
+    resource: &str,
+    policies: &[String],
+) -> Result<bool, String> {
+    use cedar_policy::{Authorizer, Context, Decision, Entities, PolicySet, Request};
+    use std::str::FromStr;
+
+    // Concatenate all policy strings into a single Cedar policy set.
+    let combined = policies.join("\n");
+    let policy_set = PolicySet::from_str(&combined)
+        .map_err(|e| format!("Cedar PolicySet parse error: {e}"))?;
+
+    // Build EntityUids from the URACE identifiers.
+    // Cedar EntityUid format: `Type::"id"` — we use the convention:
+    //   Principal → `Principal::"<principal_id>"`
+    //   Action    → `Action::"<action>"`
+    //   Resource  → `Resource::"<resource>"`
+    let principal_euid =
+        cedar_policy::EntityUid::from_str(&format!(r#"Principal::"{principal_id}""#))
+            .map_err(|e| format!("Cedar principal EntityUid error: {e}"))?;
+    let action_euid =
+        cedar_policy::EntityUid::from_str(&format!(r#"Action::"{action}""#))
+            .map_err(|e| format!("Cedar action EntityUid error: {e}"))?;
+    let resource_euid =
+        cedar_policy::EntityUid::from_str(&format!(r#"Resource::"{resource}""#))
+            .map_err(|e| format!("Cedar resource EntityUid error: {e}"))?;
+
+    let request = Request::new(principal_euid, action_euid, resource_euid, Context::empty(), None)
+        .map_err(|e| format!("Cedar Request construction error: {e}"))?;
+
+    let entities = Entities::empty();
+    let response = Authorizer::new().is_authorized(&request, &policy_set, &entities);
+
+    Ok(response.decision() == Decision::Allow)
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -526,7 +600,7 @@ mod tests {
         );
     }
 
-    /// step_policy() is a no-op, but prior steps must still enforce scope.
+    /// step_policy() is a no-op when cedar_policies is empty, but prior steps must still enforce scope.
     /// A request that fails scope validation must be denied even though step_policy returns Ok.
     #[test]
     fn test_pipeline_policy_step_deferred_does_not_bypass_other_steps() {
@@ -545,6 +619,92 @@ mod tests {
         assert!(
             matches!(decision, AuthorizationDecision::Deny(_)),
             "out-of-scope resource must be denied even with deferred policy step: {decision:?}"
+        );
+    }
+}
+
+// ── Cedar feature tests ───────────────────────────────────────────────────────
+
+#[cfg(feature = "cedar-policy")]
+#[cfg(test)]
+mod cedar_tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn now_secs() -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
+    }
+
+    fn cedar_req(principal: &str, action: &str, resource: &str) -> AuthorizationRequest {
+        AuthorizationRequest {
+            principal_id: PrincipalId(principal.to_owned()),
+            operation: Operation(action.to_owned()),
+            resource: Resource(resource.to_owned()),
+            authority_ref: AuthorityRef("chain:genesis".to_owned()),
+            nonce: [0u8; 16],
+            timestamp: now_secs(),
+            delegation_ref: None,
+            grant_epoch: None,
+        }
+    }
+
+    /// A Cedar `permit` policy for a specific principal+action+resource should Allow.
+    #[test]
+    fn test_cedar_scope_allows_valid() {
+        // Cedar policy: permit peer-alice to perform read on ledger/balance.
+        let policy = r#"
+            permit(
+                principal == Principal::"peer-alice",
+                action == Action::"read",
+                resource == Resource::"ledger/balance"
+            );
+        "#
+        .to_owned();
+
+        let config = PipelineConfig {
+            allowed_scopes: vec!["*".to_owned()],
+            cedar_policies: vec![policy],
+            ..PipelineConfig::default()
+        };
+        let pipeline = AuthorizationPipeline::new(config);
+        let req = cedar_req("peer-alice", "read", "ledger/balance");
+
+        assert_eq!(
+            pipeline.evaluate(&req),
+            AuthorizationDecision::Allow,
+            "Cedar permit policy must allow peer-alice/read/ledger/balance"
+        );
+    }
+
+    /// A Cedar `forbid` policy (with no matching permit) should Deny.
+    #[test]
+    fn test_cedar_scope_rejects_overflow() {
+        // Cedar policy: forbid all — no permit is present, so Cedar defaults to Deny.
+        // We additionally add an explicit forbid to guard against implicit-allow edge cases.
+        let policy = r#"
+            forbid(
+                principal,
+                action == Action::"withdraw",
+                resource == Resource::"ledger/treasury"
+            );
+        "#
+        .to_owned();
+
+        let config = PipelineConfig {
+            allowed_scopes: vec!["*".to_owned()],
+            cedar_policies: vec![policy],
+            ..PipelineConfig::default()
+        };
+        let pipeline = AuthorizationPipeline::new(config);
+        // peer-mallory attempts a withdrawal — no permit exists, forbid matches.
+        let req = cedar_req("peer-mallory", "withdraw", "ledger/treasury");
+
+        assert!(
+            matches!(pipeline.evaluate(&req), AuthorizationDecision::Deny(_)),
+            "Cedar forbid (no matching permit) must deny withdraw on ledger/treasury"
         );
     }
 }
