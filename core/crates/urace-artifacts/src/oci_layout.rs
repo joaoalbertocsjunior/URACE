@@ -174,6 +174,94 @@ pub enum OciError {
     InvalidLayout(String),
 }
 
+// ── OCI-spec–backed exporter (feature = "oci-layout") ────────────────────────
+
+#[cfg(feature = "oci-layout")]
+pub use oci_layout_exporter::{OciLayoutError, OciLayoutExporter};
+
+#[cfg(feature = "oci-layout")]
+mod oci_layout_exporter {
+    use oci_spec::image::{
+        DescriptorBuilder, ImageIndexBuilder, MediaType, OciLayoutBuilder,
+    };
+    use sha2::{Digest, Sha256};
+    use std::fs;
+    use std::path::Path;
+
+    pub struct OciLayoutExporter;
+
+    impl OciLayoutExporter {
+        /// Write a minimal OCI image layout to `dest_dir`:
+        ///   dest_dir/oci-layout          — {"imageLayoutVersion":"1.0.0"}
+        ///   dest_dir/index.json          — ImageIndex with one manifest descriptor
+        ///   dest_dir/blobs/sha256/<hash> — the artifact bytes
+        pub fn export(
+            _artifact_id: &str,
+            artifact_bytes: &[u8],
+            dest_dir: &Path,
+        ) -> Result<(), OciLayoutError> {
+            // 1. Create blobs/sha256/ directory.
+            let blobs_dir = dest_dir.join("blobs").join("sha256");
+            fs::create_dir_all(&blobs_dir)?;
+
+            // 2. Compute SHA-256 and write blob file.
+            let hash_hex = hex::encode(Sha256::digest(artifact_bytes));
+            fs::write(blobs_dir.join(&hash_hex), artifact_bytes)?;
+
+            // 3. Write oci-layout file.
+            let layout = OciLayoutBuilder::default()
+                .image_layout_version("1.0.0")
+                .build()
+                .expect("OciLayoutBuilder with version is infallible");
+            let layout_json = serde_json::to_string(&layout)?;
+            fs::write(dest_dir.join("oci-layout"), layout_json)?;
+
+            // 4. Build Descriptor for the blob.
+            let digest_str = format!("sha256:{}", hash_hex);
+            let descriptor = DescriptorBuilder::default()
+                .media_type(MediaType::ImageLayer)
+                .digest(digest_str)
+                .size(artifact_bytes.len() as i64)
+                .build()
+                .expect("DescriptorBuilder with required fields is infallible");
+
+            // 5. Build ImageIndex with that descriptor and write index.json.
+            let index = ImageIndexBuilder::default()
+                .schema_version(2u32)
+                .manifests(vec![descriptor])
+                .build()
+                .expect("ImageIndexBuilder with required fields is infallible");
+            let index_json = serde_json::to_string(&index)?;
+            fs::write(dest_dir.join("index.json"), index_json)?;
+
+            Ok(())
+        }
+    }
+
+    #[derive(Debug, thiserror::Error)]
+    pub enum OciLayoutError {
+        #[error("io: {0}")]
+        Io(#[from] std::io::Error),
+        #[error("json: {0}")]
+        Json(#[from] serde_json::Error),
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use tempfile::tempdir;
+
+        #[test]
+        fn test_oci_layout_produces_valid_index() {
+            let dir = tempdir().unwrap();
+            OciLayoutExporter::export("test-artifact", b"hello world", dir.path()).unwrap();
+            let index_bytes = std::fs::read(dir.path().join("index.json")).unwrap();
+            let index: serde_json::Value = serde_json::from_slice(&index_bytes).unwrap();
+            assert_eq!(index["schemaVersion"], 2);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

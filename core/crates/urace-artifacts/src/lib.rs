@@ -44,3 +44,5 @@ pub use provenance_tier::{
     ArtifactAdmissibilityError, ArtifactAdmissibilityGate, InTotoStructuralVerifier,
     InTotoVerificationError, InTotoVerificationResult, ProvenanceTier, TieredArtifact,
 };
+#[cfg(feature = "oci-layout")]
+pub use oci_layout::{OciLayoutError, OciLayoutExporter};
