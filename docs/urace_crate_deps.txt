@@ -2,40 +2,32 @@ urace:
   -> urace-adapters
   -> urace-artifacts
   -> urace-audit
-  -> urace-audit
   -> urace-audit-types
   -> urace-authority
   -> urace-benchmarking
-  -> urace-cost
+  -> urace-config (via urace-runtime)
   -> urace-cost
   -> urace-crypto
   -> urace-economics
-  -> urace-economics
   -> urace-exchange
   -> urace-executor
-  -> urace-executor
   -> urace-goals
-  -> urace-governance
   -> urace-governance
   -> urace-identity
   -> urace-ledger
   -> urace-mcp
   -> urace-net
   -> urace-p2p
-  -> urace-p2p
   -> urace-product
   -> urace-qualification
-  -> urace-qualification
+  -> urace-runtime  [new: owns the runtime loop as a library]
   -> urace-settlement
   -> urace-state
   -> urace-tui
   -> urace-types
-  -> urace-types
   -> urace-upgrade
   -> urace-web
-  -> urace-web
   -> urace-work
-  -> urace-work-types
 urace-adapters: (no urace deps)
 urace-artifacts:
   -> urace-authority
@@ -54,22 +46,23 @@ urace-authority:
 urace-benchmarking:
   -> urace-authority
   -> urace-cost
+  -> urace-economics
   -> urace-ledger
   -> urace-p2p
   -> urace-qualification
 urace-capabilities: (no urace deps)
-urace-config: (no urace deps)
+urace-config: (no urace deps)   [new: AutoApprovalPolicy, AutoApprover, AutoApprovalDecision]
 urace-cost:
   -> urace-ledger
 urace-crypto: (no urace deps)
-urace-economics: (no urace deps)
+urace-economics: (no urace deps)   [new: replacement.rs, score_decay.rs, quality_dimensions.rs]
 urace-exchange:
   -> urace-authority
   -> urace-economics
   -> urace-p2p
   -> urace-types
   -> urace-work
-  -> urace-work-types
+  [new: local_store.rs — LocalCapabilityStore, file-backed capability persistence]
 urace-executor:
   -> urace-authority
   -> urace-ledger
@@ -92,6 +85,7 @@ urace-ledger:
   -> urace-crypto
   -> urace-economics
   -> urace-types
+  [new: LedgerVerifier dual-mode Ed25519/HMAC; SignatureScheme; journal migrated to Ed25519 writes]
 urace-mcp:
   -> urace-audit
   -> urace-authority
@@ -102,18 +96,16 @@ urace-mcp:
   -> urace-work
 urace-net:
   -> urace-types
-urace-net-types: (no urace deps)
 urace-p2p:
   -> urace-authority
   -> urace-cost
   -> urace-crypto
   -> urace-economics
   -> urace-net
-  -> urace-net-types
   -> urace-types
+  [new: settlement_sink.rs — SettlementSink trait, NoopSettlementSink]
 urace-p2p-analysis:
   -> urace-p2p
-urace-primitives: (no urace deps)
 urace-product:
   -> urace-artifacts
   -> urace-authority
@@ -124,6 +116,7 @@ urace-product:
   -> urace-settlement
   -> urace-types
 urace-project-work:
+  -> urace-economics
   -> urace-qualification
 urace-qualification:
   -> urace-authority
@@ -132,13 +125,33 @@ urace-qualification:
   -> urace-ledger
   -> urace-p2p
   -> urace-work
-  -> urace-work-types
+urace-runtime: (new crate — runtime loop library)
+  -> urace-authority
+  -> urace-benchmarking
+  -> urace-cost
+  -> urace-economics
+  -> urace-exchange
+  -> urace-executor
+  -> urace-goals
+  -> urace-governance
+  -> urace-identity
+  -> urace-ledger
+  -> urace-net
+  -> urace-p2p
+  -> urace-qualification
+  -> urace-settlement
+  -> urace-state
+  -> urace-types
+  -> urace-upgrade
+  -> urace-work
 urace-schema:
   -> urace-types
 urace-settlement:
+  -> urace-config
   -> urace-economics
   -> urace-ledger
   -> urace-types
+  [new: evm_alloy.rs — AlloyEvmAdapter behind evm-alloy feature]
 urace-state:
   -> urace-authority
   -> urace-ledger
@@ -155,14 +168,14 @@ urace-upgrade:
   -> urace-governance
   -> urace-ledger
 urace-web:
+  -> urace-config
   -> urace-economics
   -> urace-goals
   -> urace-mcp
+  [new pages: /composition, /economics, /autoapproval, /wallet (solo sim), /settlement]
 urace-work:
   -> urace-authority
   -> urace-cost
   -> urace-ledger
   -> urace-p2p
   -> urace-types
-  -> urace-work-types
-urace-work-types: (no urace deps)
