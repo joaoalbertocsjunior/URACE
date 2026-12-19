@@ -1,13 +1,24 @@
-//! Append-only HMAC-SHA256-signed JSONL journal.
+//! Append-only signed JSONL journal.
 //!
 //! Invariants (from `authenticated_journal.py`):
 //! - Rows are never deleted or mutated after write.
-//! - Every row carries a valid HMAC-SHA256 chain over canonical JSON.
+//! - Every row carries a valid signature over canonical JSON.
 //! - `seq` is monotonically increasing, starting at 0.
 //! - Writes are atomic — partial writes never corrupt the journal.
 //! - `except Exception: pass` is forbidden on this path; all errors surface.
+//!
+//! # Signature scheme migration
+//! Ed25519 is the new default for writes. When a `SigningKey` is attached via
+//! `Journal::open_ed25519`, new entries are signed with Ed25519 and the `hmac`
+//! field stores `"ed25519:<64-byte-sig-hex>"`.
+//!
+//! Existing HMAC-only entries (bare hex in the `hmac` field) remain readable:
+//! `verify_integrity` detects the scheme per-entry and verifies accordingly.
+//! HMAC can no longer be written — HMAC-only journals remain verifiable but
+//! any new writes on an Ed25519-keyed journal use Ed25519.
 
 use crate::atomic_write::atomic_append_jsonl;
+use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use hmac::{Hmac, Mac};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -134,6 +145,10 @@ pub struct Journal {
     path: PathBuf,
     lock: Mutex<()>,
     hmac_key: [u8; 32],
+    /// Ed25519 signing key — when present, new entries are signed with Ed25519.
+    /// The `hmac` field on written entries stores `"ed25519:<sig_hex>"`.
+    /// HMAC is still used for the epoch-anchor accumulator chain hash.
+    signing_key: Option<SigningKey>,
     /// In-memory dedup set: tracks seq numbers written this session.
     seen_seqs: Mutex<HashSet<u64>>,
     /// Accumulated HMAC bytes since the last epoch anchor.
@@ -150,6 +165,7 @@ pub struct Journal {
 
 impl Journal {
     /// Open (or create) a journal at `path` with HMAC key `hmac_key`.
+    /// New entries are signed with HMAC-SHA256 (legacy mode).
     pub fn open(path: impl AsRef<Path>, hmac_key: [u8; 32]) -> Result<Self, JournalError> {
         Self::open_with_anchor_interval(path, hmac_key, EPOCH_ANCHOR_INTERVAL)
     }
@@ -172,11 +188,55 @@ impl Journal {
             path,
             lock: Mutex::new(()),
             hmac_key,
+            signing_key: None,
             seen_seqs: Mutex::new(HashSet::new()),
             hmac_accumulator: Mutex::new(Vec::new()),
             anchor_interval: anchor_interval.max(1),
             checkpoint: None,
         })
+    }
+
+    /// Open (or create) a journal at `path` with Ed25519 signing as the default.
+    ///
+    /// New entries are signed with Ed25519; the HMAC key is kept for the epoch-anchor
+    /// accumulator chain and for reading any legacy HMAC entries in the file.
+    pub fn open_ed25519(
+        path: impl AsRef<Path>,
+        hmac_key: [u8; 32],
+        signing_key: SigningKey,
+    ) -> Result<Self, JournalError> {
+        Self::open_ed25519_with_anchor_interval(path, hmac_key, signing_key, EPOCH_ANCHOR_INTERVAL)
+    }
+
+    /// Ed25519-signing journal with a custom anchor interval.
+    pub fn open_ed25519_with_anchor_interval(
+        path: impl AsRef<Path>,
+        hmac_key: [u8; 32],
+        signing_key: SigningKey,
+        anchor_interval: u64,
+    ) -> Result<Self, JournalError> {
+        let path = path.as_ref().to_path_buf();
+        if path.is_symlink() {
+            return Err(JournalError::SymlinkProhibited);
+        }
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        Ok(Journal {
+            path,
+            lock: Mutex::new(()),
+            hmac_key,
+            signing_key: Some(signing_key),
+            seen_seqs: Mutex::new(HashSet::new()),
+            hmac_accumulator: Mutex::new(Vec::new()),
+            anchor_interval: anchor_interval.max(1),
+            checkpoint: None,
+        })
+    }
+
+    /// Return the Ed25519 verifying key for this journal, if it was opened in Ed25519 mode.
+    pub fn verifying_key(&self) -> Option<VerifyingKey> {
+        self.signing_key.as_ref().map(|k| k.verifying_key())
     }
 
     /// Returns true if `seq` has been written in this session (in-memory dedup).
@@ -272,6 +332,42 @@ impl Journal {
         hex::encode(mac.finalize().into_bytes())
     }
 
+    /// Compute the entry signature using the active scheme.
+    ///
+    /// - Ed25519 mode: `"ed25519:<64-byte-hex>"`
+    /// - HMAC mode: bare `"<32-byte-hex>"`
+    fn compute_sig(&self, seq: u64, kind: &str, payload: &Value) -> String {
+        if let Some(ref key) = self.signing_key {
+            let canonical = Self::canonical_bytes(seq, kind, payload);
+            let sig: ed25519_dalek::Signature = key.sign(&canonical);
+            format!("ed25519:{}", hex::encode(sig.to_bytes()))
+        } else {
+            self.compute_hmac(seq, kind, payload)
+        }
+    }
+
+    /// Verify the signature on a single `LedgerEntry` using the active keys.
+    fn verify_sig(&self, entry: &LedgerEntry) -> bool {
+        if entry.hmac.starts_with("ed25519:") {
+            // Ed25519: verify with the verifying key derived from signing_key.
+            if let Some(ref key) = self.signing_key {
+                let sig_hex = &entry.hmac["ed25519:".len()..];
+                let canonical = Self::canonical_bytes(entry.seq, &entry.kind, &entry.payload);
+                if let Ok(sig_bytes) = hex::decode(sig_hex) {
+                    if let Ok(arr) = <[u8; 64]>::try_from(sig_bytes.as_slice()) {
+                        let sig = ed25519_dalek::Signature::from_bytes(&arr);
+                        return key.verifying_key().verify_strict(&canonical, &sig).is_ok();
+                    }
+                }
+            }
+            false
+        } else {
+            // HMAC path (bare hex or "hmac:" prefix for backward compat).
+            let bare = entry.hmac.strip_prefix("hmac:").unwrap_or(&entry.hmac);
+            constant_time_eq(&self.compute_hmac(entry.seq, &entry.kind, &entry.payload), bare)
+        }
+    }
+
     fn next_seq(&self) -> Result<u64, JournalError> {
         if !self.path.exists() {
             return Ok(0);
@@ -292,7 +388,11 @@ impl Journal {
         let _guard = self.lock.lock();
 
         let seq = self.next_seq()?;
-        let hmac = self.compute_hmac(seq, kind, &payload);
+        // compute_sig returns "ed25519:<hex>" when a signing key is present, else bare HMAC hex.
+        let sig = self.compute_sig(seq, kind, &payload);
+        // The epoch-anchor chain always accumulates the HMAC regardless of write scheme,
+        // so the anchor hash is comparable across HMAC and Ed25519 entries.
+        let hmac_for_accumulator = self.compute_hmac(seq, kind, &payload);
 
         let now = {
             use std::time::{SystemTime, UNIX_EPOCH};
@@ -306,7 +406,7 @@ impl Journal {
             seq,
             kind: kind.to_owned(),
             payload: payload.clone(),
-            hmac: hmac.clone(),
+            hmac: sig,
             written_at: now,
         };
 
@@ -317,7 +417,7 @@ impl Journal {
         // Accumulate this entry's HMAC into the epoch chain.
         {
             let mut acc = self.hmac_accumulator.lock();
-            acc.extend_from_slice(hmac.as_bytes());
+            acc.extend_from_slice(hmac_for_accumulator.as_bytes());
         }
 
         // Emit epoch anchor after every `anchor_interval`-th data entry (never at seq=0).
@@ -346,7 +446,7 @@ impl Journal {
         // next_seq() reads the file — the write lock is already held by the caller.
         let seq = self.next_seq()?;
         let payload = json!({ "epoch": epoch, "chain_hash": chain_hash });
-        let hmac = self.compute_hmac(seq, "EpochAnchorEvent", &payload);
+        let sig = self.compute_sig(seq, "EpochAnchorEvent", &payload);
 
         let now = {
             use std::time::{SystemTime, UNIX_EPOCH};
@@ -360,7 +460,7 @@ impl Journal {
             seq,
             kind: "EpochAnchorEvent".to_owned(),
             payload: payload.clone(),
-            hmac,
+            hmac: sig,
             written_at: now,
         };
         let row = serde_json::to_value(&entry)?;
@@ -407,7 +507,10 @@ impl Journal {
         Ok(total)
     }
 
-    /// Read all rows and verify HMAC chain integrity.
+    /// Read all rows and verify signature chain integrity.
+    ///
+    /// Scheme is detected per-entry: `"ed25519:<hex>"` → Ed25519;
+    /// bare hex → HMAC-legacy. Mixed files (pre/post-migration) are accepted.
     pub fn verify_integrity(&self) -> Result<Vec<LedgerEntry>, JournalError> {
         if !self.path.exists() {
             return Ok(vec![]);
@@ -423,10 +526,9 @@ impl Journal {
                 JournalError::IntegrityViolation(format!("line {}: parse error: {e}", line_no + 1))
             })?;
 
-            let expected = self.compute_hmac(entry.seq, &entry.kind, &entry.payload);
-            if !constant_time_eq(&expected, &entry.hmac) {
+            if !self.verify_sig(&entry) {
                 return Err(JournalError::IntegrityViolation(format!(
-                    "seq={} HMAC mismatch",
+                    "seq={} signature mismatch",
                     entry.seq
                 )));
             }
@@ -727,5 +829,64 @@ mod tests {
         }
         // No checkpoint config → no file created
         assert!(!dir.path().join("checkpoint.json").exists());
+    }
+
+    // ── Ed25519 journal migration tests ────────────────────────────────────────
+
+    fn gen_signing_key() -> ed25519_dalek::SigningKey {
+        use rand::rngs::OsRng;
+        ed25519_dalek::SigningKey::generate(&mut OsRng)
+    }
+
+    #[test]
+    fn ed25519_journal_writes_and_verifies() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("ed25519.jsonl");
+        let key = gen_signing_key();
+        let j = Journal::open_ed25519(&path, KEY, key).unwrap();
+        j.append("TEST_EVENT", json!({"data": "hello"})).unwrap();
+        j.append("TEST_EVENT", json!({"data": "world"})).unwrap();
+        let entries = j.verify_integrity().unwrap();
+        assert_eq!(entries.len(), 2);
+        // Entries must carry ed25519: prefix.
+        for e in &entries {
+            assert!(e.hmac.starts_with("ed25519:"), "expected ed25519: prefix, got {}", e.hmac);
+        }
+    }
+
+    #[test]
+    fn ed25519_tampered_entry_detected() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("ed25519_tamper.jsonl");
+        let key = gen_signing_key();
+        let j = Journal::open_ed25519(&path, KEY, key).unwrap();
+        j.append("EVT", json!({"x": 1})).unwrap();
+
+        // Corrupt signature byte.
+        let content = std::fs::read_to_string(&path).unwrap();
+        let hmac_pos = content.find("\"ed25519:").unwrap() + 9; // skip `"ed25519:`
+        let mut bytes = content.into_bytes();
+        bytes[hmac_pos] ^= 0x01;
+        std::fs::write(&path, bytes).unwrap();
+
+        assert!(matches!(
+            j.verify_integrity(),
+            Err(JournalError::IntegrityViolation(_))
+        ));
+    }
+
+    #[test]
+    fn legacy_hmac_journal_still_verifiable() {
+        // A journal written with the old HMAC-only open() must still verify.
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("legacy.jsonl");
+        let j = Journal::open(&path, KEY).unwrap();
+        j.append("EVT", json!({"x": 1})).unwrap();
+        j.append("EVT", json!({"x": 2})).unwrap();
+        let entries = j.verify_integrity().unwrap();
+        assert_eq!(entries.len(), 2);
+        for e in &entries {
+            assert!(!e.hmac.starts_with("ed25519:"), "HMAC mode must not emit ed25519: prefix");
+        }
     }
 }

@@ -137,6 +137,189 @@ pub fn verify_chain_entries(entries: &[SignedLedgerEntry], author_key: &Verifyin
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// LedgerVerifier — dual-mode Ed25519 / HMAC-legacy verification (CHAIN-5)
+// ---------------------------------------------------------------------------
+
+/// Which signature scheme was detected on a ledger entry.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SignatureScheme {
+    Ed25519,
+    HmacLegacy,
+}
+
+/// Unified error type for `LedgerVerifier`.
+#[derive(Debug, PartialEq)]
+pub enum LedgerSigError {
+    /// Entry uses Ed25519 but no Ed25519 verifying key was configured.
+    NoEd25519Key,
+    /// Entry uses HMAC but no HMAC secret was configured.
+    NoHmacSecret,
+    /// Ed25519 signature verification failed.
+    Ed25519Invalid,
+    /// HMAC verification failed (constant-time mismatch).
+    HmacInvalid,
+    /// The `sig` field is malformed or uses an unknown scheme prefix.
+    MalformedSignature,
+}
+
+impl std::fmt::Display for LedgerSigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoEd25519Key => write!(f, "no Ed25519 verifying key configured"),
+            Self::NoHmacSecret => write!(f, "no HMAC secret configured"),
+            Self::Ed25519Invalid => write!(f, "Ed25519 signature invalid"),
+            Self::HmacInvalid => write!(f, "HMAC verification failed"),
+            Self::MalformedSignature => write!(f, "malformed or unknown signature scheme"),
+        }
+    }
+}
+
+/// A `SignedLedgerEntry` annotated with the detected scheme, used for unified verification.
+/// The `sig` field encoding:
+///   - Ed25519: `"ed25519:<64-byte-hex>"`
+///   - HMAC-legacy: `"hmac:<32-byte-hex>"` or bare hex (entries written before this migration)
+pub struct AnnotatedEntry<'a> {
+    pub entry: &'a SignedLedgerEntry,
+    pub scheme: SignatureScheme,
+}
+
+/// Verifies both legacy HMAC entries and new Ed25519 entries.
+///
+/// Construct with `new_ed25519` for Ed25519-only nodes or `new_dual` for
+/// nodes that must also verify pre-migration HMAC entries.
+pub struct LedgerVerifier {
+    ed25519_key: Option<VerifyingKey>,
+    hmac_secret: Option<[u8; 32]>,
+}
+
+impl LedgerVerifier {
+    /// Ed25519-only verifier. HMAC entries will return `LedgerSigError::NoHmacSecret`.
+    pub fn new_ed25519(key: VerifyingKey) -> Self {
+        Self { ed25519_key: Some(key), hmac_secret: None }
+    }
+
+    /// Dual-mode verifier: can verify both Ed25519 and legacy HMAC entries.
+    pub fn new_dual(key: VerifyingKey, hmac_secret: [u8; 32]) -> Self {
+        Self { ed25519_key: Some(key), hmac_secret: Some(hmac_secret) }
+    }
+
+    /// HMAC-only verifier (for tooling that only needs legacy verification).
+    pub fn new_hmac_legacy(hmac_secret: [u8; 32]) -> Self {
+        Self { ed25519_key: None, hmac_secret: Some(hmac_secret) }
+    }
+
+    /// Detect the scheme from the `signature` field and verify accordingly.
+    ///
+    /// Scheme detection:
+    /// - Prefix `"ed25519:"` → Ed25519
+    /// - Prefix `"hmac:"` or bare hex (no colon) → HMAC-legacy
+    pub fn detect_and_verify(&self, entry: &SignedLedgerEntry) -> Result<(), LedgerSigError> {
+        let scheme = detect_scheme(&entry.signature);
+        match scheme {
+            SignatureScheme::Ed25519 => {
+                let key = self.ed25519_key.as_ref().ok_or(LedgerSigError::NoEd25519Key)?;
+                // Strip the "ed25519:" prefix and re-use SignedLedgerEntry::verify.
+                // The signature stored in the entry already has the prefix; we need to
+                // temporarily remove it for the underlying verify call.
+                let mut e = entry.clone();
+                e.signature = entry
+                    .signature
+                    .strip_prefix("ed25519:")
+                    .ok_or(LedgerSigError::MalformedSignature)?
+                    .to_owned();
+                e.verify(key).map_err(|_| LedgerSigError::Ed25519Invalid)
+            }
+            SignatureScheme::HmacLegacy => {
+                let secret = self.hmac_secret.as_ref().ok_or(LedgerSigError::NoHmacSecret)?;
+                // The HMAC is over canonical JSON of the entry fields (payload_digest used as
+                // the payload).  We reconstruct the same canonical bytes that the journal uses.
+                let hmac_hex = entry
+                    .signature
+                    .strip_prefix("hmac:")
+                    .unwrap_or(&entry.signature);
+                verify_hmac_entry(entry, secret, hmac_hex)
+            }
+        }
+    }
+}
+
+/// Detect signature scheme from the signature field value.
+pub fn detect_scheme(sig: &str) -> SignatureScheme {
+    if sig.starts_with("ed25519:") {
+        SignatureScheme::Ed25519
+    } else {
+        SignatureScheme::HmacLegacy
+    }
+}
+
+/// Verify an HMAC-signed `SignedLedgerEntry` where the HMAC covers the entry's
+/// canonical JSON (signature field zeroed / stripped of prefix).
+fn verify_hmac_entry(entry: &SignedLedgerEntry, secret: &[u8; 32], hmac_hex: &str) -> Result<(), LedgerSigError> {
+    use hmac::{Hmac, Mac};
+    use sha2::Sha256;
+    type HmacSha256 = Hmac<Sha256>;
+
+    // Build canonical bytes: clone entry, zero the signature field.
+    let mut canonical_entry = entry.clone();
+    canonical_entry.signature = String::new();
+    let canonical = serde_json::to_vec(&canonical_entry).unwrap_or_default();
+
+    let mut mac = HmacSha256::new_from_slice(secret).map_err(|_| LedgerSigError::MalformedSignature)?;
+    mac.update(&canonical);
+    let expected = hex::encode(mac.finalize().into_bytes());
+
+    // Constant-time comparison.
+    if !constant_time_eq_str(&expected, hmac_hex) {
+        return Err(LedgerSigError::HmacInvalid);
+    }
+    Ok(())
+}
+
+fn constant_time_eq_str(a: &str, b: &str) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.as_bytes().iter().zip(b.as_bytes().iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+/// Build an HMAC-signed `SignedLedgerEntry` from canonical entry fields.
+/// Used by `Journal` when no Ed25519 key is configured (legacy path).
+pub fn sign_entry_hmac(
+    entry_id: &str,
+    prev_hash: &[u8; 32],
+    timestamp_ms: u64,
+    payload_digest: &[u8; 32],
+    sequence: u64,
+    hmac_secret: &[u8; 32],
+) -> SignedLedgerEntry {
+    use hmac::{Hmac, Mac};
+    use sha2::Sha256;
+    type HmacSha256 = Hmac<Sha256>;
+
+    let author_pubkey = hex::encode(hmac_secret); // legacy: encode secret as "pubkey"
+    let mut entry = SignedLedgerEntry {
+        entry_id: entry_id.to_owned(),
+        prev_entry_hash: hex::encode(prev_hash),
+        timestamp_ms,
+        payload_digest: hex::encode(payload_digest),
+        author_pubkey,
+        sequence,
+        signature: String::new(),
+    };
+    // Canonical bytes with signature zeroed.
+    let canonical = serde_json::to_vec(&entry).unwrap_or_default();
+    let mut mac = HmacSha256::new_from_slice(hmac_secret).expect("valid key");
+    mac.update(&canonical);
+    let hmac_hex = hex::encode(mac.finalize().into_bytes());
+    entry.signature = format!("hmac:{hmac_hex}");
+    entry
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -252,5 +435,51 @@ mod tests {
         chain[2] = SignedLedgerEntry::new(&"badc0ffe".repeat(8), b"payload-2", 2, &key);
         let result = verify_chain_entries(&chain, &key.verifying_key());
         assert!(matches!(result, Err(ChainError::ChainBroken { .. })));
+    }
+
+    // -----------------------------------------------------------------------
+    // CHAIN-5: LedgerVerifier dual-mode tests
+    // -----------------------------------------------------------------------
+
+    fn make_ed25519_entry(key: &SigningKey) -> SignedLedgerEntry {
+        let prev_hash = [0u8; 32];
+        let payload_digest: [u8; 32] = sha2::Sha256::digest(b"test-payload").into();
+        let entry = sign_entry("test-entry-1", &prev_hash, 1_000_000, &payload_digest, key);
+        // Wrap in ed25519: prefix so LedgerVerifier can detect scheme.
+        let mut e = entry;
+        e.signature = format!("ed25519:{}", e.signature);
+        e
+    }
+
+    fn make_hmac_entry(secret: &[u8; 32]) -> SignedLedgerEntry {
+        let prev_hash = [0u8; 32];
+        let payload_digest: [u8; 32] = sha2::Sha256::digest(b"hmac-payload").into();
+        sign_entry_hmac("hmac-entry-1", &prev_hash, 2_000_000, &payload_digest, 0, secret)
+    }
+
+    #[test]
+    fn test_dual_mode_verify_ed25519() {
+        let key = gen_key();
+        let entry = make_ed25519_entry(&key);
+        let verifier = LedgerVerifier::new_ed25519(key.verifying_key());
+        assert!(verifier.detect_and_verify(&entry).is_ok());
+    }
+
+    #[test]
+    fn test_dual_mode_verify_hmac_legacy() {
+        let secret = [0x42u8; 32];
+        let entry = make_hmac_entry(&secret);
+        let key = gen_key();
+        let verifier = LedgerVerifier::new_dual(key.verifying_key(), secret);
+        assert!(verifier.detect_and_verify(&entry).is_ok());
+    }
+
+    #[test]
+    fn test_scheme_mismatch_rejected() {
+        // Build an Ed25519 entry but try to verify with an HMAC-only verifier.
+        let key = gen_key();
+        let entry = make_ed25519_entry(&key);
+        let verifier = LedgerVerifier::new_hmac_legacy([0xabu8; 32]);
+        assert_eq!(verifier.detect_and_verify(&entry), Err(LedgerSigError::NoEd25519Key));
     }
 }

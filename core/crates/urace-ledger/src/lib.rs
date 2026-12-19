@@ -10,7 +10,8 @@ pub use economic_ledger::{
 
 pub mod ledger_signatures;
 pub use ledger_signatures::{
-    ChainError, SignatureError, SignedLedgerEntry, sign_entry, verify_chain, verify_chain_entries,
+    ChainError, LedgerSigError, LedgerVerifier, SignatureError, SignatureScheme, SignedLedgerEntry,
+    detect_scheme, sign_entry, sign_entry_hmac, verify_chain, verify_chain_entries,
 };
 
 pub mod merkle_audit;
