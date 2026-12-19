@@ -1,3 +1,0 @@
-[workspace]
-members = ["demo-lib"]
-resolver = "2"

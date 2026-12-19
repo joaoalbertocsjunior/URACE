@@ -81,12 +81,6 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: cargo bench --manifest-path core/Cargo.toml -p urace-benchmarking -- --test
         # --test flag runs each bench as a single-iteration test (no baseline stored)
-      - name: Onboarding test
-        if: matrix.os == 'ubuntu-latest'
-        run: bash scripts/onboarding_test.sh
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY_TEST }}
-        timeout-minutes: 10
 
   integration-multi-node:
     name: Multi-node integration

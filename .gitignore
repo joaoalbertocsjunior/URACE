@@ -8,8 +8,6 @@
 !/LICENSES/
 !/NOTICE
 !/README.md
-!/install.sh
-!/install.ps1
 
 !/CHANGELOG.md
 !/CODE_OF_CONDUCT.md
@@ -22,9 +20,6 @@
 !/.github/
 !/core/
 !/docs/
-!/exchange/
-!/scripts/
-!/examples/
 
 # core (Rust workspace) — whitelist source, block build artifacts
 /core/*

@@ -13,7 +13,7 @@ cargo build -j1
 cargo test --lib -j1
 ```
 
-If the build fails, run `bash scripts/dev-setup.sh` — it checks your environment and prints what's missing.
+If the build fails, check that `rustup`, `cargo`, and `git` are installed and up to date.
 
 > Always use `-j1`. The build host is memory-constrained and will OOM without it.
 
