@@ -218,6 +218,50 @@ pub enum UnitsError {
     Parse(String),
 }
 
+// ── AttestationSet — M68 quorum guard ────────────────────────────────────────
+
+/// A set of peer attestations collected for a qualification round.
+///
+/// In normal (multi-node) mode the M68 guard requires ≥ 2 distinct peers.
+/// In solo mode a single self-attestation is sufficient to unblock the round.
+#[derive(Debug, Default, Clone)]
+pub struct AttestationSet {
+    /// Peer IDs that have contributed an attestation. Duplicates are ignored.
+    pub attestations: Vec<String>,
+}
+
+impl AttestationSet {
+    /// Create an empty attestation set.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Record an attestation from `peer_id`.  Duplicate peer IDs are silently dropped.
+    pub fn add(&mut self, peer_id: impl Into<String>) {
+        let id = peer_id.into();
+        if !self.attestations.contains(&id) {
+            self.attestations.push(id);
+        }
+    }
+
+    /// Count of distinct peers that have attested.
+    pub fn distinct_peer_count(&self) -> usize {
+        self.attestations.len()
+    }
+
+    /// Return `true` when the quorum requirement for the current mode is satisfied.
+    ///
+    /// - `solo_mode = false` (default): requires ≥ 2 distinct peers (M68 guard).
+    /// - `solo_mode = true`: requires at least 1 attestation (self-attestation suffices).
+    pub fn quorum_met(&self, solo_mode: bool) -> bool {
+        if solo_mode {
+            !self.attestations.is_empty()
+        } else {
+            self.distinct_peer_count() >= 2
+        }
+    }
+}
+
 // ── Display ──────────────────────────────────────────────────────────────────
 
 /// Format `raw` base units as `"{whole}.{frac} UCR"` with 8 decimal places,
@@ -335,6 +379,33 @@ pub fn spend_units(balance: u64, amount: u64) -> Result<u64, UnitsError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ── AttestationSet / quorum_met ───────────────────────────────────────────
+
+    #[test]
+    fn test_solo_mode_allows_self_attestation() {
+        let mut set = AttestationSet::new();
+        set.add("self");
+        assert!(set.quorum_met(true), "1 attestation + solo_mode=true must satisfy quorum");
+    }
+
+    #[test]
+    fn test_non_solo_requires_two_attestations() {
+        let mut set = AttestationSet::new();
+        set.add("peer-a");
+        assert!(!set.quorum_met(false), "1 attestation + solo_mode=false must not satisfy quorum");
+        set.add("peer-b");
+        assert!(set.quorum_met(false), "2 distinct attestations + solo_mode=false must satisfy quorum");
+    }
+
+    #[test]
+    fn test_attestation_set_deduplicates_peers() {
+        let mut set = AttestationSet::new();
+        set.add("peer-a");
+        set.add("peer-a");
+        assert_eq!(set.distinct_peer_count(), 1);
+        assert!(!set.quorum_met(false), "duplicate peer must not count twice");
+    }
 
     // ── should_reward ─────────────────────────────────────────────────────────
 

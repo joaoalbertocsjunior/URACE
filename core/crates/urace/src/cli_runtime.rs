@@ -900,6 +900,10 @@ pub async fn handle_run(
         }
         tracing::info!("safe mode enabled: Balanced autonomy, $1/day budget ceiling, no auto-deploy");
     }
+    if args.solo {
+        cfg.solo_mode = true;
+        tracing::info!("solo mode enabled: single-node operation, P2P quorum bypassed");
+    }
 
     let state_dir = root.join(&args.state_dir);
     let runtime_state = RuntimeState::load(&state_dir)?;

@@ -396,6 +396,10 @@ pub struct RunArgs {
     /// Skip peer discovery wait on startup (start immediately with 0 peers).
     #[arg(long)]
     pub no_wait: bool,
+
+    /// Run in solo mode: single-node operation without P2P quorum (1 self-attestation suffices).
+    #[arg(long, default_value_t = false)]
+    pub solo: bool,
 }
 
 // ── telemetry ────────────────────────────────────────────────────────────────
@@ -742,6 +746,17 @@ mod tests {
         if let Commands::Run(args) = cli.command {
             assert_eq!(args.max_cycles, 0);
             assert!(args.allow_execution);
+            assert!(!args.solo, "solo must default to false");
+        } else {
+            panic!("expected Run");
+        }
+    }
+
+    #[test]
+    fn run_parses_solo_flag() {
+        let cli = Cli::try_parse_from(["urace", "run", "--solo"]).unwrap();
+        if let Commands::Run(args) = cli.command {
+            assert!(args.solo, "--solo flag must be parsed as true");
         } else {
             panic!("expected Run");
         }

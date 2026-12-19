@@ -163,6 +163,10 @@ pub struct RuntimeConfig {
     /// Operator-defined scope → executor bindings (G218).
     #[serde(default)]
     pub scope_executor_pins: Vec<ScopeExecutorPin>,
+
+    /// Single-node mode: disables P2P quorum, uses local self-attestation. Default: false.
+    #[serde(default)]
+    pub solo_mode: bool,
 }
 
 fn default_attestation_threshold() -> u8 { 2 }
@@ -326,6 +330,7 @@ impl Default for RuntimeConfig {
             resilience: ResilienceConfig::default(),
             auto_tune: AutoTuneConfig::default(),
             scope_executor_pins: vec![],
+            solo_mode: false,
         }
     }
 }
@@ -449,6 +454,7 @@ impl RuntimeConfig {
             resilience: ResilienceConfig::default(),
             auto_tune: AutoTuneConfig::default(),
             scope_executor_pins: vec![],
+            solo_mode: false,
         }
     }
 
@@ -1045,6 +1051,31 @@ pub fn validate_config_coherence(cfg: &RuntimeConfig) -> Vec<String> {
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    #[test]
+    fn solo_mode_defaults_to_false() {
+        let cfg = RuntimeConfig::default();
+        assert!(!cfg.solo_mode, "solo_mode must default to false");
+    }
+
+    #[test]
+    fn solo_mode_round_trips_through_json() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("config.json");
+        let mut cfg = RuntimeConfig::default();
+        cfg.solo_mode = true;
+        save(&cfg, &path).unwrap();
+        let loaded = load(&path).unwrap();
+        assert!(loaded.solo_mode, "solo_mode=true must survive save/load");
+    }
+
+    #[test]
+    fn solo_mode_absent_in_json_deserialises_as_false() {
+        // Old configs without solo_mode must deserialise without error.
+        let json = r#"{}"#;
+        let cfg: RuntimeConfig = serde_json::from_str(json).unwrap();
+        assert!(!cfg.solo_mode);
+    }
 
     #[test]
     fn default_config_validates_cleanly() {
