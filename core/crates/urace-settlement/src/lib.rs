@@ -281,6 +281,7 @@ pub trait RailHandler: Send + Sync {
 pub mod chain_anchor;
 pub mod config_guard;
 pub mod evm;
+pub mod evm_alloy;
 pub mod instruction;
 pub mod journal_reader;
 pub mod lightning;
@@ -319,6 +320,9 @@ pub use settlement_manager::{
 
 #[cfg(feature = "lightning")]
 pub use lightning::LightningSettlementAdapter;
+
+#[cfg(feature = "evm-alloy")]
+pub use evm_alloy::{AlloyEvmAdapter, TxHash as AlloyTxHash};
 
 #[cfg(test)]
 mod tests {

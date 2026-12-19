@@ -11,6 +11,7 @@ repository.workspace = true
 default              = ["lightning"]
 lightning            = ["dep:ldk-node", "dep:lightning-invoice"]
 live_settlement_test = []
+evm-alloy            = ["dep:alloy"]
 
 [dependencies]
 serde.workspace          = true
@@ -33,6 +34,7 @@ urace-types              = { path = "../urace-types" }
 uuid                     = { version = "1", features = ["v4"] }
 ldk-node                 = { version = "0.4", optional = true }
 lightning-invoice        = { version = "0.32", optional = true }
+alloy                    = { version = "0.9", features = ["provider-http", "signer-local", "contract"], optional = true }
 
 [dev-dependencies]
 tempfile.workspace       = true
