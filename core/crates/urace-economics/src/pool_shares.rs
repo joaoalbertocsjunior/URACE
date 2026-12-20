@@ -149,7 +149,9 @@ impl PoolShareRegistry {
     /// The pool must retain a solvency buffer = pool_balance × (1 − 1/reserve_ratio).
     /// If `reserve_available` is insufficient to cover yield, the shortfall accrues
     /// as `protocol_debt_units` and the caller receives market_value + partial yield.
-    pub fn redeem(
+    ///
+    /// Raw settlement path — call only after redemption queue gates have passed.
+    pub(crate) fn redeem_direct(
         &mut self,
         share_id: &str,
         pool_balance: u64,
@@ -269,7 +271,7 @@ mod tests {
         reg.issue_shares("inv-a", 5_000, false, 0, 0).unwrap();
         let sb = reg.issue_shares("inv-b", 5_000, false, 0, 0).unwrap();
         let payout = reg
-            .redeem(&sb.share_id, 10_000, 1.1, EPOCHS_PER_YEAR / 2, 1_000)
+            .redeem_direct(&sb.share_id, 10_000, 1.1, EPOCHS_PER_YEAR / 2, 1_000)
             .unwrap();
         assert_eq!(payout, 5_125); // 5_000 principal + 125 yield
         assert_eq!(reg.protocol_debt_units, 0);
@@ -305,7 +307,7 @@ mod tests {
         // when the investor owns a large fraction of the pool — that is correct behavior.
         // Test that market_value IS computed (not just principal) by checking InsufficientPool
         // is triggered with requested=100_000 not requested=100.
-        let err = reg2.redeem(&s2.share_id, 100_000, 1.1, 0, 0).unwrap_err();
+        let err = reg2.redeem_direct(&s2.share_id, 100_000, 1.1, 0, 0).unwrap_err();
         assert!(matches!(
             err,
             ShareError::InsufficientPoolForRedemption { requested: 100_000, .. }
@@ -334,7 +336,7 @@ mod tests {
         // buffer=ceil(20_000×0.0909)=1819, redeemable=18_181 >= 10_000 ✓
         // half-year 5% APY on 5_000 → yield=125. reserve_available=50 → deficit=75.
         let payout = reg2
-            .redeem(&sb.share_id, 20_000, 1.1, EPOCHS_PER_YEAR / 2, 50)
+            .redeem_direct(&sb.share_id, 20_000, 1.1, EPOCHS_PER_YEAR / 2, 50)
             .unwrap();
         assert_eq!(payout, 10_050); // market_value=10_000 + 50 from reserve
         assert_eq!(reg2.protocol_debt_units, 75);
@@ -346,7 +348,7 @@ mod tests {
         // 10_000 shares, pool=10_500, price=1, market=10_000.
         // buffer=ceil(10_500×0.0909)=955, redeemable=9_545 < 10_000 → blocked.
         let s = reg.issue_shares("inv", 10_000, false, 0, 0).unwrap();
-        let err = reg.redeem(&s.share_id, 10_500, 1.1, 0, 1_000).unwrap_err();
+        let err = reg.redeem_direct(&s.share_id, 10_500, 1.1, 0, 1_000).unwrap_err();
         assert!(matches!(err, ShareError::InsufficientPoolForRedemption { .. }));
     }
 

@@ -20,6 +20,7 @@ pub mod funding;
 pub mod mint_vesting;
 pub mod pool_shares;
 pub mod quality_dimensions;
+pub mod redemption_queue;
 pub mod reconciliation;
 pub mod replacement;
 pub mod score_decay;
@@ -49,6 +50,9 @@ pub use mint_vesting::{MintVestingLedger, VestingError, VestingPosition};
 pub use pool_shares::{
     PoolShare, PoolShareRegistry, ShareError,
     EPOCHS_PER_YEAR, GENESIS_FLOOR_APY_BPS, STANDARD_FLOOR_APY_BPS,
+};
+pub use redemption_queue::{
+    QueueError, RedemptionQueue, RedemptionRequest, RedemptionTranche,
 };
 pub use reconciliation::{
     Dispute, DisputeStatus, ReconciliationError, ReconciliationRegistry,
