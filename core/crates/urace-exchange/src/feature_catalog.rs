@@ -173,6 +173,14 @@ pub struct FeatureAtom {
     /// different natural languages or with different identifier styles will
     /// produce the same fingerprint and be blocked.
     pub semantic_fingerprint: Option<String>,
+    /// Meta-logic routing keys for this feature atom (e.g. `["text-generation", "code"]`).
+    ///
+    /// Tags are free-form strings set by the publisher at declaration time.
+    /// The dispatcher uses them to match borrow requests to capable atoms without
+    /// inspecting MIME types or capability text directly.
+    /// MIME types remain on artifact payloads for format validation only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capability_tags: Vec<String>,
 }
 
 impl FeatureAtom {
@@ -403,6 +411,7 @@ impl FeatureCatalog {
             digest,
             replacement: None,
             semantic_fingerprint,
+            capability_tags: Vec::new(),
         };
 
         // ── Register in dedup index ───────────────────────────────────────────
