@@ -1,54 +1,98 @@
-//! Bootstrap epoch subsidy for early contributors.
+//! Bootstrap epoch subsidy — dynamic, outcome-driven, quality-proportional.
 //!
-//! During the first `BOOTSTRAP_EPOCH_LENGTH` epochs, each accepted contribution
-//! earns a flat `SUBSIDY_PER_CONTRIBUTION_UNITS` paid from the genesis pool.
-//! This guarantees early contributors earn real income before borrow volume
-//! has accumulated, solving the cold-start problem.
+//! The genesis pool funds early contributors and relay infrastructure before
+//! borrow volume justifies market-rate earnings.
 //!
-//! Once the bootstrap epoch expires OR the genesis pool is exhausted,
-//! contributors earn from borrow revenue only (market mechanics).
+//! **Subsidy rate** (pool-relative, computed each epoch):
+//!   rate = remaining_pool / (remaining_epochs × MAX_EPOCH_CONTRIBUTION_CAP)
+//!
+//! **Bootstrap multiplier** decays 3.0× → 0× proportional to pool consumption.
+//!
+//! **Contributor subsidy** = score_delta × rate × multiplier
+//!   (quality-proportional; "build once, earn proportional to quality")
+//!
+//! **Three-condition exit** — any one condition ends bootstrap immediately:
+//!   1. Dynamic rate < MIN_MEANINGFUL_SUBSIDY (pool naturally depleted)
+//!   2. borrow_volume_7d >= ADOPTION_EXIT_THRESHOLD (market phase reached)
+//!   3. epoch >= ABSOLUTE_SAFETY_CEILING (governance backstop)
+//!
+//! **Anti-gaming**: max MAX_CONTRIBUTIONS_PER_EPOCH claims per contributor per epoch;
+//! min score_delta of MIN_QUALITY_THRESHOLD to qualify.
+//!
+//! **Relay nodes** receive a flat RELAY_EPOCH_SUBSIDY_UNITS per epoch for
+//! infrastructure contribution, once per relay node per epoch.
+//!
+//! **Peer introducers** earn 1 % of the introduced peer's first borrow fee —
+//! this is funded from borrow-fee split (fee_distribution.rs), not genesis pool.
 
-/// Flat subsidy per accepted contribution: 0.1 UCR (10 million base units).
-pub const SUBSIDY_PER_CONTRIBUTION_UNITS: u64 = 10_000_000;
+use std::collections::HashMap;
 
-/// Number of epochs the bootstrap subsidy is active.
-pub const BOOTSTRAP_EPOCH_LENGTH: u64 = 500;
+/// Maximum contributions counted per epoch across the network (denominator for rate).
+pub const MAX_EPOCH_CONTRIBUTION_CAP: u64 = 100;
+/// Subsidy rate below this is treated as zero — bootstrap has naturally ended.
+pub const MIN_MEANINGFUL_SUBSIDY: u64 = 1_000;
+/// Starting bootstrap multiplier (pool full → 3.0×, pool empty → 0.0×).
+pub const BOOTSTRAP_MULTIPLIER_START: f64 = 3.0;
+/// Minimum score_delta for a contribution to qualify for subsidy.
+pub const MIN_QUALITY_THRESHOLD: f64 = 0.1;
+/// Anti-gaming cap: at most this many subsidy claims per contributor per epoch.
+pub const MAX_CONTRIBUTIONS_PER_EPOCH: u64 = 3;
+/// Flat relay node infrastructure subsidy: 0.01 UCR per relay per epoch.
+pub const RELAY_EPOCH_SUBSIDY_UNITS: u64 = 1_000_000;
 
+/// Bootstrap configuration — governance-set once at genesis.
 #[derive(Debug, Clone)]
 pub struct BootstrapConfig {
-    pub epoch_length: u64,
-    pub subsidy_per_contribution_units: u64,
+    /// Hard ceiling epoch. Bootstrap cannot exceed this regardless of pool balance.
+    /// Governance sets this once before epoch 0; it is never changed.
+    pub absolute_safety_ceiling: u64,
+    /// Outcome-driven early exit: once 7-day borrow volume reaches this threshold,
+    /// the network has achieved adoption and the bootstrap incentive is withdrawn.
+    pub adoption_exit_threshold: u64,
 }
 
 impl Default for BootstrapConfig {
     fn default() -> Self {
         Self {
-            epoch_length: BOOTSTRAP_EPOCH_LENGTH,
-            subsidy_per_contribution_units: SUBSIDY_PER_CONTRIBUTION_UNITS,
+            absolute_safety_ceiling: 2_000,
+            adoption_exit_threshold: 1_000,
         }
     }
 }
 
-/// Tracks genesis pool balance and subsidy disbursements during the bootstrap epoch.
+/// Reason bootstrap has ended (returned by `exit_reason`).
+#[derive(Debug, PartialEq)]
+pub enum BootstrapExitReason {
+    /// Dynamic rate fell below MIN_MEANINGFUL_SUBSIDY — pool naturally depleted.
+    NaturalDeath,
+    /// 7-day borrow volume reached adoption_exit_threshold — market phase.
+    AdoptionReached,
+    /// epoch >= absolute_safety_ceiling — governance backstop hit.
+    CeilingReached,
+}
+
+/// Tracks genesis pool disbursements and enforces bootstrap subsidy rules.
 #[derive(Debug)]
 pub struct BootstrapSubsidyLedger {
-    config: BootstrapConfig,
+    pub config: BootstrapConfig,
     genesis_pool_units: u64,
     disbursed_units: u64,
+    /// (epoch, claimant_key) → claim count. Used for per-epoch anti-gaming limits.
+    epoch_contributions: HashMap<(u64, String), u64>,
 }
 
 impl BootstrapSubsidyLedger {
     pub fn new(genesis_pool_units: u64) -> Self {
-        Self { config: BootstrapConfig::default(), genesis_pool_units, disbursed_units: 0 }
+        Self {
+            config: BootstrapConfig::default(),
+            genesis_pool_units,
+            disbursed_units: 0,
+            epoch_contributions: HashMap::new(),
+        }
     }
 
     pub fn with_config(genesis_pool_units: u64, config: BootstrapConfig) -> Self {
-        Self { config, genesis_pool_units, disbursed_units: 0 }
-    }
-
-    /// Whether the bootstrap subsidy is still active at `current_epoch`.
-    pub fn is_active(&self, current_epoch: u64) -> bool {
-        current_epoch < self.config.epoch_length
+        Self { config, genesis_pool_units, disbursed_units: 0, epoch_contributions: HashMap::new() }
     }
 
     /// Remaining genesis pool balance available for subsidies.
@@ -56,36 +100,142 @@ impl BootstrapSubsidyLedger {
         self.genesis_pool_units.saturating_sub(self.disbursed_units)
     }
 
-    /// Claim one subsidy for a single accepted contribution.
+    pub fn total_disbursed(&self) -> u64 {
+        self.disbursed_units
+    }
+
+    /// Dynamic subsidy rate per unit of quality: remaining_pool / (remaining_epochs × CAP).
+    pub fn dynamic_rate(&self, current_epoch: u64) -> u64 {
+        let ceiling = self.config.absolute_safety_ceiling;
+        if current_epoch >= ceiling {
+            return 0;
+        }
+        let remaining_epochs = ceiling - current_epoch;
+        let denominator = remaining_epochs.saturating_mul(MAX_EPOCH_CONTRIBUTION_CAP);
+        if denominator == 0 {
+            return 0;
+        }
+        self.remaining_genesis_pool() / denominator
+    }
+
+    /// Bootstrap multiplier: 3.0× when pool is full → 0.0× when pool is exhausted.
+    pub fn bootstrap_multiplier(&self) -> f64 {
+        if self.genesis_pool_units == 0 {
+            return 0.0;
+        }
+        BOOTSTRAP_MULTIPLIER_START
+            * (self.remaining_genesis_pool() as f64 / self.genesis_pool_units as f64)
+    }
+
+    /// Whether bootstrap is still active given current epoch and 7-day borrow volume.
+    pub fn is_active(&self, current_epoch: u64, borrow_volume_7d: u64) -> bool {
+        self.exit_reason(current_epoch, borrow_volume_7d).is_none()
+    }
+
+    /// Returns why bootstrap has ended, or `None` if still active.
     ///
-    /// Fails if the bootstrap epoch has expired or the genesis pool is exhausted.
-    pub fn claim_subsidy(&mut self, current_epoch: u64) -> Result<u64, SubsidyError> {
-        if !self.is_active(current_epoch) {
-            return Err(SubsidyError::EpochExpired {
-                current_epoch,
-                epoch_length: self.config.epoch_length,
+    /// Order: ceiling checked first (immutable backstop), then adoption, then natural death.
+    pub fn exit_reason(
+        &self,
+        current_epoch: u64,
+        borrow_volume_7d: u64,
+    ) -> Option<BootstrapExitReason> {
+        if current_epoch >= self.config.absolute_safety_ceiling {
+            return Some(BootstrapExitReason::CeilingReached);
+        }
+        if borrow_volume_7d >= self.config.adoption_exit_threshold {
+            return Some(BootstrapExitReason::AdoptionReached);
+        }
+        if self.dynamic_rate(current_epoch) < MIN_MEANINGFUL_SUBSIDY {
+            return Some(BootstrapExitReason::NaturalDeath);
+        }
+        None
+    }
+
+    /// Claim quality-proportional subsidy for an accepted contribution.
+    ///
+    /// `score_delta` must be >= MIN_QUALITY_THRESHOLD.
+    /// At most MAX_CONTRIBUTIONS_PER_EPOCH claims per contributor per epoch.
+    /// Amount = floor(score_delta × dynamic_rate × bootstrap_multiplier).
+    pub fn claim_contributor_subsidy(
+        &mut self,
+        contributor_id: &str,
+        score_delta: f64,
+        current_epoch: u64,
+        borrow_volume_7d: u64,
+    ) -> Result<u64, SubsidyError> {
+        if let Some(reason) = self.exit_reason(current_epoch, borrow_volume_7d) {
+            return Err(SubsidyError::BootstrapEnded { reason });
+        }
+        if score_delta < MIN_QUALITY_THRESHOLD {
+            return Err(SubsidyError::QualityBelowThreshold {
+                score_delta,
+                threshold: MIN_QUALITY_THRESHOLD,
             });
         }
-        let amount = self.config.subsidy_per_contribution_units;
+        let key = (current_epoch, contributor_id.to_owned());
+        let count = self.epoch_contributions.entry(key).or_insert(0);
+        if *count >= MAX_CONTRIBUTIONS_PER_EPOCH {
+            return Err(SubsidyError::EpochContributionLimitReached {
+                limit: MAX_CONTRIBUTIONS_PER_EPOCH,
+            });
+        }
+        *count += 1;
+
+        let rate = self.dynamic_rate(current_epoch);
+        let multiplier = self.bootstrap_multiplier();
+        let amount = (score_delta * rate as f64 * multiplier).floor() as u64;
+
         let remaining = self.remaining_genesis_pool();
         if amount > remaining {
-            return Err(SubsidyError::GenesisPoolExhausted {
-                requested: amount,
-                remaining,
-            });
+            return Err(SubsidyError::GenesisPoolExhausted { requested: amount, remaining });
         }
         self.disbursed_units = self.disbursed_units.saturating_add(amount);
         Ok(amount)
     }
 
-    pub fn total_disbursed(&self) -> u64 {
-        self.disbursed_units
+    /// Claim flat per-epoch infrastructure subsidy for a relay node.
+    ///
+    /// One claim per relay node per epoch; amount is RELAY_EPOCH_SUBSIDY_UNITS.
+    ///
+    /// Relay subsidies are flat (not rate-dependent), so NaturalDeath (pool-relative
+    /// rate decay) does not gate relay claims. Only ceiling, adoption exit, and
+    /// direct pool exhaustion apply.
+    pub fn claim_relay_subsidy(
+        &mut self,
+        relay_id: &str,
+        current_epoch: u64,
+        borrow_volume_7d: u64,
+    ) -> Result<u64, SubsidyError> {
+        // Absolute conditions only — rate not relevant for flat relay amount.
+        if current_epoch >= self.config.absolute_safety_ceiling {
+            return Err(SubsidyError::BootstrapEnded { reason: BootstrapExitReason::CeilingReached });
+        }
+        if borrow_volume_7d >= self.config.adoption_exit_threshold {
+            return Err(SubsidyError::BootstrapEnded { reason: BootstrapExitReason::AdoptionReached });
+        }
+        let key = (current_epoch, format!("relay:{relay_id}"));
+        let count = self.epoch_contributions.entry(key).or_insert(0);
+        if *count >= 1 {
+            return Err(SubsidyError::EpochContributionLimitReached { limit: 1 });
+        }
+        *count += 1;
+
+        let amount = RELAY_EPOCH_SUBSIDY_UNITS;
+        let remaining = self.remaining_genesis_pool();
+        if amount > remaining {
+            return Err(SubsidyError::GenesisPoolExhausted { requested: amount, remaining });
+        }
+        self.disbursed_units = self.disbursed_units.saturating_add(amount);
+        Ok(amount)
     }
 }
 
 #[derive(Debug, PartialEq)]
 pub enum SubsidyError {
-    EpochExpired { current_epoch: u64, epoch_length: u64 },
+    BootstrapEnded { reason: BootstrapExitReason },
+    QualityBelowThreshold { score_delta: f64, threshold: f64 },
+    EpochContributionLimitReached { limit: u64 },
     GenesisPoolExhausted { requested: u64, remaining: u64 },
 }
 
@@ -93,54 +243,170 @@ pub enum SubsidyError {
 mod tests {
     use super::*;
 
-    #[test]
-    fn claim_within_epoch_and_budget_succeeds() {
-        let mut ledger = BootstrapSubsidyLedger::new(100_000_000);
-        let paid = ledger.claim_subsidy(0).unwrap();
-        assert_eq!(paid, SUBSIDY_PER_CONTRIBUTION_UNITS);
-        assert_eq!(ledger.total_disbursed(), SUBSIDY_PER_CONTRIBUTION_UNITS);
+    fn large_pool_ledger() -> BootstrapSubsidyLedger {
+        // 10_000 UCR genesis pool, default config (ceiling=2000, adoption_threshold=1000)
+        BootstrapSubsidyLedger::new(1_000_000_000_000)
     }
 
     #[test]
-    fn claim_at_epoch_boundary_fails() {
-        let mut ledger = BootstrapSubsidyLedger::new(100_000_000);
-        let err = ledger.claim_subsidy(BOOTSTRAP_EPOCH_LENGTH).unwrap_err();
-        assert!(matches!(err, SubsidyError::EpochExpired { .. }));
+    fn dynamic_rate_proportional_to_pool_and_epochs() {
+        let ledger = large_pool_ledger();
+        // rate = 1_000_000_000_000 / (2000 × 100) = 5_000_000
+        assert_eq!(ledger.dynamic_rate(0), 5_000_000);
     }
 
     #[test]
-    fn claim_after_epoch_fails() {
-        let mut ledger = BootstrapSubsidyLedger::new(100_000_000);
-        let err = ledger.claim_subsidy(BOOTSTRAP_EPOCH_LENGTH + 1).unwrap_err();
-        assert!(matches!(err, SubsidyError::EpochExpired { .. }));
+    fn dynamic_rate_at_ceiling_is_zero() {
+        let ledger = large_pool_ledger();
+        assert_eq!(ledger.dynamic_rate(2_000), 0);
     }
 
     #[test]
-    fn genesis_pool_exhausted_blocks_further_claims() {
-        let mut ledger =
-            BootstrapSubsidyLedger::new(SUBSIDY_PER_CONTRIBUTION_UNITS); // exactly one claim
-        ledger.claim_subsidy(0).unwrap();
-        let err = ledger.claim_subsidy(1).unwrap_err();
+    fn dynamic_rate_increases_as_ceiling_approaches() {
+        let ledger = large_pool_ledger();
+        // At epoch 1990, 10 epochs remain → rate = pool / (10 × 100) = much higher
+        let early = ledger.dynamic_rate(0);
+        let late = ledger.dynamic_rate(1990);
+        assert!(late > early, "rate must increase as fewer epochs remain");
+    }
+
+    #[test]
+    fn bootstrap_multiplier_full_pool_is_max() {
+        let ledger = large_pool_ledger();
+        assert!((ledger.bootstrap_multiplier() - BOOTSTRAP_MULTIPLIER_START).abs() < 1e-9);
+    }
+
+    #[test]
+    fn bootstrap_multiplier_decays_as_pool_consumed() {
+        let mut ledger = BootstrapSubsidyLedger::new(1_000_000_000);
+        // Manually set half disbursed
+        ledger.disbursed_units = 500_000_000;
+        // multiplier = 3.0 × 0.5 = 1.5
+        assert!((ledger.bootstrap_multiplier() - 1.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn contributor_subsidy_quality_proportional() {
+        let mut ledger = large_pool_ledger();
+        let rate = ledger.dynamic_rate(0) as f64;
+        let multiplier = ledger.bootstrap_multiplier();
+        let high = ledger.claim_contributor_subsidy("c1", 1.0, 0, 0).unwrap();
+        let mut ledger2 = large_pool_ledger();
+        let low = ledger2.claim_contributor_subsidy("c1", 0.5, 0, 0).unwrap();
+        // high should be ~2× low
+        assert!(high > low, "higher quality should yield more subsidy");
+        let _ = (rate, multiplier);
+    }
+
+    #[test]
+    fn contributor_subsidy_below_quality_threshold_rejected() {
+        let mut ledger = large_pool_ledger();
+        let err = ledger.claim_contributor_subsidy("c1", 0.05, 0, 0).unwrap_err();
+        assert!(matches!(err, SubsidyError::QualityBelowThreshold { .. }));
+    }
+
+    #[test]
+    fn anti_gaming_limit_per_epoch() {
+        let mut ledger = large_pool_ledger();
+        ledger.claim_contributor_subsidy("c1", 0.5, 0, 0).unwrap();
+        ledger.claim_contributor_subsidy("c1", 0.5, 0, 0).unwrap();
+        ledger.claim_contributor_subsidy("c1", 0.5, 0, 0).unwrap();
+        let err = ledger.claim_contributor_subsidy("c1", 0.5, 0, 0).unwrap_err();
+        assert!(matches!(err, SubsidyError::EpochContributionLimitReached { limit: 3 }));
+    }
+
+    #[test]
+    fn anti_gaming_resets_across_epochs() {
+        let mut ledger = large_pool_ledger();
+        for _ in 0..MAX_CONTRIBUTIONS_PER_EPOCH {
+            ledger.claim_contributor_subsidy("c1", 0.5, 0, 0).unwrap();
+        }
+        // Epoch 1 → limit resets
+        ledger.claim_contributor_subsidy("c1", 0.5, 1, 0).unwrap();
+    }
+
+    #[test]
+    fn exit_ceiling_reached() {
+        let ledger = large_pool_ledger();
+        assert_eq!(
+            ledger.exit_reason(2_000, 0),
+            Some(BootstrapExitReason::CeilingReached)
+        );
+    }
+
+    #[test]
+    fn exit_adoption_reached() {
+        let ledger = large_pool_ledger();
+        assert_eq!(
+            ledger.exit_reason(100, 1_000),
+            Some(BootstrapExitReason::AdoptionReached)
+        );
+    }
+
+    #[test]
+    fn exit_natural_death_when_rate_too_low() {
+        // Tiny pool → rate = 1 < MIN_MEANINGFUL_SUBSIDY=1000 → NaturalDeath
+        let ledger = BootstrapSubsidyLedger::new(10);
+        assert_eq!(
+            ledger.exit_reason(0, 0),
+            Some(BootstrapExitReason::NaturalDeath)
+        );
+    }
+
+    #[test]
+    fn is_active_false_after_ceiling() {
+        let ledger = large_pool_ledger();
+        assert!(!ledger.is_active(2_000, 0));
+    }
+
+    #[test]
+    fn is_active_true_during_bootstrap() {
+        let ledger = large_pool_ledger();
+        assert!(ledger.is_active(0, 0));
+    }
+
+    #[test]
+    fn claim_after_ceiling_fails_with_ended() {
+        let mut ledger = large_pool_ledger();
+        let err = ledger.claim_contributor_subsidy("c1", 0.5, 2_000, 0).unwrap_err();
+        assert!(matches!(err, SubsidyError::BootstrapEnded { reason: BootstrapExitReason::CeilingReached }));
+    }
+
+    #[test]
+    fn claim_relay_subsidy_succeeds() {
+        let mut ledger = large_pool_ledger();
+        let paid = ledger.claim_relay_subsidy("relay-1", 0, 0).unwrap();
+        assert_eq!(paid, RELAY_EPOCH_SUBSIDY_UNITS);
+    }
+
+    #[test]
+    fn relay_subsidy_once_per_epoch() {
+        let mut ledger = large_pool_ledger();
+        ledger.claim_relay_subsidy("relay-1", 0, 0).unwrap();
+        let err = ledger.claim_relay_subsidy("relay-1", 0, 0).unwrap_err();
+        assert!(matches!(err, SubsidyError::EpochContributionLimitReached { limit: 1 }));
+    }
+
+    #[test]
+    fn relay_subsidy_different_relays_same_epoch() {
+        let mut ledger = large_pool_ledger();
+        ledger.claim_relay_subsidy("relay-1", 0, 0).unwrap();
+        ledger.claim_relay_subsidy("relay-2", 0, 0).unwrap();
+    }
+
+    #[test]
+    fn genesis_pool_exhausted_blocks_claim() {
+        let mut ledger = BootstrapSubsidyLedger::new(RELAY_EPOCH_SUBSIDY_UNITS);
+        ledger.claim_relay_subsidy("r1", 0, 0).unwrap();
+        let err = ledger.claim_relay_subsidy("r2", 0, 0).unwrap_err();
         assert!(matches!(err, SubsidyError::GenesisPoolExhausted { .. }));
     }
 
     #[test]
     fn remaining_pool_tracks_disbursements() {
-        let mut ledger = BootstrapSubsidyLedger::new(50_000_000);
-        ledger.claim_subsidy(0).unwrap();
-        assert_eq!(
-            ledger.remaining_genesis_pool(),
-            50_000_000 - SUBSIDY_PER_CONTRIBUTION_UNITS
-        );
-    }
-
-    #[test]
-    fn custom_config_respected() {
-        let cfg = BootstrapConfig { epoch_length: 10, subsidy_per_contribution_units: 500 };
-        let mut ledger = BootstrapSubsidyLedger::with_config(10_000, cfg);
-        assert!(ledger.is_active(9));
-        assert!(!ledger.is_active(10));
-        let paid = ledger.claim_subsidy(5).unwrap();
-        assert_eq!(paid, 500);
+        let mut ledger = large_pool_ledger();
+        let initial = ledger.remaining_genesis_pool();
+        ledger.claim_relay_subsidy("r1", 0, 0).unwrap();
+        assert_eq!(ledger.remaining_genesis_pool(), initial - RELAY_EPOCH_SUBSIDY_UNITS);
     }
 }

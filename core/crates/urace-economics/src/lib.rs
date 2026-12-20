@@ -35,8 +35,10 @@ pub use duties::{
     DutiesError,
 };
 pub use bootstrap_subsidy::{
-    BootstrapConfig, BootstrapSubsidyLedger, SubsidyError,
-    BOOTSTRAP_EPOCH_LENGTH, SUBSIDY_PER_CONTRIBUTION_UNITS,
+    BootstrapConfig, BootstrapExitReason, BootstrapSubsidyLedger, SubsidyError,
+    MAX_EPOCH_CONTRIBUTION_CAP, MIN_MEANINGFUL_SUBSIDY, MIN_QUALITY_THRESHOLD,
+    MAX_CONTRIBUTIONS_PER_EPOCH, RELAY_EPOCH_SUBSIDY_UNITS,
+    BOOTSTRAP_MULTIPLIER_START,
 };
 pub use fee_distribution::{distribute_borrow_fee, FeeDistribution};
 pub use funding::{EntitlementFundingSource, FundingError, FundingRegistry, FundingSource};
