@@ -176,7 +176,7 @@ impl RailAdapter for AlloyEvmAdapter {
     }
 }
 
-// ── UraceColdReserve bindings ─────────────────────────────────────────────────
+// ── UraceColdReserve ABI bindings ─────────────────────────────────────────────
 
 sol! {
     #[allow(missing_docs)]
@@ -199,26 +199,56 @@ sol! {
 }
 
 /// Thin Rust wrapper around the `IUraceColdReserve` alloy bindings.
-/// Stores RPC URL and contract address for later use by async callers.
 pub struct ColdReserveClient {
+    address: Address,
     rpc_url: String,
-    contract_address: String,
+    private_key_hex: String,
 }
 
 impl ColdReserveClient {
-    pub fn new(rpc_url: impl Into<String>, contract_address: impl Into<String>) -> Self {
-        ColdReserveClient {
+    pub fn new(address: &str, rpc_url: impl Into<String>, private_key_hex: impl Into<String>) -> Result<Self, SettlementError> {
+        let _addr = Address::from_str(address)
+            .map_err(|e| SettlementError::Rpc(format!("invalid address: {e}")))?;
+        Ok(Self {
+            address: _addr,
             rpc_url: rpc_url.into(),
-            contract_address: contract_address.into(),
-        }
+            private_key_hex: private_key_hex.into(),
+        })
     }
 
-    pub fn rpc_url(&self) -> &str {
-        &self.rpc_url
+    pub fn contract_address(&self) -> Address { self.address }
+    pub fn rpc_url(&self) -> &str { &self.rpc_url }
+
+    /// Query the USDC balance held by the cold reserve contract.
+    pub async fn query_balance(&self) -> Result<U256, SettlementError> {
+        let provider = ProviderBuilder::new()
+            .connect_http(
+                self.rpc_url
+                    .parse()
+                    .map_err(|e| SettlementError::Rpc(format!("invalid RPC URL: {e}")))?,
+            );
+        let contract = IUraceColdReserve::new(self.address, &provider);
+        contract
+            .balance()
+            .call()
+            .await
+            .map_err(|e| SettlementError::Rpc(format!("balance query failed: {e}")))
     }
 
-    pub fn contract_address(&self) -> &str {
-        &self.contract_address
+    /// Query whether the contract is paused.
+    pub async fn query_is_paused(&self) -> Result<bool, SettlementError> {
+        let provider = ProviderBuilder::new()
+            .connect_http(
+                self.rpc_url
+                    .parse()
+                    .map_err(|e| SettlementError::Rpc(format!("invalid RPC URL: {e}")))?,
+            );
+        let contract = IUraceColdReserve::new(self.address, &provider);
+        contract
+            .isPaused()
+            .call()
+            .await
+            .map_err(|e| SettlementError::Rpc(format!("isPaused query failed: {e}")))
     }
 }
 
@@ -302,13 +332,12 @@ mod tests {
     #[test]
     fn cold_reserve_client_builds() {
         let client = ColdReserveClient::new(
+            "0x1234567890123456789012345678901234567890",
             "https://base-rpc.publicnode.com",
-            "0x0000000000000000000000000000000000000001",
+            "0x0101010101010101010101010101010101010101010101010101010101010101",
         );
-        assert_eq!(client.rpc_url(), "https://base-rpc.publicnode.com");
-        assert_eq!(
-            client.contract_address(),
-            "0x0000000000000000000000000000000000000001"
-        );
+        assert!(client.is_ok());
+        let c = client.unwrap();
+        assert_eq!(c.rpc_url(), "https://base-rpc.publicnode.com");
     }
 }

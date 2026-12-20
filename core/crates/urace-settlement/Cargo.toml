@@ -31,6 +31,7 @@ urace-economics          = { path = "../urace-economics" }
 parking_lot.workspace    = true
 backon.workspace         = true
 urace-types              = { path = "../urace-types" }
+urace-config             = { path = "../urace-config" }
 uuid                     = { version = "1", features = ["v4"] }
 ldk-node                 = { version = "0.4", optional = true }
 lightning-invoice        = { version = "0.32", optional = true }
@@ -38,4 +39,3 @@ alloy                    = { version = "1", features = ["provider-http", "signer
 
 [dev-dependencies]
 tempfile.workspace       = true
-urace-config             = { path = "../urace-config" }
