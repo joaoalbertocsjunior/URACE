@@ -24,6 +24,7 @@ pub mod redemption_queue;
 pub mod reconciliation;
 pub mod replacement;
 pub mod score_decay;
+pub mod sub_pools;
 pub mod settlement_instruction;
 pub mod treasury_breaker;
 
@@ -65,6 +66,7 @@ pub use double_entry::{Account, AccountType, DoubleEntryLedger, LedgerEntry, Led
 pub use treasury_breaker::{
     EpochFlowSample, TreasuryBreaker, TreasuryBreakerState,
 };
+pub use sub_pools::{SubPool, SubPoolRegistry, YieldPayoutResult};
 // contribution re-exports the same types as duties for the ECO-SPEC-3 namespace.
 pub use contribution::{ClaimStatus as ContributionClaimStatus, ContributionClaim as Contribution};
 

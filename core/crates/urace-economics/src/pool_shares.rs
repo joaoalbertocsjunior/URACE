@@ -157,7 +157,7 @@ impl PoolShareRegistry {
         pool_balance: u64,
         reserve_ratio: f64,
         epochs_elapsed: u64,
-        reserve_available: u64,
+        sub_pools: &mut crate::sub_pools::SubPoolRegistry,
     ) -> Result<u64, ShareError> {
         let pos = self
             .shares
@@ -183,10 +183,10 @@ impl PoolShareRegistry {
             });
         }
 
-        // Cover yield from reserve; deficit accrues as protocol debt.
-        let paid_yield = yield_units.min(reserve_available);
-        let deficit = yield_units.saturating_sub(paid_yield);
-        self.protocol_debt_units = self.protocol_debt_units.saturating_add(deficit);
+        // Cover yield from sub-pools (yield → insurance → deficit).
+        let payout = sub_pools.pay_yield(yield_units);
+        let paid_yield = payout.paid_from_yield.saturating_add(payout.paid_from_insurance);
+        self.protocol_debt_units = self.protocol_debt_units.saturating_add(payout.deficit_units);
 
         self.total_shares = self.total_shares.saturating_sub(share.shares);
         self.shares.remove(pos);
@@ -270,8 +270,10 @@ mod tests {
         let mut reg = PoolShareRegistry::new();
         reg.issue_shares("inv-a", 5_000, false, 0, 0).unwrap();
         let sb = reg.issue_shares("inv-b", 5_000, false, 0, 0).unwrap();
+        let mut sub_pools = crate::sub_pools::SubPoolRegistry::new(urace_config::SubPoolConfig::default());
+        sub_pools.deposit(2_000); // yield=1800 ≥ 125 needed
         let payout = reg
-            .redeem_direct(&sb.share_id, 10_000, 1.1, EPOCHS_PER_YEAR / 2, 1_000)
+            .redeem_direct(&sb.share_id, 10_000, 1.1, EPOCHS_PER_YEAR / 2, &mut sub_pools)
             .unwrap();
         assert_eq!(payout, 5_125); // 5_000 principal + 125 yield
         assert_eq!(reg.protocol_debt_units, 0);
@@ -307,7 +309,8 @@ mod tests {
         // when the investor owns a large fraction of the pool — that is correct behavior.
         // Test that market_value IS computed (not just principal) by checking InsufficientPool
         // is triggered with requested=100_000 not requested=100.
-        let err = reg2.redeem_direct(&s2.share_id, 100_000, 1.1, 0, 0).unwrap_err();
+        let mut sub_pools = crate::sub_pools::SubPoolRegistry::new(urace_config::SubPoolConfig::default());
+        let err = reg2.redeem_direct(&s2.share_id, 100_000, 1.1, 0, &mut sub_pools).unwrap_err();
         assert!(matches!(
             err,
             ShareError::InsufficientPoolForRedemption { requested: 100_000, .. }
@@ -334,9 +337,13 @@ mod tests {
         let sb = reg2.issue_shares("inv-b", 5_000, false, 0, 0).unwrap();
         // total shares=10_000, pool=20_000, price=2, market_b=5_000×2=10_000.
         // buffer=ceil(20_000×0.0909)=1819, redeemable=18_181 >= 10_000 ✓
-        // half-year 5% APY on 5_000 → yield=125. reserve_available=50 → deficit=75.
+        // half-year 5% APY on 5_000 → yield=125. sub_pools yield=50, ins=0 → deficit=75.
+        let mut sub_pools = crate::sub_pools::SubPoolRegistry::new(urace_config::SubPoolConfig {
+            yield_fraction: 1.0, insurance_fraction: 0.0, operations_fraction: 0.0
+        });
+        sub_pools.deposit(50); // yield=50, ins=0, ops=0
         let payout = reg2
-            .redeem_direct(&sb.share_id, 20_000, 1.1, EPOCHS_PER_YEAR / 2, 50)
+            .redeem_direct(&sb.share_id, 20_000, 1.1, EPOCHS_PER_YEAR / 2, &mut sub_pools)
             .unwrap();
         assert_eq!(payout, 10_050); // market_value=10_000 + 50 from reserve
         assert_eq!(reg2.protocol_debt_units, 75);
@@ -348,7 +355,9 @@ mod tests {
         // 10_000 shares, pool=10_500, price=1, market=10_000.
         // buffer=ceil(10_500×0.0909)=955, redeemable=9_545 < 10_000 → blocked.
         let s = reg.issue_shares("inv", 10_000, false, 0, 0).unwrap();
-        let err = reg.redeem_direct(&s.share_id, 10_500, 1.1, 0, 1_000).unwrap_err();
+        let mut sub_pools = crate::sub_pools::SubPoolRegistry::new(urace_config::SubPoolConfig::default());
+        sub_pools.deposit(1_000);
+        let err = reg.redeem_direct(&s.share_id, 10_500, 1.1, 0, &mut sub_pools).unwrap_err();
         assert!(matches!(err, ShareError::InsufficientPoolForRedemption { .. }));
     }
 
