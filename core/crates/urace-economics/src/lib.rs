@@ -19,11 +19,12 @@ pub mod settlement_instruction;
 pub mod double_entry;
 pub mod contribution;
 pub mod economic_store;
+pub mod deprecation_trigger;
 
-pub use economic_store::{EconomicStore, StoreError};
+pub use economic_store::{EconomicStore, PoolBalanceSnapshot, StoreError};
 pub use quality_dimensions::{DimensionWeights, QualityDimensions};
-pub use replacement::{ChallengeOutcome, ReplacementRecord, ReplacementRegistry};
-pub use score_decay::{apply_decay, ScoreDecayConfig, ScoreTracker};
+pub use replacement::{ChallengeOutcome, ReplacementError, ReplacementRecord, ReplacementRegistry};
+pub use score_decay::{apply_decay, DecayWatcher, ScoreDecayConfig, ScoreTracker};
 
 pub use duties::{
     check_contributor_not_verifier, check_funder_not_authorizer,
@@ -70,6 +71,16 @@ pub struct EconomicEntitlement {
     pub epoch: u64,
     pub authority_ref: String,
     pub created_at_ms: u64,
+    // ── Earnings trace (PR-J) ─────────────────────────────────────────────────
+    /// Proof or borrow reference that generated this entitlement (for per-borrow attribution).
+    #[serde(default)]
+    pub borrow_ref: Option<String>,
+    /// Borrow price (in UCR base units) at the time this entitlement was created.
+    #[serde(default)]
+    pub borrow_price_ucr_at_creation: u64,
+    /// Lightning sats per UCR base unit at creation time (snapshot of peg rate).
+    #[serde(default)]
+    pub peg_rate_at_creation: u64,
 }
 
 impl EconomicEntitlement {
@@ -92,12 +103,34 @@ impl EconomicEntitlement {
             epoch,
             authority_ref: authority_ref.into(),
             created_at_ms: now,
+            borrow_ref: None,
+            borrow_price_ucr_at_creation: 0,
+            peg_rate_at_creation: 0,
         }
+    }
+
+    /// Create an entitlement with borrow-traceability fields populated.
+    pub fn with_borrow_trace(
+        account_id: impl Into<String>,
+        amount_units: u64,
+        reason: EntitlementReason,
+        epoch: u64,
+        authority_ref: impl Into<String>,
+        borrow_ref: impl Into<String>,
+        borrow_price_ucr: u64,
+        peg_rate: u64,
+    ) -> Self {
+        let mut e = Self::new(account_id, amount_units, reason, epoch, authority_ref);
+        e.borrow_ref = Some(borrow_ref.into());
+        e.borrow_price_ucr_at_creation = borrow_price_ucr;
+        e.peg_rate_at_creation = peg_rate;
+        e
     }
 }
 
 /// Returns `Some(EconomicEntitlement)` when `score_delta > 0`; `None` otherwise.
 /// No side effects — callers own settlement via `SettlementAdapter`.
+#[allow(deprecated)]
 pub fn should_reward(
     account_id: &str,
     score_delta: i64,
@@ -120,6 +153,24 @@ pub fn should_reward(
     ))
 }
 
+/// Create an entitlement and immediately record it as outstanding in the registry.
+///
+/// If the pool cannot back `amount_units` at `peg_rate` the entire call fails —
+/// no entitlement is created and no UCR is issued.
+pub fn create_and_fund_entitlement(
+    registry: &mut funding::FundingRegistry,
+    peg_rate: u64,
+    account_id: &str,
+    amount_units: u64,
+    reason: EntitlementReason,
+    epoch: u64,
+    authority_ref: &str,
+) -> Result<EconomicEntitlement, FundingError> {
+    let entitlement = EconomicEntitlement::new(account_id, amount_units, reason, epoch, authority_ref);
+    registry.balance_entitlement(&entitlement.entitlement_id, amount_units, peg_rate)?;
+    Ok(entitlement)
+}
+
 /// Returns `true` when `score_delta > MINT_MIN_SCORE_DELTA`.
 ///
 /// # Deprecation
@@ -135,6 +186,7 @@ pub const UNIT: u64 = 100_000_000;
 
 /// Base reward per unit of score delta. Governance may adjust this.
 /// Default: 1 UNIT per point of score improvement.
+#[deprecated(since = "0.11.0", note = "use contribution_reward() with borrow_price × volume")]
 pub const BASE_REWARD_PER_SCORE_DELTA: u64 = UNIT;
 
 /// Minimum `score_delta` required to trigger a mint.
@@ -147,7 +199,38 @@ pub const MINT_MIN_SCORE_DELTA: f64 = 0.0;
 ///
 /// Used as the default for `log_emission_rate` / `log_emission_amount`.
 /// Governance can override this by passing a different `max_supply_ucr`.
+#[deprecated(since = "0.11.0", note = "use volume_scaled_supply_cap() with actual borrow volume")]
 pub const DEFAULT_MAX_SUPPLY_UCR: u128 = 1_000_000 * UNIT as u128;
+
+/// Contribution reward derived from borrow_price × volume × equity share × quality × rate.
+///
+/// All rewards are derived from actual network borrow volume — no hardcoded UCR amounts.
+pub fn contribution_reward(
+    borrow_price_ucr: u64,
+    borrow_count: u64,
+    equity_share_bps: u64,
+    quality_weight: f64,
+    rate: f64,
+) -> u64 {
+    let base = borrow_price_ucr as f64 * borrow_count as f64;
+    let equity_fraction = equity_share_bps as f64 / 10_000.0;
+    (base * equity_fraction * quality_weight * rate).round() as u64
+}
+
+/// Volume-scaled supply cap: cap = total_borrow_volume_ucr × cap_multiplier, capped at absolute_max.
+///
+/// Returns `absolute_max` when `total_borrow_volume_ucr == 0` for backward compatibility.
+pub fn volume_scaled_supply_cap(
+    total_borrow_volume_ucr: u64,
+    cap_multiplier: f64,
+    absolute_max: u128,
+) -> u128 {
+    if total_borrow_volume_ucr == 0 {
+        return absolute_max;
+    }
+    let scaled = (total_borrow_volume_ucr as f64 * cap_multiplier) as u128;
+    scaled.min(absolute_max)
+}
 
 // ── Logarithmic emission curve (Bittensor decay adaptation) ──────────────────
 
@@ -340,6 +423,9 @@ pub fn from_display(s: &str) -> Result<u64, UnitsError> {
 /// Multiplies by 10^10 to bridge the 10-decimal gap between UCR (8 decimals) and
 /// EVM standard tokens (18 decimals). Returns `Err` only on overflow, which cannot
 /// occur for any valid u64 input (u64::MAX * 10^10 < u128::MAX).
+///
+/// Deprecated: use `to_chain_units_with_peg` for peg-aware settlement.
+#[deprecated(since = "0.10.0", note = "use to_chain_units_with_peg for peg-aware settlement")]
 pub fn to_chain_units(raw: u64) -> Result<u128, &'static str> {
     (raw as u128)
         .checked_mul(10_u128.pow(10))
@@ -347,6 +433,9 @@ pub fn to_chain_units(raw: u64) -> Result<u128, &'static str> {
 }
 
 /// Convert 18-decimal EVM token units back to internal 8-decimal UCR units (floor division).
+///
+/// Deprecated: use `from_chain_units_with_peg` for peg-aware settlement.
+#[deprecated(since = "0.10.0", note = "use from_chain_units_with_peg for peg-aware settlement")]
 pub fn from_chain_units(chain: u128) -> u64 {
     (chain / 10_u128.pow(10)) as u64
 }
@@ -354,6 +443,60 @@ pub fn from_chain_units(chain: u128) -> u64 {
 /// Remainder after floor conversion — accumulates as dust in the EVM settlement layer.
 pub fn chain_dust(chain: u128) -> u128 {
     chain % 10_u128.pow(10)
+}
+
+/// Preferred rail selector for peg-aware conversions.
+///
+/// Mirrors `urace_config::PegRail` without introducing a dependency on that crate
+/// from within `urace-economics` (which is a leaf crate). Callers that have a
+/// `PegConfig` available should convert via `PegRail::Lightning` / `PegRail::Evm`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PegRail {
+    Lightning,
+    Evm,
+}
+
+/// Convert UCR base units to rail-native units using the peg rate from config.
+///
+/// - `Lightning` rail: returns `ucr_units * peg_rate_sat_per_ucr` (satoshis).
+/// - `Evm` rail: returns `ucr_units * peg_rate_stablecoin_per_ucr` (stablecoin smallest units).
+///
+/// Returns `Err` on u128 overflow (unreachable for any realistic peg rate and balance).
+pub fn to_chain_units_with_peg(
+    ucr_units: u64,
+    peg_rate_sat_per_ucr: u64,
+    peg_rate_stablecoin_per_ucr: u64,
+    rail: PegRail,
+) -> Result<u128, &'static str> {
+    let rate = match rail {
+        PegRail::Lightning => peg_rate_sat_per_ucr,
+        PegRail::Evm => peg_rate_stablecoin_per_ucr,
+    };
+    (ucr_units as u128)
+        .checked_mul(rate as u128)
+        .ok_or("overflow: peg conversion exceeded u128::MAX")
+}
+
+/// Convert rail-native units back to UCR base units using the peg rate from config.
+///
+/// Floor division — any remainder is lost as dust on the rail side.
+///
+/// Returns 0 when `rate == 0` to prevent division by zero (a zero peg rate is a
+/// misconfiguration; callers should validate the peg before calling this).
+pub fn from_chain_units_with_peg(
+    chain_units: u128,
+    peg_rate_sat_per_ucr: u64,
+    peg_rate_stablecoin_per_ucr: u64,
+    rail: PegRail,
+) -> u64 {
+    let rate = match rail {
+        PegRail::Lightning => peg_rate_sat_per_ucr,
+        PegRail::Evm => peg_rate_stablecoin_per_ucr,
+    } as u128;
+    if rate == 0 {
+        return 0;
+    }
+    (chain_units / rate) as u64
 }
 
 // ── Arithmetic ───────────────────────────────────────────────────────────────
@@ -546,23 +689,27 @@ mod tests {
 
     // ── Chain unit conversion (20-C) ─────────────────────────────────────────
 
+    #[allow(deprecated)]
     #[test]
     fn chain_units_round_trip() {
         assert_eq!(from_chain_units(to_chain_units(UNIT).unwrap()), UNIT);
         assert_eq!(from_chain_units(to_chain_units(0).unwrap()), 0);
     }
 
+    #[allow(deprecated)]
     #[test]
     fn to_chain_units_one_base_unit() {
         assert_eq!(to_chain_units(1).unwrap(), 10_u128.pow(10));
     }
 
+    #[allow(deprecated)]
     #[test]
     fn from_chain_units_floor_behaviour() {
         // 10^10 - 1 is less than one full 8-decimal unit, so floor → 0.
         assert_eq!(from_chain_units(10_u128.pow(10) - 1), 0);
     }
 
+    #[allow(deprecated)]
     #[test]
     fn to_chain_units_u64_max_does_not_overflow() {
         // u64::MAX * 10^10 ≈ 1.84e29, u128::MAX ≈ 3.4e38 — fits.
@@ -579,6 +726,7 @@ mod tests {
         assert_eq!(chain_dust(10_u128.pow(10)), 0);
     }
 
+    #[allow(deprecated)]
     #[test]
     fn chain_units_round_trip_several_values() {
         for v in [0u64, 1, 100, UNIT, UNIT * 1000, u64::MAX / 2] {
@@ -666,18 +814,21 @@ mod tests {
 
     // ── Logarithmic emission curve ────────────────────────────────────────────
 
+    #[allow(deprecated)]
     #[test]
     fn emission_rate_at_zero_issuance_is_one() {
         let rate = log_emission_rate(0, DEFAULT_MAX_SUPPLY_UCR);
         assert!((rate - 1.0).abs() < 1e-10, "rate at zero issuance = {rate}");
     }
 
+    #[allow(deprecated)]
     #[test]
     fn emission_rate_at_max_supply_is_zero() {
         let rate = log_emission_rate(DEFAULT_MAX_SUPPLY_UCR, DEFAULT_MAX_SUPPLY_UCR);
         assert_eq!(rate, 0.0, "rate at max supply must be 0.0");
     }
 
+    #[allow(deprecated)]
     #[test]
     fn emission_rate_at_half_supply_is_between_zero_and_one() {
         let rate = log_emission_rate(DEFAULT_MAX_SUPPLY_UCR / 2, DEFAULT_MAX_SUPPLY_UCR);
@@ -691,12 +842,14 @@ mod tests {
         assert_eq!(log_emission_rate(0, 0), 0.0);
     }
 
+    #[allow(deprecated)]
     #[test]
     fn emission_amount_negative_delta_returns_zero() {
         let amt = log_emission_amount(-10, 0, DEFAULT_MAX_SUPPLY_UCR);
         assert_eq!(amt, 0, "negative score_delta must return 0");
     }
 
+    #[allow(deprecated)]
     #[test]
     fn emission_amount_scales_by_rate() {
         // At zero issuance, rate = 1.0 → amount = score_delta.
@@ -706,8 +859,153 @@ mod tests {
 
     #[test]
     fn emission_amount_decreases_with_issuance() {
-        let amt_early = log_emission_amount(100, 0, DEFAULT_MAX_SUPPLY_UCR);
-        let amt_late = log_emission_amount(100, DEFAULT_MAX_SUPPLY_UCR / 2, DEFAULT_MAX_SUPPLY_UCR);
+        #[allow(deprecated)]
+        let max = DEFAULT_MAX_SUPPLY_UCR;
+        let amt_early = log_emission_amount(100, 0, max);
+        let amt_late = log_emission_amount(100, max / 2, max);
         assert!(amt_late < amt_early, "emission must decrease as supply grows");
+    }
+
+    // ── contribution_reward ───────────────────────────────────────────────────
+
+    #[test]
+    fn contribution_reward_basic() {
+        // 1000 ucr × 10 borrows × 50% equity × 1.0 quality × 0.90 rate = 4500
+        let r = contribution_reward(1000, 10, 5_000, 1.0, 0.90);
+        assert_eq!(r, 4500);
+    }
+
+    #[test]
+    fn contribution_reward_zero_borrows_is_zero() {
+        assert_eq!(contribution_reward(1000, 0, 10_000, 1.0, 0.90), 0);
+    }
+
+    #[test]
+    fn contribution_reward_zero_equity_is_zero() {
+        assert_eq!(contribution_reward(1000, 10, 0, 1.0, 0.90), 0);
+    }
+
+    // ── volume_scaled_supply_cap ──────────────────────────────────────────────
+
+    #[test]
+    fn volume_scaled_supply_cap_zero_volume_returns_absolute_max() {
+        let abs_max = 1_000_000_u128 * UNIT as u128;
+        assert_eq!(volume_scaled_supply_cap(0, 10.0, abs_max), abs_max);
+    }
+
+    #[test]
+    fn volume_scaled_supply_cap_scales_with_volume() {
+        let abs_max = 1_000_000_u128 * UNIT as u128;
+        // 500 ucr × 10.0 = 5000; well below abs_max
+        let cap = volume_scaled_supply_cap(500, 10.0, abs_max);
+        assert_eq!(cap, 5000);
+    }
+
+    #[test]
+    fn volume_scaled_supply_cap_clamps_to_absolute_max() {
+        let abs_max = 100_u128;
+        // 1000 × 10.0 = 10_000 > abs_max=100 → clamp to 100
+        let cap = volume_scaled_supply_cap(1_000, 10.0, abs_max);
+        assert_eq!(cap, 100);
+    }
+
+    // ── Peg-aware chain unit conversion ──────────────────────────────────────
+
+    #[test]
+    fn peg_lightning_identity_rate() {
+        // 1:1 peg — 100 UCR base units = 100 sats.
+        let sats = to_chain_units_with_peg(100, 1, 1, PegRail::Lightning).unwrap();
+        assert_eq!(sats, 100);
+        let back = from_chain_units_with_peg(sats, 1, 1, PegRail::Lightning);
+        assert_eq!(back, 100);
+    }
+
+    #[test]
+    fn peg_lightning_custom_rate() {
+        // 5 sats per UCR base unit.
+        let sats = to_chain_units_with_peg(10, 5, 1, PegRail::Lightning).unwrap();
+        assert_eq!(sats, 50);
+        let back = from_chain_units_with_peg(50, 5, 1, PegRail::Lightning);
+        assert_eq!(back, 10);
+    }
+
+    #[test]
+    fn peg_evm_custom_rate() {
+        // 100 stablecoin units per UCR base unit (e.g. cents).
+        let stable = to_chain_units_with_peg(10, 1, 100, PegRail::Evm).unwrap();
+        assert_eq!(stable, 1000);
+        let back = from_chain_units_with_peg(1000, 1, 100, PegRail::Evm);
+        assert_eq!(back, 10);
+    }
+
+    #[test]
+    fn peg_from_zero_rate_returns_zero() {
+        // Zero peg rate is a misconfiguration — must not panic, must return 0.
+        let back = from_chain_units_with_peg(1000, 0, 0, PegRail::Lightning);
+        assert_eq!(back, 0);
+        let back_evm = from_chain_units_with_peg(1000, 0, 0, PegRail::Evm);
+        assert_eq!(back_evm, 0);
+    }
+
+    #[test]
+    fn peg_to_chain_units_floor_on_reverse() {
+        // 7 UCR units at 3:1 rate = 21 sats; 21 → 7 exactly.
+        let sats = to_chain_units_with_peg(7, 3, 1, PegRail::Lightning).unwrap();
+        assert_eq!(sats, 21);
+        // 22 sats / 3 = 7 (floor, 1 dust).
+        let back = from_chain_units_with_peg(22, 3, 1, PegRail::Lightning);
+        assert_eq!(back, 7);
+    }
+
+    // ── PR-J: earnings trace fields ───────────────────────────────────────────
+
+    #[test]
+    fn with_borrow_trace_round_trips() {
+        let ent = EconomicEntitlement::with_borrow_trace(
+            "alice",
+            1000 * UNIT,
+            EntitlementReason::GovernanceReward,
+            1,
+            "auth-ref",
+            "borrow-id-42",
+            500,
+            10,
+        );
+        assert_eq!(ent.borrow_ref.as_deref(), Some("borrow-id-42"));
+        assert_eq!(ent.borrow_price_ucr_at_creation, 500);
+        assert_eq!(ent.peg_rate_at_creation, 10);
+        assert_eq!(ent.amount_units, 1000 * UNIT);
+    }
+
+    #[test]
+    fn new_entitlement_has_zero_borrow_trace() {
+        let ent = EconomicEntitlement::new(
+            "bob", UNIT, EntitlementReason::GovernanceReward, 0, "auth",
+        );
+        assert!(ent.borrow_ref.is_none());
+        assert_eq!(ent.borrow_price_ucr_at_creation, 0);
+        assert_eq!(ent.peg_rate_at_creation, 0);
+    }
+
+    #[test]
+    fn real_money_equivalent_calculation() {
+        // 1000 UCR base units × peg_rate=10 sats/unit = 10_000 sats.
+        let ucr_units: u64 = 1000;
+        let peg_rate: u64 = 10;
+        let sats = ucr_units.saturating_mul(peg_rate);
+        assert_eq!(sats, 10_000);
+    }
+
+    #[test]
+    fn entitlement_serialises_with_borrow_fields() {
+        let ent = EconomicEntitlement::with_borrow_trace(
+            "carol", UNIT, EntitlementReason::GovernanceReward, 2, "a",
+            "borrow-99", 200, 5,
+        );
+        let json = serde_json::to_string(&ent).unwrap();
+        let back: EconomicEntitlement = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.borrow_ref, ent.borrow_ref);
+        assert_eq!(back.borrow_price_ucr_at_creation, ent.borrow_price_ucr_at_creation);
+        assert_eq!(back.peg_rate_at_creation, ent.peg_rate_at_creation);
     }
 }

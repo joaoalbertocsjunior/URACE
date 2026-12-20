@@ -4,10 +4,26 @@
 //! through SoloExecutor.  It delegates to a `ClaudeAgentAdapter` when one is
 //! configured; otherwise it returns a local no-op success result so the
 //! acceptance path can proceed without network calls.
+//!
+//! # Solo mode peg
+//! When `solo_mode = true`, the peg rate is set to 1 (identity) for both rails.
+//! No real Lightning or EVM settlement rail is required — UCR accounting works
+//! without an external payment network.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use urace_settlement::payment_proof::PaymentProof;
 
 use crate::claude_agent_adapter::ClaudeAgentAdapter;
 use crate::executor_class::{ExecutorClass, TaskSpec};
 use crate::executor_trait::{BoxFuture, Executor, ExecutorOutput, ExecutorResult};
+
+/// Identity peg rate for solo mode — 1 UCR base unit = 1 sat = 1 stablecoin unit.
+///
+/// No real rail is required in solo mode; UCR accounting is purely internal.
+pub const SOLO_PEG_RATE: u64 = 1;
+
+/// Monotonically incrementing counter for solo-mode borrow proof nonces.
+static SOLO_PROOF_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 /// Solo-mode executor — dispatches work locally without P2P network calls.
 ///
@@ -34,6 +50,17 @@ impl SoloExecutor {
 impl Default for SoloExecutor {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl SoloExecutor {
+    /// Generate a `PaymentProof::Solo` for a borrow in solo mode.
+    ///
+    /// Uses an atomic counter as a nonce so each proof is unique within the process lifetime.
+    /// The proof is a bypass variant — it satisfies the PR-A gate without a real payment rail.
+    pub fn generate_borrow_proof() -> PaymentProof {
+        let nonce = SOLO_PROOF_COUNTER.fetch_add(1, Ordering::Relaxed);
+        PaymentProof::Solo { nonce: format!("solo-{nonce}") }
     }
 }
 
@@ -89,5 +116,25 @@ mod tests {
         // No API key → ClaudeAgentAdapter returns failure (graceful degradation).
         assert!(!result.success);
         assert!(result.error_message.as_deref().unwrap_or("").contains("ANTHROPIC_API_KEY"));
+    }
+
+    /// Solo peg identity: SOLO_PEG_RATE is 1 so UCR accounting works without a real rail.
+    #[test]
+    fn solo_peg_rate_is_identity() {
+        assert_eq!(SOLO_PEG_RATE, 1, "solo mode must use identity peg (no real rail needed)");
+    }
+
+    #[test]
+    fn generate_borrow_proof_is_bypass() {
+        let proof = SoloExecutor::generate_borrow_proof();
+        assert!(proof.is_bypass(), "solo borrow proof must be a bypass variant");
+        assert!(proof.proof_id().starts_with("solo:"), "proof_id must have solo: prefix");
+    }
+
+    #[test]
+    fn generate_borrow_proof_nonces_are_unique() {
+        let p1 = SoloExecutor::generate_borrow_proof();
+        let p2 = SoloExecutor::generate_borrow_proof();
+        assert_ne!(p1.proof_id(), p2.proof_id(), "consecutive solo proofs must have distinct nonces");
     }
 }

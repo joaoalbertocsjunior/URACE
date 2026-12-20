@@ -38,19 +38,32 @@ pub enum GossipMessageKind {
     WorkListing,
     /// State root hash broadcast (M27).
     StateRoot,
+    /// Broadcast when a capability's quality score hits the decay floor and it is force-deprecated.
+    CapabilityDeprecation {
+        feature_id: String,
+        floor_hit_epoch: u64,
+    },
+    /// Broadcast when a borrow is settled with a valid payment proof.
+    BorrowAnnouncement {
+        feature_id: String,
+        proof_id: String,
+        amount_ucr: u64,
+    },
 }
 
 impl GossipMessageKind {
     /// Unique tag byte for signature domain separation.
     pub fn tag_byte(&self) -> u8 {
         match self {
-            GossipMessageKind::PeerAnnounce     => 0x01,
-            GossipMessageKind::OutcomeSignal    => 0x02,
-            GossipMessageKind::SkillDeclaration => 0x03,
-            GossipMessageKind::GoalBroadcast    => 0x04,
-            GossipMessageKind::ReputationUpdate => 0x05,
-            GossipMessageKind::WorkListing      => 0x06,
-            GossipMessageKind::StateRoot        => 0x07,
+            GossipMessageKind::PeerAnnounce             => 0x01,
+            GossipMessageKind::OutcomeSignal            => 0x02,
+            GossipMessageKind::SkillDeclaration         => 0x03,
+            GossipMessageKind::GoalBroadcast            => 0x04,
+            GossipMessageKind::ReputationUpdate         => 0x05,
+            GossipMessageKind::WorkListing              => 0x06,
+            GossipMessageKind::StateRoot                => 0x07,
+            GossipMessageKind::CapabilityDeprecation { .. } => 0x08,
+            GossipMessageKind::BorrowAnnouncement { .. } => 0x09,
         }
     }
 
@@ -71,14 +84,25 @@ impl std::str::FromStr for GossipMessageKind {
 
     fn from_str(s: &str) -> Result<Self, GossipRegistryError> {
         match s {
-            "PeerAnnounce"     => Ok(GossipMessageKind::PeerAnnounce),
-            "OutcomeSignal"    => Ok(GossipMessageKind::OutcomeSignal),
-            "SkillDeclaration" => Ok(GossipMessageKind::SkillDeclaration),
-            "GoalBroadcast"    => Ok(GossipMessageKind::GoalBroadcast),
-            "ReputationUpdate" => Ok(GossipMessageKind::ReputationUpdate),
-            "WorkListing"      => Ok(GossipMessageKind::WorkListing),
-            "StateRoot"        => Ok(GossipMessageKind::StateRoot),
-            other              => Err(GossipRegistryError::UnknownKind(other.to_string())),
+            "PeerAnnounce"           => Ok(GossipMessageKind::PeerAnnounce),
+            "OutcomeSignal"          => Ok(GossipMessageKind::OutcomeSignal),
+            "SkillDeclaration"       => Ok(GossipMessageKind::SkillDeclaration),
+            "GoalBroadcast"          => Ok(GossipMessageKind::GoalBroadcast),
+            "ReputationUpdate"       => Ok(GossipMessageKind::ReputationUpdate),
+            "WorkListing"            => Ok(GossipMessageKind::WorkListing),
+            "StateRoot"              => Ok(GossipMessageKind::StateRoot),
+            // CapabilityDeprecation carries fields; parse by prefix tag only.
+            "CapabilityDeprecation"  => Ok(GossipMessageKind::CapabilityDeprecation {
+                feature_id: String::new(),
+                floor_hit_epoch: 0,
+            }),
+            // BorrowAnnouncement carries fields; parse by prefix tag only.
+            "BorrowAnnouncement" => Ok(GossipMessageKind::BorrowAnnouncement {
+                feature_id: String::new(),
+                proof_id: String::new(),
+                amount_ucr: 0,
+            }),
+            other                    => Err(GossipRegistryError::UnknownKind(other.to_string())),
         }
     }
 }
@@ -130,9 +154,12 @@ mod tests {
     fn kind_roundtrip_all_variants() {
         let names = [
             "PeerAnnounce", "OutcomeSignal", "SkillDeclaration", "GoalBroadcast",
-            "ReputationUpdate", "WorkListing", "StateRoot",
+            "ReputationUpdate", "WorkListing", "StateRoot", "CapabilityDeprecation",
+            "BorrowAnnouncement",
         ];
         for name in &names {
+            // Field-carrying variants parse returns default-field values.
+            // as_str() uses strum's IntoStaticStr which only knows the variant name.
             let kind: GossipMessageKind = name.parse().unwrap();
             assert_eq!(kind.as_str(), *name);
         }
@@ -163,11 +190,30 @@ mod tests {
             GossipMessageKind::ReputationUpdate,
             GossipMessageKind::WorkListing,
             GossipMessageKind::StateRoot,
+            GossipMessageKind::CapabilityDeprecation {
+                feature_id: String::new(),
+                floor_hit_epoch: 0,
+            },
+            GossipMessageKind::BorrowAnnouncement {
+                feature_id: String::new(),
+                proof_id: String::new(),
+                amount_ucr: 0,
+            },
         ]
         .iter()
         .map(|k| k.tag_byte())
         .collect();
-        assert_eq!(tags.len(), 7);
+        assert_eq!(tags.len(), 9);
+    }
+
+    #[test]
+    fn borrow_announcement_has_expected_tag() {
+        let kind = GossipMessageKind::BorrowAnnouncement {
+            feature_id: "feat-1".into(),
+            proof_id: "ln:inv-abc".into(),
+            amount_ucr: 500,
+        };
+        assert_eq!(kind.tag_byte(), 0x09);
     }
 
     #[test]

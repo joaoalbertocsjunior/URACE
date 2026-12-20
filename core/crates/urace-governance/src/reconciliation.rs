@@ -36,6 +36,20 @@ pub enum ReconciliationStage {
     Acceptance,
 }
 
+/// Pre-validation result for pool-backing invariant on governance proposals.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BackingValidationResult {
+    /// Proposal does not violate pool backing.
+    Ok,
+    /// Proposal would cause pool underfunding — rejected.
+    BackingInvariantBreach {
+        /// Requested reward increase in UCR base units.
+        requested_increase: u64,
+        /// Current available backing capacity in UCR base units.
+        available_capacity: u64,
+    },
+}
+
 // ── ReconciliationInput ───────────────────────────────────────────────────────
 
 /// All fields required to run the 7-stage reconciliation check.
@@ -252,6 +266,29 @@ impl ReconciliationEngine {
             });
         }
         Ok(())
+    }
+
+    /// Validate a governance proposal against the pool backing invariant.
+    ///
+    /// Proposals that would increase reward rates beyond pool capacity are rejected.
+    /// `requested_increase` is the net new UCR base units the proposal would authorize.
+    /// `pool_balance * peg_rate - outstanding` is the available capacity.
+    pub fn validate_backing_invariant(
+        pool_balance: u64,
+        peg_rate: u64,
+        outstanding: u64,
+        requested_increase: u64,
+    ) -> BackingValidationResult {
+        let backing = pool_balance.saturating_mul(peg_rate);
+        let available_capacity = backing.saturating_sub(outstanding);
+        if requested_increase > available_capacity {
+            BackingValidationResult::BackingInvariantBreach {
+                requested_increase,
+                available_capacity,
+            }
+        } else {
+            BackingValidationResult::Ok
+        }
     }
 
     /// Stage 7: quality_score must meet or exceed quality_floor.
@@ -543,6 +580,41 @@ mod tests {
             matches!(verdict, ReconciliationVerdict::Accepted),
             "scorer returning 1.0 must override low caller score → Accepted, got {verdict:?}"
         );
+    }
+
+    // ── Backing invariant validation tests ───────────────────────────────────
+
+    #[test]
+    fn backing_invariant_ok_when_capacity_sufficient() {
+        // pool=1000, peg=1 → backing=1000; outstanding=400 → capacity=600; request=500 ≤ 600 → Ok
+        let result = ReconciliationEngine::validate_backing_invariant(1000, 1, 400, 500);
+        assert_eq!(result, BackingValidationResult::Ok);
+    }
+
+    #[test]
+    fn backing_invariant_breach_when_request_exceeds_capacity() {
+        // pool=100, peg=1 → backing=100; outstanding=80 → capacity=20; request=50 > 20 → Breach
+        let result = ReconciliationEngine::validate_backing_invariant(100, 1, 80, 50);
+        assert!(
+            matches!(
+                result,
+                BackingValidationResult::BackingInvariantBreach {
+                    requested_increase: 50,
+                    available_capacity: 20,
+                }
+            ),
+            "got: {result:?}"
+        );
+    }
+
+    #[test]
+    fn backing_invariant_peg_rate_scales_capacity() {
+        // pool=50, peg=4 → backing=200; outstanding=100 → capacity=100; request=100 → Ok
+        let result = ReconciliationEngine::validate_backing_invariant(50, 4, 100, 100);
+        assert_eq!(result, BackingValidationResult::Ok);
+        // request=101 > 100 → Breach
+        let result2 = ReconciliationEngine::validate_backing_invariant(50, 4, 100, 101);
+        assert!(matches!(result2, BackingValidationResult::BackingInvariantBreach { .. }));
     }
 
     /// Scorer returning Err must fall back to `input.quality_score`.

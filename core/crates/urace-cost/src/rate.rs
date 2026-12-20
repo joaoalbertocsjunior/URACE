@@ -7,8 +7,14 @@
 //! through `UcrUsdRate` to ensure a consistent rate across the system.
 
 use std::collections::HashMap;
+use urace_config::PegConfig;
 
 /// MVP default exchange rate: 1 UCR = $0.001.
+///
+/// Deprecated: peg is now defined by `PegConfig::lightning_sats_per_ucr_unit` and
+/// `PegConfig::stablecoin_units_per_ucr_unit`. This constant is kept only for
+/// USD-denominated cost display paths that have not yet been migrated.
+#[deprecated(since = "0.10.0", note = "use PegConfig fields via ucr_unit_to_sats / ucr_unit_to_stablecoin")]
 pub const UCR_TO_USD_DEFAULT: f64 = 0.001;
 
 /// UCR↔USD exchange rate holder.
@@ -28,6 +34,7 @@ impl UcrUsdRate {
     ///
     /// Reads the `"ucr_to_usd_rate"` key; if absent or non-numeric, falls back
     /// to [`UCR_TO_USD_DEFAULT`] and sets `source = "default"`.
+    #[allow(deprecated)]
     pub fn from_config(map: &HashMap<String, serde_json::Value>) -> Self {
         match map
             .get("ucr_to_usd_rate")
@@ -75,6 +82,7 @@ impl UcrUsdRate {
 
 impl Default for UcrUsdRate {
     fn default() -> Self {
+        #[allow(deprecated)]
         UcrUsdRate {
             rate: UCR_TO_USD_DEFAULT,
             source: "default",
@@ -82,10 +90,25 @@ impl Default for UcrUsdRate {
     }
 }
 
+/// Return the number of Lightning satoshis per UCR base unit from the peg config.
+///
+/// At the default peg (1:1), one UCR base unit settles as one satoshi.
+pub fn ucr_unit_to_sats(peg: &PegConfig) -> u64 {
+    peg.lightning_sats_per_ucr_unit
+}
+
+/// Return the number of stablecoin smallest units per UCR base unit from the peg config.
+///
+/// For USDC (6 decimals), `stablecoin_units_per_ucr_unit = 1` means 1 UCR base unit = 1 μUSDC.
+pub fn ucr_unit_to_stablecoin(peg: &PegConfig) -> u64 {
+    peg.stablecoin_units_per_ucr_unit
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+    use urace_config::{PegConfig, PegRail};
 
     fn map(pairs: &[(&str, serde_json::Value)]) -> HashMap<String, serde_json::Value> {
         pairs
@@ -98,7 +121,9 @@ mod tests {
     fn from_config_uses_default_when_key_absent() {
         let r = UcrUsdRate::from_config(&map(&[]));
         assert_eq!(r.source, "default");
-        assert!((r.rate - UCR_TO_USD_DEFAULT).abs() < 1e-15);
+        #[allow(deprecated)]
+        let expected = UCR_TO_USD_DEFAULT;
+        assert!((r.rate - expected).abs() < 1e-15);
     }
 
     #[test]
@@ -167,5 +192,35 @@ mod tests {
         // Convert back
         let usd = r.ucr_to_usd(units);
         assert!((usd - 1.0).abs() < 1e-9, "round-trip failed: {usd}");
+    }
+
+    // ── Peg-aware conversion tests ────────────────────────────────────────────
+
+    #[test]
+    fn ucr_unit_to_sats_uses_peg_config() {
+        let peg = PegConfig { lightning_sats_per_ucr_unit: 5, ..PegConfig::default() };
+        assert_eq!(ucr_unit_to_sats(&peg), 5);
+    }
+
+    #[test]
+    fn ucr_unit_to_sats_default_is_one() {
+        assert_eq!(ucr_unit_to_sats(&PegConfig::default()), 1);
+    }
+
+    #[test]
+    fn ucr_unit_to_stablecoin_uses_peg_config() {
+        let peg = PegConfig { stablecoin_units_per_ucr_unit: 100, ..PegConfig::default() };
+        assert_eq!(ucr_unit_to_stablecoin(&peg), 100);
+    }
+
+    #[test]
+    fn ucr_unit_to_stablecoin_default_is_one() {
+        assert_eq!(ucr_unit_to_stablecoin(&PegConfig::default()), 1);
+    }
+
+    #[test]
+    fn peg_config_preferred_rail_both() {
+        let peg = PegConfig { preferred_rail: PegRail::Both, ..PegConfig::default() };
+        assert_eq!(peg.preferred_rail, PegRail::Both);
     }
 }

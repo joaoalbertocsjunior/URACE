@@ -344,6 +344,25 @@ impl WorkMarket {
         Some(costs[costs.len() / 2])
     }
 
+    /// Returns the median executor bid cost (in UCR) for `capability` across recent bids.
+    ///
+    /// Uses the same 300-second window as `market_clearing_price`. With ≥ 3 bids, returns
+    /// the true median. With 1–2 bids, returns the geometric mean. With 0 bids, returns `None`.
+    ///
+    /// This is the reference used by PR-C ceiling enforcement in `urace-exchange`.
+    pub fn median_executor_cost(&self, capability: &str) -> Option<i64> {
+        let mut costs = self.recent_bids_for_capability(capability, 300);
+        if costs.is_empty() {
+            return None;
+        }
+        if costs.len() < 3 {
+            let log_sum: f64 = costs.iter().map(|c| c.ln()).sum();
+            return Some((log_sum / costs.len() as f64).exp().round() as i64);
+        }
+        costs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        Some(costs[costs.len() / 2].round() as i64)
+    }
+
     /// Market priority signal for a capability: [0, 30] priority boost based on price.
     ///
     /// A higher clearing price indicates stronger demand → higher boost.
@@ -821,6 +840,40 @@ mod tests {
         }
         // All 3 bids are within the last 300 s window.
         assert_eq!(market.bid_volume_last_n_secs(300), 3);
+    }
+
+    #[test]
+    fn median_executor_cost_matches_clearing_price_with_odd_bids() {
+        let market = WorkMarket::new(open_policy());
+        let prices = [100i64, 200, 300, 400, 500];
+        for (i, &price) in prices.iter().enumerate() {
+            let tid = format!("t-mec-{i}");
+            market.post_task(WorkTask {
+                task_id: tid.clone(),
+                required_capabilities: vec!["mec-cap".to_owned()],
+                budget_ucr: 1_000_000,
+                posted_at: "2026-01-01T00:00:00Z".to_owned(),
+                poster_peer_id: "poster".to_owned(),
+            }, false).unwrap();
+            market.submit_bid(WorkBid {
+                bid_id: format!("b-mec-{i}"),
+                executor_peer_id: format!("peer-mec-{i}"),
+                task_id: tid,
+                bid_price_ucr: price,
+                capabilities: vec!["mec-cap".to_owned()],
+                submitted_at: "2026-01-01T00:01:00Z".to_owned(),
+            }).unwrap();
+        }
+        // Median of [100, 200, 300, 400, 500] = 300.
+        let median = market.median_executor_cost("mec-cap")
+            .expect("must return Some with 5 bids");
+        assert_eq!(median, 300, "median must be 300, got {median}");
+    }
+
+    #[test]
+    fn median_executor_cost_returns_none_with_no_bids() {
+        let market = WorkMarket::new(open_policy());
+        assert!(market.median_executor_cost("no-such-cap").is_none());
     }
 
     #[test]

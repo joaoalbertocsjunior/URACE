@@ -399,13 +399,16 @@ impl GoalStore {
 
         // Compute emission-adjusted amount using log decay curve.
         // total_issued is the sum of all prior entitlement amounts in this journal.
+        // volume=0 falls back gracefully to the absolute maximum supply cap.
         let emission_amount = if should_mint {
             let total_issued = self.total_mint_ucr();
-            urace_economics::log_emission_amount(
-                score_delta,
-                total_issued,
+            #[allow(deprecated)]
+            let supply_cap = urace_economics::volume_scaled_supply_cap(
+                0,
+                10.0,
                 urace_economics::DEFAULT_MAX_SUPPLY_UCR,
-            )
+            );
+            urace_economics::log_emission_amount(score_delta, total_issued, supply_cap)
         } else {
             0
         };

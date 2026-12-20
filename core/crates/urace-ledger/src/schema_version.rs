@@ -16,7 +16,17 @@ use thiserror::Error;
 ///
 /// Bump this when the row format changes in a backward-incompatible way.
 /// Rows with `schema_version <= CURRENT_SCHEMA_VERSION` can always be read.
-pub const CURRENT_SCHEMA_VERSION: u32 = 1;
+///
+/// ## v2 (this release — PR-G coordinated migration)
+/// - `payment_proof_id: Option<String>` added to borrow rows (PR-A).
+///   Historical rows missing the field default to `null` via `#[serde(default)]`.
+/// - `peg_rate` / `peg_rate_snapshot` added to settlement rows (PR-F).
+///   Historical rows missing the field default to `0` (pre-peg legacy; peg unknown).
+/// - `pool_backing_oracle_id: Option<String>` added to settlement rows (PR-B).
+///   Historical rows missing the field default to `null` via `#[serde(default)]`.
+/// - `Deprecate` and `EquityRelease` journal event kinds added (PR-D) — already enum variants.
+///   Unknown event kinds in historical rows are treated as opaque `Raw` payloads; not rejected.
+pub const CURRENT_SCHEMA_VERSION: u32 = 2;
 
 /// Errors raised when a journal row's schema cannot be validated.
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -40,7 +50,7 @@ pub enum SchemaVersionError {
 /// # use urace_ledger::schema_version::{can_read_schema, CURRENT_SCHEMA_VERSION};
 /// assert!(can_read_schema(1, CURRENT_SCHEMA_VERSION));
 /// assert!(can_read_schema(0, CURRENT_SCHEMA_VERSION));
-/// assert!(!can_read_schema(2, CURRENT_SCHEMA_VERSION));
+/// assert!(!can_read_schema(CURRENT_SCHEMA_VERSION + 1, CURRENT_SCHEMA_VERSION));
 /// ```
 pub fn can_read_schema(row_version: u32, current_version: u32) -> bool {
     row_version <= current_version
@@ -49,7 +59,14 @@ pub fn can_read_schema(row_version: u32, current_version: u32) -> bool {
 /// Migrate a single JSONL row from `from_version` to `to_version` by adding
 /// any fields that were absent in the older format with their default values.
 ///
-/// Currently supported: v0 → v1 adds `"cost_type": "Overhead"` when missing.
+/// Supported migrations:
+/// - v0 → v1: adds `"cost_type": "Overhead"` when missing.
+/// - v1 → v2:
+///   - Borrow rows missing `payment_proof_id`: adds `"payment_proof_id": null`.
+///   - Settlement rows missing `peg_rate`: adds `"peg_rate": 0` (pre-peg legacy).
+///   - Settlement rows missing `pool_backing_oracle_id`: adds `"pool_backing_oracle_id": null`.
+///   - Unknown `event_kind` values are left as-is (forward compat; callers treat as opaque).
+///
 /// Returns the migrated JSON string.
 pub fn migrate_row(raw: &str, from_version: u32, to_version: u32) -> Result<String, String> {
     if from_version >= to_version {
@@ -61,6 +78,26 @@ pub fn migrate_row(raw: &str, from_version: u32, to_version: u32) -> Result<Stri
             val["cost_type"] = Value::String("Overhead".into());
         }
         val["schema_version"] = Value::Number(1u64.into());
+    }
+    if from_version < 2 && to_version >= 2 {
+        let kind = val.get("kind").and_then(|k| k.as_str()).unwrap_or("").to_owned();
+        if kind == "BorrowRecord" || val.get("task_id").is_some() {
+            if val.get("payment_proof_id").is_none() {
+                val["payment_proof_id"] = Value::Null;
+            }
+        }
+        if kind == "SettlementInstruction"
+            || val.get("instruction_id").is_some()
+            || val.get("entitlement_id").is_some()
+        {
+            if val.get("peg_rate").is_none() {
+                val["peg_rate"] = Value::Number(0u64.into());
+            }
+            if val.get("pool_backing_oracle_id").is_none() {
+                val["pool_backing_oracle_id"] = Value::Null;
+            }
+        }
+        val["schema_version"] = Value::Number(2u64.into());
     }
     serde_json::to_string(&val).map_err(|e| e.to_string())
 }
@@ -188,5 +225,32 @@ mod tests {
         // JSON -1 cannot be represented as u64, so as_u64() returns None → Missing.
         let row = json!({ "schema_version": -1i64 });
         assert_eq!(validate_row_schema(&row), Err(SchemaVersionError::Missing));
+    }
+
+    #[test]
+    fn migrate_v1_borrow_row_adds_payment_proof_id() {
+        let v1 = r#"{"task_id":"t1","ucr_amount":100}"#;
+        let migrated = migrate_row(v1, 1, 2).expect("v1→v2 migration must succeed");
+        let val: serde_json::Value = serde_json::from_str(&migrated).unwrap();
+        assert!(val.get("payment_proof_id").is_some(), "payment_proof_id must be present");
+        assert!(val["payment_proof_id"].is_null(), "payment_proof_id must be null for legacy rows");
+        assert_eq!(val["schema_version"], 2);
+    }
+
+    #[test]
+    fn migrate_v1_settlement_row_adds_peg_rate_and_oracle_id() {
+        let v1 = r#"{"instruction_id":"inst-1","entitlement_id":"ent-1","amount_units":500}"#;
+        let migrated = migrate_row(v1, 1, 2).expect("v1→v2 migration must succeed");
+        let val: serde_json::Value = serde_json::from_str(&migrated).unwrap();
+        assert_eq!(val["peg_rate"], 0, "pre-peg legacy rows must get peg_rate=0");
+        assert!(val["pool_backing_oracle_id"].is_null(), "pool_backing_oracle_id must be null for legacy rows");
+        assert_eq!(val["schema_version"], 2);
+    }
+
+    #[test]
+    fn migrate_no_op_when_from_eq_to_v2() {
+        let row = r#"{"seq": 2, "schema_version": 2}"#;
+        let result = migrate_row(row, 2, 2).unwrap();
+        assert_eq!(result, row);
     }
 }

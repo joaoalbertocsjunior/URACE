@@ -385,6 +385,8 @@ mod tests {
             #[cfg(feature = "lightning")]
             lightning_adapter: None,
             settling: Arc::new(AtomicBool::new(false)),
+            pool_balance_units: 0,
+            outstanding_ucr_units: 0,
         };
         let rt = tokio::runtime::Runtime::new().unwrap();
         let health = rt.block_on(manager.health_check());

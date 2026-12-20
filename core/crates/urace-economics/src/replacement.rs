@@ -5,6 +5,17 @@
 //! is eligible for deprecation. This prevents adoption bias from blocking better
 //! newcomers.
 
+use thiserror::Error;
+
+/// Errors returned by replacement registry operations.
+#[derive(Debug, Error, PartialEq)]
+pub enum ReplacementError {
+    #[error("feature {0:?} not found in registry")]
+    NotFound(String),
+    #[error("deprecation failed for {reason}")]
+    DeprecationFailed { reason: String },
+}
+
 /// Outcome of a single challenge comparison or the aggregate challenge state.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ChallengeOutcome {
@@ -25,6 +36,8 @@ pub struct ReplacementRecord {
     pub incumbent_score: f64,
     pub epoch: u64,
     pub outcome: ChallengeOutcome,
+    /// Set to true when force-deprecated (decay floor hit or authority override).
+    pub force_deprecated: bool,
 }
 
 /// Registry tracking all active challenges between feature pairs.
@@ -65,6 +78,7 @@ impl ReplacementRegistry {
             incumbent_score,
             epoch,
             outcome,
+            force_deprecated: false,
         });
 
         // Recompute and update the stored outcome for the new record.
@@ -73,6 +87,31 @@ impl ReplacementRegistry {
             last.outcome = final_outcome.clone();
         }
         final_outcome
+    }
+
+    /// Mark a feature as force-deprecated regardless of challenge state.
+    ///
+    /// Used by both the decay-floor path and the challenger-wins path to ensure
+    /// a single consistent deprecation code path.
+    pub fn force_deprecate_incumbent(&mut self, feature_id: &str) -> Result<(), ReplacementError> {
+        let found = self.records.iter_mut().any(|r| {
+            if r.incumbent_id == feature_id {
+                r.force_deprecated = true;
+                true
+            } else {
+                false
+            }
+        });
+        if !found {
+            return Err(ReplacementError::NotFound(feature_id.to_owned()));
+        }
+        self.deprecate(feature_id);
+        Ok(())
+    }
+
+    /// Internal shared deprecation action called by both normal and force paths.
+    fn deprecate(&mut self, feature_id: &str) {
+        tracing::info!(feature_id, "feature incumbent marked deprecated");
     }
 
     /// Returns `true` when the challenger has led for `wins_required` consecutive epochs.
@@ -96,6 +135,11 @@ impl ReplacementRegistry {
         }
         // Normalise so that feature_a is always treated as challenger.
         Some(self.compute_outcome(feature_a, feature_b))
+    }
+
+    /// Read-only view of all recorded epochs (used for introspection and tests).
+    pub fn records(&self) -> &[ReplacementRecord] {
+        &self.records
     }
 
     // ── private ──────────────────────────────────────────────────────────────
@@ -176,5 +220,21 @@ mod tests {
         let mut reg = ReplacementRegistry::new(3);
         reg.record_epoch("a", "b", 0.9, 0.5, 1);
         assert!(reg.comparative_score("a", "b").is_some());
+    }
+
+    #[test]
+    fn force_deprecate_marks_record() {
+        let mut reg = ReplacementRegistry::new(3);
+        reg.record_epoch("challenger", "incumbent", 0.9, 0.5, 1);
+        reg.force_deprecate_incumbent("incumbent").unwrap();
+        let record = reg.records.iter().find(|r| r.incumbent_id == "incumbent").unwrap();
+        assert!(record.force_deprecated, "force_deprecated must be true after force_deprecate_incumbent");
+    }
+
+    #[test]
+    fn force_deprecate_unknown_feature_errors() {
+        let mut reg = ReplacementRegistry::new(3);
+        let err = reg.force_deprecate_incumbent("nonexistent").unwrap_err();
+        assert!(matches!(err, ReplacementError::NotFound(_)));
     }
 }

@@ -31,7 +31,9 @@ use urace_p2p::peer_admission::SybilGateAdmissionAdapter;
 use urace_work::{
     AnyPlanner, AutoPlanner, ClaudeAutoPlanner, PlannerKind, WorkMarket, WorkPolicy,
 };
+use urace_config::PegConfig;
 
+use super::oracles::{PaymentProofVerifier, PoolBalanceOracle};
 use super::{LoopStatus, LoopEvent, CycleMetrics, load_status};
 use super::runtime_event::RuntimeEvent;
 
@@ -158,6 +160,16 @@ pub struct LoopContext {
     pub relay_ledger: Arc<parking_lot::Mutex<urace_p2p::relay_incentive::RelayLedger>>,
     /// 25-C — bootstrap introduction ledger: issues one-time reward to bootstrap peers.
     pub introduction_ledger: Arc<parking_lot::Mutex<urace_p2p::bootstrap_incentive::IntroductionLedger>>,
+    /// PR-E: cumulative proof-backed borrow volume (UCR base units) in the current epoch window.
+    /// Incremented only on proof-backed borrows (PR-A). Used to scale the token supply cap.
+    /// Stored as `AtomicU64` so dispatch paths can increment it through `Arc<LoopContext>`.
+    pub borrow_volume_epoch_window: std::sync::atomic::AtomicU64,
+    /// PR-A: verifies payment proofs on borrow; `None` falls back to bypass-only acceptance.
+    pub payment_proof_verifier: Option<Arc<dyn PaymentProofVerifier>>,
+    /// PR-B: reads live pool balance for backing invariant checks; `None` disables live check.
+    pub pool_balance_oracle: Option<Arc<dyn PoolBalanceOracle>>,
+    /// PR-F: peg config for all UCR↔rail conversions; `None` uses `PegConfig::default()`.
+    pub peg_config: Option<Arc<PegConfig>>,
 }
 
 impl LoopContext {
@@ -646,6 +658,8 @@ impl LoopContext {
             catalog
         };
 
+        let peg_config = config.peg.clone().map(Arc::new);
+
         Ok(LoopContext {
             config,
             root,
@@ -704,7 +718,24 @@ impl LoopContext {
             acceptance_reward_engine,
             relay_ledger: Arc::new(parking_lot::Mutex::new(urace_p2p::relay_incentive::RelayLedger::new())),
             introduction_ledger: Arc::new(parking_lot::Mutex::new(urace_p2p::bootstrap_incentive::IntroductionLedger::new())),
+            borrow_volume_epoch_window: std::sync::atomic::AtomicU64::new(0),
+            payment_proof_verifier: None,
+            pool_balance_oracle: None,
+            peg_config,
         })
+    }
+
+    /// Return the number of Lightning satoshis per UCR base unit.
+    ///
+    /// Prefers the explicit `peg_config` field (PR-F), then falls back to
+    /// `settlement_config.peg_rate_sat_per_ucr`, then to 1 (identity).
+    pub fn sats_per_ucr_unit(&self) -> u64 {
+        if let Some(ref pc) = self.peg_config {
+            let r = pc.lightning_sats_per_ucr_unit;
+            if r > 0 { return r; }
+        }
+        let r = self.settlement_config.peg_rate_sat_per_ucr;
+        if r > 0 { r } else { 1 }
     }
 }
 

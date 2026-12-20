@@ -107,6 +107,222 @@ impl Default for AutoTuneParams {
     }
 }
 
+/// Preferred settlement rail for peg enforcement.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum PegRail {
+    #[default]
+    Lightning,
+    Evm,
+    Both,
+}
+
+/// Peg configuration — UCR is pegged to Lightning satoshis and/or EVM stablecoins
+/// at a fixed operator-defined rate. The rate does not float.
+///
+/// Changing `lightning_sats_per_ucr_unit` or `stablecoin_units_per_ucr_unit` via
+/// governance requires waiting `peg_change_timelock_epochs` before activation.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PegConfig {
+    /// Satoshis per UCR base unit (1 UCR = 10^8 units, so this is sats per smallest unit).
+    pub lightning_sats_per_ucr_unit: u64,
+    /// Stablecoin smallest units per UCR base unit (USDC has 6 decimals, DAI has 18).
+    pub stablecoin_units_per_ucr_unit: u64,
+    /// Preferred settlement rail.
+    pub preferred_rail: PegRail,
+    /// Governance proposals to change the peg rate must wait this many epochs before activating.
+    pub peg_change_timelock_epochs: u64,
+    /// Pre-fund the genesis pool with this many UCR base units on first mint (0 = no seeding).
+    pub genesis_pool_units: u64,
+}
+
+impl Default for PegConfig {
+    fn default() -> Self {
+        PegConfig {
+            lightning_sats_per_ucr_unit: 1,
+            stablecoin_units_per_ucr_unit: 1,
+            preferred_rail: PegRail::Lightning,
+            peg_change_timelock_epochs: 72,
+            genesis_pool_units: 0,
+        }
+    }
+}
+
+/// PR-C borrow pricing parameters.
+///
+/// `ceiling_pct` governs the maximum borrow price as a percentage of median executor cost.
+/// `floor_pct` controls the anti-manipulation floor relative to market clearing price.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BorrowPricingParams {
+    /// Anti-manipulation floor as % of market clearing price (default 90).
+    pub floor_pct: u64,
+    /// Maximum borrow price as % of executor median cost (default 10 — PR-C).
+    pub ceiling_pct: u64,
+    /// Explicit executor cost reference in UCR base units; `None` = auto-query from market.
+    pub executor_cost_reference_units: Option<u64>,
+    /// PR-A: require a verified payment proof before creating UCR entitlements. Default: true.
+    pub require_borrow_payment: bool,
+    /// PR-A: payment window validity in seconds. Default: 300.
+    pub borrow_payment_timeout_secs: u64,
+}
+
+impl Default for BorrowPricingParams {
+    fn default() -> Self {
+        BorrowPricingParams {
+            floor_pct: 90,
+            ceiling_pct: 10,
+            executor_cost_reference_units: None,
+            require_borrow_payment: true,
+            borrow_payment_timeout_secs: 300,
+        }
+    }
+}
+
+/// Action taken when a feature's quality score hits the decay floor.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DeprecationAction {
+    /// Mark the feature deprecated AND release its equity to challengers.
+    #[default]
+    Both,
+    /// Release equity only; do not change lifecycle status.
+    ReleaseEquityOnly,
+    /// Mark deprecated only; do not release equity.
+    MarkDeprecatedOnly,
+}
+
+/// Parameters for the automatic deprecation trigger that fires when a feature
+/// reaches the score decay floor.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DeprecationTriggerParams {
+    /// Whether the trigger is active. Default: true.
+    pub enabled: bool,
+    /// Epochs to wait after hitting the floor before forcing deprecation. Default: 0.
+    pub grace_epochs: u64,
+    /// Which action(s) to perform when the floor is hit. Default: Both.
+    pub action_on_floor: DeprecationAction,
+}
+
+impl Default for DeprecationTriggerParams {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            grace_epochs: 0,
+            action_on_floor: DeprecationAction::Both,
+        }
+    }
+}
+
+/// Backing invariant enforcement configuration.
+///
+/// Controls whether the pool-balance ≥ outstanding × peg_rate invariant is enforced
+/// at runtime and how violations are handled.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BackingInvariantConfig {
+    /// When true, minting and settlement are blocked if the pool cannot back all outstanding UCR.
+    pub enforce_backing: bool,
+    /// Allow temporary under-backing for this many seconds (0 = no grace period).
+    pub grace_period_secs: u64,
+    /// How often the invariant is polled in background monitoring (seconds).
+    pub poll_interval_secs: u64,
+}
+
+impl Default for BackingInvariantConfig {
+    fn default() -> Self {
+        BackingInvariantConfig {
+            enforce_backing: true,
+            grace_period_secs: 0,
+            poll_interval_secs: 60,
+        }
+    }
+}
+
+/// Network reward rates — all rewards are derived from borrow_price × volume.
+///
+/// `relay_rate` and `contribution_rate` must together satisfy:
+/// `relay_rate + contribution_rate <= 0.99`.
+/// `bootstrap_rate` is per-introduced-peer (not per-borrow) and is treated as the
+/// remainder of the budget; it is validated independently to be in (0.0, 1.0].
+/// Call `validate_reward_rates` at config load time to enforce the invariant.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RewardRatesConfig {
+    /// Fraction of borrow_price × borrows_relayed paid to relay peers. Default 0.05.
+    pub relay_rate: f64,
+    /// Per-introduced-peer multiplier for the bootstrap reward. Default 1.0.
+    pub bootstrap_rate: f64,
+    /// Fraction of borrow_price × borrow_count × equity_share paid to contributors. Default 0.90.
+    pub contribution_rate: f64,
+    /// Volume-based supply cap: cap = total_borrow_volume_ucr × volume_cap_multiplier. Default 10.0.
+    pub volume_cap_multiplier: f64,
+}
+
+impl Default for RewardRatesConfig {
+    fn default() -> Self {
+        RewardRatesConfig {
+            relay_rate: 0.05,
+            bootstrap_rate: 1.0,
+            contribution_rate: 0.90,
+            volume_cap_multiplier: 10.0,
+        }
+    }
+}
+
+/// Configuration error returned by `validate_reward_rates`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConfigError(pub String);
+
+impl std::fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "config error: {}", self.0)
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+/// Validates that relay_rate + contribution_rate <= 0.99.
+///
+/// Fails hard if the budget is exceeded so that misconfigured reward rates are
+/// caught at startup rather than silently over-minting during operation.
+pub fn validate_reward_rates(cfg: &RewardRatesConfig) -> Result<(), ConfigError> {
+    let budget_sum = cfg.relay_rate + cfg.contribution_rate;
+    if budget_sum > 0.99 {
+        return Err(ConfigError(format!(
+            "relay_rate ({}) + contribution_rate ({}) = {} exceeds budget ceiling of 0.99",
+            cfg.relay_rate, cfg.contribution_rate, budget_sum
+        )));
+    }
+    if cfg.relay_rate < 0.0 {
+        return Err(ConfigError(format!(
+            "relay_rate ({}) must be >= 0.0",
+            cfg.relay_rate
+        )));
+    }
+    if cfg.contribution_rate < 0.0 {
+        return Err(ConfigError(format!(
+            "contribution_rate ({}) must be >= 0.0",
+            cfg.contribution_rate
+        )));
+    }
+    if cfg.bootstrap_rate <= 0.0 || cfg.bootstrap_rate > 1.0 {
+        return Err(ConfigError(format!(
+            "bootstrap_rate ({}) must be in (0.0, 1.0]",
+            cfg.bootstrap_rate
+        )));
+    }
+    if cfg.volume_cap_multiplier <= 0.0 {
+        return Err(ConfigError(format!(
+            "volume_cap_multiplier ({}) must be > 0.0",
+            cfg.volume_cap_multiplier
+        )));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,6 +333,36 @@ mod tests {
         serde_json::from_str::<ExecutorParams>("{}").expect("ExecutorParams: all fields need defaults");
         serde_json::from_str::<NetworkParams>("{}").expect("NetworkParams: all fields need defaults");
         serde_json::from_str::<AutoTuneParams>("{}").expect("AutoTuneParams: all fields need defaults");
+        serde_json::from_str::<PegConfig>("{}").expect("PegConfig: all fields need defaults");
+        serde_json::from_str::<BorrowPricingParams>("{}").expect("BorrowPricingParams: all fields need defaults");
+        serde_json::from_str::<DeprecationTriggerParams>("{}").expect("DeprecationTriggerParams: all fields need defaults");
+        serde_json::from_str::<BackingInvariantConfig>("{}").expect("BackingInvariantConfig: all fields need defaults");
+        serde_json::from_str::<RewardRatesConfig>("{}").expect("RewardRatesConfig: all fields need defaults");
+    }
+
+    #[test]
+    fn borrow_pricing_params_defaults_match_pr_c_spec() {
+        let p = BorrowPricingParams::default();
+        assert_eq!(p.floor_pct, 90, "anti-manipulation floor must be 90%");
+        assert_eq!(p.ceiling_pct, 10, "PR-C ceiling must be 10%");
+        assert!(p.executor_cost_reference_units.is_none(), "auto-query by default");
+        assert!(p.require_borrow_payment, "PR-A: require_borrow_payment must default to true");
+        assert_eq!(p.borrow_payment_timeout_secs, 300, "PR-A: payment timeout must default to 300s");
+    }
+
+    #[test]
+    fn borrow_pricing_params_round_trips_through_json() {
+        let p = BorrowPricingParams {
+            floor_pct: 85,
+            ceiling_pct: 8,
+            executor_cost_reference_units: Some(500_000_000),
+            ..BorrowPricingParams::default()
+        };
+        let json = serde_json::to_string(&p).unwrap();
+        let p2: BorrowPricingParams = serde_json::from_str(&json).unwrap();
+        assert_eq!(p2.floor_pct, 85);
+        assert_eq!(p2.ceiling_pct, 8);
+        assert_eq!(p2.executor_cost_reference_units, Some(500_000_000));
     }
 
     #[test]
@@ -132,5 +378,127 @@ mod tests {
         assert_eq!(p.min_observations, 5);
         assert_eq!(p.adjustment_interval_cycles, 10);
         assert!((p.change_threshold_pct - 5.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn peg_config_defaults() {
+        let p = PegConfig::default();
+        assert_eq!(p.lightning_sats_per_ucr_unit, 1);
+        assert_eq!(p.stablecoin_units_per_ucr_unit, 1);
+        assert_eq!(p.preferred_rail, PegRail::Lightning);
+        assert_eq!(p.peg_change_timelock_epochs, 72);
+        assert_eq!(p.genesis_pool_units, 0);
+    }
+
+    #[test]
+    fn peg_config_round_trips_through_json() {
+        let p = PegConfig {
+            lightning_sats_per_ucr_unit: 10,
+            stablecoin_units_per_ucr_unit: 100,
+            preferred_rail: PegRail::Evm,
+            peg_change_timelock_epochs: 48,
+            genesis_pool_units: 1_000_000,
+        };
+        let json = serde_json::to_string(&p).unwrap();
+        let p2: PegConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(p2.lightning_sats_per_ucr_unit, 10);
+        assert_eq!(p2.preferred_rail, PegRail::Evm);
+        assert_eq!(p2.genesis_pool_units, 1_000_000);
+    }
+
+    #[test]
+    fn backing_invariant_config_defaults() {
+        let c = BackingInvariantConfig::default();
+        assert!(c.enforce_backing);
+        assert_eq!(c.grace_period_secs, 0);
+        assert_eq!(c.poll_interval_secs, 60);
+    }
+
+    #[test]
+    fn backing_invariant_config_round_trips_json() {
+        let c = BackingInvariantConfig {
+            enforce_backing: false,
+            grace_period_secs: 30,
+            poll_interval_secs: 120,
+        };
+        let json = serde_json::to_string(&c).unwrap();
+        let c2: BackingInvariantConfig = serde_json::from_str(&json).unwrap();
+        assert!(!c2.enforce_backing);
+        assert_eq!(c2.grace_period_secs, 30);
+        assert_eq!(c2.poll_interval_secs, 120);
+    }
+
+    // ── RewardRatesConfig & validate_reward_rates ─────────────────────────────
+
+    #[test]
+    fn reward_rates_defaults_pass_validation() {
+        let cfg = RewardRatesConfig::default();
+        assert!(validate_reward_rates(&cfg).is_ok());
+    }
+
+    #[test]
+    fn reward_rates_budget_exceeded_fails() {
+        let cfg = RewardRatesConfig {
+            relay_rate: 0.60,
+            contribution_rate: 0.60,
+            ..RewardRatesConfig::default()
+        };
+        let err = validate_reward_rates(&cfg).unwrap_err();
+        assert!(err.0.contains("exceeds budget ceiling"));
+    }
+
+    #[test]
+    fn reward_rates_exact_ceiling_passes() {
+        let cfg = RewardRatesConfig {
+            relay_rate: 0.09,
+            contribution_rate: 0.90,
+            ..RewardRatesConfig::default()
+        };
+        assert!(validate_reward_rates(&cfg).is_ok());
+    }
+
+    #[test]
+    fn reward_rates_above_ceiling_fails() {
+        let cfg = RewardRatesConfig {
+            relay_rate: 0.10,
+            contribution_rate: 0.90,
+            ..RewardRatesConfig::default()
+        };
+        let err = validate_reward_rates(&cfg).unwrap_err();
+        assert!(err.0.contains("exceeds budget ceiling"));
+    }
+
+    #[test]
+    fn reward_rates_invalid_bootstrap_fails() {
+        let cfg = RewardRatesConfig {
+            bootstrap_rate: 0.0,
+            ..RewardRatesConfig::default()
+        };
+        let err = validate_reward_rates(&cfg).unwrap_err();
+        assert!(err.0.contains("bootstrap_rate"));
+    }
+
+    #[test]
+    fn reward_rates_volume_cap_zero_fails() {
+        let cfg = RewardRatesConfig {
+            volume_cap_multiplier: 0.0,
+            ..RewardRatesConfig::default()
+        };
+        let err = validate_reward_rates(&cfg).unwrap_err();
+        assert!(err.0.contains("volume_cap_multiplier"));
+    }
+
+    #[test]
+    fn reward_rates_round_trips_json() {
+        let cfg = RewardRatesConfig {
+            relay_rate: 0.03,
+            bootstrap_rate: 0.5,
+            contribution_rate: 0.80,
+            volume_cap_multiplier: 15.0,
+        };
+        let json = serde_json::to_string(&cfg).unwrap();
+        let cfg2: RewardRatesConfig = serde_json::from_str(&json).unwrap();
+        assert!((cfg2.relay_rate - 0.03).abs() < 1e-10);
+        assert!((cfg2.contribution_rate - 0.80).abs() < 1e-10);
     }
 }

@@ -24,8 +24,8 @@ pub const IMPLEMENT_OVERHEAD_PER_DEP: f64 = 0.01;
 /// Keeps the total invariant provable even for deeply composed features.
 pub const IMPLEMENT_OVERHEAD_MAX: f64 = 0.25;
 /// Maximum declared dep count for which the total-cost invariant is proven.
-/// At MAX_PROVEN_DEPS: 0.45 + (0.10 + 0.01×45) = 0.45 + 0.55 = 1.00 — break-even.
-/// We cap overhead at 0.25 so savings hold for all depths up to MAX_PROVEN_DEPS.
+/// With ceiling=0.10 (PR-C): total = 0.10 + implement_overhead_fraction(deps) ≤ 0.10 + 0.25 = 0.35
+/// for all deps 0..=MAX_PROVEN_DEPS — well under 1.0 at every depth.
 pub const MAX_PROVEN_DEPS: u32 = 54;
 /// Minimum epoch price in UCR base units (0.001 UCR floor, prevents rounding to zero).
 pub const MIN_EPOCH_PRICE_UCR: u64 = 100_000;

@@ -9,6 +9,7 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+pub use urace_config::{RewardRatesConfig, validate_reward_rates};
 
 // ── Constrained string enums — invalid values fail at deserialise time ───────
 
@@ -167,9 +168,31 @@ pub struct RuntimeConfig {
     /// Single-node mode: disables P2P quorum, uses local self-attestation. Default: false.
     #[serde(default)]
     pub solo_mode: bool,
+
+    /// PR-A: require a verified payment proof before recording any borrow and creating UCR
+    /// entitlements. When false, borrows are allowed without a real-money payment proof
+    /// (useful for testing). Default: true.
+    #[serde(default = "default_require_borrow_payment")]
+    pub require_borrow_payment: bool,
+
+    /// PR-A: seconds a borrow payment window stays valid before it is considered timed out.
+    /// Default: 300 seconds.
+    #[serde(default = "default_borrow_payment_timeout_secs")]
+    pub borrow_payment_timeout_secs: u64,
+
+    /// PR-E: network reward rates — relay, bootstrap, and contribution fractions of borrow_price × volume.
+    /// Validated at config load: relay_rate + contribution_rate <= 0.99.
+    #[serde(default)]
+    pub reward_rates: RewardRatesConfig,
+
+    /// PR-F: peg configuration — fixed UCR↔Lightning/EVM rate. `None` defers to `PegConfig::default()`.
+    #[serde(default)]
+    pub peg: Option<urace_config::PegConfig>,
 }
 
 fn default_attestation_threshold() -> u8 { 2 }
+fn default_require_borrow_payment() -> bool { true }
+fn default_borrow_payment_timeout_secs() -> u64 { 300 }
 
 /// Circuit breaker and retry resilience tuning — configures per-class backoff and
 /// the breaker thresholds so operators can adapt to their infrastructure's reliability.
@@ -331,6 +354,10 @@ impl Default for RuntimeConfig {
             auto_tune: AutoTuneConfig::default(),
             scope_executor_pins: vec![],
             solo_mode: false,
+            require_borrow_payment: true,
+            borrow_payment_timeout_secs: 300,
+            reward_rates: RewardRatesConfig::default(),
+            peg: None,
         }
     }
 }
@@ -455,6 +482,10 @@ impl RuntimeConfig {
             auto_tune: AutoTuneConfig::default(),
             scope_executor_pins: vec![],
             solo_mode: false,
+            require_borrow_payment: true,
+            borrow_payment_timeout_secs: 300,
+            reward_rates: RewardRatesConfig::default(),
+            peg: None,
         }
     }
 
@@ -924,6 +955,8 @@ pub fn load(path: &std::path::Path) -> Result<RuntimeConfig> {
         serde_json::from_str(&raw)
             .with_context(|| format!("parsing JSON config from {}", path.display()))?
     };
+    validate_reward_rates(&cfg.reward_rates)
+        .map_err(|e| anyhow::anyhow!("invalid reward_rates in config: {e}"))?;
     Ok(cfg)
 }
 

@@ -16,7 +16,7 @@ mod real_p2p_savings {
         p2p_service::{P2PService, P2PServiceConfig},
         PeerTaskRouter, RoutingDecision,
     };
-    use urace_benchmarking::cost_savings::MIN_SAVINGS_PCT;
+    use urace_benchmarking::cost_savings::MIN_BORROW_SAVINGS_PCT;
 
     /// Spin up two real UDP nodes; route 5 tasks through them; assert ≥30% savings.
     #[tokio::test]
@@ -98,8 +98,8 @@ mod real_p2p_savings {
         };
 
         assert!(
-            savings_pct >= MIN_SAVINGS_PCT,
-            "empirical P2P savings {savings_pct:.1}% < floor {MIN_SAVINGS_PCT:.1}%; \
+            savings_pct >= MIN_BORROW_SAVINGS_PCT,
+            "empirical P2P savings {savings_pct:.1}% < floor {MIN_BORROW_SAVINGS_PCT:.1}%; \
              routed={routed}/{n_tasks}, total_saving_usd={total_saving:.6}"
         );
     }
@@ -109,11 +109,12 @@ mod real_p2p_savings {
 #[test]
 fn p2p_savings_measurement_smoke() {
     use urace_cost::{CostLedger, P2pBorrowParams};
-    use urace_benchmarking::cost_savings::MIN_SAVINGS_PCT;
+    use urace_benchmarking::cost_savings::MIN_BORROW_SAVINGS_PCT;
 
     let ledger = CostLedger::new();
     let local_cost = 0.01_f64;
-    let bid_usd = 0.005_f64; // 50% of local → 50% savings
+    // Bid at 10% of local cost — matches BORROW_COST_CEILING_FRACTION (PR-C) → 90% savings.
+    let bid_usd = local_cost * 0.10;
 
     for i in 0..10 {
         ledger.record_p2p_routing_decision(P2pBorrowParams {
@@ -140,7 +141,7 @@ fn p2p_savings_measurement_smoke() {
 
     let savings_pct = total_saving / (local_cost * 10.0) * 100.0;
     assert!(
-        savings_pct >= MIN_SAVINGS_PCT,
-        "savings {savings_pct:.1}% < floor {MIN_SAVINGS_PCT:.1}%"
+        savings_pct >= MIN_BORROW_SAVINGS_PCT,
+        "savings {savings_pct:.1}% < floor {MIN_BORROW_SAVINGS_PCT:.1}%"
     );
 }

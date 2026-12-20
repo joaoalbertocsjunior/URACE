@@ -105,6 +105,43 @@ fn goal_score_delta_generic_scope() {
     assert!(goal_score_delta("custom_operator_scope", "some goal", &prev, &worse).is_none());
 }
 
+// ── PR-H oracle + LoopContext tests ──────────────────────────────────────────
+
+#[test]
+fn loop_context_constructs_with_none_oracles() {
+    let dir = TempDir::new().unwrap();
+    let ctx = make_ctx(dir.path());
+    assert!(ctx.payment_proof_verifier.is_none());
+    assert!(ctx.pool_balance_oracle.is_none());
+    assert!(ctx.peg_config.is_none());
+}
+
+#[test]
+fn noop_payment_proof_verifier_bypass_passes() {
+    let v = NoopPaymentProofVerifier;
+    let bypass = urace_settlement::PaymentProof::Solo { nonce: "x".into() };
+    assert!(v.verify(&bypass, 100, 1));
+}
+
+#[test]
+fn noop_payment_proof_verifier_real_rail_fails() {
+    let v = NoopPaymentProofVerifier;
+    let ln = urace_settlement::PaymentProof::Lightning {
+        invoice_id: "inv".into(),
+        amount_sats: 50,
+        settled_at: 0,
+    };
+    assert!(!v.verify(&ln, 50, 1));
+}
+
+#[test]
+fn constant_pool_oracle_backing_ratio() {
+    let oracle = ConstantPoolBalanceOracle { balance: 300, outstanding: 100 };
+    assert!((oracle.backing_ratio(1) - 3.0).abs() < 1e-9);
+    let zero_outstanding = ConstantPoolBalanceOracle { balance: 0, outstanding: 0 };
+    assert_eq!(zero_outstanding.backing_ratio(1), f64::INFINITY);
+}
+
 #[tokio::test]
 async fn improvement_step_creates_goal_on_no_sources() {
     let dir = TempDir::new().unwrap();

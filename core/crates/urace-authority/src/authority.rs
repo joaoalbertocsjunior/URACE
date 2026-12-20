@@ -423,7 +423,8 @@ static WEAKENING_VERBS: &[&str] = &[
 
 /// Scopes that are exempt from the Full-autonomy bypass and always require explicit delegation.
 /// Financial operations must never be short-circuited by autonomy level alone.
-static FINANCIAL_SCOPES: &[&str] = &["settlement", "financial"];
+/// "borrow" covers payment-proof-gated borrow operations.
+static FINANCIAL_SCOPES: &[&str] = &["settlement", "financial", "borrow"];
 
 fn is_financial_scope(scope: &str) -> bool {
     let lower = scope.to_lowercase();

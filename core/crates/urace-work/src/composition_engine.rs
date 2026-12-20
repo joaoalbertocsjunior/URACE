@@ -22,6 +22,8 @@ pub struct CompositionEngine {
     capabilities: HashMap<CapabilityId, Capability>,
     /// Semantic fingerprint → CapabilityId (for duplicate detection).
     fingerprint_index: HashMap<String, CapabilityId>,
+    /// IDs of force-deprecated capabilities — compositions containing these are invalid.
+    deprecated_ids: std::collections::HashSet<CapabilityId>,
 }
 
 impl CompositionEngine {
@@ -31,7 +33,30 @@ impl CompositionEngine {
             nodes: HashMap::new(),
             capabilities: HashMap::new(),
             fingerprint_index: HashMap::new(),
+            deprecated_ids: std::collections::HashSet::new(),
         }
+    }
+
+    /// Mark `id` as force-deprecated so any composition containing it emits a gap.
+    pub fn mark_deprecated(&mut self, id: CapabilityId) {
+        self.deprecated_ids.insert(id);
+    }
+
+    /// Validate that none of `parts` is force-deprecated.
+    ///
+    /// Returns the first deprecated constituent found, or `Ok(())` if all parts
+    /// are active. Callers must call this before composing capabilities so that
+    /// a gap detection event can be emitted for the stale composition.
+    pub fn validate_no_deprecated_constituent(
+        &self,
+        parts: &[CapabilityId],
+    ) -> Result<(), CompositionError> {
+        for part_id in parts {
+            if self.deprecated_ids.contains(part_id) {
+                return Err(CompositionError::DeprecatedConstituent(part_id.clone()));
+            }
+        }
+        Ok(())
     }
 
     /// Register a capability. Returns Err if semantic fingerprint already exists (COMP-3 duplicate detection).
@@ -163,6 +188,8 @@ pub enum CompositionError {
     IncompatibleContracts {
         missing: String,
     },
+    /// A constituent capability has been force-deprecated; the composition is invalid.
+    DeprecatedConstituent(CapabilityId),
 }
 
 #[cfg(test)]

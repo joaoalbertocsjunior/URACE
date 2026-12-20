@@ -9,7 +9,15 @@
 use serde::{Deserialize, Serialize};
 
 /// One-time introduction reward paid to the bootstrap peer: 100 × UNIT.
+#[deprecated(since = "0.11.0", note = "use bootstrap_reward() with borrow_price × volume")]
 pub const BOOTSTRAP_REWARD: u64 = 100 * urace_economics::UNIT;
+
+/// Volume-based bootstrap reward for introducing peers to the network.
+///
+/// `borrow_price_ucr` × `introduced_peer_borrow_count` × `rate`.
+pub fn bootstrap_reward(borrow_price_ucr: u64, introduced_peer_borrow_count: u64, rate: f64) -> u64 {
+    (borrow_price_ucr as f64 * introduced_peer_borrow_count as f64 * rate).round() as u64
+}
 
 /// Record of a peer introduction by a bootstrap node.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -61,6 +69,9 @@ impl IntroductionLedger {
     /// Returns `Some((bootstrap_peer, BOOTSTRAP_REWARD))` exactly once.
     /// Returns `None` if `new_peer` has no introduction record, or the reward
     /// was already paid (`first_task_complete = true`).
+    ///
+    /// For volume-based rewards use `bootstrap_reward()` and pass the amount to the caller.
+    #[allow(deprecated)]
     pub fn on_first_task(&mut self, new_peer: &str) -> Option<(String, u64)> {
         for rec in &mut self.records {
             if rec.new_peer == new_peer {
@@ -82,6 +93,7 @@ impl IntroductionLedger {
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use super::*;
 
@@ -135,5 +147,20 @@ mod tests {
     fn test_bootstrap_reward_constant() {
         // UNIT = 100_000_000; reward must be exactly 100 * UNIT.
         assert_eq!(BOOTSTRAP_REWARD, 10_000_000_000);
+    }
+
+    #[test]
+    fn test_bootstrap_reward_volume_based() {
+        assert_eq!(bootstrap_reward(1000, 5, 1.0), 5000);
+    }
+
+    #[test]
+    fn test_bootstrap_reward_zero_borrows() {
+        assert_eq!(bootstrap_reward(1000, 0, 1.0), 0);
+    }
+
+    #[test]
+    fn test_bootstrap_reward_rate_applied() {
+        assert_eq!(bootstrap_reward(1000, 10, 0.5), 5000);
     }
 }

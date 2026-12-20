@@ -21,3 +21,4 @@ tokio.workspace      = true
 uuid.workspace       = true
 parking_lot.workspace = true
 urace-ledger         = { path = "../urace-ledger" }
+urace-config         = { path = "../urace-config" }

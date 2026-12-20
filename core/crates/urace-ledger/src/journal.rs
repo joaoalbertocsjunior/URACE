@@ -125,6 +125,23 @@ pub enum JournalEventKind {
         actual_usd: f64,
         variance_ratio: f64,
     },
+    /// A feature has been force-deprecated because its quality score hit the decay floor.
+    ///
+    /// Schema migration to a first-class ledger record is deferred to PR-G.
+    Deprecate {
+        feature_id: String,
+        floor_hit_epoch: u64,
+        reason: String,
+    },
+    /// Equity was force-released from all holders to challengers as part of deprecation.
+    ///
+    /// Schema migration to a first-class ledger record is deferred to PR-G.
+    EquityRelease {
+        feature_id: String,
+        epoch: u64,
+        /// (challenger_id, basis_points_received) pairs.
+        allocations: Vec<(String, u64)>,
+    },
     Raw { kind: String, payload: serde_json::Value },
 }
 
@@ -893,5 +910,93 @@ mod tests {
         for e in &entries {
             assert!(!e.hmac.starts_with("ed25519:"), "HMAC mode must not emit ed25519: prefix");
         }
+    }
+
+    // ── Schema migration tests (v1 → v2) ──────────────────────────────────────
+
+    /// v1 borrow row (no payment_proof_id) must deserialise without error; field defaults to None.
+    #[test]
+    fn v1_borrow_row_missing_proof_id_deserialises_ok() {
+        use urace_p2p::borrow_ledger::BorrowRecord;
+        let json = r#"{
+            "task_id": "t1",
+            "peer_id": "p1",
+            "ucr_amount": 1000,
+            "usd_equivalent": 0.01,
+            "direct_call_usd": 0.02,
+            "savings_pct": 50.0,
+            "recorded_at_secs": 1700000000
+        }"#;
+        let record: BorrowRecord = serde_json::from_str(json).expect("v1 borrow row must deserialise");
+        assert!(record.payment_proof_id.is_none(), "missing payment_proof_id must default to None");
+    }
+
+    /// v1 settlement row (no peg_rate) must deserialise; peg_rate defaults to 1 (identity).
+    #[test]
+    fn v1_settlement_row_missing_peg_rate_deserialises_ok() {
+        use urace_economics::settlement_instruction::SettlementInstruction;
+        let json = r#"{
+            "instruction_id": "00000000-0000-7000-0000-000000000001",
+            "entitlement_id": "ent-old",
+            "funding_source_id": "fund-old",
+            "amount_units": 500,
+            "recipient_address": "alice",
+            "recipient": "alice",
+            "rail": "Internal",
+            "idempotency_key": "00000000-0000-7000-0000-000000000002",
+            "status": "Pending",
+            "created_at_ms": 0
+        }"#;
+        let instr: SettlementInstruction = serde_json::from_str(json)
+            .expect("v1 settlement row must deserialise");
+        assert_eq!(instr.peg_rate, 1, "missing peg_rate must default to 1");
+        assert!(instr.pool_backing_oracle_id.is_none(), "missing pool_backing_oracle_id must default to None");
+    }
+
+    /// A fully-populated v2 row round-trips through serde without field loss.
+    #[test]
+    fn v2_row_round_trips() {
+        use urace_economics::settlement_instruction::SettlementInstruction;
+        use urace_p2p::borrow_ledger::BorrowRecord;
+
+        // Borrow row with proof id.
+        let borrow_json = r#"{
+            "task_id": "t2",
+            "peer_id": "p2",
+            "ucr_amount": 2000,
+            "usd_equivalent": 0.02,
+            "direct_call_usd": 0.04,
+            "savings_pct": 50.0,
+            "recorded_at_secs": 1700000001,
+            "payment_proof_id": "ln:inv-xyz"
+        }"#;
+        let borrow: BorrowRecord = serde_json::from_str(borrow_json).unwrap();
+        assert_eq!(borrow.payment_proof_id.as_deref(), Some("ln:inv-xyz"));
+        let re_serialised = serde_json::to_string(&borrow).unwrap();
+        let borrow2: BorrowRecord = serde_json::from_str(&re_serialised).unwrap();
+        assert_eq!(borrow2.payment_proof_id.as_deref(), Some("ln:inv-xyz"));
+
+        // Settlement row with peg_rate and pool_backing_oracle_id.
+        let settle_json = r#"{
+            "instruction_id": "00000000-0000-7000-0000-000000000003",
+            "entitlement_id": "ent-v2",
+            "funding_source_id": "fund-v2",
+            "amount_units": 999,
+            "recipient_address": "bob",
+            "recipient": "bob",
+            "rail": "Lightning",
+            "idempotency_key": "00000000-0000-7000-0000-000000000004",
+            "status": "Pending",
+            "created_at_ms": 0,
+            "peg_rate": 42,
+            "pool_backing_oracle_id": "oracle-1"
+        }"#;
+        let instr: SettlementInstruction = serde_json::from_str(settle_json).unwrap();
+        assert_eq!(instr.peg_rate, 42);
+        assert_eq!(instr.pool_backing_oracle_id.as_deref(), Some("oracle-1"));
+        let re_serialised = serde_json::to_string(&instr).unwrap();
+        let instr2: SettlementInstruction = serde_json::from_str(&re_serialised).unwrap();
+        assert_eq!(instr2.peg_rate, 42);
+        assert_eq!(instr2.pool_backing_oracle_id.as_deref(), Some("oracle-1"));
     }
 }

@@ -1,6 +1,10 @@
 //! `urace-exchange` — P2P feature market: catalog, equity, matching, policy, and runtime registry.
 // p2p_marketplace feature is OFF by default — do not add to workspace [features] default.
 
+// PR-C: borrow price ceiling enforcement.
+pub mod price_ceiling;
+pub use price_ceiling::{BorrowPriceCeiling, CeilingError, DefaultBorrowPriceCeiling};
+
 // Wave 8: COMP — Native semantic composition engine
 pub mod capability_model;
 pub mod composition;

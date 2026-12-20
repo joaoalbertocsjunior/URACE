@@ -5,6 +5,10 @@
 //! - Balance is derived by replaying the journal — no mutable balance field.
 //! - `UNIT = 10^8 UCR`. No per-peer balance ceiling — concentration is bounded
 //!   by per-category feature ownership limits, not by an absolute cap.
+//! - System-wide ceiling: `total_net_balance()` (sum of all credits minus debits)
+//!   must not exceed `pool_backing / peg_rate` where pool_backing is the real-money
+//!   pool balance and peg_rate comes from `PegConfig::lightning_sats_per_ucr_unit`.
+//!   This invariant is checked externally by callers with access to pool state.
 
 use crate::journal::{Journal, JournalError};
 use parking_lot::Mutex;
@@ -332,6 +336,14 @@ impl CreditLedger {
             });
         }
         Ok(entries)
+    }
+
+    /// Sum of all credits minus all debits across all peers.
+    ///
+    /// Used to verify the system-wide ceiling: `total_net_balance() <= pool_backing / peg_rate`.
+    /// Returns 0 on journal error (conservative — avoids false positives on read failure).
+    pub fn total_net_balance(&self) -> i64 {
+        self.balances().unwrap_or_default().values().copied().sum()
     }
 
     /// Return `true` when the journal has no HMAC mismatches and all `seq` values

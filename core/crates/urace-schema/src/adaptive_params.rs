@@ -48,6 +48,14 @@ pub const DEFAULT_TIMELOCK_SECS: f64 = 0.0;
 /// Default = 0.1 (10%). Prevents minority capture without blocking participation.
 pub const DEFAULT_GOVERNANCE_QUORUM: f64 = 0.1;
 
+/// Governance-tunable relay reward rate. `None` = use RewardRatesConfig default (0.05).
+/// When set, must still pass `validate_reward_rates` with the active contribution_rate.
+pub const DEFAULT_REWARD_RATE_RELAY: f64 = 0.05;
+
+/// Governance-tunable contribution reward rate. `None` = use RewardRatesConfig default (0.90).
+/// When set, must still pass `validate_reward_rates` with the active relay_rate.
+pub const DEFAULT_REWARD_RATE_CONTRIBUTION: f64 = 0.90;
+
 // ── Safety envelopes — cannot be changed without supermajority (M07) ─────────
 
 pub fn market_param_bounds() -> Vec<ParamBound> {
@@ -58,6 +66,9 @@ pub fn market_param_bounds() -> Vec<ParamBound> {
         ParamBound::new("inbox_rate_per_hour", 1.0, 1_000.0),
         ParamBound::new("timelock_secs", 0.0, 86_400.0), // max 24h
         ParamBound::new("governance_quorum", 0.01, 0.67), // 1%–67%
+        // Reward-rate governance overrides: sum must stay <= 0.99 (enforced by callers).
+        ParamBound::new("reward_rate_relay", 0.0, 0.99),
+        ParamBound::new("reward_rate_contribution", 0.0, 0.99),
     ]
 }
 
@@ -111,6 +122,8 @@ impl AdaptiveParamRegistry {
             ("inbox_rate_per_hour", DEFAULT_INBOX_RATE_PER_HOUR),
             ("timelock_secs", DEFAULT_TIMELOCK_SECS),
             ("governance_quorum", DEFAULT_GOVERNANCE_QUORUM),
+            ("reward_rate_relay", DEFAULT_REWARD_RATE_RELAY),
+            ("reward_rate_contribution", DEFAULT_REWARD_RATE_CONTRIBUTION),
         ];
         for (name, value) in defaults {
             params.insert(
@@ -265,5 +278,34 @@ mod tests {
             reg.get("does_not_exist"),
             Err(AdaptiveParamError::UnknownParam(_))
         ));
+    }
+
+    #[test]
+    fn reward_rate_params_are_readable() {
+        let reg = AdaptiveParamRegistry::with_defaults();
+        assert!((reg.get("reward_rate_relay").unwrap() - DEFAULT_REWARD_RATE_RELAY).abs() < 1e-10);
+        assert!((reg.get("reward_rate_contribution").unwrap() - DEFAULT_REWARD_RATE_CONTRIBUTION).abs() < 1e-10);
+    }
+
+    #[test]
+    fn governance_can_adjust_reward_rate_relay() {
+        let mut reg = AdaptiveParamRegistry::with_defaults();
+        reg.set("reward_rate_relay", 0.03, "governance-vote-rr").unwrap();
+        assert!((reg.get("reward_rate_relay").unwrap() - 0.03).abs() < 1e-10);
+    }
+
+    #[test]
+    fn reward_rate_above_envelope_rejected() {
+        let mut reg = AdaptiveParamRegistry::with_defaults();
+        let err = reg.set("reward_rate_relay", 1.5, "attacker").unwrap_err();
+        assert!(matches!(err, AdaptiveParamError::OutsideEnvelope { .. }));
+    }
+
+    #[test]
+    fn snapshot_contains_reward_rate_params() {
+        let reg = AdaptiveParamRegistry::with_defaults();
+        let snap = reg.snapshot();
+        assert!(snap.contains_key("reward_rate_relay"));
+        assert!(snap.contains_key("reward_rate_contribution"));
     }
 }

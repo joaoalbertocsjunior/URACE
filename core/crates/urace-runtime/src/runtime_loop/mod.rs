@@ -34,7 +34,9 @@ mod settlement_trigger;
 mod cycle;
 mod p2p_routing;
 mod p2p_dispatch;
+pub mod oracles;
 pub mod runtime_event;
+pub use oracles::{PaymentProofVerifier, PoolBalanceOracle, NoopPaymentProofVerifier, ConstantPoolBalanceOracle};
 use runtime_event::RuntimeEvent;
 use cycle::{run_one_cycle, check_intent_mismatch, check_stuck_goals, goal_score_delta};
 use work_dispatch::dispatch_work;
@@ -483,6 +485,12 @@ pub(crate) async fn append_savings_record(ctx: &Arc<LoopContext>, savings: &Savi
         "effectiveness_multiplier": savings.effectiveness_multiplier(),
         "value_score": savings.value_score(),
         "summary": savings.summary(),
+        // PR-J: peg-aware accounting fields (all optional for backwards compat)
+        "borrow_price_ucr": savings.borrow_price_ucr,
+        "executor_cost_ref_ucr": savings.executor_cost_ref_ucr,
+        "peg_rate_snapshot": savings.peg_rate_snapshot,
+        "real_money_saved_sats": savings.compute_real_money_saved_sats(),
+        "savings_vs_executor_pct": savings.savings_vs_executor_pct(),
     });
 
     let line = match serde_json::to_string(&record) {

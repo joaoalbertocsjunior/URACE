@@ -5,7 +5,18 @@
 //!
 //!   `decayed = max(floor, score × (1 − rate)^epochs)`
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+// ── DecayWatcher ──────────────────────────────────────────────────────────────
+
+/// Observer notified when a feature's score reaches the decay floor.
+///
+/// Implementations are responsible for triggering deprecation and equity
+/// release. The watcher fires at most once per feature per tracker lifetime.
+pub trait DecayWatcher: Send + Sync {
+    fn on_decay_to_floor(&self, feature_id: &str, epoch: u64);
+}
 
 /// Configuration for the exponential score decay model.
 #[derive(Debug, Clone)]
@@ -54,6 +65,10 @@ pub struct ScoreTracker {
     /// per-feature: (current_score, last_adopted_epoch)
     scores: HashMap<String, (f64, u64)>,
     config: ScoreDecayConfig,
+    /// Registered watchers called when a feature's score hits the floor.
+    decay_watchers: Vec<Arc<dyn DecayWatcher>>,
+    /// Features that have already fired the floor notification — prevents re-firing.
+    floor_hit: HashSet<String>,
 }
 
 impl ScoreTracker {
@@ -61,7 +76,14 @@ impl ScoreTracker {
         Self {
             scores: HashMap::new(),
             config,
+            decay_watchers: Vec::new(),
+            floor_hit: HashSet::new(),
         }
+    }
+
+    /// Register a watcher that fires when a feature reaches the decay floor.
+    pub fn register_decay_watcher(&mut self, w: Arc<dyn DecayWatcher>) {
+        self.decay_watchers.push(w);
     }
 
     /// Record a new adoption: resets decay clock, applies adoption_boost.
@@ -78,13 +100,25 @@ impl ScoreTracker {
     }
 
     /// Current effective score accounting for decay since last adoption.
-    pub fn effective_score(&self, feature_id: &str, current_epoch: u64) -> f64 {
-        match self.scores.get(feature_id) {
+    ///
+    /// When the decayed score reaches `config.floor` and this is the first time
+    /// for this feature, all registered `DecayWatcher`s are notified.
+    pub fn effective_score(&mut self, feature_id: &str, current_epoch: u64) -> f64 {
+        let decayed = match self.scores.get(feature_id) {
             None => 0.0,
             Some(&(score, last_epoch)) => {
                 apply_decay(score, current_epoch.saturating_sub(last_epoch), &self.config)
             }
+        };
+
+        if decayed <= self.config.floor && !self.floor_hit.contains(feature_id) {
+            self.floor_hit.insert(feature_id.to_string());
+            for w in &self.decay_watchers {
+                w.on_decay_to_floor(feature_id, current_epoch);
+            }
         }
+
+        decayed
     }
 }
 
@@ -203,5 +237,39 @@ mod tests {
             challenger > incumbent,
             "challenger ({challenger}) must beat decayed incumbent ({incumbent}) at epoch 60"
         );
+    }
+
+    #[test]
+    fn test_watcher_fires_at_floor() {
+        use std::sync::{Arc, Mutex};
+
+        struct FloorLog(Mutex<Vec<(String, u64)>>);
+        impl DecayWatcher for FloorLog {
+            fn on_decay_to_floor(&self, feature_id: &str, epoch: u64) {
+                self.0.lock().unwrap().push((feature_id.to_owned(), epoch));
+            }
+        }
+
+        let log = Arc::new(FloorLog(Mutex::new(vec![])));
+        let config = ScoreDecayConfig {
+            decay_rate_per_epoch: 0.02,
+            floor: 0.0,
+            adoption_boost: 0.05,
+        };
+        let mut tracker = ScoreTracker::new(config);
+        tracker.register_decay_watcher(Arc::clone(&log) as Arc<dyn DecayWatcher>);
+
+        // No adoption → score is 0.0 (floor) on first check.
+        tracker.effective_score("feat-floor", 10);
+
+        let calls = log.0.lock().unwrap();
+        assert_eq!(calls.len(), 1, "watcher must fire exactly once at floor");
+        assert_eq!(calls[0].0, "feat-floor");
+        assert_eq!(calls[0].1, 10);
+
+        // Second call must NOT re-fire.
+        drop(calls);
+        tracker.effective_score("feat-floor", 11);
+        assert_eq!(log.0.lock().unwrap().len(), 1, "watcher must not fire twice for same feature");
     }
 }

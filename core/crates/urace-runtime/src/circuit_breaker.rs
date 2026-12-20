@@ -64,6 +64,11 @@ pub struct CircuitBreaker {
     state: BreakerState,
     consecutive_failures: u32,
     opened_at: Option<Instant>,
+    /// PR-A: cumulative payment rail failures (Lightning/EVM timeout or error).
+    ///
+    /// Incremented by `record_payment_rail_failure()`; contributes to breaker tripping
+    /// when it reaches `failure_threshold` on its own.
+    pub payment_rail_failures: u32,
 }
 
 impl CircuitBreaker {
@@ -88,6 +93,7 @@ impl CircuitBreaker {
             state: BreakerState::Closed,
             consecutive_failures: 0,
             opened_at: None,
+            payment_rail_failures: 0,
         }
     }
 
@@ -142,11 +148,30 @@ impl CircuitBreaker {
         self.reset_timeout.as_secs()
     }
 
+    /// Record a payment rail failure (Lightning timeout, EVM error) for a borrow.
+    ///
+    /// Increments `payment_rail_failures` and also calls `record_failure()` so the
+    /// standard breaker state machine is driven. When `payment_rail_failures` alone
+    /// reaches `failure_threshold`, the breaker trips for the payment path specifically.
+    pub fn record_payment_rail_failure(&mut self) {
+        self.payment_rail_failures = self.payment_rail_failures.saturating_add(1);
+        self.record_failure();
+    }
+
+    /// Whether the payment rail path is specifically tripped.
+    ///
+    /// Returns `true` when `payment_rail_failures >= failure_threshold`, regardless
+    /// of the main breaker state — allows callers to gate payment-only paths.
+    pub fn payment_rail_tripped(&self) -> bool {
+        self.payment_rail_failures >= self.failure_threshold
+    }
+
     /// Force reset to Closed (operator action — mirrors Python `reset()`).
     pub fn reset(&mut self) {
         self.state = BreakerState::Closed;
         self.consecutive_failures = 0;
         self.opened_at = None;
+        self.payment_rail_failures = 0;
     }
 
     /// Return a snapshot of current metrics (read-only).
@@ -156,6 +181,7 @@ impl CircuitBreaker {
             consecutive_failures: self.consecutive_failures,
             failure_threshold: self.failure_threshold,
             tripped: self.consecutive_failures >= self.failure_threshold,
+            payment_rail_failures: self.payment_rail_failures,
         }
     }
 }
@@ -173,6 +199,7 @@ pub struct BreakerStatus {
     pub consecutive_failures: u32,
     pub failure_threshold: u32,
     pub tripped: bool,
+    pub payment_rail_failures: u32,
 }
 
 #[cfg(test)]
@@ -295,6 +322,26 @@ mod tests {
         let s = cb.status();
         assert!(s.tripped);
         assert_eq!(s.consecutive_failures, DEFAULT_FAILURE_THRESHOLD);
+    }
+
+    #[test]
+    fn payment_rail_failure_trips_breaker() {
+        let mut cb = CircuitBreaker::with_config(3, 60);
+        for _ in 0..3 {
+            cb.record_payment_rail_failure();
+        }
+        assert_eq!(cb.status().payment_rail_failures, 3);
+        assert!(cb.payment_rail_tripped());
+        assert_eq!(cb.state(), BreakerState::Open);
+    }
+
+    #[test]
+    fn payment_rail_failures_reset_on_reset() {
+        let mut cb = CircuitBreaker::with_config(2, 60);
+        cb.record_payment_rail_failure();
+        cb.reset();
+        assert_eq!(cb.status().payment_rail_failures, 0);
+        assert!(!cb.payment_rail_tripped());
     }
 
     #[test]

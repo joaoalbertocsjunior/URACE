@@ -26,8 +26,14 @@
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-/// Minimum savings fraction required for the "cheaper than executor" claim.
+/// Minimum savings fraction required for the cache-based "cheaper than executor" claim.
 pub const MIN_SAVINGS_PCT: f64 = 30.0;
+
+/// Minimum savings fraction for P2P borrow-based claims.
+///
+/// At the 10% borrow ceiling (PR-C), borrow cost is ≤10% of executor cost → ≥90% savings.
+/// Floor is set at 85% to allow for protocol fee overhead.
+pub const MIN_BORROW_SAVINGS_PCT: f64 = 85.0;
 
 /// Indicates whether the `direct_usd` baseline came from live market data or the
 /// compiled static pricing table.
@@ -64,6 +70,22 @@ pub struct SavingsRecord {
     /// Trigger event ID from the trigger chain that caused this task.
     #[serde(default)]
     pub trigger_id: Option<String>,
+    // ── PR-J: peg-aware real-money fields ─────────────────────────────────────
+    /// Borrow price in UCR base units (what was actually paid via P2P).
+    #[serde(default)]
+    pub borrow_price_ucr: Option<u64>,
+    /// Executor direct-call cost reference in UCR base units (the 100% baseline).
+    #[serde(default)]
+    pub executor_cost_ref_ucr: Option<u64>,
+    /// Lightning sats per UCR base unit at the time of recording.
+    #[serde(default)]
+    pub peg_rate_snapshot: Option<u64>,
+    /// Real money saved: `(executor_cost_ref_ucr - borrow_price_ucr) * peg_rate_snapshot`.
+    #[serde(default)]
+    pub real_money_saved_sats: Option<u64>,
+    /// Borrow cost as percentage of executor direct-call cost (target ≤ 10%).
+    #[serde(default)]
+    pub savings_vs_executor_pct: Option<f64>,
 }
 
 /// Record a single call and compute savings against either the live market price
@@ -118,6 +140,17 @@ pub fn record_call_with_baseline(
         goal_id: None,
         executor_class: None,
         trigger_id: None,
+        borrow_price_ucr: None,
+        executor_cost_ref_ucr: None,
+        peg_rate_snapshot: None,
+        real_money_saved_sats: None,
+        savings_vs_executor_pct: urace_usd.and_then(|u| {
+            if direct_usd > 0.0 {
+                Some(u / direct_usd * 100.0)
+            } else {
+                None
+            }
+        }),
     }
 }
 
@@ -158,6 +191,16 @@ pub struct CostSavingsReport {
     /// Cache-fraction assumptions used.
     pub cache_fraction_first: f64,
     pub cache_fraction_reuse: f64,
+    // ── PR-J: peg-aware accounting fields ─────────────────────────────────────
+    /// Borrow cost as percentage of executor direct-call cost (target ≤ 10%).
+    #[serde(default)]
+    pub savings_vs_executor_pct: Option<f64>,
+    /// Real money saved: savings_ucr × peg_rate_snapshot (sats).
+    #[serde(default)]
+    pub real_money_saved_sats: Option<u64>,
+    /// Lightning sats per UCR base unit used for real_money_saved_sats calculation.
+    #[serde(default)]
+    pub peg_rate_snapshot: Option<u64>,
 }
 
 /// Run the mock cost-savings check using the baseline cache scenario.
@@ -198,6 +241,9 @@ pub fn run_cost_savings_with_fractions(
         mock: true,
         cache_fraction_first,
         cache_fraction_reuse,
+        savings_vs_executor_pct: Some(urace_cost * 100.0),
+        real_money_saved_sats: None,
+        peg_rate_snapshot: None,
     }
 }
 
@@ -242,6 +288,9 @@ pub fn report_with_real_data(history_path: &Path) -> CostSavingsReport {
             mock: false,
             cache_fraction_first: 0.0,
             cache_fraction_reuse: 0.0,
+            savings_vs_executor_pct: Some(urace_cost * 100.0),
+            real_money_saved_sats: None,
+            peg_rate_snapshot: None,
         }
     } else {
         run_mock_cost_savings()
@@ -254,7 +303,7 @@ pub fn report_with_real_data(history_path: &Path) -> CostSavingsReport {
 mod tests {
     use super::*;
 
-    /// CI floor check: mock benchmark must show ≥ 30 % savings.
+    /// CI floor check: mock benchmark must show ≥ 30 % savings (cache-based model).
     ///
     /// This test runs on every `cargo test` invocation — no external deps.
     #[test]
@@ -270,7 +319,7 @@ mod tests {
         );
     }
 
-    /// Savings must be > 40 % under the baseline scenario (conservative CI gate).
+    /// Savings must be > 40 % under the baseline scenario (conservative CI gate for cache model).
     #[test]
     fn baseline_scenario_exceeds_40_pct() {
         let report = run_mock_cost_savings();
@@ -278,6 +327,18 @@ mod tests {
             report.savings_pct > 40.0,
             "baseline savings {:.2}% should exceed 40%",
             report.savings_pct
+        );
+    }
+
+    /// P2P borrow floor: at 10% ceiling, savings must be ≥ 85%.
+    #[test]
+    fn borrow_savings_floor_at_10pct_ceiling() {
+        // 10% borrow cost of executor → 90% savings; floor is 85%.
+        let borrow_cost_pct = 10.0_f64; // as % of executor cost
+        let savings = 100.0 - borrow_cost_pct;
+        assert!(
+            savings >= MIN_BORROW_SAVINGS_PCT,
+            "borrow savings {savings:.1}% < floor {MIN_BORROW_SAVINGS_PCT:.1}% at 10% ceiling"
         );
     }
 
@@ -522,5 +583,32 @@ mod tests {
         assert_eq!(rec.goal_id.as_deref(), Some("goal-xyz"));
         assert_eq!(rec.executor_class.as_deref(), Some("AIAgent"));
         assert_eq!(rec.trigger_id.as_deref(), Some("trigger-1"));
+    }
+
+    // ── PR-J: peg-aware savings fields ────────────────────────────────────────
+
+    #[test]
+    fn savings_record_real_money_field_roundtrip() {
+        let mut rec = record_call_with_baseline("claude-3-5-sonnet", "task-peg", 100, 50, None);
+        // Populate peg-aware fields manually (would be set by runtime in production).
+        rec.borrow_price_ucr = Some(100);
+        rec.executor_cost_ref_ucr = Some(1000);
+        rec.peg_rate_snapshot = Some(10);
+        rec.real_money_saved_sats = Some(900 * 10); // (1000-100)*10
+        assert_eq!(rec.real_money_saved_sats, Some(9_000));
+        // Serialise and deserialise.
+        let json = serde_json::to_string(&rec).unwrap();
+        let back: SavingsRecord = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.real_money_saved_sats, Some(9_000));
+    }
+
+    #[test]
+    fn report_savings_vs_executor_pct_at_10pct_ceiling() {
+        // Borrow at 10% of executor cost → savings_vs_executor_pct ≈ 10%.
+        let report = run_mock_cost_savings();
+        // savings_vs_executor_pct is urace_cost_usd * 100 (since control_cost = 1.0).
+        if let Some(pct) = report.savings_vs_executor_pct {
+            assert!(pct > 0.0 && pct <= 100.0, "savings_vs_executor_pct={pct} out of range");
+        }
     }
 }

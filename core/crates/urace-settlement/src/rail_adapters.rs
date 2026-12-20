@@ -9,6 +9,7 @@
 //! - `BankSettlementAdapter`      — always returns `RailError::NotConfigured`.
 
 use crate::instruction::{InstructionStatus, SettlementInstruction, SettlementRail};
+use crate::payment_proof::PaymentProof;
 
 // ── Receipt + Error ───────────────────────────────────────────────────────────
 
@@ -18,6 +19,8 @@ pub struct SubmitReceipt {
     /// Opaque reference from the external rail (payment hash, tx hash, transfer ref).
     pub external_ref: String,
     pub confirmed_at_ms: u64,
+    /// Payment proof produced by the rail adapter; `None` for bank/unconfigured rails.
+    pub payment_proof: Option<PaymentProof>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -51,7 +54,22 @@ pub trait RailAdapter: Send + Sync {
 
 // ── Lightning ─────────────────────────────────────────────────────────────────
 
-pub struct LightningSettlementAdapter;
+pub struct LightningSettlementAdapter {
+    /// Satoshis per UCR base unit — quoted amount = `instruction.amount_units * peg_rate`.
+    pub peg_rate: u64,
+}
+
+impl LightningSettlementAdapter {
+    pub fn new(peg_rate: u64) -> Self {
+        Self { peg_rate }
+    }
+}
+
+impl Default for LightningSettlementAdapter {
+    fn default() -> Self {
+        Self { peg_rate: 1 }
+    }
+}
 
 impl RailAdapter for LightningSettlementAdapter {
     fn submit(&self, instruction: &SettlementInstruction) -> Result<SubmitReceipt, RailError> {
@@ -64,18 +82,41 @@ impl RailAdapter for LightningSettlementAdapter {
                 got: format!("{:?}", instruction.rail),
             });
         }
+        let amount_sats = instruction.amount_units.saturating_mul(instruction.peg_rate_snapshot);
         let now = now_ms();
+        let invoice_id = format!("payment_hash:stub:{}", instruction.entitlement_id);
+        let proof = PaymentProof::Lightning {
+            invoice_id: invoice_id.clone(),
+            amount_sats,
+            settled_at: now / 1_000,
+        };
         Ok(SubmitReceipt {
             receipt_id: format!("ln-receipt-{}", &instruction.instruction_id[..8]),
-            external_ref: format!("payment_hash:stub:{}", instruction.entitlement_id),
+            external_ref: invoice_id,
             confirmed_at_ms: now,
+            payment_proof: Some(proof),
         })
     }
 }
 
 // ── EVM ───────────────────────────────────────────────────────────────────────
 
-pub struct EvmSettlementAdapter;
+pub struct EvmSettlementAdapter {
+    /// Stablecoin smallest units per UCR base unit — quoted amount = `amount_units * peg_rate`.
+    pub peg_rate: u64,
+}
+
+impl EvmSettlementAdapter {
+    pub fn new(peg_rate: u64) -> Self {
+        Self { peg_rate }
+    }
+}
+
+impl Default for EvmSettlementAdapter {
+    fn default() -> Self {
+        Self { peg_rate: 1 }
+    }
+}
 
 impl RailAdapter for EvmSettlementAdapter {
     fn submit(&self, instruction: &SettlementInstruction) -> Result<SubmitReceipt, RailError> {
@@ -88,11 +129,19 @@ impl RailAdapter for EvmSettlementAdapter {
                 got: format!("{:?}", instruction.rail),
             });
         }
+        let amount_wei = instruction.amount_units.saturating_mul(instruction.peg_rate_snapshot);
         let now = now_ms();
+        let tx_hash = format!("0xstub:{}", instruction.entitlement_id);
+        let proof = PaymentProof::Evm {
+            tx_hash: tx_hash.clone(),
+            block_num: 0,
+            amount_wei,
+        };
         Ok(SubmitReceipt {
             receipt_id: format!("evm-receipt-{}", &instruction.instruction_id[..8]),
-            external_ref: format!("0xstub:{}", instruction.entitlement_id),
+            external_ref: tx_hash,
             confirmed_at_ms: now,
+            payment_proof: Some(proof),
         })
     }
 }
@@ -106,6 +155,13 @@ pub struct BankSettlementAdapter;
 impl RailAdapter for BankSettlementAdapter {
     fn submit(&self, _instruction: &SettlementInstruction) -> Result<SubmitReceipt, RailError> {
         Err(RailError::NotConfigured)
+    }
+}
+
+impl SubmitReceipt {
+    /// Extract the `PaymentProof` if present.
+    pub fn into_proof(self) -> Option<PaymentProof> {
+        self.payment_proof
     }
 }
 
@@ -135,6 +191,9 @@ mod tests {
             epoch: 0,
             authority_ref: "auth".to_owned(),
             created_at_ms: 0,
+            borrow_ref: None,
+            borrow_price_ucr_at_creation: 0,
+            peg_rate_at_creation: 0,
         };
         let funding = EntitlementFundingSource::new("pool-1", "pool-acct", 10_000);
         SettlementInstructionBuilder::build(&ent, &funding, dest, rail)
@@ -142,7 +201,7 @@ mod tests {
 
     #[test]
     fn lightning_adapter_submits_ok() {
-        let adapter = LightningSettlementAdapter;
+        let adapter = LightningSettlementAdapter::default();
         let instr = make_instruction(InstrRail::Lightning, "lnbc1...");
         let receipt = adapter.submit(&instr).unwrap();
         assert!(!receipt.receipt_id.is_empty());
@@ -151,7 +210,7 @@ mod tests {
 
     #[test]
     fn lightning_adapter_wrong_rail_errors() {
-        let adapter = LightningSettlementAdapter;
+        let adapter = LightningSettlementAdapter::default();
         let instr = make_instruction(InstrRail::Evm, "0xABCD");
         let err = adapter.submit(&instr).unwrap_err();
         assert!(matches!(err, RailError::WrongRail { .. }));
@@ -159,7 +218,7 @@ mod tests {
 
     #[test]
     fn evm_adapter_submits_ok() {
-        let adapter = EvmSettlementAdapter;
+        let adapter = EvmSettlementAdapter::default();
         let instr = make_instruction(InstrRail::Evm, "0xABCD");
         let receipt = adapter.submit(&instr).unwrap();
         assert!(!receipt.receipt_id.is_empty());
@@ -168,7 +227,7 @@ mod tests {
 
     #[test]
     fn evm_adapter_wrong_rail_errors() {
-        let adapter = EvmSettlementAdapter;
+        let adapter = EvmSettlementAdapter::default();
         let instr = make_instruction(InstrRail::Lightning, "lnbc1...");
         let err = adapter.submit(&instr).unwrap_err();
         assert!(matches!(err, RailError::WrongRail { .. }));
@@ -180,5 +239,22 @@ mod tests {
         let instr = make_instruction(InstrRail::Bank, "IBAN:DE00...");
         let err = adapter.submit(&instr).unwrap_err();
         assert_eq!(err, RailError::NotConfigured);
+    }
+
+    #[test]
+    fn lightning_adapter_custom_peg_rate() {
+        let adapter = LightningSettlementAdapter::new(5);
+        assert_eq!(adapter.peg_rate, 5);
+        let instr = make_instruction(InstrRail::Lightning, "lnbc1...");
+        // submit must succeed regardless of peg_rate value.
+        assert!(adapter.submit(&instr).is_ok());
+    }
+
+    #[test]
+    fn evm_adapter_custom_peg_rate() {
+        let adapter = EvmSettlementAdapter::new(100);
+        assert_eq!(adapter.peg_rate, 100);
+        let instr = make_instruction(InstrRail::Evm, "0xBEEF");
+        assert!(adapter.submit(&instr).is_ok());
     }
 }

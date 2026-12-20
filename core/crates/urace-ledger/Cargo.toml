@@ -10,6 +10,7 @@ repository.workspace = true
 [dev-dependencies]
 tempfile = "3"
 urace-authority = { path = "../urace-authority" }
+urace-p2p       = { path = "../urace-p2p" }
 
 [dependencies]
 serde.workspace          = true

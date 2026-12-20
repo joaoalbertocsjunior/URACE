@@ -54,6 +54,7 @@ urace-exchange        = { path = "../urace-exchange", version = "0.1.0" }
 urace-upgrade         = { path = "../urace-upgrade", version = "0.1.0" }
 urace-governance      = { path = "../urace-governance", version = "0.1.0" }
 urace-benchmarking    = { path = "../urace-benchmarking", version = "0.1.0" }
+urace-config          = { path = "../urace-config", version = "0.1.0" }
 sources.workspace     = true
 
 [features]

@@ -161,10 +161,17 @@ impl RailAdapter for AlloyEvmAdapter {
             .unwrap_or_default()
             .as_millis() as u64;
 
+        let amount_wei = instruction.amount_units.saturating_mul(instruction.peg_rate_snapshot);
+        let proof = crate::payment_proof::PaymentProof::Evm {
+            tx_hash: tx_hash.0.clone(),
+            block_num: 0,
+            amount_wei,
+        };
         Ok(SubmitReceipt {
             receipt_id: format!("alloy-evm-{}", &instruction.instruction_id[..8]),
             external_ref: tx_hash.0,
             confirmed_at_ms: now,
+            payment_proof: Some(proof),
         })
     }
 }

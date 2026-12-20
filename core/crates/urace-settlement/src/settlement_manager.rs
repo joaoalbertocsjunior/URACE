@@ -36,6 +36,19 @@ pub enum SettlementConfigError {
     /// More than one rail is simultaneously active, or no rail is active.
     #[error("exactly one settlement rail must be active at a time (found {0} active)")]
     RailMutualExclusivity(usize),
+    /// Peg rate mismatch detected between persisted fingerprint and current config.
+    ///
+    /// A peg change must go through the governance timelock before activation.
+    /// Restart will be blocked until the operator acknowledges the change.
+    #[error("peg violation: persisted peg rate ({persisted_sats} sats/unit, {persisted_stable} stable/unit) \
+             differs from current config ({current_sats} sats/unit, {current_stable} stable/unit); \
+             peg changes require governance timelock")]
+    PegViolation {
+        persisted_sats: u64,
+        persisted_stable: u64,
+        current_sats: u64,
+        current_stable: u64,
+    },
 }
 
 /// Configuration for the settlement manager, including auto-settle thresholds.
@@ -54,6 +67,12 @@ pub struct SettlementConfig {
     pub evm_contract_address: Option<String>,
     /// Enable EVM token settlement.
     pub evm_token_settlement: bool,
+    /// Peg rate: satoshis per UCR base unit for the Lightning rail.
+    /// Included in the fingerprint — a change triggers `PegViolation` on startup.
+    pub peg_rate_sat_per_ucr: u64,
+    /// Peg rate: stablecoin smallest units per UCR base unit for the EVM rail.
+    /// Included in the fingerprint — a change triggers `PegViolation` on startup.
+    pub peg_rate_stablecoin_per_ucr: u64,
 }
 
 impl Default for SettlementConfig {
@@ -68,6 +87,8 @@ impl Default for SettlementConfig {
             evm_chain_id: 137,
             evm_contract_address: None,
             evm_token_settlement: false,
+            peg_rate_sat_per_ucr: 1,
+            peg_rate_stablecoin_per_ucr: 1,
         }
     }
 }
@@ -77,6 +98,7 @@ impl SettlementConfig {
     ///
     /// Used by `SettlementManager::runtime_fingerprint()` as the config-only component.
     /// \x00 byte separators prevent cross-field hash collisions.
+    /// Peg rate fields are included so a peg change is detected on startup.
     pub fn fingerprint(&self) -> String {
         let mut h = Sha256::new();
         h.update(self.rail.as_bytes());
@@ -90,7 +112,29 @@ impl SettlementConfig {
         if let Some(ref addr) = self.evm_contract_address {
             h.update(addr.as_bytes());
         }
+        h.update([0u8]);
+        h.update(self.peg_rate_sat_per_ucr.to_le_bytes());
+        h.update([0u8]);
+        h.update(self.peg_rate_stablecoin_per_ucr.to_le_bytes());
         hex::encode(h.finalize())
+    }
+
+    /// Check whether `other` has a different peg rate than `self`.
+    ///
+    /// Returns `Err(PegViolation)` when either rate differs, so the caller can
+    /// block startup and require operator acknowledgment before activating the new peg.
+    pub fn check_peg_match(&self, other: &SettlementConfig) -> Result<(), SettlementConfigError> {
+        if self.peg_rate_sat_per_ucr != other.peg_rate_sat_per_ucr
+            || self.peg_rate_stablecoin_per_ucr != other.peg_rate_stablecoin_per_ucr
+        {
+            return Err(SettlementConfigError::PegViolation {
+                persisted_sats: other.peg_rate_sat_per_ucr,
+                persisted_stable: other.peg_rate_stablecoin_per_ucr,
+                current_sats: self.peg_rate_sat_per_ucr,
+                current_stable: self.peg_rate_stablecoin_per_ucr,
+            });
+        }
+        Ok(())
     }
 
     /// Validate the config for internal consistency.
@@ -194,6 +238,57 @@ pub struct SettlementManager {
     pub lightning_adapter: Option<Arc<crate::lightning::LightningSettlementAdapter>>,
     /// Concurrency guard: prevents double-spend from concurrent `try_settle()` calls.
     pub settling: Arc<AtomicBool>,
+    /// Real-money pool balance in UCR base units. `0` = backing check disabled.
+    pub pool_balance_units: u64,
+    /// Total outstanding UCR entitlements (unsettled). Used for the backing invariant.
+    pub outstanding_ucr_units: u64,
+}
+
+impl SettlementManager {
+    /// Verify a `PaymentProof` against the expected UCR entitlement and peg rate.
+    ///
+    /// Bypass variants (`SystemicRelease`, `Solo`) always pass.
+    /// Lightning: `amount_sats >= expected_ucr_units * peg_rate` with 1% tolerance.
+    /// Evm: `amount_wei >= expected_ucr_units * peg_rate` (exact).
+    pub fn verify_payment_proof(
+        &self,
+        proof: &crate::payment_proof::PaymentProof,
+        expected_ucr_units: u64,
+        peg_rate: u64,
+    ) -> Result<(), SettlementError> {
+        if proof.is_bypass() {
+            return Ok(());
+        }
+        let required = expected_ucr_units.saturating_mul(peg_rate);
+        let paid = proof.amount_in_rail_units();
+        match proof {
+            crate::payment_proof::PaymentProof::Lightning { .. } => {
+                // Allow 1% underpayment tolerance for routing fee variance.
+                let tolerance = required / 100;
+                let floor = required.saturating_sub(tolerance);
+                if paid < floor {
+                    return Err(SettlementError::PaymentProofInvalid {
+                        reason: format!(
+                            "Lightning payment too small: paid {paid} sats, required at least {floor} sats \
+                             ({expected_ucr_units} UCR × {peg_rate} sats/unit with 1% tolerance)"
+                        ),
+                    });
+                }
+            }
+            crate::payment_proof::PaymentProof::Evm { .. } => {
+                if paid < required {
+                    return Err(SettlementError::PaymentProofInvalid {
+                        reason: format!(
+                            "EVM payment too small: paid {paid} wei, required {required} wei \
+                             ({expected_ucr_units} UCR × {peg_rate} units/unit)"
+                        ),
+                    });
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
 }
 
 impl SettlementManager {
@@ -244,6 +339,8 @@ impl SettlementManager {
                     #[cfg(feature = "lightning")]
                     lightning_adapter: None,
                     settling: Arc::new(AtomicBool::new(false)),
+                    pool_balance_units: 0,
+                    outstanding_ucr_units: 0,
                 };
             }
         }
@@ -256,6 +353,8 @@ impl SettlementManager {
             #[cfg(feature = "lightning")]
             lightning_adapter: None,
             settling: Arc::new(AtomicBool::new(false)),
+            pool_balance_units: 0,
+            outstanding_ucr_units: 0,
         }
     }
 }
@@ -307,6 +406,8 @@ impl SettlementManager {
                     #[cfg(feature = "lightning")]
                     lightning_adapter: None,
                     settling: Arc::new(AtomicBool::new(false)),
+                    pool_balance_units: 0,
+                    outstanding_ucr_units: 0,
                 }
             }
             MANAGED_LIGHTNING_RAIL => {
@@ -331,6 +432,8 @@ impl SettlementManager {
                     #[cfg(feature = "lightning")]
                     lightning_adapter: None,
                     settling: Arc::new(AtomicBool::new(false)),
+                    pool_balance_units: 0,
+                    outstanding_ucr_units: 0,
                 }
             }
             #[cfg(feature = "lightning")]
@@ -357,6 +460,8 @@ impl SettlementManager {
                     managed_lightning: None,
                     lightning_adapter: adapter,
                     settling: Arc::new(AtomicBool::new(false)),
+                    pool_balance_units: 0,
+                    outstanding_ucr_units: 0,
                 }
             }
             "evm" => {
@@ -390,6 +495,8 @@ impl SettlementManager {
                     #[cfg(feature = "lightning")]
                     lightning_adapter: None,
                     settling: Arc::new(AtomicBool::new(false)),
+                    pool_balance_units: 0,
+                    outstanding_ucr_units: 0,
                 }
             }
             "none-confirmed" => SettlementManager {
@@ -400,6 +507,8 @@ impl SettlementManager {
                 #[cfg(feature = "lightning")]
                 lightning_adapter: None,
                 settling: Arc::new(AtomicBool::new(false)),
+                pool_balance_units: 0,
+                outstanding_ucr_units: 0,
             },
             _ => {
                 // "none" or unknown — internal UCR accounting only.
@@ -411,6 +520,8 @@ impl SettlementManager {
                     #[cfg(feature = "lightning")]
                     lightning_adapter: None,
                     settling: Arc::new(AtomicBool::new(false)),
+                    pool_balance_units: 0,
+                    outstanding_ucr_units: 0,
                 }
             }
         }
@@ -656,6 +767,25 @@ impl SettlementManager {
         }
     }
 
+    /// Assert pool_balance × peg_rate >= outstanding UCR.
+    ///
+    /// Settlement cannot proceed if doing so would leave outstanding UCR unbacked.
+    /// `peg_rate` should come from `PegConfig::lightning_sats_per_ucr_unit`.
+    pub fn check_pool_invariant(&self, peg_rate: u64) -> Result<(), SettlementError> {
+        if self.pool_balance_units == 0 {
+            return Ok(()); // backing check disabled
+        }
+        let backing = self.pool_balance_units.saturating_mul(peg_rate);
+        if backing < self.outstanding_ucr_units {
+            return Err(SettlementError::PoolUnderfunded {
+                pool_balance: self.pool_balance_units,
+                outstanding: self.outstanding_ucr_units,
+                peg_rate,
+            });
+        }
+        Ok(())
+    }
+
     /// Conditionally trigger settlement when balance exceeds the configured threshold.
     ///
     /// Returns `Ok(None)` if `balance_ucr < config.min_settle_threshold`.
@@ -673,6 +803,8 @@ impl SettlementManager {
         if balance_ucr < config.min_settle_threshold {
             return Ok(None);
         }
+        // Guard: settlement cannot drain the pool below outstanding UCR backing.
+        self.check_pool_invariant(config.peg_rate_sat_per_ucr)?;
 
         let result = self.settle(balance_ucr as i64, recipient, work_ref);
         // Protocol fee: 50 bps = 0.5%
@@ -974,6 +1106,8 @@ mod tests {
             #[cfg(feature = "lightning")]
             lightning_adapter: None,
             settling: Arc::new(AtomicBool::new(false)),
+            pool_balance_units: 0,
+            outstanding_ucr_units: 0,
         };
         // `recipient` is the BOLT-11 invoice when using managed_lightning.
         let result = manager.settle(500, "lnbc1payee", "work-ref-1");
@@ -1008,6 +1142,8 @@ mod tests {
             #[cfg(feature = "lightning")]
             lightning_adapter: None,
             settling: Arc::new(AtomicBool::new(false)),
+            pool_balance_units: 0,
+            outstanding_ucr_units: 0,
         };
         assert_eq!(manager.payment_type(), "none-confirmed");
         let result = manager.settle(500, "peer-x", "work-1");
@@ -1034,6 +1170,8 @@ mod tests {
             #[cfg(feature = "lightning")]
             lightning_adapter: None,
             settling: Arc::new(AtomicBool::new(false)),
+            pool_balance_units: 0,
+            outstanding_ucr_units: 0,
         };
         let sim = manager.simulate_settle(1000);
         assert_eq!(sim.rail, "none-confirmed");
@@ -1070,6 +1208,46 @@ mod tests {
             let result = manager.settle(100, "lnbc1bogus", "work-ref-test");
             assert_eq!(result.rail, SettlementRail::Lightning);
         }
+    }
+
+    // ── Pool invariant tests ──────────────────────────────────────────────────
+
+    #[test]
+    fn check_pool_invariant_passes_when_pool_zero_disabled() {
+        let manager = SettlementManager::from_config(&cfg(&[]));
+        // pool_balance_units=0 disables the check
+        assert!(manager.check_pool_invariant(1).is_ok());
+    }
+
+    #[test]
+    fn check_pool_invariant_passes_when_backed() {
+        let mut manager = SettlementManager::from_config(&cfg(&[]));
+        manager.pool_balance_units = 1000;
+        manager.outstanding_ucr_units = 500;
+        assert!(manager.check_pool_invariant(1).is_ok());
+    }
+
+    #[test]
+    fn check_pool_invariant_fails_when_underfunded() {
+        let mut manager = SettlementManager::from_config(&cfg(&[]));
+        manager.pool_balance_units = 100;
+        manager.outstanding_ucr_units = 200;
+        let err = manager.check_pool_invariant(1).unwrap_err();
+        assert!(matches!(err, SettlementError::PoolUnderfunded { .. }), "got: {err:?}");
+    }
+
+    #[test]
+    fn maybe_auto_settle_blocked_when_pool_underfunded() {
+        let mut manager = SettlementManager::from_config(&cfg(&[]));
+        manager.pool_balance_units = 50;
+        manager.outstanding_ucr_units = 200;
+        let config = SettlementConfig {
+            min_settle_threshold: 1,
+            peg_rate_sat_per_ucr: 1,
+            ..SettlementConfig::default()
+        };
+        let err = manager.maybe_auto_settle(100, &config, "peer-x", "work-pi").unwrap_err();
+        assert!(matches!(err, SettlementError::PoolUnderfunded { .. }), "got: {err:?}");
     }
 
     /// Live Lightning integration test.
@@ -1121,6 +1299,44 @@ mod tests {
         assert!(matches!(cfg.validate(), Err(SettlementConfigError::InvalidRail(_))));
     }
 
+    // ── Peg violation detection ───────────────────────────────────────────────
+
+    #[test]
+    fn fingerprint_changes_when_peg_rate_changes() {
+        let cfg1 = SettlementConfig { peg_rate_sat_per_ucr: 1, ..SettlementConfig::default() };
+        let cfg2 = SettlementConfig { peg_rate_sat_per_ucr: 2, ..SettlementConfig::default() };
+        assert_ne!(cfg1.fingerprint(), cfg2.fingerprint());
+    }
+
+    #[test]
+    fn fingerprint_changes_when_stablecoin_rate_changes() {
+        let cfg1 = SettlementConfig { peg_rate_stablecoin_per_ucr: 1, ..SettlementConfig::default() };
+        let cfg2 = SettlementConfig { peg_rate_stablecoin_per_ucr: 100, ..SettlementConfig::default() };
+        assert_ne!(cfg1.fingerprint(), cfg2.fingerprint());
+    }
+
+    #[test]
+    fn peg_match_same_rates_ok() {
+        let cfg = SettlementConfig::default();
+        assert!(cfg.check_peg_match(&cfg.clone()).is_ok());
+    }
+
+    #[test]
+    fn peg_match_different_sat_rate_is_violation() {
+        let current = SettlementConfig { peg_rate_sat_per_ucr: 2, ..SettlementConfig::default() };
+        let persisted = SettlementConfig { peg_rate_sat_per_ucr: 1, ..SettlementConfig::default() };
+        let err = current.check_peg_match(&persisted).unwrap_err();
+        assert!(matches!(err, SettlementConfigError::PegViolation { .. }), "{err:?}");
+    }
+
+    #[test]
+    fn peg_match_different_stablecoin_rate_is_violation() {
+        let current = SettlementConfig { peg_rate_stablecoin_per_ucr: 50, ..SettlementConfig::default() };
+        let persisted = SettlementConfig { peg_rate_stablecoin_per_ucr: 1, ..SettlementConfig::default() };
+        let err = current.check_peg_match(&persisted).unwrap_err();
+        assert!(matches!(err, SettlementConfigError::PegViolation { .. }), "{err:?}");
+    }
+
     #[test]
     #[ignore = "requires STRIKE_API_KEY and URACE_LIGHTNING_INVOICE env vars"]
     fn settlement_live_lightning_integration() {
@@ -1139,5 +1355,77 @@ mod tests {
             result.tx_hash.is_some(),
             "live Lightning settlement must return non-null tx_hash: {result:?}"
         );
+    }
+
+    // ── verify_payment_proof tests (PR-A) ─────────────────────────────────────
+
+    #[test]
+    fn verify_payment_proof_bypass_always_ok() {
+        let manager = SettlementManager::from_config(&cfg(&[]));
+        let systemic = crate::payment_proof::PaymentProof::SystemicRelease { nonce: "n1".into() };
+        assert!(manager.verify_payment_proof(&systemic, 1000, 2).is_ok());
+        let solo = crate::payment_proof::PaymentProof::Solo { nonce: "s1".into() };
+        assert!(manager.verify_payment_proof(&solo, u64::MAX, u64::MAX).is_ok());
+    }
+
+    #[test]
+    fn verify_payment_proof_lightning_sufficient() {
+        let manager = SettlementManager::from_config(&cfg(&[]));
+        // 100 UCR × 2 peg_rate = 200 sats required; pay exactly 200.
+        let proof = crate::payment_proof::PaymentProof::Lightning {
+            invoice_id: "inv-1".into(),
+            amount_sats: 200,
+            settled_at: 1_000_000,
+        };
+        assert!(manager.verify_payment_proof(&proof, 100, 2).is_ok());
+    }
+
+    #[test]
+    fn verify_payment_proof_lightning_1pct_tolerance() {
+        let manager = SettlementManager::from_config(&cfg(&[]));
+        // 100 UCR × 100 peg_rate = 10 000 sats required; 1% tolerance = 100 sats.
+        // pay 9 901 sats → within tolerance (floor = 9 900).
+        let proof = crate::payment_proof::PaymentProof::Lightning {
+            invoice_id: "inv-tol".into(),
+            amount_sats: 9_901,
+            settled_at: 1_000_000,
+        };
+        assert!(manager.verify_payment_proof(&proof, 100, 100).is_ok());
+    }
+
+    #[test]
+    fn verify_payment_proof_lightning_insufficient() {
+        let manager = SettlementManager::from_config(&cfg(&[]));
+        let proof = crate::payment_proof::PaymentProof::Lightning {
+            invoice_id: "inv-fail".into(),
+            amount_sats: 1,
+            settled_at: 1_000_000,
+        };
+        let err = manager.verify_payment_proof(&proof, 1000, 2).unwrap_err();
+        assert!(matches!(err, SettlementError::PaymentProofInvalid { .. }), "got: {err:?}");
+    }
+
+    #[test]
+    fn verify_payment_proof_evm_sufficient() {
+        let manager = SettlementManager::from_config(&cfg(&[]));
+        // 50 UCR × 3 peg_rate = 150 wei required; pay exactly 150.
+        let proof = crate::payment_proof::PaymentProof::Evm {
+            tx_hash: "0xabc".into(),
+            block_num: 10,
+            amount_wei: 150,
+        };
+        assert!(manager.verify_payment_proof(&proof, 50, 3).is_ok());
+    }
+
+    #[test]
+    fn verify_payment_proof_evm_insufficient() {
+        let manager = SettlementManager::from_config(&cfg(&[]));
+        let proof = crate::payment_proof::PaymentProof::Evm {
+            tx_hash: "0xbad".into(),
+            block_num: 1,
+            amount_wei: 10,
+        };
+        let err = manager.verify_payment_proof(&proof, 100, 2).unwrap_err();
+        assert!(matches!(err, SettlementError::PaymentProofInvalid { .. }), "got: {err:?}");
     }
 }

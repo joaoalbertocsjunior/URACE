@@ -32,6 +32,11 @@ mod live {
             evm: None,
             mesh_llm: None,
             managed_lightning: Some(client),
+            #[cfg(feature = "lightning")]
+            lightning_adapter: None,
+            settling: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            pool_balance_units: 0,
+            outstanding_ucr_units: 0,
         };
 
         // STRIKE_TEST_INVOICE must be a valid BOLT-11 test invoice from the Strike sandbox.

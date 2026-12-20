@@ -25,7 +25,64 @@ async fn entitlements(
         .iter()
         .filter_map(|e| e.get("amount_units").and_then(|v| v.as_i64()))
         .sum();
-    Json(serde_json::json!({ "entitlements": items, "total_units": total }))
+
+    // PR-J: peg-aware accounting metrics.
+    // TODO: load PegConfig from operator config when available; using identity peg (1:1) until wired.
+    let peg_rate: u64 = 1;
+    let ucr_real_money_equivalent: u64 = (total.max(0) as u64).saturating_mul(peg_rate);
+
+    // Executor cost reference from state (optional — present when borrow tracking is active).
+    let executor_cost_ref_ucr = state
+        .get("executor_cost_ref_ucr")
+        .and_then(|v| v.as_u64());
+    let savings_vs_executor_pct: Option<f64> = executor_cost_ref_ucr.and_then(|exec_ref| {
+        if exec_ref == 0 {
+            return None;
+        }
+        let borrow_total = state
+            .get("total_borrow_cost_ucr")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+        Some(borrow_total as f64 / exec_ref as f64 * 100.0)
+    });
+
+    // Pool backing ratio from state (optional).
+    let pool_backing_ratio: Option<f64> = {
+        let pool_balance = state.get("total_pool_balance_ucr").and_then(|v| v.as_u64());
+        let outstanding = state.get("total_outstanding_ucr").and_then(|v| v.as_u64());
+        match (pool_balance, outstanding) {
+            (Some(pb), Some(os)) if os > 0 => Some(pb as f64 / os as f64),
+            (Some(_), Some(0)) => Some(1.0),
+            _ => None,
+        }
+    };
+
+    // Per-contributor totals (sats equivalent).
+    let contributors: Vec<serde_json::Value> = {
+        let contrib_map = state
+            .get("contributor_balances")
+            .and_then(|v| v.as_object());
+        contrib_map.map(|m| {
+            m.iter().map(|(account_id, v)| {
+                let ucr = v.as_u64().unwrap_or(0);
+                serde_json::json!({
+                    "account_id": account_id,
+                    "total_ucr": ucr,
+                    "total_sats": ucr.saturating_mul(peg_rate),
+                })
+            }).collect()
+        }).unwrap_or_default()
+    };
+
+    Json(serde_json::json!({
+        "entitlements": items,
+        "total_units": total,
+        "ucr_real_money_equivalent": ucr_real_money_equivalent,
+        "peg_rate_sats_per_ucr_unit": peg_rate,
+        "savings_vs_executor_pct": savings_vs_executor_pct,
+        "pool_backing_ratio": pool_backing_ratio,
+        "contributors": contributors,
+    }))
 }
 
 async fn relay(

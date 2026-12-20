@@ -388,6 +388,9 @@ mod tests {
             epoch: 1,
             authority_ref: "auth-ref-1".into(),
             created_at_ms: 0,
+            borrow_ref: None,
+            borrow_price_ucr_at_creation: 0,
+            peg_rate_at_creation: 0,
         };
 
         sp.record_with_entitlement(entry, &entitlement).await.unwrap();
@@ -420,6 +423,9 @@ mod tests {
             epoch: 0,
             authority_ref: "auth-sync".into(),
             created_at_ms: 0,
+            borrow_ref: None,
+            borrow_price_ucr_at_creation: 0,
+            peg_rate_at_creation: 0,
         };
 
         sp.record_entitlement_with_ledger_entry(&entry, &entitlement)
@@ -457,6 +463,9 @@ mod tests {
             epoch: 0,
             authority_ref: "auth-rb".into(),
             created_at_ms: 0,
+            borrow_ref: None,
+            borrow_price_ucr_at_creation: 0,
+            peg_rate_at_creation: 0,
         };
 
         // First write succeeds.
@@ -502,6 +511,9 @@ mod tests {
             epoch: 0,
             authority_ref: "auth-ref-2".into(),
             created_at_ms: 0,
+            borrow_ref: None,
+            borrow_price_ucr_at_creation: 0,
+            peg_rate_at_creation: 0,
         };
 
         sp.record_with_entitlement(make_entry(), &entitlement).await.unwrap();

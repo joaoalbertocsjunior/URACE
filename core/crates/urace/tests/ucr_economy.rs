@@ -1,3 +1,4 @@
+#![allow(deprecated)]
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use urace_authority::GovernanceGuard;

@@ -23,7 +23,10 @@ pub const UNIT: i64 = urace_economics::UNIT as i64;
 /// per-category feature ownership concentration limits.
 pub const PER_MINT_CAP: i64 = 50_000 * UNIT;
 
-/// UCR to Lightning satoshi conversion rate (1:1 passthrough).
+/// Compile-time default UCR to Lightning satoshi conversion rate (1:1 passthrough).
+///
+/// Superseded at runtime by `PegConfig::lightning_sats_per_ucr_unit` from `urace-config`.
+/// This constant is kept as a fallback for contexts without a loaded `PegConfig`.
 pub const UCR_TO_SAT: i64 = 1;
 
 /// Schema label — mirrors `token_ledger.py`'s `SCHEMA`.
@@ -139,6 +142,19 @@ pub fn within_epoch_supply_cap(epoch_minted_so_far: i64, amount: i64, epoch_cap:
         return true;
     }
     epoch_minted_so_far + amount <= epoch_cap
+}
+
+/// Returns `true` if the pool can back `outstanding + new_amount` UCR at `peg_rate`.
+///
+/// Both `within_epoch_supply_cap` and this check must pass for a mint to proceed.
+/// `pool_balance * peg_rate >= outstanding + new_amount`
+pub fn within_pool_backing(outstanding: u64, new_amount: u64, pool_balance: u64, peg_rate: u64) -> bool {
+    // A zero-amount mint never violates backing — nothing new is being issued.
+    if new_amount == 0 {
+        return true;
+    }
+    let total = outstanding.saturating_add(new_amount);
+    pool_balance.saturating_mul(peg_rate) >= total
 }
 
 /// Validates a governance vote to raise the epoch supply cap.
@@ -349,5 +365,38 @@ mod tests {
         };
         assert_eq!(mint_amount_with_attestation(0, Some(&att), true), None);
         assert_eq!(mint_amount_with_attestation(-1, Some(&att), false), None);
+    }
+
+    // ── within_pool_backing ───────────────────────────────────────────────────
+
+    #[test]
+    fn pool_backing_exact_capacity_ok() {
+        // pool_balance=100, peg_rate=1 → capacity=100; outstanding=50 + new=50 = 100 → ok
+        assert!(within_pool_backing(50, 50, 100, 1));
+    }
+
+    #[test]
+    fn pool_backing_exceeds_capacity_fails() {
+        // pool_balance=100, peg_rate=1 → capacity=100; outstanding=50 + new=51 = 101 → fail
+        assert!(!within_pool_backing(50, 51, 100, 1));
+    }
+
+    #[test]
+    fn pool_backing_peg_rate_scales_capacity() {
+        // pool_balance=50, peg_rate=3 → capacity=150; outstanding=100 + new=50 = 150 → ok
+        assert!(within_pool_backing(100, 50, 50, 3));
+        // outstanding=100 + new=51 = 151 > 150 → fail
+        assert!(!within_pool_backing(100, 51, 50, 3));
+    }
+
+    #[test]
+    fn pool_backing_zero_pool_balance_always_fails_nonzero_mint() {
+        assert!(!within_pool_backing(0, 1, 0, 100));
+    }
+
+    #[test]
+    fn pool_backing_zero_new_amount_always_ok() {
+        // No new mint → never violates backing
+        assert!(within_pool_backing(999, 0, 0, 1));
     }
 }

@@ -58,6 +58,12 @@ pub enum SettlementError {
     /// A settlement is already in-flight; concurrent call rejected to prevent double-spend.
     #[error("settlement already in progress — wait for the current cycle to complete")]
     AlreadySettling,
+    /// Settlement would drain the pool below what is needed to back outstanding UCR.
+    #[error("pool underfunded: pool_balance {pool_balance} × peg_rate {peg_rate} < outstanding {outstanding}")]
+    PoolUnderfunded { pool_balance: u64, outstanding: u64, peg_rate: u64 },
+    /// Payment proof failed verification — borrow rejected.
+    #[error("payment proof invalid: {reason}")]
+    PaymentProofInvalid { reason: String },
 }
 
 impl SettlementError {
@@ -287,6 +293,7 @@ pub mod journal_reader;
 pub mod lightning;
 pub mod managed_lightning;
 pub mod mesh_llm_passthrough;
+pub mod payment_proof;
 pub mod rail_adapters;
 pub mod settlement_manager;
 
@@ -313,6 +320,7 @@ pub use managed_lightning::{
 };
 pub use config_guard::{ConfigChanged, SettlementConfigGuard};
 pub use journal_reader::SettlementJournalReader;
+pub use payment_proof::PaymentProof;
 pub use settlement_manager::{
     PaymentSettler, SettlementConfig, SettlementConfigError, SettlementManager, SettlementReceipt,
     SettlementRecord, SimulateSettleResult,

@@ -919,6 +919,11 @@ pub async fn handle_run(
             ))?
     );
 
+    // TODO(PR-D): Wire DeprecationTrigger as a DecayWatcher on the ScoreTracker held
+    // by LoopContext once LoopContext exposes a score_tracker field. Example:
+    //   let trigger = Arc::new(DeprecationTrigger { ... });
+    //   ctx.score_tracker.write().register_decay_watcher(trigger);
+
     // Discovery wait: when P2P is enabled and --no-wait not passed, poll until
     // ≥3 peers connect or 30 s elapses, printing a live counter on one line.
     if let Some(ref p2p) = ctx.p2p_service {

@@ -27,6 +27,7 @@ rust_decimal.workspace = true
 urace-types           = { path = "../urace-types" }
 urace-authority       = { path = "../urace-authority" }
 urace-ledger          = { path = "../urace-ledger" }
+urace-settlement      = { path = "../urace-settlement" }
 libc                  = "0.2"
 axum                  = { workspace = true, optional = true }
 # Wave 5 — Wasmtime-based executor isolation + universal execution contract.

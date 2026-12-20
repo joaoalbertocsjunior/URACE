@@ -1084,62 +1084,90 @@ pub async fn handle_kpi(root: &Path, args: &KpiArgs, json_mode: bool) -> Result<
                 .filter_map(|l| serde_json::from_str(l).ok())
                 .collect();
 
-            // Group by goal_id: sum savings_pct, count records.
-            let mut by_goal: std::collections::HashMap<String, (usize, f64)> = std::collections::HashMap::new();
+            // Group by goal_id: sum savings_pct, count records, sum real money saved.
+            // (goal_id, count, total_savings_pct, total_real_sats, total_savings_vs_executor)
+            let mut by_goal: std::collections::HashMap<String, (usize, f64, u64, f64)> = std::collections::HashMap::new();
             for r in &records {
                 let gid = r.get("goal_id").and_then(|v| v.as_str()).unwrap_or("unknown");
                 if let Some(ref scope_filter) = args.scope {
                     let scope = r.get("executor_class").and_then(|v| v.as_str()).unwrap_or("");
                     if scope != scope_filter.as_str() { continue; }
                 }
-                let pct = r.get("savings_pct").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                let pct = r.get("savings_pct").and_then(|v| v.as_f64())
+                    .or_else(|| r.get("total_savings_pct").and_then(|v| v.as_f64()))
+                    .unwrap_or(0.0);
+                let sats = r.get("real_money_saved_sats").and_then(|v| v.as_u64()).unwrap_or(0);
+                let vs_exec = r.get("savings_vs_executor_pct").and_then(|v| v.as_f64()).unwrap_or(0.0);
                 let e = by_goal.entry(gid.to_string()).or_default();
                 e.0 += 1;
                 e.1 += pct;
+                e.2 = e.2.saturating_add(sats);
+                e.3 += vs_exec;
             }
 
             if json_mode {
-                let rows: Vec<_> = by_goal.iter().map(|(gid, (count, total_pct))| {
-                    serde_json::json!({"goal_id": gid, "records": count, "avg_savings_pct": total_pct / (*count as f64).max(1.0)})
+                let rows: Vec<_> = by_goal.iter().map(|(gid, (count, total_pct, total_sats, vs_exec))| {
+                    let n = (*count as f64).max(1.0);
+                    serde_json::json!({
+                        "goal_id": gid,
+                        "records": count,
+                        "avg_savings_pct": total_pct / n,
+                        "total_real_money_saved_sats": total_sats,
+                        "avg_savings_vs_executor_pct": vs_exec / n,
+                    })
                 }).collect();
                 println!("{}", serde_json::to_string_pretty(&rows)?);
             } else if by_goal.is_empty() {
                 println!("no provenance data yet (savings_history.jsonl is empty)");
             } else {
-                println!("{:<36} {:>8} {:>12}", "goal_id", "records", "avg_savings%");
-                println!("{}", "-".repeat(60));
-                for (gid, (count, total_pct)) in &by_goal {
-                    let avg = total_pct / (*count as f64).max(1.0);
-                    println!("{:<36} {:>8} {:>12.2}", gid, count, avg);
+                println!("{:<36} {:>8} {:>12} {:>12} {:>14}", "goal_id", "records", "avg_sav%", "sats_saved", "vs_exec%");
+                println!("{}", "-".repeat(86));
+                for (gid, (count, total_pct, total_sats, vs_exec)) in &by_goal {
+                    let n = (*count as f64).max(1.0);
+                    println!("{:<36} {:>8} {:>12.2} {:>12} {:>14.2}", gid, count, total_pct / n, total_sats, vs_exec / n);
                 }
             }
         }
         "savings-by-class" => {
             let savings_path = state_dir.join("savings_history.jsonl");
             let content = std::fs::read_to_string(&savings_path).unwrap_or_default();
-            let mut by_class: std::collections::HashMap<String, (usize, f64)> = std::collections::HashMap::new();
+            // (count, total_savings_pct, total_sats, total_vs_executor_pct)
+            let mut by_class: std::collections::HashMap<String, (usize, f64, u64, f64)> = std::collections::HashMap::new();
             for line in content.lines() {
                 if let Ok(r) = serde_json::from_str::<serde_json::Value>(line) {
                     let class = r.get("executor_class").and_then(|v| v.as_str()).unwrap_or("unknown").to_string();
-                    let pct = r.get("savings_pct").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    let pct = r.get("savings_pct").and_then(|v| v.as_f64())
+                        .or_else(|| r.get("total_savings_pct").and_then(|v| v.as_f64()))
+                        .unwrap_or(0.0);
+                    let sats = r.get("real_money_saved_sats").and_then(|v| v.as_u64()).unwrap_or(0);
+                    let vs_exec = r.get("savings_vs_executor_pct").and_then(|v| v.as_f64()).unwrap_or(0.0);
                     let e = by_class.entry(class).or_default();
                     e.0 += 1;
                     e.1 += pct;
+                    e.2 = e.2.saturating_add(sats);
+                    e.3 += vs_exec;
                 }
             }
             if json_mode {
-                let rows: Vec<_> = by_class.iter().map(|(cls, (count, total))| {
-                    serde_json::json!({"executor_class": cls, "samples": count, "avg_savings_pct": total / (*count as f64).max(1.0)})
+                let rows: Vec<_> = by_class.iter().map(|(cls, (count, total, sats, vs_exec))| {
+                    let n = (*count as f64).max(1.0);
+                    serde_json::json!({
+                        "executor_class": cls,
+                        "samples": count,
+                        "avg_savings_pct": total / n,
+                        "total_real_money_saved_sats": sats,
+                        "avg_savings_vs_executor_pct": vs_exec / n,
+                    })
                 }).collect();
                 println!("{}", serde_json::to_string_pretty(&rows)?);
             } else if by_class.is_empty() {
                 println!("no savings data by class yet");
             } else {
-                println!("{:<20} {:>8} {:>12}", "executor_class", "samples", "avg_savings%");
-                println!("{}", "-".repeat(44));
-                for (cls, (count, total)) in &by_class {
-                    let avg = total / (*count as f64).max(1.0);
-                    println!("{:<20} {:>8} {:>12.2}", cls, count, avg);
+                println!("{:<20} {:>8} {:>12} {:>12} {:>14}", "executor_class", "samples", "avg_sav%", "sats_saved", "vs_exec%");
+                println!("{}", "-".repeat(70));
+                for (cls, (count, total, sats, vs_exec)) in &by_class {
+                    let n = (*count as f64).max(1.0);
+                    println!("{:<20} {:>8} {:>12.2} {:>12} {:>14.2}", cls, count, total / n, sats, vs_exec / n);
                 }
             }
         }

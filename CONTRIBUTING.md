@@ -21,7 +21,7 @@ If the build fails, check that `rustup`, `cargo`, and `git` are installed and up
 
 ## 2. Understand the codebase
 
-URACE is a 35-crate Rust workspace. The full dependency map is in [docs/urace_crate_deps.txt](docs/urace_crate_deps.txt).
+URACE is a 35-crate Rust workspace. The full dependency graph (Mermaid DAG) is in [docs/urace_crate_deps.md](docs/urace_crate_deps.md).
 
 The three most-depended-on crates — everything flows through them:
 
@@ -77,7 +77,7 @@ No green CI = no merge.
 ## 6. PR checklist
 
 - [ ] Implementation and docs ship together (§62z)
-- [ ] No protocol constant duplicated — always import from its authoritative crate (see [docs/urace_crate_deps.txt](docs/urace_crate_deps.txt))
+- [ ] No protocol constant duplicated — always import from its authoritative crate (see [docs/urace_crate_deps.md](docs/urace_crate_deps.md))
 - [ ] New behavior has at least one test
 - [ ] `cargo test --workspace -j1` passes locally
 

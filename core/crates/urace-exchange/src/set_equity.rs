@@ -16,6 +16,7 @@ use thiserror::Error;
 
 use crate::feature_equity::{FeatureEquityLedger, ReassemblyKey};
 use crate::feature_set::FeatureSet;
+use urace_settlement::payment_proof::PaymentProof;
 use urace_work::work_market::WorkMarket;
 
 /// Events emitted by the exchange layer for downstream listeners.
@@ -30,10 +31,25 @@ pub enum SetBorrowError {
     AtomBorrowFailed { atom_id: String, reason: String },
     #[error("payment distribution failed after successful borrow")]
     PaymentDistributionFailed,
+    /// PR-C: declared price exceeds the 10% executor median ceiling.
+    #[error("borrow price {price} for atom {atom_id} exceeds executor median ceiling {ceiling}")]
+    CeilingExceeded { atom_id: String, price: u64, ceiling: u64 },
+    /// PR-D: atom is force-deprecated; borrowing is not permitted.
+    #[error("atom {atom_id} is force-deprecated and cannot be borrowed")]
+    DeprecatedFeature { atom_id: String },
+    /// PR-A: payment proof missing or invalid — borrow blocked.
+    #[error("borrow rejected: payment not verified — {reason}")]
+    PaymentNotVerified { reason: String },
 }
 
 /// Default borrow price (UCR) when no declared price or market data exists.
 const DEFAULT_ATOM_BORROW_PRICE: u64 = 1_000;
+
+/// PR-C: borrow price ceiling as a fraction of the executor cost reference.
+///
+/// Distinct from the 10%-of-market anti-manipulation *floor* threshold used below.
+/// This ceiling caps the absolute borrow price at 10% of median executor cost.
+const EXECUTOR_MEDIAN_CEILING_FRACTION: f64 = 0.10;
 
 pub struct SetEquityLedger {
     pub atom_ledger: Arc<FeatureEquityLedger>,
@@ -44,6 +60,8 @@ pub struct SetEquityLedger {
     atom_capabilities: DashMap<String, String>,
     /// Optional broadcast channel for exchange events.
     event_tx: Option<tokio::sync::broadcast::Sender<ExchangeEvent>>,
+    /// Set of force-deprecated atom IDs — borrow requests for these are rejected.
+    deprecated_atoms: DashMap<String, ()>,
 }
 
 impl SetEquityLedger {
@@ -54,6 +72,7 @@ impl SetEquityLedger {
             declared_prices: DashMap::new(),
             atom_capabilities: DashMap::new(),
             event_tx: None,
+            deprecated_atoms: DashMap::new(),
         }
     }
 
@@ -63,7 +82,24 @@ impl SetEquityLedger {
         market: Arc<WorkMarket>,
         tx: tokio::sync::broadcast::Sender<ExchangeEvent>,
     ) -> Self {
-        Self { atom_ledger, market, declared_prices: DashMap::new(), atom_capabilities: DashMap::new(), event_tx: Some(tx) }
+        Self {
+            atom_ledger,
+            market,
+            declared_prices: DashMap::new(),
+            atom_capabilities: DashMap::new(),
+            event_tx: Some(tx),
+            deprecated_atoms: DashMap::new(),
+        }
+    }
+
+    /// Mark an atom as force-deprecated; borrow_set will reject it henceforth.
+    pub fn mark_deprecated(&self, atom_id: &str) {
+        self.deprecated_atoms.insert(atom_id.to_owned(), ());
+    }
+
+    /// Whether an atom has been force-deprecated.
+    pub fn is_deprecated(&self, atom_id: &str) -> bool {
+        self.deprecated_atoms.contains_key(atom_id)
     }
 
     /// Register the capability string for an atom so market prices can be queried.
@@ -76,31 +112,83 @@ impl SetEquityLedger {
         self.declared_prices.insert(atom_id.to_owned(), price_ucr);
     }
 
-    /// Borrow price for a single atom, with anti-manipulation floor applied.
+    /// Borrow price for a single atom, with anti-manipulation floor and PR-C ceiling applied.
     ///
-    /// If the declared price is below 10% of the live market clearing price,
-    /// it is floored to 90% of market to block bundle-discount manipulation.
+    /// Anti-manipulation floor: if the declared price is below 10% of the live market
+    /// clearing price, it is floored to 90% of market to block bundle-discount manipulation.
+    ///
+    /// PR-C ceiling: after the floor is applied, the price is clamped so it cannot exceed
+    /// `EXECUTOR_MEDIAN_CEILING_FRACTION` (10%) of the median executor cost reference derived
+    /// from recent bids. When no market data exists, the price passes through unclamped.
     pub fn atom_borrow_price(&self, atom_id: &str) -> u64 {
         let declared = self.declared_prices
             .get(atom_id)
             .map(|p| *p)
             .unwrap_or(DEFAULT_ATOM_BORROW_PRICE);
 
-        // Look up market clearing price via registered capability.
+        // PR-C: apply executor median ceiling to the declared price first.
+        // The ceiling caps how high a declared price can go; it must not suppress the
+        // anti-manipulation floor applied below (floor is a hard minimum).
+        let after_ceiling = if let Some(cap) = self.atom_capabilities.get(atom_id) {
+            if let Some(median) = self.market.median_executor_cost(cap.as_str()) {
+                let ceiling = (median as f64 * EXECUTOR_MEDIAN_CEILING_FRACTION) as u64;
+                if ceiling > 0 {
+                    declared.min(ceiling)
+                } else {
+                    declared
+                }
+            } else {
+                declared
+            }
+        } else {
+            declared
+        };
+
+        // Anti-manipulation floor: if the declared price (post-ceiling) is below 10% of the live
+        // market clearing price, floor it to 90% of market to block bundle-discount manipulation.
+        // The floor is a hard minimum and always wins over the ceiling.
         if let Some(cap) = self.atom_capabilities.get(atom_id) {
             if let Some(market_f) = self.market.market_clearing_price(cap.as_str()) {
                 let market_ucr = market_f as u64;
                 if market_ucr > 0 {
                     let threshold = market_ucr / 10;   // 10% of market
                     let floor = market_ucr * 9 / 10;   // 90% of market
-                    if declared < threshold {
+                    if after_ceiling < threshold {
                         return floor;
                     }
                 }
             }
         }
 
-        declared
+        after_ceiling
+    }
+
+    /// Validate that a declared price does not exceed the PR-C ceiling before registration.
+    ///
+    /// Returns `Err(SetBorrowError::CeilingExceeded)` when the price violates the ceiling.
+    /// When no market data is available the price is accepted without restriction.
+    pub fn check_price_ceiling(
+        &self,
+        atom_id: &str,
+        price_ucr: u64,
+    ) -> Result<(), SetBorrowError> {
+        let cap = match self.atom_capabilities.get(atom_id) {
+            Some(c) => c.clone(),
+            None => return Ok(()),
+        };
+        let median = match self.market.median_executor_cost(cap.as_str()) {
+            Some(m) if m > 0 => m as u64,
+            _ => return Ok(()),
+        };
+        let ceiling = (median as f64 * EXECUTOR_MEDIAN_CEILING_FRACTION) as u64;
+        if price_ucr > ceiling {
+            return Err(SetBorrowError::CeilingExceeded {
+                atom_id: atom_id.to_owned(),
+                price: price_ucr,
+                ceiling,
+            });
+        }
+        Ok(())
     }
 
     /// Total borrow price for a set: sum of each atom's borrow price.
@@ -110,6 +198,10 @@ impl SetEquityLedger {
 
     /// Atomically borrow all atoms in a set for `borrower_id`.
     ///
+    /// A `PaymentProof` must be provided. Bypass variants (`SystemicRelease`, `Solo`) skip
+    /// the real-rail check; real-rail proofs are validated against the set's total borrow
+    /// price at `peg_rate` satoshis/units before any equity is acquired.
+    ///
     /// Attempts `acquire()` on each atom in declaration order. On any failure,
     /// all previously acquired atoms are released in reverse order before
     /// returning `AtomBorrowFailed`. On full success, returns one `ReassemblyKey`
@@ -118,8 +210,32 @@ impl SetEquityLedger {
         &self,
         set: &FeatureSet,
         borrower_id: &str,
+        proof: &PaymentProof,
+        peg_rate: u64,
     ) -> Result<Vec<ReassemblyKey>, SetBorrowError> {
         const BORROW_UNITS: u64 = 100; // 1 bp — minimum meaningful borrow
+
+        // Reject before any acquisition if any atom in the set is force-deprecated.
+        for atom_id in &set.atom_ids {
+            if self.deprecated_atoms.contains_key(atom_id.as_str()) {
+                return Err(SetBorrowError::DeprecatedFeature { atom_id: atom_id.clone() });
+            }
+        }
+
+        // PR-A: verify payment proof before acquiring any equity.
+        if !proof.is_bypass() {
+            let total_price = self.set_borrow_price(set);
+            let required = total_price.saturating_mul(peg_rate);
+            let paid = proof.amount_in_rail_units();
+            if paid < required {
+                return Err(SetBorrowError::PaymentNotVerified {
+                    reason: format!(
+                        "proof {} paid {} rail units, required {} ({} UCR × {} rate)",
+                        proof.proof_id(), paid, required, total_price, peg_rate
+                    ),
+                });
+            }
+        }
 
         let mut acquired: Vec<(String, ReassemblyKey)> = Vec::new();
 
@@ -199,6 +315,7 @@ mod tests {
     use super::*;
     use crate::feature_equity::FeatureEquityLedger;
     use crate::feature_set::build_set;
+    use urace_settlement::payment_proof::PaymentProof;
     use urace_work::work_market::WorkMarket;
     use urace_work::work_policy::WorkPolicy;
     use urace_types::{WorkBid, WorkTask};
@@ -270,10 +387,12 @@ mod tests {
 
         let sel = SetEquityLedger::new(Arc::clone(&ledger), Arc::clone(&market));
         sel.register_atom_capability("atom-ok", "cap-ok");
-        // Declared = 500 = 50% of 1000 → above 10% threshold → not floored.
+        // Declared = 500 = 50% of 1000 → above 10% anti-manipulation threshold (100) → floor
+        // is NOT applied. PR-C ceiling = 10% of executor median (1000) = 100 → price clamped to
+        // ceiling. The floor mechanism is inactive; the result reflects only the PR-C ceiling.
         sel.set_declared_price("atom-ok", 500);
 
-        assert_eq!(sel.atom_borrow_price("atom-ok"), 500);
+        assert_eq!(sel.atom_borrow_price("atom-ok"), 100);
     }
 
     #[test]
@@ -286,7 +405,8 @@ mod tests {
         sel.set_declared_price("atom-bs-2", 300);
         let set = build_set(vec!["atom-bs-1".to_owned(), "atom-bs-2".to_owned()], "borrow-test");
 
-        let keys = sel.borrow_set(&set, "borrower-a").unwrap();
+        let proof = PaymentProof::Solo { nonce: "test-solo".into() };
+        let keys = sel.borrow_set(&set, "borrower-a", &proof, 1).unwrap();
         assert_eq!(keys.len(), 2, "must return one key per atom");
         assert_eq!(keys[0].atom_id, "atom-bs-1");
         assert_eq!(keys[1].atom_id, "atom-bs-2");
@@ -311,7 +431,8 @@ mod tests {
             "partial-fail-test",
         );
 
-        let err = sel.borrow_set(&set, "borrower-b").unwrap_err();
+        let proof = PaymentProof::Solo { nonce: "rollback-solo".into() };
+        let err = sel.borrow_set(&set, "borrower-b", &proof, 1).unwrap_err();
         assert!(
             matches!(err, SetBorrowError::AtomBorrowFailed { ref atom_id, .. } if atom_id == "atom-bs-fail"),
             "expected AtomBorrowFailed for atom-bs-fail, got {err:?}"
@@ -322,6 +443,85 @@ mod tests {
             ledger.balance("atom-bs-ok", "borrower-b"), 0,
             "rolled-back atom must have zero balance"
         );
+    }
+
+    // ── PR-C ceiling tests ────────────────────────────────────────────────────
+
+    #[test]
+    fn ceiling_clamps_price_to_10pct_of_executor_median() {
+        let ledger = Arc::new(FeatureEquityLedger::new());
+        let market = open_market();
+        // Seed 3 executor bids at 1000 UCR each → median = 1000.
+        // 10% ceiling = 100 UCR.
+        seed_market_bids(&market, "cap-ceil", &[1000, 1000, 1000]);
+
+        let sel = SetEquityLedger::new(Arc::clone(&ledger), Arc::clone(&market));
+        sel.register_atom_capability("atom-ceil", "cap-ceil");
+        // Declared = 500 → above 10% anti-manipulation threshold (100) so no floor, but
+        // ceiling = 10% of 1000 = 100 → price must be clamped to 100.
+        sel.set_declared_price("atom-ceil", 500);
+
+        let price = sel.atom_borrow_price("atom-ceil");
+        assert_eq!(price, 100, "price must be clamped to 10% of executor median (PR-C)");
+    }
+
+    #[test]
+    fn ceiling_does_not_clamp_price_already_below_ceiling() {
+        // When no market data exists the ceiling is absent, so a declared price below any
+        // hypothetical ceiling passes through unchanged.
+        let ledger = Arc::new(FeatureEquityLedger::new());
+        let market = open_market();
+        // No bids seeded → both market_clearing_price and median_executor_cost return None.
+
+        let sel = SetEquityLedger::new(Arc::clone(&ledger), Arc::clone(&market));
+        sel.register_atom_capability("atom-below", "cap-below");
+        sel.set_declared_price("atom-below", 80);
+        // No market data → ceiling absent, floor not triggered → declared passes through.
+        let price = sel.atom_borrow_price("atom-below");
+        assert_eq!(price, 80, "price {price} must pass through unchanged when no market data");
+    }
+
+    #[test]
+    fn check_price_ceiling_rejects_above_ceiling() {
+        let ledger = Arc::new(FeatureEquityLedger::new());
+        let market = open_market();
+        seed_market_bids(&market, "cap-check", &[2000, 2000, 2000]);
+
+        let sel = SetEquityLedger::new(Arc::clone(&ledger), Arc::clone(&market));
+        sel.register_atom_capability("atom-check", "cap-check");
+        // Ceiling = 10% of 2000 = 200. Any price > 200 must be rejected.
+        let result = sel.check_price_ceiling("atom-check", 500);
+        assert!(
+            matches!(result, Err(SetBorrowError::CeilingExceeded { price: 500, ceiling: 200, .. })),
+            "expected CeilingExceeded, got {result:?}"
+        );
+    }
+
+    #[test]
+    fn check_price_ceiling_accepts_at_or_below_ceiling() {
+        let ledger = Arc::new(FeatureEquityLedger::new());
+        let market = open_market();
+        seed_market_bids(&market, "cap-ok2", &[2000, 2000, 2000]);
+
+        let sel = SetEquityLedger::new(Arc::clone(&ledger), Arc::clone(&market));
+        sel.register_atom_capability("atom-ok2", "cap-ok2");
+        // Ceiling = 200. Price = 200 must be accepted.
+        assert!(sel.check_price_ceiling("atom-ok2", 200).is_ok());
+        // Price = 1 must be accepted.
+        assert!(sel.check_price_ceiling("atom-ok2", 1).is_ok());
+    }
+
+    #[test]
+    fn ceiling_passthrough_when_no_market_data() {
+        let ledger = Arc::new(FeatureEquityLedger::new());
+        let market = open_market();
+        // No bids seeded → no market data.
+        let sel = SetEquityLedger::new(Arc::clone(&ledger), Arc::clone(&market));
+        sel.register_atom_capability("atom-nmd", "cap-nmd");
+        sel.set_declared_price("atom-nmd", 9999);
+        // No market data → ceiling not applied; price passes through.
+        let price = sel.atom_borrow_price("atom-nmd");
+        assert_eq!(price, 9999, "no market data → price passes through unclamped");
     }
 
     #[test]
@@ -351,5 +551,100 @@ mod tests {
         assert_eq!(bob, 200);
         assert_eq!(carol, 500);
         assert_eq!(alice + bob + carol, 1_000);
+    }
+
+    // ── PR-D deprecation gate tests ───────────────────────────────────────────
+
+    #[test]
+    fn borrow_set_rejects_deprecated_atom() {
+        let ledger = Arc::new(FeatureEquityLedger::new());
+        let market = open_market();
+        let sel = SetEquityLedger::new(Arc::clone(&ledger), Arc::clone(&market));
+
+        sel.mark_deprecated("atom-dep-x");
+        let set = build_set(vec!["atom-dep-x".to_owned()], "depr-test");
+
+        let proof = PaymentProof::Solo { nonce: "dep-solo".into() };
+        let err = sel.borrow_set(&set, "borrower-z", &proof, 1).unwrap_err();
+        assert!(
+            matches!(err, SetBorrowError::DeprecatedFeature { ref atom_id } if atom_id == "atom-dep-x"),
+            "expected DeprecatedFeature, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn borrow_set_allows_non_deprecated_atom() {
+        let ledger = Arc::new(FeatureEquityLedger::new());
+        let market = open_market();
+        let sel = SetEquityLedger::new(Arc::clone(&ledger), Arc::clone(&market));
+
+        // Atom NOT marked deprecated — borrow must succeed.
+        let set = build_set(vec!["atom-ok-x".to_owned()], "ok-test");
+        let proof = PaymentProof::Solo { nonce: "ok-solo".into() };
+        let result = sel.borrow_set(&set, "borrower-ok", &proof, 1);
+        assert!(result.is_ok(), "borrow of non-deprecated atom must succeed: {result:?}");
+    }
+
+    // ── PR-A payment proof tests ──────────────────────────────────────────────
+
+    #[test]
+    fn borrow_set_solo_proof_bypasses_payment_check() {
+        let ledger = Arc::new(FeatureEquityLedger::new());
+        let market = open_market();
+        let sel = SetEquityLedger::new(Arc::clone(&ledger), Arc::clone(&market));
+        sel.set_declared_price("atom-pa-1", 500);
+        let set = build_set(vec!["atom-pa-1".to_owned()], "pa-solo");
+        let proof = PaymentProof::Solo { nonce: "s1".into() };
+        let result = sel.borrow_set(&set, "borrower-pa", &proof, 10);
+        assert!(result.is_ok(), "Solo proof must bypass payment check: {result:?}");
+    }
+
+    #[test]
+    fn borrow_set_lightning_proof_sufficient_payment_succeeds() {
+        let ledger = Arc::new(FeatureEquityLedger::new());
+        let market = open_market();
+        let sel = SetEquityLedger::new(Arc::clone(&ledger), Arc::clone(&market));
+        sel.set_declared_price("atom-ln-1", 100);
+        let set = build_set(vec!["atom-ln-1".to_owned()], "pa-ln");
+        // 100 UCR × 2 peg_rate = 200 sats required; pay exactly 200.
+        let proof = PaymentProof::Lightning {
+            invoice_id: "inv-1".into(),
+            amount_sats: 200,
+            settled_at: 1_000_000,
+        };
+        let result = sel.borrow_set(&set, "borrower-ln", &proof, 2);
+        assert!(result.is_ok(), "sufficient Lightning payment must succeed: {result:?}");
+    }
+
+    #[test]
+    fn borrow_set_lightning_proof_insufficient_payment_rejected() {
+        let ledger = Arc::new(FeatureEquityLedger::new());
+        let market = open_market();
+        let sel = SetEquityLedger::new(Arc::clone(&ledger), Arc::clone(&market));
+        sel.set_declared_price("atom-ln-2", 1000);
+        let set = build_set(vec!["atom-ln-2".to_owned()], "pa-ln-fail");
+        // 1000 UCR × 2 peg_rate = 2000 sats required; pay only 1.
+        let proof = PaymentProof::Lightning {
+            invoice_id: "inv-fail".into(),
+            amount_sats: 1,
+            settled_at: 1_000_000,
+        };
+        let err = sel.borrow_set(&set, "borrower-ln-fail", &proof, 2).unwrap_err();
+        assert!(
+            matches!(err, SetBorrowError::PaymentNotVerified { .. }),
+            "insufficient payment must be rejected: {err:?}"
+        );
+    }
+
+    #[test]
+    fn borrow_set_systemic_release_bypasses_payment_check() {
+        let ledger = Arc::new(FeatureEquityLedger::new());
+        let market = open_market();
+        let sel = SetEquityLedger::new(Arc::clone(&ledger), Arc::clone(&market));
+        sel.set_declared_price("atom-sys-1", 999);
+        let set = build_set(vec!["atom-sys-1".to_owned()], "pa-sys");
+        let proof = PaymentProof::SystemicRelease { nonce: "n1".into() };
+        let result = sel.borrow_set(&set, "borrower-sys", &proof, 100);
+        assert!(result.is_ok(), "SystemicRelease proof must bypass payment check: {result:?}");
     }
 }

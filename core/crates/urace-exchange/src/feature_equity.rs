@@ -67,6 +67,8 @@ pub enum EquityError {
     AntiMonopoly { buyer_id: String, after: u64 },
     #[error("feature {0:?} not found in equity ledger")]
     FeatureNotFound(String),
+    #[error("force release failed for atom {atom_id}: {reason}")]
+    ForceReleaseFailed { atom_id: String, reason: String },
 }
 
 // ---------------------------------------------------------------------------
@@ -268,6 +270,88 @@ impl FeatureEquityLedger {
         Ok(keys)
     }
 
+    /// Release 100% of equity from all current holders and distribute to challengers.
+    ///
+    /// This is a §62z credit event — requires governance authority scope. The caller
+    /// must hold a valid governance authority token before invoking this method.
+    ///
+    /// Equity is split equally among `challenger_ids`. Holders with positions below
+    /// [`EQUITY_MIN_TRADE_BP`] are forcibly removed without the minimum-trade guard
+    /// (systemic release bypasses the per-trade minimum).
+    ///
+    /// # TODO: PR-A interaction
+    /// This path bypasses the payment proof requirement. PR-A will add a
+    /// `PaymentProof::SystemicRelease` variant that this method must attach.
+    ///
+    /// # TODO: Delegation
+    /// Delegated equity must be unwound before release; full impl in a follow-up PR.
+    pub fn release_all_to_challengers(
+        &self,
+        atom_id: &str,
+        challenger_ids: &[String],
+    ) -> Result<Vec<(String, u64)>, EquityError> {
+        if challenger_ids.is_empty() {
+            return Err(EquityError::ForceReleaseFailed {
+                atom_id: atom_id.to_owned(),
+                reason: "challenger_ids must not be empty".into(),
+            });
+        }
+
+        // Collect all current holders for this atom.
+        let holders: Vec<EquityPosition> = self
+            .positions
+            .iter()
+            .filter(|e| e.key().0 == atom_id)
+            .map(|e| e.value().clone())
+            .collect();
+
+        if holders.is_empty() {
+            return Err(EquityError::FeatureNotFound(atom_id.to_owned()));
+        }
+
+        let total_bp: u64 = holders.iter().map(|p| p.units).sum();
+
+        // Remove all current positions (systemic release, no per-trade minimum check).
+        for pos in &holders {
+            let key = (pos.atom_id.clone(), pos.holder_id.clone());
+            self.positions.remove(&key);
+        }
+
+        // Distribute total_bp equally among challengers.
+        let n = challenger_ids.len() as u64;
+        let per_challenger = total_bp / n;
+        let remainder = total_bp % n;
+        let now = OffsetDateTime::now_utc().unix_timestamp();
+
+        let mut result = Vec::with_capacity(challenger_ids.len());
+        for (i, challenger_id) in challenger_ids.iter().enumerate() {
+            let share = if i == challenger_ids.len() - 1 {
+                per_challenger + remainder
+            } else {
+                per_challenger
+            };
+            if share == 0 {
+                continue;
+            }
+            let key = (atom_id.to_owned(), challenger_id.clone());
+            self.positions
+                .entry(key)
+                .and_modify(|p| {
+                    p.units += share;
+                    p.acquired_at = now;
+                })
+                .or_insert_with(|| EquityPosition {
+                    atom_id: atom_id.to_owned(),
+                    holder_id: challenger_id.clone(),
+                    units: share,
+                    acquired_at: now,
+                });
+            result.push((challenger_id.clone(), share));
+        }
+
+        Ok(result)
+    }
+
     /// Compute the proportional split of `amount` across all current holders
     /// of `atom_id`.
     ///
@@ -393,5 +477,38 @@ mod tests {
         let splits = ledger.proportional_split("atom-10", 1_000);
         let total: u64 = splits.iter().map(|(_, v)| *v).sum();
         assert_eq!(total, 1_000);
+    }
+
+    #[test]
+    fn release_all_to_challengers_distributes_equally() {
+        let ledger = FeatureEquityLedger::new();
+        // alice and bob hold 6000 + 4000 = 10000 bp total.
+        ledger.acquire("atom-rel", "alice", 6_000).unwrap();
+        ledger.acquire("atom-rel", "bob", 4_000).unwrap();
+
+        let challengers = vec!["carol".to_owned(), "dave".to_owned()];
+        let result = ledger.release_all_to_challengers("atom-rel", &challengers).unwrap();
+
+        // All 10000 bp must be redistributed.
+        let total: u64 = result.iter().map(|(_, bp)| bp).sum();
+        assert_eq!(total, 10_000);
+
+        // Original holders must have zero balance.
+        assert_eq!(ledger.balance("atom-rel", "alice"), 0);
+        assert_eq!(ledger.balance("atom-rel", "bob"), 0);
+
+        // Challengers received equity.
+        let carol_bp = ledger.balance("atom-rel", "carol");
+        let dave_bp = ledger.balance("atom-rel", "dave");
+        assert!(carol_bp > 0 && dave_bp > 0, "both challengers must receive equity");
+        assert_eq!(carol_bp + dave_bp, 10_000);
+    }
+
+    #[test]
+    fn release_all_to_challengers_no_challengers_errors() {
+        let ledger = FeatureEquityLedger::new();
+        ledger.acquire("atom-err", "alice", 5_000).unwrap();
+        let err = ledger.release_all_to_challengers("atom-err", &[]).unwrap_err();
+        assert!(matches!(err, EquityError::ForceReleaseFailed { .. }));
     }
 }

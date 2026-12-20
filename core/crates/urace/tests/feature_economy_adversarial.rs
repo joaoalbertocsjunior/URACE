@@ -11,6 +11,7 @@ use urace_exchange::{
     SetEquityLedger, build_set,
     prove_availability, verify_availability, ShardCommitment,
 };
+use urace_settlement::payment_proof::PaymentProof;
 use urace_work::work_market::WorkMarket;
 use urace_work::work_policy::WorkPolicy;
 
@@ -97,7 +98,8 @@ fn set_borrow_partial_failure_rollbacks_all() {
         "adversarial-set",
     );
 
-    let err = sel.borrow_set(&set, "attacker").unwrap_err();
+    let proof = PaymentProof::Solo { nonce: "adv-solo".into() };
+    let err = sel.borrow_set(&set, "attacker", &proof, 1).unwrap_err();
     assert!(
         matches!(err, urace_exchange::SetBorrowError::AtomBorrowFailed { ref atom_id, .. }
             if atom_id == "atom-adv-fail"),

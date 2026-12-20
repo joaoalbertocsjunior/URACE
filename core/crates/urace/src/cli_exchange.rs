@@ -117,6 +117,12 @@ pub enum ExchangeCommands {
         #[arg(long)]
         json: bool,
     },
+
+    /// List all force-deprecated features and the epoch at which they were deprecated
+    Deprecations {
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 // ── Asset sub-commands ────────────────────────────────────────────────────────
@@ -214,6 +220,7 @@ pub async fn handle_exchange(root: &Path, args: ExchangeArgs, global_json: bool)
         ExchangeCommands::Momentum { json } => handle_momentum(root, json || global_json),
         ExchangeCommands::Peers { cmd } => handle_peers(root, cmd, global_json),
         ExchangeCommands::Discover { json } => handle_discover(json || global_json),
+        ExchangeCommands::Deprecations { json } => handle_deprecations(root, json || global_json),
     }
 }
 
@@ -669,16 +676,41 @@ fn handle_asset(root: &Path, cmd: AssetCommands, global_json: bool) -> Result<()
 
 // ── ask ───────────────────────────────────────────────────────────────────────
 
+/// PR-C advisory: warn when the requested borrow price is at or above the 10% executor cost
+/// ceiling. The ceiling is `urace_cost::BORROW_COST_CEILING_FRACTION` × a reference executor
+/// cost. The CLI uses a 1M-token GPT-4o reference at the default UCR/USD rate as a heuristic.
+fn pr_c_ceiling_advisory(price_ucr: u64) -> Option<String> {
+    use urace_cost::{DirectCallBaseline, UcrUsdRate};
+    let bl = DirectCallBaseline::new();
+    let rate = UcrUsdRate::default();
+    let ceiling = bl.borrow_cost_ceiling_ucr("gpt-4o", 1_000_000, 0, &rate);
+    if ceiling > 0 && price_ucr >= ceiling {
+        Some(format!(
+            "warning: requested price {price_ucr} UCR is at or above the PR-C ceiling of \
+             {ceiling} UCR (10% of median executor cost); high prices reduce borrow volume"
+        ))
+    } else {
+        None
+    }
+}
+
 fn handle_ask(atom_id: &str, price: u64, json_mode: bool) -> Result<()> {
-    let out = serde_json::json!({
+    let advisory = pr_c_ceiling_advisory(price);
+    let mut out = serde_json::json!({
         "status": "unavailable",
         "reason": "market RPC not wired to daemon",
         "atom_id": atom_id,
         "price_ucr": price,
     });
+    if let Some(ref warn_msg) = advisory {
+        out["pr_c_warning"] = serde_json::Value::String(warn_msg.clone());
+    }
     if json_mode {
         println!("{}", out);
     } else {
+        if let Some(ref warn_msg) = advisory {
+            eprintln!("{warn_msg}");
+        }
         println!("ask {atom_id} @ {price} UCR: unavailable — market not yet wired");
     }
     Ok(())
@@ -849,6 +881,60 @@ fn handle_discover(json_mode: bool) -> Result<()> {
             out["note"].as_str().unwrap_or("")
         );
     }
+    Ok(())
+}
+
+// ── deprecations ─────────────────────────────────────────────────────────────
+
+/// List all force-deprecated features recorded in the exchange audit log.
+///
+/// Reads `exchange/audit.json` for entries with `event = "DEPRECATE"`. When no
+/// such file exists (daemon not yet run) the list is empty.
+fn handle_deprecations(root: &Path, json_mode: bool) -> Result<()> {
+    let audit_path = root.join("exchange").join("audit.json");
+    let entries: Vec<Value> = if let Ok(raw) = std::fs::read_to_string(&audit_path) {
+        serde_json::from_str::<Value>(&raw)
+            .ok()
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|e| {
+                e.get("event").and_then(|k| k.as_str()) == Some("DEPRECATE")
+                    || e.get("event_kind").and_then(|k| k.as_str()) == Some("Deprecate")
+            })
+            .collect()
+    } else {
+        vec![]
+    };
+
+    if json_mode {
+        println!(
+            "{}",
+            serde_json::json!({
+                "count": entries.len(),
+                "deprecations": entries,
+            })
+        );
+    } else if entries.is_empty() {
+        println!("No force-deprecated features recorded.");
+    } else {
+        println!(
+            "{:<40} {:<10} {}",
+            "feature_id", "epoch", "reason"
+        );
+        println!("{}", "-".repeat(72));
+        for e in &entries {
+            let fid = e.get("feature_id").and_then(|v| v.as_str()).unwrap_or("?");
+            let epoch = e
+                .get("floor_hit_epoch")
+                .or_else(|| e.get("epoch"))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0);
+            let reason = e.get("reason").and_then(|v| v.as_str()).unwrap_or("decay floor");
+            println!("{:<40} {:<10} {}", fid, epoch, reason);
+        }
+    }
+
     Ok(())
 }
 

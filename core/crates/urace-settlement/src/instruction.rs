@@ -31,6 +31,10 @@ pub enum InstructionStatus {
 ///
 /// `instruction_id` is derived deterministically from `entitlement_id + destination`
 /// so the same entitlement sent to the same destination always yields the same id.
+///
+/// `peg_rate_snapshot` captures the peg rate at build time (sats or stablecoin units per
+/// UCR base unit, depending on rail). Replayed instructions settle at the peg-of-record
+/// from when they were built — they are NOT retroactively repriced if the peg changes.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SettlementInstruction {
     pub instruction_id: String,
@@ -44,6 +48,17 @@ pub struct SettlementInstruction {
     pub idempotency_key: String,
     pub status: InstructionStatus,
     pub created_at_ms: u64,
+    /// Peg rate at the time this instruction was built (sats per UCR unit for Lightning;
+    /// stablecoin units per UCR unit for EVM). Frozen at build time — never updated.
+    #[serde(default = "default_peg_rate_snapshot")]
+    pub peg_rate_snapshot: u64,
+    /// Oracle ID that validated pool backing at settlement time; `None` for pre-PR-B legacy rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pool_backing_oracle_id: Option<String>,
+}
+
+fn default_peg_rate_snapshot() -> u64 {
+    1
 }
 
 // ── Builder ───────────────────────────────────────────────────────────────────
@@ -57,11 +72,28 @@ impl SettlementInstructionBuilder {
     /// The `instruction_id` and `idempotency_key` are both set to
     /// `hex(sha256(entitlement_id + "|" + destination))` — deterministic and
     /// collision-resistant for any distinct (entitlement, destination) pair.
+    ///
+    /// `peg_rate_snapshot` is frozen at build time and not updated when the peg changes.
     pub fn build(
         entitlement: &EconomicEntitlement,
         funding: &EntitlementFundingSource,
         destination: &str,
         rail: SettlementRail,
+    ) -> SettlementInstruction {
+        Self::build_with_peg(entitlement, funding, destination, rail, 1)
+    }
+
+    /// Build with an explicit peg rate snapshot.
+    ///
+    /// Pass the current `PegConfig::lightning_sats_per_ucr_unit` (Lightning rail) or
+    /// `PegConfig::stablecoin_units_per_ucr_unit` (EVM rail) so the instruction
+    /// records the peg-of-record at creation time.
+    pub fn build_with_peg(
+        entitlement: &EconomicEntitlement,
+        funding: &EntitlementFundingSource,
+        destination: &str,
+        rail: SettlementRail,
+        peg_rate_snapshot: u64,
     ) -> SettlementInstruction {
         let _ = funding; // funding_source_id used by store layer, not embedded here
         let id = deterministic_id(&entitlement.entitlement_id, destination);
@@ -79,6 +111,8 @@ impl SettlementInstructionBuilder {
             idempotency_key: id,
             status: InstructionStatus::Pending,
             created_at_ms: now,
+            peg_rate_snapshot,
+            pool_backing_oracle_id: None,
         }
     }
 }
@@ -108,6 +142,9 @@ mod tests {
             epoch: 1,
             authority_ref: "auth-ref".to_owned(),
             created_at_ms: 0,
+            borrow_ref: None,
+            borrow_price_ucr_at_creation: 0,
+            peg_rate_at_creation: 0,
         }
     }
 
@@ -198,5 +235,47 @@ mod tests {
             SettlementRail::Evm,
         );
         assert_eq!(instr.instruction_id, instr.idempotency_key);
+    }
+
+    #[test]
+    fn build_default_peg_rate_snapshot_is_one() {
+        let ent = make_entitlement("ent-peg-1");
+        let funding = make_funding();
+        let instr = SettlementInstructionBuilder::build(
+            &ent,
+            &funding,
+            "lnbc1...",
+            SettlementRail::Lightning,
+        );
+        assert_eq!(instr.peg_rate_snapshot, 1, "default peg snapshot must be 1 (identity)");
+    }
+
+    #[test]
+    fn build_with_peg_snapshot_stores_rate() {
+        let ent = make_entitlement("ent-peg-2");
+        let funding = make_funding();
+        let instr = SettlementInstructionBuilder::build_with_peg(
+            &ent,
+            &funding,
+            "0xdeadbeef",
+            SettlementRail::Evm,
+            42,
+        );
+        assert_eq!(instr.peg_rate_snapshot, 42);
+    }
+
+    #[test]
+    fn peg_snapshot_is_frozen_independent_of_destination() {
+        let ent = make_entitlement("ent-peg-3");
+        let funding = make_funding();
+        let instr1 = SettlementInstructionBuilder::build_with_peg(
+            &ent, &funding, "dest-A", SettlementRail::Lightning, 10,
+        );
+        let instr2 = SettlementInstructionBuilder::build_with_peg(
+            &ent, &funding, "dest-B", SettlementRail::Lightning, 10,
+        );
+        // Different destinations → different ids, but same frozen rate.
+        assert_ne!(instr1.instruction_id, instr2.instruction_id);
+        assert_eq!(instr1.peg_rate_snapshot, instr2.peg_rate_snapshot);
     }
 }

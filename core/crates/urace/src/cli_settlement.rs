@@ -197,6 +197,28 @@ pub async fn handle_settle_status(root: &Path, json_mode: bool) -> Result<()> {
     let fingerprint_path = state_dir.join("settlement_config.fingerprint");
     let fp_exists = fingerprint_path.exists();
 
+    // TODO: load PegConfig from operator config when available; using identity peg (1:1) until wired.
+    let peg_rate: u64 = 1;
+    let pending_sats = pending_ucr.saturating_mul(peg_rate);
+
+    // Pool backing ratio: pool_balance / outstanding_ucr.
+    // Read from state/economics.json if persisted; best-effort, None if absent.
+    let pool_backing_ratio: Option<f64> = {
+        let econ_path = state_dir.join("economics.json");
+        std::fs::read_to_string(&econ_path)
+            .ok()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+            .and_then(|v| {
+                let pool_balance = v.get("total_pool_balance_ucr").and_then(|n| n.as_u64())?;
+                let outstanding = v.get("total_outstanding_ucr").and_then(|n| n.as_u64())?;
+                if outstanding == 0 {
+                    Some(1.0_f64) // fully backed when nothing outstanding
+                } else {
+                    Some(pool_balance as f64 / outstanding as f64)
+                }
+            })
+    };
+
     if json_mode {
         println!(
             "{}",
@@ -204,7 +226,10 @@ pub async fn handle_settle_status(root: &Path, json_mode: bool) -> Result<()> {
                 "rail": rail_name,
                 "pending_ucr": pending_ucr,
                 "pending_unit": pending_unit,
+                "pending_sats": pending_sats,
+                "peg_rate_sats_per_ucr_unit": peg_rate,
                 "fingerprint_set": fp_exists,
+                "pool_backing_ratio": pool_backing_ratio,
             })
         );
         return Ok(());
@@ -214,8 +239,18 @@ pub async fn handle_settle_status(root: &Path, json_mode: bool) -> Result<()> {
         println!("[!!] WARNING: ledger sequence integrity check failed — journal may be tampered");
     }
     println!("Rail:          {rail_name}");
-    println!("Pending UCR:   {pending_ucr} ({pending_unit:.2} UNIT)");
+    println!("Pending UCR:   {pending_ucr} ({pending_unit:.2} UNIT)  (~{pending_sats} sats)");
     println!("Fingerprint:   {}", if fp_exists { "set" } else { "not set" });
+    if let Some(ratio) = pool_backing_ratio {
+        if ratio >= 1.0 {
+            println!("Pool backing:  {ratio:.4}  (pool can cover all pending entitlements)");
+        } else {
+            let shortfall = pending_ucr.saturating_sub(
+                (pending_ucr as f64 * ratio) as u64
+            );
+            println!("Pool backing:  {ratio:.4}  (pool underfunded by ~{shortfall} UCR)");
+        }
+    }
 
     if matches!(manager.rail, SettlementRail::None | SettlementRail::NoneConfirmed) {
         println!();
@@ -349,11 +384,20 @@ pub fn handle_balance(root: &Path, json_mode: bool) -> Result<()> {
         .and_then(|l| l.balance("daemon").ok())
         .unwrap_or(0)
         .max(0) as u64;
+    // TODO: load PegConfig from operator config when available; using identity peg (1:1) until wired.
+    let peg_rate: u64 = 1;
+    let balance_sats = balance.saturating_mul(peg_rate);
+    #[allow(deprecated)]
     let usd_estimate = balance as f64 * urace_cost::UCR_TO_USD_DEFAULT;
     if json_mode {
-        println!("{}", serde_json::json!({"ucr": balance, "usd_estimate": usd_estimate}));
+        println!("{}", serde_json::json!({
+            "ucr": balance,
+            "usd_estimate": usd_estimate,
+            "balance_sats": balance_sats,
+            "peg_rate_sats_per_ucr_unit": peg_rate,
+        }));
     } else {
-        println!("UCR balance: {balance} UCR  (~${usd_estimate:.6})");
+        println!("UCR balance: {balance} UCR  (~${usd_estimate:.6})  (~{balance_sats} sats)");
     }
     Ok(())
 }

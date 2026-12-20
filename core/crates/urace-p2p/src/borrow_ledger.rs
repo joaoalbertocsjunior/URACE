@@ -30,6 +30,9 @@ pub struct BorrowRecord {
     pub savings_pct: f64,
     /// Unix timestamp (seconds) when the record was written.
     pub recorded_at_secs: u64,
+    /// Stable identifier from the `PaymentProof` that gated this borrow; `None` for legacy records.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment_proof_id: Option<String>,
 }
 
 #[derive(Debug, Error)]
@@ -56,6 +59,7 @@ pub enum BorrowLedgerError {
 /// - `usd_equivalent` — USD cost paid through P2P (borrow path).
 /// - `direct_call_usd` — what the same task would have cost going direct to the AI provider.
 /// - `savings_pct` — percentage cheaper than direct call (can be negative).
+/// - `payment_proof_id` — stable identifier from the `PaymentProof` that gated this borrow.
 pub fn record_borrow_cost(
     task_id: impl Into<String>,
     peer_id: impl Into<String>,
@@ -63,6 +67,7 @@ pub fn record_borrow_cost(
     usd_equivalent: f64,
     direct_call_usd: f64,
     savings_pct: f64,
+    payment_proof_id: Option<String>,
 ) -> Result<(), BorrowLedgerError> {
     record_borrow_cost_to(
         "state/borrow_ledger.jsonl",
@@ -72,6 +77,7 @@ pub fn record_borrow_cost(
         usd_equivalent,
         direct_call_usd,
         savings_pct,
+        payment_proof_id,
     )
 }
 
@@ -84,6 +90,7 @@ pub fn record_borrow_cost_to(
     usd_equivalent: f64,
     direct_call_usd: f64,
     savings_pct: f64,
+    payment_proof_id: Option<String>,
 ) -> Result<(), BorrowLedgerError> {
     let path = path.as_ref();
 
@@ -108,6 +115,7 @@ pub fn record_borrow_cost_to(
         direct_call_usd,
         savings_pct,
         recorded_at_secs,
+        payment_proof_id,
     };
 
     let mut line = serde_json::to_string(&record)
@@ -159,8 +167,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let ledger_path = dir.path().join("borrow_ledger.jsonl");
 
-        record_borrow_cost_to(&ledger_path, "task-1", "peer-a", 1_000_000, 0.01, 0.015, 33.33).unwrap();
-        record_borrow_cost_to(&ledger_path, "task-2", "peer-b", 2_000_000, 0.02, 0.025, 20.0).unwrap();
+        record_borrow_cost_to(&ledger_path, "task-1", "peer-a", 1_000_000, 0.01, 0.015, 33.33, None).unwrap();
+        record_borrow_cost_to(&ledger_path, "task-2", "peer-b", 2_000_000, 0.02, 0.025, 20.0, None).unwrap();
 
         let file = std::fs::File::open(&ledger_path).unwrap();
         let lines: Vec<String> = BufReader::new(file)
@@ -187,7 +195,7 @@ mod tests {
     fn creates_missing_parent_directory() {
         let dir = tempfile::tempdir().unwrap();
         let nested = dir.path().join("nested/state/borrow_ledger.jsonl");
-        record_borrow_cost_to(&nested, "t1", "p1", 500, 0.001, 0.002, 50.0).unwrap();
+        record_borrow_cost_to(&nested, "t1", "p1", 500, 0.001, 0.002, 50.0, None).unwrap();
         assert!(nested.exists());
     }
 
@@ -195,7 +203,7 @@ mod tests {
     fn records_are_valid_json() {
         let dir = tempfile::tempdir().unwrap();
         let ledger_path = dir.path().join("borrow_ledger.jsonl");
-        record_borrow_cost_to(&ledger_path, "task-json", "peer-json", 999, 0.0099, 0.012, 17.5).unwrap();
+        record_borrow_cost_to(&ledger_path, "task-json", "peer-json", 999, 0.0099, 0.012, 17.5, None).unwrap();
 
         let content = std::fs::read_to_string(&ledger_path).unwrap();
         let parsed: serde_json::Value = serde_json::from_str(content.trim()).unwrap();
@@ -211,9 +219,33 @@ mod tests {
         // P2P more expensive than direct — savings_pct should be negative.
         let dir = tempfile::tempdir().unwrap();
         let ledger_path = dir.path().join("borrow_ledger.jsonl");
-        record_borrow_cost_to(&ledger_path, "task-neg", "peer-neg", 100, 0.02, 0.01, -100.0).unwrap();
+        record_borrow_cost_to(&ledger_path, "task-neg", "peer-neg", 100, 0.02, 0.01, -100.0, None).unwrap();
         let content = std::fs::read_to_string(&ledger_path).unwrap();
         let parsed: serde_json::Value = serde_json::from_str(content.trim()).unwrap();
         assert!(parsed["savings_pct"].as_f64().unwrap() < 0.0);
+    }
+
+    #[test]
+    fn payment_proof_id_recorded_when_present() {
+        let dir = tempfile::tempdir().unwrap();
+        let ledger_path = dir.path().join("borrow_ledger.jsonl");
+        record_borrow_cost_to(
+            &ledger_path, "task-proof", "peer-proof", 1_000, 0.01, 0.02, 50.0,
+            Some("ln:inv-abc123".to_owned()),
+        ).unwrap();
+        let content = std::fs::read_to_string(&ledger_path).unwrap();
+        let r: BorrowRecord = serde_json::from_str(content.trim()).unwrap();
+        assert_eq!(r.payment_proof_id.as_deref(), Some("ln:inv-abc123"));
+    }
+
+    #[test]
+    fn payment_proof_id_absent_when_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let ledger_path = dir.path().join("borrow_ledger.jsonl");
+        record_borrow_cost_to(&ledger_path, "task-noproof", "peer-noproof", 500, 0.005, 0.01, 50.0, None).unwrap();
+        let content = std::fs::read_to_string(&ledger_path).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(content.trim()).unwrap();
+        // payment_proof_id is skip_serializing_if = None, so absent from JSON.
+        assert!(parsed.get("payment_proof_id").is_none(), "proof_id must be absent when None");
     }
 }

@@ -15,7 +15,13 @@ pub struct AutoApprovalPolicy {
     pub min_score_delta: f64,
     /// Maximum UCR spend per epoch via auto-approval. 0 = unlimited. Default: 10_000_000_000 (100 UCR).
     pub epoch_budget_cap_ucr: u64,
+    /// PR-A: when true, auto-approval is denied if no settled payment proof is present.
+    /// Default: true.
+    #[serde(default = "default_require_proof")]
+    pub require_proof: bool,
 }
+
+fn default_require_proof() -> bool { true }
 
 impl Default for AutoApprovalPolicy {
     fn default() -> Self {
@@ -25,6 +31,7 @@ impl Default for AutoApprovalPolicy {
             min_peer_attestations: 3,
             min_score_delta: 0.15,
             epoch_budget_cap_ucr: 10_000_000_000,
+            require_proof: true,
         }
     }
 }
@@ -43,6 +50,9 @@ impl AutoApprover {
     /// `score_delta`, `evidence_grade`, and `peer_attestations` come from the
     /// qualification result. `epoch_spend_so_far` is how much UCR has already
     /// been auto-approved this epoch.
+    ///
+    /// Pass `feature_deprecated = true` when the target feature is force-deprecated;
+    /// a deprecated feature is auto-denied regardless of all other policy settings.
     pub fn evaluate(
         policy: &AutoApprovalPolicy,
         score_delta: f64,
@@ -51,6 +61,67 @@ impl AutoApprover {
         entitlement_amount_ucr: u64,
         epoch_spend_so_far: u64,
     ) -> AutoApprovalDecision {
+        Self::evaluate_with_deprecation_check(
+            policy,
+            score_delta,
+            evidence_grade,
+            peer_attestations,
+            entitlement_amount_ucr,
+            epoch_spend_so_far,
+            false,
+        )
+    }
+
+    /// Variant of `evaluate` that also accepts a deprecation flag.
+    ///
+    /// When `feature_deprecated` is true the borrow is auto-denied unconditionally.
+    pub fn evaluate_with_deprecation_check(
+        policy: &AutoApprovalPolicy,
+        score_delta: f64,
+        evidence_grade: u8,
+        peer_attestations: u8,
+        entitlement_amount_ucr: u64,
+        epoch_spend_so_far: u64,
+        feature_deprecated: bool,
+    ) -> AutoApprovalDecision {
+        Self::evaluate_full(
+            policy,
+            score_delta,
+            evidence_grade,
+            peer_attestations,
+            entitlement_amount_ucr,
+            epoch_spend_so_far,
+            feature_deprecated,
+            true, // proof_present defaults to true for backward compat
+        )
+    }
+
+    /// Full evaluation including PR-A proof-present check.
+    ///
+    /// When `policy.require_proof` is true and `proof_present` is false, the borrow
+    /// is auto-denied unconditionally, regardless of score, grade, or attestations.
+    pub fn evaluate_full(
+        policy: &AutoApprovalPolicy,
+        score_delta: f64,
+        evidence_grade: u8,
+        peer_attestations: u8,
+        entitlement_amount_ucr: u64,
+        epoch_spend_so_far: u64,
+        feature_deprecated: bool,
+        proof_present: bool,
+    ) -> AutoApprovalDecision {
+        if feature_deprecated {
+            return AutoApprovalDecision::RequiresManualReview {
+                reason: "feature is force-deprecated; borrowing is not permitted".into(),
+            };
+        }
+
+        if policy.require_proof && !proof_present {
+            return AutoApprovalDecision::RequiresManualReview {
+                reason: "no settled payment proof present; borrow requires payment proof".into(),
+            };
+        }
+
         if !policy.enabled {
             return AutoApprovalDecision::RequiresManualReview {
                 reason: "auto-approval disabled".into(),
@@ -192,6 +263,56 @@ mod tests {
         assert!(
             matches!(decision, AutoApprovalDecision::Approved { .. }),
             "cap=0 should never block, got {decision:?}"
+        );
+    }
+
+    #[test]
+    fn test_deprecated_feature_always_denied() {
+        let policy = default_policy();
+        let decision = AutoApprover::evaluate_with_deprecation_check(
+            &policy,
+            0.99,  // excellent score
+            3,     // highest evidence grade
+            10,    // many attestations
+            1,     // tiny entitlement
+            0,     // no prior spend
+            true,  // feature is deprecated
+        );
+        assert!(
+            matches!(decision, AutoApprovalDecision::RequiresManualReview { ref reason } if reason.contains("force-deprecated")),
+            "deprecated feature must be denied regardless of policy, got {decision:?}"
+        );
+    }
+
+    // ── PR-A require_proof tests ──────────────────────────────────────────────
+
+    #[test]
+    fn require_proof_true_no_proof_denied() {
+        let policy = AutoApprovalPolicy { require_proof: true, ..default_policy() };
+        let decision = AutoApprover::evaluate_full(&policy, 0.99, 3, 10, 1, 0, false, false);
+        assert!(
+            matches!(decision, AutoApprovalDecision::RequiresManualReview { ref reason } if reason.contains("payment proof")),
+            "missing proof must be denied, got {decision:?}"
+        );
+    }
+
+    #[test]
+    fn require_proof_true_with_proof_approved() {
+        let policy = AutoApprovalPolicy { require_proof: true, ..default_policy() };
+        let decision = AutoApprover::evaluate_full(&policy, 0.99, 3, 10, 1, 0, false, true);
+        assert!(
+            matches!(decision, AutoApprovalDecision::Approved { .. }),
+            "proof present must pass, got {decision:?}"
+        );
+    }
+
+    #[test]
+    fn require_proof_false_no_proof_allowed() {
+        let policy = AutoApprovalPolicy { require_proof: false, ..default_policy() };
+        let decision = AutoApprover::evaluate_full(&policy, 0.99, 3, 10, 1, 0, false, false);
+        assert!(
+            matches!(decision, AutoApprovalDecision::Approved { .. }),
+            "require_proof=false must not block, got {decision:?}"
         );
     }
 }

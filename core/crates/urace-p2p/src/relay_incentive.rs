@@ -10,7 +10,15 @@ use serde::{Deserialize, Serialize};
 
 /// Fraction of the task reward paid to the relay peer (5 %).
 /// Stored as an integer: `relay_credit = task_reward * RELAY_FEE_FRACTION / 100`.
+#[deprecated(since = "0.11.0", note = "use relay_reward() with borrow_price × volume")]
 pub const RELAY_FEE_FRACTION: u64 = 5;
+
+/// Volume-based relay reward for peers that relay borrow requests.
+///
+/// `borrow_price_ucr` × `borrows_relayed` × `rate`.
+pub fn relay_reward(borrow_price_ucr: u64, borrows_relayed: u64, rate: f64) -> u64 {
+    (borrow_price_ucr as f64 * borrows_relayed as f64 * rate).round() as u64
+}
 
 /// Record of a relayed task and its credit state.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -29,6 +37,7 @@ pub struct RelayRecord {
 
 impl RelayRecord {
     /// Create a new relay record. `relay_credit` is computed automatically.
+    #[allow(deprecated)]
     pub fn new(task_id: impl Into<String>, relay_peer: impl Into<String>, task_reward: u64) -> Self {
         let relay_credit = task_reward * RELAY_FEE_FRACTION / 100;
         Self {
@@ -95,6 +104,7 @@ impl RelayLedger {
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use super::*;
 
@@ -168,5 +178,20 @@ mod tests {
         assert_eq!(credit_amount, task_reward * RELAY_FEE_FRACTION / 100);
         // Verify the amount is a valid i64 (no truncation) — safe to pass to credit_ledger.credit()
         assert!(credit_amount <= i64::MAX as u64, "credit_amount must fit in i64");
+    }
+
+    #[test]
+    fn test_relay_reward_volume_based() {
+        assert_eq!(relay_reward(1000, 10, 0.05), 500);
+    }
+
+    #[test]
+    fn test_relay_reward_zero_borrows() {
+        assert_eq!(relay_reward(1000, 0, 0.05), 0);
+    }
+
+    #[test]
+    fn test_relay_reward_rate_applied() {
+        assert_eq!(relay_reward(500, 4, 1.0), 2000);
     }
 }

@@ -37,6 +37,19 @@ pub struct SavingsStack {
     pub token_savings_pct: f64,
     /// Quality boost from dual-planner (0.0 when single provider, up to 0.30).
     pub compound_quality_boost: f64,
+    // ── PR-J: peg-aware accounting fields ─────────────────────────────────────
+    /// Borrow price in UCR base units for this task (None when served from cache or locally).
+    #[serde(default)]
+    pub borrow_price_ucr: Option<u64>,
+    /// Executor direct-call cost reference in UCR base units.
+    #[serde(default)]
+    pub executor_cost_ref_ucr: Option<u64>,
+    /// Lightning sats per UCR base unit at recording time (snapshot of peg rate).
+    #[serde(default)]
+    pub peg_rate_snapshot: Option<u64>,
+    /// Real money saved: `(executor_cost_ref_ucr - borrow_price_ucr) * peg_rate_snapshot`.
+    #[serde(default)]
+    pub real_money_saved_sats: Option<u64>,
 }
 
 impl SavingsStack {
@@ -137,6 +150,30 @@ impl SavingsStack {
         }
     }
 
+    /// Compute the real money saved in satoshis from the peg-aware fields.
+    ///
+    /// Returns `None` when any required field is absent.
+    pub fn compute_real_money_saved_sats(&self) -> Option<u64> {
+        let borrow = self.borrow_price_ucr?;
+        let exec_ref = self.executor_cost_ref_ucr?;
+        let peg = self.peg_rate_snapshot?;
+        let saved_ucr = exec_ref.saturating_sub(borrow);
+        Some(saved_ucr.saturating_mul(peg))
+    }
+
+    /// Borrow cost as a percentage of executor direct-call reference cost.
+    ///
+    /// Returns `None` when peg-aware fields are absent.
+    /// Target: ≤ 10% (BORROW_COST_CEILING_FRACTION).
+    pub fn savings_vs_executor_pct(&self) -> Option<f64> {
+        let borrow = self.borrow_price_ucr?;
+        let exec_ref = self.executor_cost_ref_ucr?;
+        if exec_ref == 0 {
+            return None;
+        }
+        Some(borrow as f64 / exec_ref as f64 * 100.0)
+    }
+
     /// Construct a stack with model and token savings only (no cache hit, no P2P).
     pub fn local_only(model_discount_pct: f64, token_savings_pct: f64) -> Self {
         SavingsStack {
@@ -146,6 +183,10 @@ impl SavingsStack {
             p2p_discount_pct: 0.0,
             token_savings_pct,
             compound_quality_boost: 0.0,
+            borrow_price_ucr: None,
+            executor_cost_ref_ucr: None,
+            peg_rate_snapshot: None,
+            real_money_saved_sats: None,
         }
     }
 
@@ -163,6 +204,10 @@ impl SavingsStack {
             p2p_discount_pct,
             token_savings_pct,
             compound_quality_boost: 0.0,
+            borrow_price_ucr: None,
+            executor_cost_ref_ucr: None,
+            peg_rate_snapshot: None,
+            real_money_saved_sats: None,
         }
     }
 
@@ -182,6 +227,10 @@ impl SavingsStack {
             p2p_discount_pct,
             token_savings_pct,
             compound_quality_boost: compound_quality_boost.clamp(0.0, 0.30),
+            borrow_price_ucr: None,
+            executor_cost_ref_ucr: None,
+            peg_rate_snapshot: None,
+            real_money_saved_sats: None,
         }
     }
 }
@@ -236,6 +285,7 @@ mod tests {
             p2p_discount_pct: 0.0,
             token_savings_pct: 0.0,
             compound_quality_boost: 0.0,
+            ..Default::default()
         };
         assert_eq!(s.total_savings_pct(), 100.0);
     }
@@ -307,5 +357,54 @@ mod tests {
         let baseline = s.baseline_usd("claude-sonnet-4-6", 10_000, 2_000);
         let actual = s.actual_usd(baseline);
         assert_eq!(actual, 0.0);
+    }
+
+    // ── PR-J: peg-aware accounting tests ─────────────────────────────────────
+
+    #[test]
+    fn compute_real_money_saved_sats_with_peg() {
+        // 1000 UCR units × peg_rate=10 = 10_000 sats saved when borrow=0, exec_ref=1000.
+        let s = SavingsStack {
+            borrow_price_ucr: Some(0),
+            executor_cost_ref_ucr: Some(1000),
+            peg_rate_snapshot: Some(10),
+            ..Default::default()
+        };
+        assert_eq!(s.compute_real_money_saved_sats(), Some(10_000));
+    }
+
+    #[test]
+    fn compute_real_money_saved_sats_at_10pct_ceiling() {
+        // exec_ref=1000, borrow=100 (10% of exec) → saved=900; 900*10=9000 sats.
+        let s = SavingsStack {
+            borrow_price_ucr: Some(100),
+            executor_cost_ref_ucr: Some(1000),
+            peg_rate_snapshot: Some(10),
+            ..Default::default()
+        };
+        assert_eq!(s.compute_real_money_saved_sats(), Some(9_000));
+    }
+
+    #[test]
+    fn compute_real_money_saved_sats_absent_when_fields_missing() {
+        let s = SavingsStack::default();
+        assert!(s.compute_real_money_saved_sats().is_none());
+    }
+
+    #[test]
+    fn savings_vs_executor_pct_at_10pct_ceiling() {
+        let s = SavingsStack {
+            borrow_price_ucr: Some(100),
+            executor_cost_ref_ucr: Some(1000),
+            ..Default::default()
+        };
+        let pct = s.savings_vs_executor_pct().unwrap();
+        assert!((pct - 10.0).abs() < 1e-9, "expected 10%, got {pct}");
+    }
+
+    #[test]
+    fn savings_vs_executor_pct_none_when_missing() {
+        let s = SavingsStack::default();
+        assert!(s.savings_vs_executor_pct().is_none());
     }
 }

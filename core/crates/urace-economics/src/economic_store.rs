@@ -6,6 +6,7 @@
 //! is provided by `tokio::task::spawn_blocking` at the call site.
 
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -14,6 +15,18 @@ use crate::settlement_instruction::{
     SettlementInstruction, SettlementRail, SettlementStatus,
 };
 use crate::{EconomicEntitlement, EntitlementReason};
+
+/// Point-in-time snapshot of a settlement rail's pool balance.
+///
+/// Written after every pool rebalance or oracle-verified backing check.
+/// Full epoch-indexed query support and table migration are part of PR-G.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PoolBalanceSnapshot {
+    pub epoch: u64,
+    pub rail: String,
+    pub balance_units: u64,
+    pub recorded_at: u64,
+}
 
 /// SQLite-backed store for ledger-adjacent economic records.
 pub struct EconomicStore {
@@ -63,6 +76,13 @@ impl EconomicStore {
                     idempotency_key   TEXT NOT NULL UNIQUE,
                     status            TEXT NOT NULL DEFAULT 'Pending',
                     created_at_ms     INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS pool_balance_snapshots (
+                    epoch        INTEGER NOT NULL,
+                    rail         TEXT NOT NULL,
+                    balance_units INTEGER NOT NULL,
+                    recorded_at  INTEGER NOT NULL,
+                    PRIMARY KEY (epoch, rail)
                 );
                 "#,
             )
@@ -149,6 +169,9 @@ impl EconomicStore {
                         epoch: 0,
                         authority_ref,
                         created_at_ms: created_at_ms as u64,
+                        borrow_ref: None,
+                        borrow_price_ucr_at_creation: 0,
+                        peg_rate_at_creation: 0,
                     });
                 }
                 Ok(out)

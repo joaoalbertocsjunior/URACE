@@ -26,6 +26,7 @@ uuid.workspace       = true
 parking_lot.workspace = true
 dashmap.workspace    = true
 urace-economics      = { path = "../urace-economics" }
+urace-settlement     = { path = "../urace-settlement" }
 urace-types          = { path = "../urace-types" }
 urace-authority      = { path = "../urace-authority" }
 urace-p2p            = { path = "../urace-p2p" }

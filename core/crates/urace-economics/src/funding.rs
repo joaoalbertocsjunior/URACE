@@ -59,6 +59,10 @@ pub enum FundingError {
     /// ECO-SPEC-4: pool budget exhausted before allocating this entitlement.
     InsufficientBudget { requested: u64, available: u64 },
     PoolNotFound(String),
+    /// Pool balance × peg_rate < outstanding UCR entitlements.
+    InsufficientBackingForOutstanding { pool_balance: u64, outstanding: u64, peg_rate: u64 },
+    /// Entitlement ID not found in outstanding registry.
+    EntitlementNotFound { entitlement_id: String },
 }
 
 // ── ECO-SPEC-4: EntitlementFundingSource + FundingRegistry ───────────────────
@@ -95,6 +99,8 @@ impl EntitlementFundingSource {
 #[derive(Debug, Default)]
 pub struct FundingRegistry {
     pools: std::collections::HashMap<String, EntitlementFundingSource>,
+    /// entitlement_id → amount_ucr_units for all outstanding (unsettled) entitlements.
+    outstanding_entitlements: std::collections::HashMap<String, u64>,
 }
 
 impl FundingRegistry {
@@ -131,6 +137,65 @@ impl FundingRegistry {
         }
         pool.allocated_units += amount;
         let _ = entitlement_id; // recorded in settlement instruction, not here
+        Ok(())
+    }
+
+    /// Record a new outstanding entitlement. Fails if the pool balance cannot back it
+    /// at `peg_rate` (pool_balance × peg_rate must cover all outstanding units including this one).
+    pub fn balance_entitlement(
+        &mut self,
+        entitlement_id: &str,
+        amount_units: u64,
+        peg_rate: u64,
+    ) -> Result<(), FundingError> {
+        let new_outstanding = self.total_outstanding_units().saturating_add(amount_units);
+        let pool_balance = self.total_pool_balance();
+        // pool_balance * peg_rate >= new_outstanding
+        let backing = pool_balance.saturating_mul(peg_rate);
+        if backing < new_outstanding {
+            return Err(FundingError::InsufficientBackingForOutstanding {
+                pool_balance,
+                outstanding: new_outstanding,
+                peg_rate,
+            });
+        }
+        self.outstanding_entitlements
+            .insert(entitlement_id.to_owned(), amount_units);
+        Ok(())
+    }
+
+    /// Remove an entitlement from the outstanding registry when it has been settled.
+    pub fn settle_entitlement(&mut self, entitlement_id: &str) -> Result<(), FundingError> {
+        self.outstanding_entitlements
+            .remove(entitlement_id)
+            .map(|_| ())
+            .ok_or_else(|| FundingError::EntitlementNotFound {
+                entitlement_id: entitlement_id.to_owned(),
+            })
+    }
+
+    /// Sum of all outstanding (unsettled) entitlement amounts.
+    pub fn total_outstanding_units(&self) -> u64 {
+        self.outstanding_entitlements.values().copied().fold(0u64, |acc, v| acc.saturating_add(v))
+    }
+
+    /// Sum of all pool budget_units across registered pools.
+    pub fn total_pool_balance(&self) -> u64 {
+        self.pools.values().map(|p| p.budget_units).fold(0u64, |acc, v| acc.saturating_add(v))
+    }
+
+    /// Assert pool_balance × peg_rate >= total_outstanding_units.
+    pub fn check_backing_invariant(&self, peg_rate: u64) -> Result<(), FundingError> {
+        let pool_balance = self.total_pool_balance();
+        let outstanding = self.total_outstanding_units();
+        let backing = pool_balance.saturating_mul(peg_rate);
+        if backing < outstanding {
+            return Err(FundingError::InsufficientBackingForOutstanding {
+                pool_balance,
+                outstanding,
+                peg_rate,
+            });
+        }
         Ok(())
     }
 
@@ -231,5 +296,79 @@ mod tests {
                 available: 100,
             }
         );
+    }
+
+    // ── Backing invariant tests ───────────────────────────────────────────────
+
+    #[test]
+    fn balance_entitlement_within_pool_backing_ok() {
+        let mut reg = FundingRegistry::new();
+        // pool_balance = 1000, peg_rate = 1 → backing capacity = 1000
+        reg.register(EntitlementFundingSource::new("src-b1", "pool-acct", 1000));
+        reg.balance_entitlement("ent-b1", 500, 1).unwrap();
+        assert_eq!(reg.total_outstanding_units(), 500);
+    }
+
+    #[test]
+    fn balance_entitlement_exceeds_pool_backing_fails() {
+        let mut reg = FundingRegistry::new();
+        // pool_balance = 100, peg_rate = 1 → backing capacity = 100
+        reg.register(EntitlementFundingSource::new("src-b2", "pool-acct", 100));
+        let err = reg.balance_entitlement("ent-b2", 200, 1).unwrap_err();
+        assert!(matches!(err, FundingError::InsufficientBackingForOutstanding { .. }));
+    }
+
+    #[test]
+    fn balance_entitlement_peg_rate_scales_capacity() {
+        let mut reg = FundingRegistry::new();
+        // pool_balance = 50, peg_rate = 4 → backing capacity = 200
+        reg.register(EntitlementFundingSource::new("src-b3", "pool-acct", 50));
+        reg.balance_entitlement("ent-b3", 200, 4).unwrap();
+    }
+
+    #[test]
+    fn settle_entitlement_removes_outstanding() {
+        let mut reg = FundingRegistry::new();
+        reg.register(EntitlementFundingSource::new("src-b4", "pool-acct", 1000));
+        reg.balance_entitlement("ent-s1", 300, 1).unwrap();
+        assert_eq!(reg.total_outstanding_units(), 300);
+        reg.settle_entitlement("ent-s1").unwrap();
+        assert_eq!(reg.total_outstanding_units(), 0);
+    }
+
+    #[test]
+    fn settle_entitlement_unknown_id_fails() {
+        let mut reg = FundingRegistry::new();
+        let err = reg.settle_entitlement("ghost").unwrap_err();
+        assert!(matches!(err, FundingError::EntitlementNotFound { .. }));
+    }
+
+    #[test]
+    fn check_backing_invariant_passes_when_backed() {
+        let mut reg = FundingRegistry::new();
+        reg.register(EntitlementFundingSource::new("src-bi1", "pool-acct", 1000));
+        reg.balance_entitlement("ent-bi1", 500, 1).unwrap();
+        assert!(reg.check_backing_invariant(1).is_ok());
+    }
+
+    #[test]
+    fn check_backing_invariant_fails_when_underfunded() {
+        let mut reg = FundingRegistry::new();
+        // Directly insert an outstanding entry bypassing balance_entitlement
+        // to simulate an underfunded state for invariant testing.
+        reg.register(EntitlementFundingSource::new("src-bi2", "pool-acct", 10));
+        // Force outstanding > pool_balance * peg_rate by adding more outstanding
+        // than pool can back (peg_rate=1 → capacity=10, requesting 15).
+        reg.outstanding_entitlements.insert("ent-bi-force".to_owned(), 15);
+        let err = reg.check_backing_invariant(1).unwrap_err();
+        assert!(matches!(err, FundingError::InsufficientBackingForOutstanding { .. }));
+    }
+
+    #[test]
+    fn total_pool_balance_sums_all_pools() {
+        let mut reg = FundingRegistry::new();
+        reg.register(EntitlementFundingSource::new("src-p1", "acct-a", 300));
+        reg.register(EntitlementFundingSource::new("src-p2", "acct-b", 700));
+        assert_eq!(reg.total_pool_balance(), 1000);
     }
 }

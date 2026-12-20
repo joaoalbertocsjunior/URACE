@@ -543,6 +543,18 @@ impl FeatureCatalog {
         self.atoms.iter().map(|e| e.value().clone()).collect()
     }
 
+    /// Return only active (non-deprecated, non-obsolete) atoms.
+    ///
+    /// All capability search and selection paths must use this method so that
+    /// force-deprecated features are automatically excluded from results.
+    pub fn list_active(&self) -> Vec<FeatureAtom> {
+        self.atoms
+            .iter()
+            .filter(|e| e.lifecycle == Lifecycle::Active)
+            .map(|e| e.value().clone())
+            .collect()
+    }
+
     /// Look up an atom by its ID.
     pub fn get(&self, id: &str) -> Option<FeatureAtom> {
         // Try direct ID first, then alias resolution
