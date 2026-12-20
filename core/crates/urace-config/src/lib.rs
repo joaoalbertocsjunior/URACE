@@ -253,18 +253,19 @@ impl Default for BackingInvariantConfig {
 
 /// Network reward rates — all rewards are derived from borrow_price × volume.
 ///
-/// All three rates must together satisfy:
-/// `relay_rate + bootstrap_rate + contribution_rate <= 0.99`.
-/// The remaining 1% stays in the pool as a reserve buffer.
+/// All four rates must satisfy:
+/// `protocol_reserve_rate + relay_rate + bootstrap_rate + contribution_rate <= 1.0`.
 /// Call `validate_reward_rates` at config load time to enforce the invariant.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RewardRatesConfig {
+    /// Fraction of borrow_price routed to the protocol reserve (funds funder floor guarantee). Default 0.02.
+    pub protocol_reserve_rate: f64,
     /// Fraction of borrow_price × borrows_relayed paid to relay peers. Default 0.03.
     pub relay_rate: f64,
     /// Fraction of borrow_price × introduced_peer_borrow_count paid as bootstrap reward. Default 0.01.
     pub bootstrap_rate: f64,
-    /// Fraction of borrow_price × borrow_count × equity_share paid to contributors. Default 0.95.
+    /// Fraction of borrow_price × borrow_count × equity_share paid to contributors. Default 0.94.
     pub contribution_rate: f64,
     /// Volume-based supply cap: cap = total_borrow_volume_ucr × volume_cap_multiplier. Default 10.0.
     pub volume_cap_multiplier: f64,
@@ -273,9 +274,10 @@ pub struct RewardRatesConfig {
 impl Default for RewardRatesConfig {
     fn default() -> Self {
         RewardRatesConfig {
+            protocol_reserve_rate: 0.02,
             relay_rate: 0.03,
             bootstrap_rate: 0.01,
-            contribution_rate: 0.95,
+            contribution_rate: 0.94,
             volume_cap_multiplier: 10.0,
         }
     }
@@ -293,16 +295,25 @@ impl std::fmt::Display for ConfigError {
 
 impl std::error::Error for ConfigError {}
 
-/// Validates that relay_rate + bootstrap_rate + contribution_rate <= 0.99.
+/// Validates that protocol_reserve_rate + relay_rate + bootstrap_rate + contribution_rate <= 1.0.
 ///
 /// Fails hard if the budget is exceeded so that misconfigured reward rates are
 /// caught at startup rather than silently over-minting during operation.
 pub fn validate_reward_rates(cfg: &RewardRatesConfig) -> Result<(), ConfigError> {
-    let budget_sum = cfg.relay_rate + cfg.bootstrap_rate + cfg.contribution_rate;
-    if budget_sum > 0.99 {
+    let budget_sum = cfg.protocol_reserve_rate
+        + cfg.relay_rate
+        + cfg.bootstrap_rate
+        + cfg.contribution_rate;
+    if budget_sum > 1.0 {
         return Err(ConfigError(format!(
-            "relay_rate ({}) + bootstrap_rate ({}) + contribution_rate ({}) = {} exceeds budget ceiling of 0.99",
-            cfg.relay_rate, cfg.bootstrap_rate, cfg.contribution_rate, budget_sum
+            "protocol_reserve_rate ({}) + relay_rate ({}) + bootstrap_rate ({}) + contribution_rate ({}) = {} exceeds budget ceiling of 1.0",
+            cfg.protocol_reserve_rate, cfg.relay_rate, cfg.bootstrap_rate, cfg.contribution_rate, budget_sum
+        )));
+    }
+    if cfg.protocol_reserve_rate < 0.0 {
+        return Err(ConfigError(format!(
+            "protocol_reserve_rate ({}) must be >= 0.0",
+            cfg.protocol_reserve_rate
         )));
     }
     if cfg.relay_rate < 0.0 {
@@ -461,11 +472,12 @@ mod tests {
 
     #[test]
     fn reward_rates_exact_ceiling_passes() {
-        // relay(0.03) + bootstrap(0.01) + contribution(0.95) = 0.99 exactly.
+        // reserve(0.02) + relay(0.03) + bootstrap(0.01) + contribution(0.94) = 1.00 exactly.
         let cfg = RewardRatesConfig {
+            protocol_reserve_rate: 0.02,
             relay_rate: 0.03,
             bootstrap_rate: 0.01,
-            contribution_rate: 0.95,
+            contribution_rate: 0.94,
             ..RewardRatesConfig::default()
         };
         assert!(validate_reward_rates(&cfg).is_ok());
@@ -473,11 +485,12 @@ mod tests {
 
     #[test]
     fn reward_rates_above_ceiling_fails() {
-        // relay(0.03) + bootstrap(0.01) + contribution(0.96) = 1.00 > 0.99.
+        // reserve(0.02) + relay(0.03) + bootstrap(0.01) + contribution(0.95) = 1.01 > 1.0.
         let cfg = RewardRatesConfig {
+            protocol_reserve_rate: 0.02,
             relay_rate: 0.03,
             bootstrap_rate: 0.01,
-            contribution_rate: 0.96,
+            contribution_rate: 0.95,
             ..RewardRatesConfig::default()
         };
         let err = validate_reward_rates(&cfg).unwrap_err();
@@ -507,14 +520,15 @@ mod tests {
     #[test]
     fn reward_rates_round_trips_json() {
         let cfg = RewardRatesConfig {
+            protocol_reserve_rate: 0.02,
             relay_rate: 0.03,
             bootstrap_rate: 0.5,
-            contribution_rate: 0.80,
+            contribution_rate: 0.44,
             volume_cap_multiplier: 15.0,
         };
         let json = serde_json::to_string(&cfg).unwrap();
         let cfg2: RewardRatesConfig = serde_json::from_str(&json).unwrap();
         assert!((cfg2.relay_rate - 0.03).abs() < 1e-10);
-        assert!((cfg2.contribution_rate - 0.80).abs() < 1e-10);
+        assert!((cfg2.contribution_rate - 0.44).abs() < 1e-10);
     }
 }

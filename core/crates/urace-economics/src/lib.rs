@@ -9,17 +9,20 @@
 //! On-chain (EVM) scaling is 1:1 for now; `to_chain_units` / `from_chain_units`
 //! are stubs for future 18-decimal EVM settlement.
 
+pub mod bootstrap_subsidy;
+pub mod contribution;
+pub mod deprecation_trigger;
+pub mod double_entry;
 pub mod duties;
+pub mod economic_store;
+pub mod fee_distribution;
 pub mod funding;
+pub mod pool_shares;
 pub mod quality_dimensions;
 pub mod reconciliation;
 pub mod replacement;
 pub mod score_decay;
 pub mod settlement_instruction;
-pub mod double_entry;
-pub mod contribution;
-pub mod economic_store;
-pub mod deprecation_trigger;
 
 pub use economic_store::{EconomicStore, PoolBalanceSnapshot, StoreError};
 pub use quality_dimensions::{DimensionWeights, QualityDimensions};
@@ -31,7 +34,16 @@ pub use duties::{
     check_verifier_not_attributing_own, ClaimStatus, ContributionClaim, ContributionError,
     DutiesError,
 };
+pub use bootstrap_subsidy::{
+    BootstrapConfig, BootstrapSubsidyLedger, SubsidyError,
+    BOOTSTRAP_EPOCH_LENGTH, SUBSIDY_PER_CONTRIBUTION_UNITS,
+};
+pub use fee_distribution::{distribute_borrow_fee, FeeDistribution};
 pub use funding::{EntitlementFundingSource, FundingError, FundingRegistry, FundingSource};
+pub use pool_shares::{
+    PoolShare, PoolShareRegistry, ShareError,
+    EPOCHS_PER_YEAR, GENESIS_FLOOR_APY_BPS, STANDARD_FLOOR_APY_BPS,
+};
 pub use reconciliation::{
     Dispute, DisputeStatus, ReconciliationError, ReconciliationRegistry,
 };
