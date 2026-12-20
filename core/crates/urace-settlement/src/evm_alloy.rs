@@ -235,6 +235,13 @@ impl ColdReserveClient {
             .map_err(|e| SettlementError::Rpc(format!("balance query failed: {e}")))
     }
 
+    /// Query the USDC balance as a u128 (micro-USDC units). Caps at `u128::MAX`
+    /// on the astronomically-unlikely path of a U256 overflow.
+    pub async fn query_balance_u128(&self) -> Result<u128, SettlementError> {
+        let raw = self.query_balance().await?;
+        Ok(u128::try_from(raw).unwrap_or(u128::MAX))
+    }
+
     /// Query whether the contract is paused.
     pub async fn query_is_paused(&self) -> Result<bool, SettlementError> {
         let provider = ProviderBuilder::new()
@@ -249,6 +256,32 @@ impl ColdReserveClient {
             .call()
             .await
             .map_err(|e| SettlementError::Rpc(format!("isPaused query failed: {e}")))
+    }
+}
+
+// ── ColdOnlyReserveOracle ────────────────────────────────────────────────────
+
+/// Live reserve oracle backed by `ColdReserveClient`. Reports the cold balance;
+/// the hot half returns zero until the hot multisig adapter lands (PR-L6).
+pub struct ColdOnlyReserveOracle {
+    pub cold: ColdReserveClient,
+}
+
+impl ColdOnlyReserveOracle {
+    pub fn new(cold: ColdReserveClient) -> Self {
+        Self { cold }
+    }
+}
+
+impl urace_economics::ReserveOracle for ColdOnlyReserveOracle {
+    fn query_reserves(&self) -> Result<(u128, u128), urace_economics::ReserveOracleError> {
+        // block_on from inside a tokio runtime is not supported — require one.
+        let handle = tokio::runtime::Handle::try_current()
+            .map_err(|_| urace_economics::ReserveOracleError::Rpc("no tokio runtime".into()))?;
+        let cold = handle
+            .block_on(self.cold.query_balance_u128())
+            .map_err(|e| urace_economics::ReserveOracleError::Rpc(e.to_string()))?;
+        Ok((cold, 0))
     }
 }
 

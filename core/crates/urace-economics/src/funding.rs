@@ -3,6 +3,10 @@
 //! ECO-SPEC-4: `EntitlementFundingSource` and `FundingRegistry` track pool allocations
 //! and reject over-allocation before settlement instructions are issued.
 
+use std::sync::Arc;
+
+use crate::reserve_oracle::ReserveOracle;
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct FundingSource {
     pub source_id: String,
@@ -96,16 +100,36 @@ impl EntitlementFundingSource {
 
 /// Registry of funding pools. Allocations are checked before settlement instructions
 /// are issued — `allocate` fails if the pool has insufficient remaining budget.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct FundingRegistry {
     pools: std::collections::HashMap<String, EntitlementFundingSource>,
     /// entitlement_id → amount_ucr_units for all outstanding (unsettled) entitlements.
     outstanding_entitlements: std::collections::HashMap<String, u64>,
+    /// Optional live reserve oracle — when set, backing invariants consult
+    /// on-chain balances instead of internal bookkeeping.
+    reserve_oracle: Option<Arc<dyn ReserveOracle>>,
+}
+
+impl std::fmt::Debug for FundingRegistry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FundingRegistry")
+            .field("pools", &self.pools)
+            .field("outstanding_entitlements", &self.outstanding_entitlements)
+            .field("reserve_oracle", &self.reserve_oracle.as_ref().map(|_| "<dyn ReserveOracle>"))
+            .finish()
+    }
 }
 
 impl FundingRegistry {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Wire a live reserve oracle. When set, `check_backing_invariant` measures
+    /// reserves against `oracle.query_reserves()` instead of pool bookkeeping.
+    pub fn with_reserve_oracle(mut self, oracle: Arc<dyn ReserveOracle>) -> Self {
+        self.reserve_oracle = Some(oracle);
+        self
     }
 
     /// Register a funding pool. Idempotent on `source_id`.
@@ -184,23 +208,48 @@ impl FundingRegistry {
         self.pools.values().map(|p| p.budget_units).fold(0u64, |acc, v| acc.saturating_add(v))
     }
 
-    /// Assert pool_balance × peg_rate >= total_outstanding_units × reserve_ratio.
+    /// Assert reserve × peg_rate >= total_outstanding_units × reserve_ratio.
     ///
     /// `reserve_ratio` is the over-collateralisation multiplier (default 1.1 = 110%).
     /// Pass 1.0 for the strict invariant; pass > 1.0 for a conservative buffer.
+    ///
+    /// When a `ReserveOracle` is wired via `with_reserve_oracle`, the reserve
+    /// measurement comes from `oracle.query_reserves()` (cold + hot USDC) —
+    /// subsidy claims get rejected whenever the live reserve has collapsed
+    /// below the backing threshold. Falls back to pool bookkeeping otherwise.
     pub fn check_backing_invariant(&self, peg_rate: u64, reserve_ratio: f64) -> Result<(), FundingError> {
-        let pool_balance = self.total_pool_balance();
         let outstanding = self.total_outstanding_units();
         let required = (outstanding as f64 * reserve_ratio).ceil() as u64;
-        let backing = pool_balance.saturating_mul(peg_rate);
+        let (reserve_units, reported_pool_balance) = self.measured_reserve();
+        let backing = reserve_units.saturating_mul(peg_rate);
         if backing < required {
             return Err(FundingError::InsufficientBackingForOutstanding {
-                pool_balance,
+                pool_balance: reported_pool_balance,
                 outstanding,
                 peg_rate,
             });
         }
         Ok(())
+    }
+
+    /// Reserve measurement in UCR base units — live oracle when wired, pool
+    /// bookkeeping otherwise. A failing oracle treats the reserve as zero so
+    /// subsidy paths reject rather than silently falling back.
+    fn measured_reserve(&self) -> (u64, u64) {
+        match &self.reserve_oracle {
+            Some(oracle) => match oracle.query_reserves() {
+                Ok((cold, hot)) => {
+                    let total = cold.saturating_add(hot);
+                    let clamped = u64::try_from(total).unwrap_or(u64::MAX);
+                    (clamped, clamped)
+                }
+                Err(_) => (0, 0),
+            },
+            None => {
+                let b = self.total_pool_balance();
+                (b, b)
+            }
+        }
     }
 
     /// Maximum issuable UCR base units given the current pool balance, peg_rate, and reserve_ratio.
@@ -386,5 +435,57 @@ mod tests {
         reg.register(EntitlementFundingSource::new("src-p1", "acct-a", 300));
         reg.register(EntitlementFundingSource::new("src-p2", "acct-b", 700));
         assert_eq!(reg.total_pool_balance(), 1000);
+    }
+
+    // ── ReserveOracle backing invariant tests ─────────────────────────────────
+
+    use crate::reserve_oracle::{BookkeepingReserveOracle, ReserveOracle, ReserveOracleError};
+
+    struct FailingOracle;
+    impl ReserveOracle for FailingOracle {
+        fn query_reserves(&self) -> Result<(u128, u128), ReserveOracleError> {
+            Err(ReserveOracleError::Rpc("down".into()))
+        }
+    }
+
+    #[test]
+    fn backing_invariant_live_oracle_low_reserve_fails() {
+        // Oracle reports cold=5, hot=0 → total 5, outstanding 15 → fails.
+        let oracle = std::sync::Arc::new(BookkeepingReserveOracle::new(5, 0));
+        let mut reg = FundingRegistry::new()
+            .with_reserve_oracle(oracle);
+        reg.register(EntitlementFundingSource::new("src-o1", "pool-acct", 1_000_000));
+        reg.outstanding_entitlements.insert("ent-live-1".into(), 15);
+        let err = reg.check_backing_invariant(1, 1.0).unwrap_err();
+        assert!(matches!(err, FundingError::InsufficientBackingForOutstanding { .. }));
+    }
+
+    #[test]
+    fn backing_invariant_live_oracle_sufficient_reserve_passes() {
+        let oracle = std::sync::Arc::new(BookkeepingReserveOracle::new(100, 50));
+        let mut reg = FundingRegistry::new()
+            .with_reserve_oracle(oracle);
+        // pool bookkeeping is empty but live oracle reports 150 → passes vs outstanding 10.
+        reg.outstanding_entitlements.insert("ent-live-2".into(), 10);
+        assert!(reg.check_backing_invariant(1, 1.0).is_ok());
+    }
+
+    #[test]
+    fn backing_invariant_without_oracle_uses_bookkeeping() {
+        let mut reg = FundingRegistry::new();
+        reg.register(EntitlementFundingSource::new("src-o2", "pool-acct", 1_000));
+        reg.balance_entitlement("ent-live-3", 500, 1).unwrap();
+        assert!(reg.check_backing_invariant(1, 1.0).is_ok());
+    }
+
+    #[test]
+    fn backing_invariant_oracle_rpc_failure_rejects() {
+        // A failing oracle must reject rather than silently falling back to bookkeeping.
+        let mut reg = FundingRegistry::new()
+            .with_reserve_oracle(std::sync::Arc::new(FailingOracle));
+        reg.register(EntitlementFundingSource::new("src-o3", "pool-acct", 1_000_000));
+        reg.outstanding_entitlements.insert("ent-live-4".into(), 1);
+        let err = reg.check_backing_invariant(1, 1.0).unwrap_err();
+        assert!(matches!(err, FundingError::InsufficientBackingForOutstanding { .. }));
     }
 }

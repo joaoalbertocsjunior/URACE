@@ -23,6 +23,7 @@ pub mod quality_dimensions;
 pub mod redemption_queue;
 pub mod reconciliation;
 pub mod replacement;
+pub mod reserve_oracle;
 pub mod score_decay;
 pub mod sub_pools;
 pub mod settlement_instruction;
@@ -47,6 +48,7 @@ pub use bootstrap_subsidy::{
 };
 pub use fee_distribution::{distribute_borrow_fee, FeeDistribution};
 pub use funding::{EntitlementFundingSource, FundingError, FundingRegistry, FundingSource};
+pub use reserve_oracle::{BookkeepingReserveOracle, ReserveOracle, ReserveOracleError};
 pub use mint_vesting::{MintVestingLedger, VestingError, VestingPosition};
 pub use pool_shares::{
     PoolShare, PoolShareRegistry, ShareError,
