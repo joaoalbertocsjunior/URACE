@@ -25,8 +25,9 @@ pub use compliance_export::{
     generate_compliance_report, ComplianceEvent, ComplianceEventKind, ComplianceReport,
 };
 pub use emergency_vote::{
-    EmergencyAction, EmergencyProposal, EmergencyVote, EMERGENCY_QUORUM_FRACTION,
-    EMERGENCY_VOTE_WINDOW_SECS,
+    validate_activation_timelock, EmergencyAction, EmergencyProposal, EmergencyVote, TimelockError,
+    AUTO_PROPOSER_ID, CUSTODY_MIGRATION_MIN_TIMELOCK_EPOCHS, CUSTODY_MIGRATION_QUORUM_FRACTION,
+    EMERGENCY_QUORUM_FRACTION, EMERGENCY_VOTE_WINDOW_SECS,
 };
 pub use governance_veto::{VetoError, VetoRecord, VetoRegistry, VETO_THRESHOLD_FRACTION};
 pub use mime_policy::MimePolicy;

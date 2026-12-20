@@ -31,6 +31,7 @@ pub use policy_store::{
 pub use pdp::{
     AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest,
     AuthorityRef, Operation, PipelineConfig, PrincipalId, Resource,
+    OPERATOR_ALLOWED_OPS, OPERATOR_ID,
 };
 pub use pep::{
     AuthorizationError, CliEnforcementPoint, EconomicLedgerEnforcementPoint,

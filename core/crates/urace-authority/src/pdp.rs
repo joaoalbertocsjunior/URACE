@@ -26,9 +26,19 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// Reserved proposer ID for automatic emergency proposals. Must match urace_schema::AUTO_PROPOSER_ID.
 const AUTO_PROPOSER_ID: &str = "auto-proposer-treasury";
 /// Operations AUTO_PROPOSER_ID is permitted to submit.
+/// CustodyMigration is intentionally excluded — only human operators may propose it.
 const AUTO_PROPOSER_ALLOWED_OPS: &[&str] = &[
     "governance.emergency.FreezeMinting",
     "governance.emergency.HaltProtocol",
+];
+
+/// Reserved human operator principal — may submit custody migration + other operator-gated ops.
+pub const OPERATOR_ID: &str = "operator";
+/// Operations OPERATOR_ID is permitted to submit (narrower than full governance).
+pub const OPERATOR_ALLOWED_OPS: &[&str] = &[
+    "governance.emergency.CustodyMigration",
+    "governance.emergency.RollbackParameter",
+    "governance.emergency.QuarantinePeerList",
 ];
 
 // ── Domain types ──────────────────────────────────────────────────────────────
@@ -182,6 +192,16 @@ impl AuthorizationPipeline {
         {
             return AuthorizationDecision::Deny(format!(
                 "AUTO_PROPOSER_ID may only submit FreezeMinting or HaltProtocol; got {:?}",
+                req.operation.0
+            ));
+        }
+
+        // OPERATOR_ID is restricted to its allow-listed emergency operations.
+        if req.principal_id.0 == OPERATOR_ID
+            && !OPERATOR_ALLOWED_OPS.contains(&req.operation.0.as_str())
+        {
+            return AuthorizationDecision::Deny(format!(
+                "OPERATOR_ID may only submit {OPERATOR_ALLOWED_OPS:?}; got {:?}",
                 req.operation.0
             ));
         }
@@ -646,6 +666,84 @@ mod tests {
         assert!(
             matches!(decision, AuthorizationDecision::Deny(ref r) if r.contains("AUTO_PROPOSER_ID")),
             "got: {decision:?}"
+        );
+    }
+
+    #[test]
+    fn auto_proposer_cannot_custody_migrate() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let pipeline = AuthorizationPipeline::permissive();
+        let req = AuthorizationRequest {
+            principal_id: PrincipalId(AUTO_PROPOSER_ID.to_owned()),
+            operation: Operation("governance.emergency.CustodyMigration".to_owned()),
+            resource: Resource("custody".to_owned()),
+            authority_ref: AuthorityRef("some-anchor".to_owned()),
+            nonce: [0u8; 16],
+            timestamp: now_secs,
+            delegation_ref: None,
+            grant_epoch: None,
+        };
+        let decision = pipeline.evaluate(&req);
+        assert!(
+            matches!(decision, AuthorizationDecision::Deny(ref r) if r.contains("AUTO_PROPOSER_ID")),
+            "auto-proposer must not submit CustodyMigration: {decision:?}"
+        );
+    }
+
+    #[test]
+    fn operator_can_custody_migrate() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let pipeline = AuthorizationPipeline::permissive();
+        let req = AuthorizationRequest {
+            principal_id: PrincipalId(OPERATOR_ID.to_owned()),
+            operation: Operation("governance.emergency.CustodyMigration".to_owned()),
+            resource: Resource("custody".to_owned()),
+            authority_ref: AuthorityRef("some-anchor".to_owned()),
+            nonce: [0u8; 16],
+            timestamp: now_secs,
+            delegation_ref: None,
+            grant_epoch: None,
+        };
+        let decision = pipeline.evaluate(&req);
+        // Operator is allow-listed; may still deny for other steps but not for OPERATOR_ID check.
+        if let AuthorizationDecision::Deny(reason) = &decision {
+            assert!(
+                !reason.contains("OPERATOR_ID may only submit"),
+                "Operator CustodyMigration must not be denied by OPERATOR_ID gate: {reason}"
+            );
+        }
+    }
+
+    #[test]
+    fn operator_cannot_freeze_minting() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let pipeline = AuthorizationPipeline::permissive();
+        let req = AuthorizationRequest {
+            principal_id: PrincipalId(OPERATOR_ID.to_owned()),
+            operation: Operation("governance.emergency.FreezeMinting".to_owned()),
+            resource: Resource("minting".to_owned()),
+            authority_ref: AuthorityRef("some-anchor".to_owned()),
+            nonce: [0u8; 16],
+            timestamp: now_secs,
+            delegation_ref: None,
+            grant_epoch: None,
+        };
+        let decision = pipeline.evaluate(&req);
+        assert!(
+            matches!(decision, AuthorizationDecision::Deny(ref r) if r.contains("OPERATOR_ID")),
+            "operator must not submit FreezeMinting (not in allow-list): {decision:?}"
+        );
+    }
+
+    #[test]
+    fn auto_proposer_not_in_custody_migration_allowlist() {
+        // Guard against accidental expansion of AUTO_PROPOSER_ALLOWED_OPS.
+        assert!(
+            !AUTO_PROPOSER_ALLOWED_OPS.contains(&"governance.emergency.CustodyMigration"),
+            "AUTO_PROPOSER must never be permitted CustodyMigration"
         );
     }
 

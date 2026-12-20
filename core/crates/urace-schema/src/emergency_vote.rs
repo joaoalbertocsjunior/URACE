@@ -10,7 +10,7 @@
 //! - Exit codes (75, 76)
 //!
 //! Emergency votes are limited to: protocol halt, quarantine peer list,
-//! temporary mint freeze, emergency parameter rollback.
+//! temporary mint freeze, emergency parameter rollback, and custody migration.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -24,6 +24,12 @@ pub const AUTO_PROPOSER_ID: &str = "auto-proposer-treasury";
 /// Reduced quorum for emergency votes (33% — still > 1/3 to prevent minority capture).
 pub const EMERGENCY_QUORUM_FRACTION: f64 = 0.33;
 
+/// Stricter quorum for CustodyMigration (50% of vUCR supply) — swaps core custody contracts.
+pub const CUSTODY_MIGRATION_QUORUM_FRACTION: f64 = 0.50;
+
+/// Minimum timelock for CustodyMigration (72 epochs ≈ 3 days at 1h/epoch).
+pub const CUSTODY_MIGRATION_MIN_TIMELOCK_EPOCHS: u64 = 72;
+
 /// Categories of emergency action permitted through the fast-path.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EmergencyAction {
@@ -31,6 +37,70 @@ pub enum EmergencyAction {
     QuarantinePeerList { peers: Vec<String> },
     FreezeMinting,
     RollbackParameter { parameter: String, revert_to: String },
+    /// Migrate to a new cold reserve contract and/or new hot multisig address.
+    CustodyMigration {
+        new_cold_reserve_address: String,
+        new_hot_multisig_address: String,
+        activation_epoch: u64,
+        rationale: String,
+    },
+}
+
+impl EmergencyAction {
+    /// Returns `true` iff this action is a CustodyMigration (uses stricter quorum/timelock).
+    pub fn is_custody_migration(&self) -> bool {
+        matches!(self, EmergencyAction::CustodyMigration { .. })
+    }
+
+    /// Operation descriptor used by the PDP (`governance.emergency.<Variant>`).
+    pub fn pdp_operation(&self) -> &'static str {
+        match self {
+            EmergencyAction::HaltProtocol => "governance.emergency.HaltProtocol",
+            EmergencyAction::QuarantinePeerList { .. } => "governance.emergency.QuarantinePeerList",
+            EmergencyAction::FreezeMinting => "governance.emergency.FreezeMinting",
+            EmergencyAction::RollbackParameter { .. } => "governance.emergency.RollbackParameter",
+            EmergencyAction::CustodyMigration { .. } => "governance.emergency.CustodyMigration",
+        }
+    }
+}
+
+/// Timelock validation error for emergency proposals.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TimelockError {
+    /// The activation window is shorter than the minimum timelock required for this action.
+    BelowMinimum { required: u64, actual: u64 },
+}
+
+impl std::fmt::Display for TimelockError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::BelowMinimum { required, actual } => write!(
+                f,
+                "timelock below minimum: required {required} epochs, got {actual}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for TimelockError {}
+
+/// Validate that a CustodyMigration's activation epoch satisfies the minimum timelock.
+///
+/// Non-CustodyMigration actions are always valid at this layer.
+pub fn validate_activation_timelock(
+    action: &EmergencyAction,
+    proposed_at_epoch: u64,
+) -> Result<(), TimelockError> {
+    if let EmergencyAction::CustodyMigration { activation_epoch, .. } = action {
+        let delta = activation_epoch.saturating_sub(proposed_at_epoch);
+        if delta < CUSTODY_MIGRATION_MIN_TIMELOCK_EPOCHS {
+            return Err(TimelockError::BelowMinimum {
+                required: CUSTODY_MIGRATION_MIN_TIMELOCK_EPOCHS,
+                actual: delta,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Indicates whether an emergency proposal was submitted manually or automatically.
@@ -96,6 +166,30 @@ impl EmergencyProposal {
         }
     }
 
+    /// Factory for a `CustodyMigration` proposal from a human operator.
+    pub fn new_custody_migration(
+        proposed_by: String,
+        new_cold: String,
+        new_hot: String,
+        activation_epoch: u64,
+        rationale: String,
+    ) -> Self {
+        EmergencyProposal {
+            proposal_id: uuid_like(&proposed_by, activation_epoch),
+            action: EmergencyAction::CustodyMigration {
+                new_cold_reserve_address: new_cold,
+                new_hot_multisig_address: new_hot,
+                activation_epoch,
+                rationale,
+            },
+            initiated_at_unix: 0,
+            votes: HashMap::new(),
+            weighted_power: HashMap::new(),
+            proposer_id: proposed_by,
+            kind: EmergencyProposalKind::Manual,
+        }
+    }
+
     /// Cast a flat vote (unweighted). Deduplicates by voter_id.
     pub fn cast_vote(&mut self, vote: EmergencyVote) {
         self.votes.entry(vote.voter_id.clone()).or_insert(vote);
@@ -114,14 +208,23 @@ impl EmergencyProposal {
         self.weighted_power.values().sum()
     }
 
+    /// Quorum fraction for this proposal — stricter for CustodyMigration.
+    fn quorum_fraction(&self) -> f64 {
+        if self.action.is_custody_migration() {
+            CUSTODY_MIGRATION_QUORUM_FRACTION
+        } else {
+            EMERGENCY_QUORUM_FRACTION
+        }
+    }
+
     /// Returns `true` iff weighted quorum has been reached.
     ///
-    /// Quorum threshold: `total_eligible_power × EMERGENCY_QUORUM_FRACTION`.
+    /// Quorum threshold: `total_eligible_power × quorum_fraction(action)`.
     pub fn weighted_quorum_reached(&self, total_eligible_power: f64) -> bool {
         if total_eligible_power <= 0.0 {
             return false;
         }
-        let threshold = total_eligible_power * EMERGENCY_QUORUM_FRACTION;
+        let threshold = total_eligible_power * self.quorum_fraction();
         self.total_weighted_power() >= threshold
     }
 
@@ -135,7 +238,7 @@ impl EmergencyProposal {
         if total_eligible_voters == 0 {
             return false;
         }
-        let required = ((total_eligible_voters as f64 * EMERGENCY_QUORUM_FRACTION).ceil() as usize).max(2);
+        let required = ((total_eligible_voters as f64 * self.quorum_fraction()).ceil() as usize).max(2);
         self.votes.len() >= required
     }
 
@@ -146,6 +249,11 @@ impl EmergencyProposal {
     pub fn weighted_voter_count(&self) -> usize {
         self.weighted_power.len()
     }
+}
+
+/// Deterministic pseudo-id from proposer + epoch — avoids pulling `uuid` into schema.
+fn uuid_like(proposed_by: &str, epoch: u64) -> String {
+    format!("custody-migration:{proposed_by}:{epoch}")
 }
 
 #[cfg(test)]
@@ -217,5 +325,79 @@ mod tests {
         let mut prop = EmergencyProposal::new("e6", EmergencyAction::FreezeMinting, 0);
         prop.cast_vote_weighted("v1", 1_000.0);
         assert!(!prop.weighted_quorum_reached(0.0));
+    }
+
+    #[test]
+    fn custody_migration_quorum_requires_50_percent() {
+        let mut prop = EmergencyProposal::new_custody_migration(
+            "operator".into(),
+            "0xCOLD".into(),
+            "0xHOT".into(),
+            200,
+            "key rotation".into(),
+        );
+        // 110/300 clears the 33% bar but fails the 50% bar (150 required).
+        prop.cast_vote_weighted("v1", 60.0);
+        prop.cast_vote_weighted("v2", 50.0);
+        assert!(!prop.weighted_quorum_reached(300.0), "110/300 < 50% — must not pass");
+        prop.cast_vote_weighted("v3", 40.0); // total = 150
+        assert!(prop.weighted_quorum_reached(300.0), "150/300 = 50% — must pass");
+    }
+
+    #[test]
+    fn custody_migration_timelock_below_minimum_rejected() {
+        let action = EmergencyAction::CustodyMigration {
+            new_cold_reserve_address: "0xCOLD".into(),
+            new_hot_multisig_address: "0xHOT".into(),
+            activation_epoch: 100,
+            rationale: "test".into(),
+        };
+        // 50-epoch delta is below the 72-epoch minimum.
+        let result = validate_activation_timelock(&action, 50);
+        assert!(matches!(result, Err(TimelockError::BelowMinimum { .. })));
+    }
+
+    #[test]
+    fn custody_migration_timelock_at_minimum_accepted() {
+        let action = EmergencyAction::CustodyMigration {
+            new_cold_reserve_address: "0xCOLD".into(),
+            new_hot_multisig_address: "0xHOT".into(),
+            activation_epoch: 72,
+            rationale: "test".into(),
+        };
+        assert!(validate_activation_timelock(&action, 0).is_ok());
+    }
+
+    #[test]
+    fn non_custody_actions_bypass_timelock_check() {
+        // FreezeMinting etc. are time-boxed by the 1h window, not by epoch timelock.
+        let result = validate_activation_timelock(&EmergencyAction::FreezeMinting, 1_000_000);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn custody_migration_serde_roundtrip() {
+        let action = EmergencyAction::CustodyMigration {
+            new_cold_reserve_address: "0xCOLD123".into(),
+            new_hot_multisig_address: "0xHOT456".into(),
+            activation_epoch: 999,
+            rationale: "scheduled rotation".into(),
+        };
+        let json = serde_json::to_string(&action).unwrap();
+        let back: EmergencyAction = serde_json::from_str(&json).unwrap();
+        assert_eq!(action, back);
+    }
+
+    #[test]
+    fn pdp_operation_strings_cover_all_variants() {
+        assert_eq!(EmergencyAction::HaltProtocol.pdp_operation(), "governance.emergency.HaltProtocol");
+        assert_eq!(EmergencyAction::FreezeMinting.pdp_operation(), "governance.emergency.FreezeMinting");
+        let cm = EmergencyAction::CustodyMigration {
+            new_cold_reserve_address: "a".into(),
+            new_hot_multisig_address: "b".into(),
+            activation_epoch: 1,
+            rationale: "x".into(),
+        };
+        assert_eq!(cm.pdp_operation(), "governance.emergency.CustodyMigration");
     }
 }
