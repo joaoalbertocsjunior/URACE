@@ -31,9 +31,9 @@ pub const MIN_SAVINGS_PCT: f64 = 30.0;
 
 /// Minimum savings fraction for P2P borrow-based claims.
 ///
-/// At the 10% borrow ceiling (PR-C), borrow cost is ≤10% of executor cost → ≥90% savings.
-/// Floor is set at 85% to allow for protocol fee overhead.
-pub const MIN_BORROW_SAVINGS_PCT: f64 = 85.0;
+/// At the 1% borrow ceiling, borrow cost is ≤1% of executor cost → ≥99% savings.
+/// Floor is set at 98% to allow for protocol fee overhead.
+pub const MIN_BORROW_SAVINGS_PCT: f64 = 98.0;
 
 /// Indicates whether the `direct_usd` baseline came from live market data or the
 /// compiled static pricing table.
@@ -330,15 +330,15 @@ mod tests {
         );
     }
 
-    /// P2P borrow floor: at 10% ceiling, savings must be ≥ 85%.
+    /// P2P borrow floor: at 1% ceiling, savings must be ≥ 98%.
     #[test]
-    fn borrow_savings_floor_at_10pct_ceiling() {
-        // 10% borrow cost of executor → 90% savings; floor is 85%.
-        let borrow_cost_pct = 10.0_f64; // as % of executor cost
+    fn borrow_savings_floor_at_1pct_ceiling() {
+        // 1% borrow cost of executor → 99% savings; floor is 98%.
+        let borrow_cost_pct = 1.0_f64; // as % of executor cost
         let savings = 100.0 - borrow_cost_pct;
         assert!(
             savings >= MIN_BORROW_SAVINGS_PCT,
-            "borrow savings {savings:.1}% < floor {MIN_BORROW_SAVINGS_PCT:.1}% at 10% ceiling"
+            "borrow savings {savings:.1}% < floor {MIN_BORROW_SAVINGS_PCT:.1}% at 1% ceiling"
         );
     }
 

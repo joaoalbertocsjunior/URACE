@@ -2,6 +2,44 @@
 
 34 crates · arrows point from dependent → dependency
 
+## Overview — key bottlenecks
+
+The five crates everything flows through:
+
+```mermaid
+graph TD
+    ldgr["urace-ledger\n(17 dependents)"]
+    types["urace-types\n(16 dependents)"]
+    auth["urace-authority\n(14 dependents)"]
+    econ["urace-economics\n(12 dependents)"]
+    p2p["urace-p2p\n(9 dependents)"]
+    rt["urace-runtime"]
+    bin(["urace ⬡ binary"])
+
+    econ --> ldgr
+    auth --> ldgr
+    ldgr --> p2p
+    auth --> p2p
+    p2p --> rt
+    ldgr --> rt
+    auth --> rt
+    econ --> rt
+    rt --> bin
+
+    style ldgr  fill:#b45309,color:#fff
+    style types fill:#1d4ed8,color:#fff
+    style auth  fill:#1d4ed8,color:#fff
+    style econ  fill:#065f46,color:#fff
+    style p2p   fill:#6d28d9,color:#fff
+    style bin   fill:#111,color:#fff
+```
+
+> To understand where to add a new dependency, check the layer it sits in — a crate can only depend on crates in lower layers. See the full DAG below.
+
+---
+
+## Full DAG
+
 ```mermaid
 graph TD
     subgraph F["Foundation (no workspace deps)"]

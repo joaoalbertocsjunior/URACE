@@ -81,13 +81,19 @@ Settlement is optional and happens through external adapters:
 
 **Key insight:** URACE does not mint cryptocurrency. It issues entitlements and coordinates settlement using assets that already exist. This avoids regulatory complexity and dependency on any single blockchain.
 
+**Who actually pays contributors?** Borrowers do — directly. When a peer borrows a capability, the borrow fee is split proportionally among the equity holders of that capability (the contributors who built it). There is no central pool intermediary. No borrowers means no revenue; more adoption means more earnings.
+
+Borrowers also face a market floor: declared borrow prices cannot fall below 90% of the market clearing price, preventing deflation gaming. Access to restricted-tier capabilities requires paying the tier's higher rate.
+
 The flow:
 ```
-Contribution accepted
+Borrower pays borrow fee
         ↓
-UCR entitlement created (internal ledger)
+Fee split proportionally across capability equity holders
         ↓
-Funding source verified (is there a budget to pay from?)
+UCR entitlement created per contributor (internal ledger)
+        ↓
+Funding source verified
         ↓
 Settlement instruction generated
         ↓
@@ -103,10 +109,19 @@ Settlement receipt recorded in ledger
 Beyond direct contribution rewards, URACE has two additional incentive mechanisms:
 
 ### Relay incentive
-When Peer A relays a work request to Peer B (because Peer B has the right capability), and Peer B successfully completes it, Peer A earns **5% of the task reward** as a relay fee. This incentivizes efficient routing and capability sharing.
+When Peer A relays a work request to Peer B (because Peer B has the right capability), and Peer B successfully completes it, Peer A earns **3% of the task reward** as a relay fee. This incentivizes efficient routing and capability sharing.
 
 ### Bootstrap reward
-When a node introduces a new peer to the network, and that new peer completes their first successful task, the introducing node earns **100 UCR units** (a one-time reward). This incentivizes network growth.
+When a node introduces a new peer to the network, the introducing node earns **1% of the new peer's first task reward** (a one-time reward). This incentivizes network growth.
+
+### Borrow cost ceiling
+A borrow costs at most **1% of the cheapest qualified executor's direct price** for the same capability. If the cheapest executor lowers their price, the borrow ceiling drops automatically. This guarantees borrowing is always dramatically cheaper than calling an executor directly.
+
+### Compositional discount
+When a feature is composed from primitives already on the network, the composed borrow price is the sum of primitive prices discounted by **0.90 per composition depth level**. Primitives earn revenue from every downstream borrow of features that build on them. Depth-1 compositions pay full price; deeper compositions pay progressively less, floored at the primitive ceiling.
+
+### Automatic supply cap
+The maximum issuable UCR is `pool_balance / (peg_rate × reserve_ratio)`. As borrow fees flow into the pool the cap rises automatically. The only governance-controlled parameter is `reserve_ratio` (default 110%), which requires a timelock before it can change.
 
 ---
 

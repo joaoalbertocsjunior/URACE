@@ -111,38 +111,7 @@ Economic Settlement ──────────── optional: Lightning / s
 
 ## The semantic composition engine
 
-This is one of URACE's most distinctive features. The system maintains a map of *capabilities* — things that can be accomplished. It knows:
-
-- What capabilities exist (contributed by peers)
-- What capabilities are needed but missing
-- When a "gap" exists between two capabilities (A can do X, C needs Y, but nothing transforms X→Y)
-- How to dispatch an AI executor to close that gap, then validate and publish the bridge
-
-This means URACE can autonomously discover what's missing and fill it in — not just execute pre-specified tasks.
-
-Capabilities are stored persistently via `LocalCapabilityStore` (a file-backed registry in `urace-exchange`) so the capability map survives restarts without requiring a network round-trip.
-
----
-
-## Score lifecycle: decay and replacement
-
-Quality scores are not static. Two mechanisms keep them honest:
-
-**Score decay** — scores erode each epoch at a configurable rate (default 2% per epoch), with a floor. A new adoption event adds a boost and partially resets the decay clock. This prevents stale features from blocking better newcomers.
-
-**Replacement challenges** — a challenger feature can formally compete with an incumbent over multiple epochs. If the challenger leads for a configured number of consecutive epochs, the incumbent is marked eligible for deprecation. This is tracked by `ReplacementRegistry` in `urace-economics`.
-
----
-
-## Multi-dimensional quality scoring
-
-The Acceptance Quality Score (APS) is decomposed into four orthogonal dimensions: correctness (40%), security (30%), performance (15%), and maintainability (15%). The composite score is a weighted sum. Each dimension is independently evaluated; a low security score cannot be compensated by high correctness.
-
----
-
-## Auto-approval
-
-Operators can enable `AutoApprovalPolicy` (in `urace-config`) to allow P2P-sourced features to be accepted without manual review. All thresholds must pass simultaneously — minimum evidence grade, minimum peer attestations, minimum score delta, and an epoch budget cap. A single miss forces the item to manual review. This is opt-in; the default thresholds are conservative.
+The system maintains a map of *capabilities* — things that can be accomplished. It knows what capabilities exist, what's missing, and when a gap exists between two capabilities (A can do X, C needs Y, but nothing transforms X→Y). It can dispatch an AI executor to close that gap, validate the bridge, and publish it — not just execute pre-specified tasks.
 
 ---
 

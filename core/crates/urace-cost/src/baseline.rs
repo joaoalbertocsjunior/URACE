@@ -21,11 +21,10 @@ pub const MIN_NET_SAVINGS_BPS: f64 = 200.0;
 
 /// Borrow cost ceiling: a borrow may not exceed this fraction of the equivalent direct call.
 ///
-/// Set to 0.10 (PR-C) to enforce high borrow volume and maximise contributor earnings.
-/// At 10%, `borrow + implement ≤ 0.10 + 0.25 = 0.35 < 1.0 × direct` for all dep depths
-/// up to `borrow_curve::MAX_PROVEN_DEPS`. When executor list prices drop, the ceiling drops
-/// automatically — no governance vote needed.
-pub const BORROW_COST_CEILING_FRACTION: f64 = 0.10;
+/// Set to 0.01 (1%) so borrowing is always at least 99% cheaper than calling an executor
+/// directly. The ceiling tracks the cheapest qualified executor automatically — when any
+/// executor lowers prices, the ceiling drops with no governance vote needed.
+pub const BORROW_COST_CEILING_FRACTION: f64 = 0.01;
 
 #[derive(Debug, Error)]
 pub enum BaselineError {
@@ -420,16 +419,16 @@ mod tests {
     // ── Executor price anchor / borrow ceiling tests ──────────────────────────
 
     #[test]
-    fn borrow_cost_ceiling_is_10_percent_of_direct() {
+    fn borrow_cost_ceiling_is_1_percent_of_direct() {
         use crate::rate::UcrUsdRate;
         let bl = DirectCallBaseline::new();
         let rate = UcrUsdRate::default(); // 1 UCR = $0.001
         // gpt-4o: $2.50/1M input. 1M input tokens → direct = $2.50.
-        // Ceiling = 10% of $2.50 = $0.25.
-        // $0.25 / $0.001 per UCR = 250 UCR = 250 * 10^8 base units.
+        // Ceiling = 1% of $2.50 = $0.025.
+        // $0.025 / $0.001 per UCR = 25 UCR = 25 * 10^8 base units.
         let ceiling = bl.borrow_cost_ceiling_ucr("gpt-4o", 1_000_000, 0, &rate);
-        let expected = (0.25 / 0.001 * 1e8) as u64; // 250 * 10^8
-        assert_eq!(ceiling, expected, "ceiling should be 10% of direct cost in UCR (PR-C)");
+        let expected = (0.025 / 0.001 * 1e8) as u64; // 25 * 10^8
+        assert_eq!(ceiling, expected, "ceiling should be 1% of direct cost in UCR");
     }
 
     #[test]
@@ -451,9 +450,9 @@ mod tests {
             },
         );
         let bl = DirectCallBaseline::with_table(table);
-        // 1M input @ $0.50 → direct = $0.50; ceiling = 10% = $0.05.
+        // 1M input @ $0.50 → direct = $0.50; ceiling = 1% = $0.005.
         let ceiling = bl.borrow_cost_ceiling_ucr("cheap-model", 1_000_000, 0, &rate);
-        let expected = (0.05 / 0.001 * 1e8) as u64; // 50 * 10^8
+        let expected = (0.005 / 0.001 * 1e8) as u64; // 5 * 10^8
         assert_eq!(ceiling, expected);
     }
 
@@ -462,8 +461,8 @@ mod tests {
         use crate::rate::UcrUsdRate;
         let bl = DirectCallBaseline::new();
         let rate = UcrUsdRate::default();
-        // gpt-4o 1M input → direct=$2.50; ceiling=10%=$0.25=250 UCR=250*10^8 base units.
-        let below_ceiling = 100 * 100_000_000_u64; // 100 UCR — well below 250 UCR ceiling
+        // gpt-4o 1M input → direct=$2.50; ceiling=1%=$0.025=25 UCR=25*10^8 base units.
+        let below_ceiling = 1 * 100_000_000_u64; // 1 UCR — well below 25 UCR ceiling
         let result = bl.clamp_borrow_cost(below_ceiling, "gpt-4o", 1_000_000, 0, &rate);
         assert_eq!(result, below_ceiling);
     }

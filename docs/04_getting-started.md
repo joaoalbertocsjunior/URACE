@@ -66,106 +66,41 @@ Solo mode skips P2P quorum — a single self-attestation is sufficient for accep
 
 ---
 
-## Step 4: Inspect the ledger
+## Step 4: Inspect the state
 
-URACE stores its state in a SQLite database. You can read it directly with any SQLite browser:
+URACE stores state as JSON and JSON Lines files under `~/.urace/state/`. You can read them directly:
 
 ```bash
-# Install sqlite3 if not present
-sudo apt install sqlite3
+# Main runtime state
+cat ~/.urace/state/state.json | jq .
 
-# Open the ledger (adjust path based on your config)
-sqlite3 state/state.json
+# UCR credit ledger (one JSON record per line)
+cat ~/.urace/state/credit_ledger.jsonl
+
+# Goals / intent history
+cat ~/.urace/state/goals.jsonl
 ```
 
-Useful queries:
-```sql
--- What's in the ledger?
-.tables
-
--- View economic events
-SELECT * FROM economic_events ORDER BY timestamp DESC LIMIT 20;
-
--- View contribution claims
-SELECT * FROM contribution_claims;
-
--- View accepted artifacts
-SELECT * FROM artifacts WHERE state = 'accepted';
-```
-
-**To view without protection (test/dev environment):** The ledger file is a plain SQLite database when running locally. All records are readable. HMAC signatures protect integrity but don't encrypt content — you can read everything.
+HMAC signatures in each record protect integrity but do not encrypt content — everything is human-readable.
 
 ---
 
-## Step 5: Simulate a network on one machine
+## Step 5: Connect to the network
 
-You can run multiple URACE nodes on a single machine by giving each a different port and state directory:
-
-### Terminal 1 — Node A (bootstrap node)
-```bash
-mkdir -p /tmp/urace-node-a
-./target/debug/urace \
-  --state-dir /tmp/urace-node-a \
-  --listen 127.0.0.1:7001 \
-  --node-name node-a
-```
-
-### Terminal 2 — Node B (connects to A)
-```bash
-mkdir -p /tmp/urace-node-b
-./target/debug/urace \
-  --state-dir /tmp/urace-node-b \
-  --listen 127.0.0.1:7002 \
-  --bootstrap 127.0.0.1:7001 \
-  --node-name node-b
-```
-
-### Terminal 3 — Node C (connects to A or B)
-```bash
-mkdir -p /tmp/urace-node-c
-./target/debug/urace \
-  --state-dir /tmp/urace-node-c \
-  --listen 127.0.0.1:7003 \
-  --bootstrap 127.0.0.1:7001 \
-  --node-name node-c
-```
-
-Each node has its own ledger, identity, and state. They discover each other via the bootstrap address and form a small P2P network — entirely on your local machine.
-
----
-
-## Step 6: Generate an initial ledger
-
-A fresh node starts with an empty ledger. To create a meaningful starting state:
+To join or test the P2P network, start a local bootstrap node and add peers:
 
 ```bash
-./target/debug/urace init \
-  --state-dir /tmp/urace-node-a \
-  --product-name "my-test-product" \
-  --intent "Build a reliable data extraction tool"
-```
+# Start a local discovery-only bootstrap node (foreground, Ctrl-C to stop)
+./target/debug/urace network bootstrap-node start --port 9090
 
-This creates:
-- A node identity (Ed25519 keypair)
-- A product record with your stated Intent
-- An empty but initialized ledger
-- An initial authority configuration
+# In another terminal: add a known peer (address printed by the bootstrap node)
+./target/debug/urace network bootstrap <peer_id@host:port>
 
----
+# Check connected peers
+./target/debug/urace network peers
 
-## Step 7: View the network state
-
-When running multiple nodes, you can query their state:
-
-```bash
-# View node A's known peers
-sqlite3 /tmp/urace-node-a/state.db "SELECT * FROM known_peers;"
-
-# View capabilities published to the network
-sqlite3 /tmp/urace-node-a/state.db "SELECT * FROM capabilities;"
-
-# View the full ledger audit trail
-sqlite3 /tmp/urace-node-a/state.db "SELECT * FROM ledger_entries ORDER BY sequence_number;"
+# Check P2P status
+./target/debug/urace network status
 ```
 
 ---

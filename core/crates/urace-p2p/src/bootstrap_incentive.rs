@@ -151,16 +151,18 @@ mod tests {
 
     #[test]
     fn test_bootstrap_reward_volume_based() {
-        assert_eq!(bootstrap_reward(1000, 5, 1.0), 5000);
+        // default rate 0.01: 1000 × 5 × 0.01 = 50
+        assert_eq!(bootstrap_reward(1000, 5, 0.01), 50);
     }
 
     #[test]
     fn test_bootstrap_reward_zero_borrows() {
-        assert_eq!(bootstrap_reward(1000, 0, 1.0), 0);
+        assert_eq!(bootstrap_reward(1000, 0, 0.01), 0);
     }
 
     #[test]
     fn test_bootstrap_reward_rate_applied() {
-        assert_eq!(bootstrap_reward(1000, 10, 0.5), 5000);
+        // 1000 × 10 × 0.01 = 100
+        assert_eq!(bootstrap_reward(1000, 10, 0.01), 100);
     }
 }

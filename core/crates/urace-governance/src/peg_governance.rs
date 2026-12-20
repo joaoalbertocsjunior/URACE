@@ -69,6 +69,47 @@ pub fn check_peg_change_timelock(
     Ok(())
 }
 
+/// A governance proposal to change the pool reserve ratio.
+///
+/// The reserve ratio (`pool_balance × peg_rate ≥ outstanding × reserve_ratio`) is the
+/// only governance-controlled supply parameter. Raising it makes the system more
+/// conservative; lowering it allows more UCR issuance per real-money unit.
+///
+/// Uses the same timelock as `PegChangeProposal` to prevent surprise dilution.
+#[derive(Debug, Clone)]
+pub struct ReserveRatioChangeProposal {
+    /// Proposed new reserve ratio (e.g. 1.1 = 110%).
+    pub new_reserve_ratio: f64,
+    /// Epoch at which the new ratio activates if the proposal passes.
+    pub activation_epoch: u64,
+}
+
+/// Validate that a reserve ratio change proposal respects the governance timelock.
+pub fn check_reserve_ratio_change_timelock(
+    proposal: &ReserveRatioChangeProposal,
+    current_epoch: u64,
+    timelock_epochs: u64,
+) -> Result<(), PegTimelockError> {
+    if proposal.new_reserve_ratio <= 0.0 {
+        return Err(PegTimelockError::TimelockNotMet {
+            activation_epoch: proposal.activation_epoch,
+            current_epoch,
+            timelock_epochs,
+            earliest: current_epoch.saturating_add(timelock_epochs),
+        });
+    }
+    let earliest = current_epoch.saturating_add(timelock_epochs);
+    if proposal.activation_epoch < earliest {
+        return Err(PegTimelockError::TimelockNotMet {
+            activation_epoch: proposal.activation_epoch,
+            current_epoch,
+            timelock_epochs,
+            earliest,
+        });
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,5 +183,23 @@ mod tests {
         let err = check_peg_change_timelock(&p, 100, 72).unwrap_err();
         let msg = err.to_string();
         assert!(msg.contains("172"), "error message must include earliest epoch 172: {msg}");
+    }
+
+    #[test]
+    fn reserve_ratio_change_at_earliest_epoch_passes() {
+        let p = ReserveRatioChangeProposal { new_reserve_ratio: 1.2, activation_epoch: 172 };
+        assert!(check_reserve_ratio_change_timelock(&p, 100, 72).is_ok());
+    }
+
+    #[test]
+    fn reserve_ratio_change_too_soon_fails() {
+        let p = ReserveRatioChangeProposal { new_reserve_ratio: 1.2, activation_epoch: 150 };
+        assert!(check_reserve_ratio_change_timelock(&p, 100, 72).is_err());
+    }
+
+    #[test]
+    fn reserve_ratio_zero_or_negative_fails() {
+        let p = ReserveRatioChangeProposal { new_reserve_ratio: 0.0, activation_epoch: 200 };
+        assert!(check_reserve_ratio_change_timelock(&p, 100, 72).is_err());
     }
 }

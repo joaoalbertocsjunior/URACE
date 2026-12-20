@@ -23,7 +23,7 @@ Without URACE, AI agents are one-shot tools. With URACE, they become a persisten
 
 ### Persistent capability store
 
-Capabilities are saved to a file-backed store (`LocalCapabilityStore`) that survives restarts. The capability map is available immediately on startup without waiting for a network sync.
+The capability map is saved to disk and available immediately on startup — no network sync required.
 
 ### Authority enforcement
 You define what your AI is allowed to do. It cannot go beyond that. If your grant says "modify only the `src/` directory and run tests," that's all it can do. This is not an instruction to the AI — it's enforced by the system.

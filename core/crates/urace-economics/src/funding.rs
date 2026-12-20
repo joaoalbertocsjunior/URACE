@@ -184,12 +184,16 @@ impl FundingRegistry {
         self.pools.values().map(|p| p.budget_units).fold(0u64, |acc, v| acc.saturating_add(v))
     }
 
-    /// Assert pool_balance × peg_rate >= total_outstanding_units.
-    pub fn check_backing_invariant(&self, peg_rate: u64) -> Result<(), FundingError> {
+    /// Assert pool_balance × peg_rate >= total_outstanding_units × reserve_ratio.
+    ///
+    /// `reserve_ratio` is the over-collateralisation multiplier (default 1.1 = 110%).
+    /// Pass 1.0 for the strict invariant; pass > 1.0 for a conservative buffer.
+    pub fn check_backing_invariant(&self, peg_rate: u64, reserve_ratio: f64) -> Result<(), FundingError> {
         let pool_balance = self.total_pool_balance();
         let outstanding = self.total_outstanding_units();
+        let required = (outstanding as f64 * reserve_ratio).ceil() as u64;
         let backing = pool_balance.saturating_mul(peg_rate);
-        if backing < outstanding {
+        if backing < required {
             return Err(FundingError::InsufficientBackingForOutstanding {
                 pool_balance,
                 outstanding,
@@ -197,6 +201,18 @@ impl FundingRegistry {
             });
         }
         Ok(())
+    }
+
+    /// Maximum issuable UCR base units given the current pool balance, peg_rate, and reserve_ratio.
+    ///
+    /// `max_supply = pool_balance / (peg_rate × reserve_ratio)` — automatic, not governance-voted.
+    /// The cap scales with the pool as borrow fees flow in.
+    pub fn pool_backed_supply_cap(&self, peg_rate: u64, reserve_ratio: f64) -> u64 {
+        if peg_rate == 0 || reserve_ratio <= 0.0 {
+            return 0;
+        }
+        let pool_balance = self.total_pool_balance();
+        (pool_balance as f64 / (peg_rate as f64 * reserve_ratio)).floor() as u64
     }
 
     pub fn pool(&self, source_id: &str) -> Option<&EntitlementFundingSource> {
@@ -348,7 +364,7 @@ mod tests {
         let mut reg = FundingRegistry::new();
         reg.register(EntitlementFundingSource::new("src-bi1", "pool-acct", 1000));
         reg.balance_entitlement("ent-bi1", 500, 1).unwrap();
-        assert!(reg.check_backing_invariant(1).is_ok());
+        assert!(reg.check_backing_invariant(1, 1.0).is_ok());
     }
 
     #[test]
@@ -360,7 +376,7 @@ mod tests {
         // Force outstanding > pool_balance * peg_rate by adding more outstanding
         // than pool can back (peg_rate=1 → capacity=10, requesting 15).
         reg.outstanding_entitlements.insert("ent-bi-force".to_owned(), 15);
-        let err = reg.check_backing_invariant(1).unwrap_err();
+        let err = reg.check_backing_invariant(1, 1.0).unwrap_err();
         assert!(matches!(err, FundingError::InsufficientBackingForOutstanding { .. }));
     }
 

@@ -238,6 +238,65 @@ impl FeatureEquityLedger {
             .collect()
     }
 
+    /// Distribute `borrow_price` across all publishers in a DAG using depth-weighted shares.
+    ///
+    /// Each publisher's share = `borrow_price × publisher_weight_bps / 10_000`.
+    /// Within each publisher's share, equity holders of all atoms attributed to that
+    /// publisher earn proportionally to their equity position.
+    ///
+    /// Returns `Vec<(peer_id, amount_ucr_units)>` — all earnings from this single borrow.
+    pub fn distribute_dag_borrow_revenue(
+        &self,
+        borrow_price: u64,
+        dag: &crate::dependency_dag::DagResolution,
+    ) -> Vec<(String, u64)> {
+        if borrow_price == 0 || dag.publisher_weights.is_empty() {
+            return vec![];
+        }
+        let total_bp: u64 = dag.publisher_weights.iter().map(|(_, w)| w).sum();
+        if total_bp == 0 {
+            return vec![];
+        }
+        let mut earnings: std::collections::HashMap<String, u64> = std::collections::HashMap::new();
+        for (publisher_id, weight_bps) in &dag.publisher_weights {
+            let publisher_share = borrow_price * weight_bps / total_bp;
+            if publisher_share == 0 {
+                continue;
+            }
+            // Find all atoms in this DAG attributed to this publisher and split their
+            // equity proportionally. For simplicity, treat the publisher as holding
+            // 100% of their attributed share — further intra-atom equity splits happen
+            // via proportional_split on each atom they hold positions in.
+            let peer_id = publisher_id.clone();
+            *earnings.entry(peer_id).or_insert(0) += publisher_share;
+        }
+        // Split each publisher's earnings among equity holders of their atoms in the DAG.
+        let mut result: Vec<(String, u64)> = Vec::new();
+        // Collect all (atom_id, publisher_id) pairs: root first, then deps.
+        let root_publisher = dag.dep_nodes.first()
+            .map(|n| n.publisher_id.clone())
+            .unwrap_or_else(|| dag.root_atom_id.clone());
+        let mut atom_publisher_pairs: Vec<(String, String)> = vec![
+            (dag.root_atom_id.clone(), root_publisher),
+        ];
+        for n in &dag.dep_nodes {
+            atom_publisher_pairs.push((n.atom_id.clone(), n.publisher_id.clone()));
+        }
+        for (atom_id, publisher_id) in &atom_publisher_pairs {
+            if let Some(&amount) = earnings.get(publisher_id.as_str()) {
+                let splits = self.proportional_split(atom_id, amount);
+                for (peer, share) in splits {
+                    if let Some(entry) = result.iter_mut().find(|(p, _)| p == &peer) {
+                        entry.1 += share;
+                    } else {
+                        result.push((peer, share));
+                    }
+                }
+            }
+        }
+        result
+    }
+
     /// Issue a `ReassemblyKey` for a dependency atom without acquiring equity.
     ///
     /// Used when borrowing a composed feature: the root atom's equity is acquired

@@ -8,10 +8,10 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Fraction of the task reward paid to the relay peer (5 %).
+/// Fraction of the task reward paid to the relay peer (3 %).
 /// Stored as an integer: `relay_credit = task_reward * RELAY_FEE_FRACTION / 100`.
 #[deprecated(since = "0.11.0", note = "use relay_reward() with borrow_price × volume")]
-pub const RELAY_FEE_FRACTION: u64 = 5;
+pub const RELAY_FEE_FRACTION: u64 = 3;
 
 /// Volume-based relay reward for peers that relay borrow requests.
 ///
@@ -118,8 +118,8 @@ mod tests {
         assert!(result.is_some(), "credit must be issued after acceptance");
         let (peer, amount) = result.unwrap();
         assert_eq!(peer, "peer-relay-1");
-        // 5% of 1_000_000
-        assert_eq!(amount, 50_000);
+        // 3% of 1_000_000
+        assert_eq!(amount, 30_000);
         // Record should now be marked as credited.
         assert!(ledger.records()[0].credited);
     }
@@ -152,9 +152,9 @@ mod tests {
 
     #[test]
     fn test_relay_fee_fraction_constant() {
-        assert_eq!(RELAY_FEE_FRACTION, 5);
+        assert_eq!(RELAY_FEE_FRACTION, 3);
         let rec = RelayRecord::new("t1", "peer", 10_000_000);
-        assert_eq!(rec.relay_credit, 500_000);
+        assert_eq!(rec.relay_credit, 300_000);
     }
 
     /// 30 — verify on_task_accepted is callable from the dispatch path without panics.
@@ -174,7 +174,7 @@ mod tests {
 
         let (relay_peer, credit_amount) = result.unwrap();
         assert_eq!(relay_peer, "relay-peer-X");
-        // 5% of task_reward
+        // 3% of task_reward
         assert_eq!(credit_amount, task_reward * RELAY_FEE_FRACTION / 100);
         // Verify the amount is a valid i64 (no truncation) — safe to pass to credit_ledger.credit()
         assert!(credit_amount <= i64::MAX as u64, "credit_amount must fit in i64");

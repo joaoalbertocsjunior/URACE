@@ -158,7 +158,7 @@ impl Default for PegConfig {
 pub struct BorrowPricingParams {
     /// Anti-manipulation floor as % of market clearing price (default 90).
     pub floor_pct: u64,
-    /// Maximum borrow price as % of executor median cost (default 10 — PR-C).
+    /// Maximum borrow price as % of executor median cost (default 1 — 1% of executor cost).
     pub ceiling_pct: u64,
     /// Explicit executor cost reference in UCR base units; `None` = auto-query from market.
     pub executor_cost_reference_units: Option<u64>,
@@ -172,7 +172,7 @@ impl Default for BorrowPricingParams {
     fn default() -> Self {
         BorrowPricingParams {
             floor_pct: 90,
-            ceiling_pct: 10,
+            ceiling_pct: 1,
             executor_cost_reference_units: None,
             require_borrow_payment: true,
             borrow_payment_timeout_secs: 300,
@@ -218,8 +218,14 @@ impl Default for DeprecationTriggerParams {
 
 /// Backing invariant enforcement configuration.
 ///
-/// Controls whether the pool-balance ≥ outstanding × peg_rate invariant is enforced
-/// at runtime and how violations are handled.
+/// Controls whether the pool-balance ≥ outstanding × peg_rate × reserve_ratio invariant
+/// is enforced at runtime and how violations are handled.
+///
+/// `reserve_ratio` is the one governance-controlled parameter for supply: it sets how
+/// conservatively the pool must be over-backed. Default 1.1 (110%). Raising it makes the
+/// system more conservative; lowering it allows more UCR issuance per real-money unit.
+/// Changes to `reserve_ratio` require a governance proposal with the same timelock as
+/// `PegConfig.peg_change_timelock_epochs`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BackingInvariantConfig {
@@ -229,6 +235,9 @@ pub struct BackingInvariantConfig {
     pub grace_period_secs: u64,
     /// How often the invariant is polled in background monitoring (seconds).
     pub poll_interval_secs: u64,
+    /// Over-collateralisation ratio: pool must back outstanding × reserve_ratio. Default 1.1.
+    /// max_supply = pool_balance / (peg_rate × reserve_ratio) — automatic, not governance-voted.
+    pub reserve_ratio: f64,
 }
 
 impl Default for BackingInvariantConfig {
@@ -237,25 +246,25 @@ impl Default for BackingInvariantConfig {
             enforce_backing: true,
             grace_period_secs: 0,
             poll_interval_secs: 60,
+            reserve_ratio: 1.1,
         }
     }
 }
 
 /// Network reward rates — all rewards are derived from borrow_price × volume.
 ///
-/// `relay_rate` and `contribution_rate` must together satisfy:
-/// `relay_rate + contribution_rate <= 0.99`.
-/// `bootstrap_rate` is per-introduced-peer (not per-borrow) and is treated as the
-/// remainder of the budget; it is validated independently to be in (0.0, 1.0].
+/// All three rates must together satisfy:
+/// `relay_rate + bootstrap_rate + contribution_rate <= 0.99`.
+/// The remaining 1% stays in the pool as a reserve buffer.
 /// Call `validate_reward_rates` at config load time to enforce the invariant.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RewardRatesConfig {
-    /// Fraction of borrow_price × borrows_relayed paid to relay peers. Default 0.05.
+    /// Fraction of borrow_price × borrows_relayed paid to relay peers. Default 0.03.
     pub relay_rate: f64,
-    /// Per-introduced-peer multiplier for the bootstrap reward. Default 1.0.
+    /// Fraction of borrow_price × introduced_peer_borrow_count paid as bootstrap reward. Default 0.01.
     pub bootstrap_rate: f64,
-    /// Fraction of borrow_price × borrow_count × equity_share paid to contributors. Default 0.90.
+    /// Fraction of borrow_price × borrow_count × equity_share paid to contributors. Default 0.95.
     pub contribution_rate: f64,
     /// Volume-based supply cap: cap = total_borrow_volume_ucr × volume_cap_multiplier. Default 10.0.
     pub volume_cap_multiplier: f64,
@@ -264,9 +273,9 @@ pub struct RewardRatesConfig {
 impl Default for RewardRatesConfig {
     fn default() -> Self {
         RewardRatesConfig {
-            relay_rate: 0.05,
-            bootstrap_rate: 1.0,
-            contribution_rate: 0.90,
+            relay_rate: 0.03,
+            bootstrap_rate: 0.01,
+            contribution_rate: 0.95,
             volume_cap_multiplier: 10.0,
         }
     }
@@ -284,16 +293,16 @@ impl std::fmt::Display for ConfigError {
 
 impl std::error::Error for ConfigError {}
 
-/// Validates that relay_rate + contribution_rate <= 0.99.
+/// Validates that relay_rate + bootstrap_rate + contribution_rate <= 0.99.
 ///
 /// Fails hard if the budget is exceeded so that misconfigured reward rates are
 /// caught at startup rather than silently over-minting during operation.
 pub fn validate_reward_rates(cfg: &RewardRatesConfig) -> Result<(), ConfigError> {
-    let budget_sum = cfg.relay_rate + cfg.contribution_rate;
+    let budget_sum = cfg.relay_rate + cfg.bootstrap_rate + cfg.contribution_rate;
     if budget_sum > 0.99 {
         return Err(ConfigError(format!(
-            "relay_rate ({}) + contribution_rate ({}) = {} exceeds budget ceiling of 0.99",
-            cfg.relay_rate, cfg.contribution_rate, budget_sum
+            "relay_rate ({}) + bootstrap_rate ({}) + contribution_rate ({}) = {} exceeds budget ceiling of 0.99",
+            cfg.relay_rate, cfg.bootstrap_rate, cfg.contribution_rate, budget_sum
         )));
     }
     if cfg.relay_rate < 0.0 {
@@ -344,7 +353,7 @@ mod tests {
     fn borrow_pricing_params_defaults_match_pr_c_spec() {
         let p = BorrowPricingParams::default();
         assert_eq!(p.floor_pct, 90, "anti-manipulation floor must be 90%");
-        assert_eq!(p.ceiling_pct, 10, "PR-C ceiling must be 10%");
+        assert_eq!(p.ceiling_pct, 1, "ceiling must be 1% of executor cost");
         assert!(p.executor_cost_reference_units.is_none(), "auto-query by default");
         assert!(p.require_borrow_payment, "PR-A: require_borrow_payment must default to true");
         assert_eq!(p.borrow_payment_timeout_secs, 300, "PR-A: payment timeout must default to 300s");
@@ -412,6 +421,7 @@ mod tests {
         assert!(c.enforce_backing);
         assert_eq!(c.grace_period_secs, 0);
         assert_eq!(c.poll_interval_secs, 60);
+        assert!((c.reserve_ratio - 1.1).abs() < 1e-10, "reserve_ratio must default to 1.1");
     }
 
     #[test]
@@ -420,12 +430,14 @@ mod tests {
             enforce_backing: false,
             grace_period_secs: 30,
             poll_interval_secs: 120,
+            reserve_ratio: 1.2,
         };
         let json = serde_json::to_string(&c).unwrap();
         let c2: BackingInvariantConfig = serde_json::from_str(&json).unwrap();
         assert!(!c2.enforce_backing);
         assert_eq!(c2.grace_period_secs, 30);
         assert_eq!(c2.poll_interval_secs, 120);
+        assert!((c2.reserve_ratio - 1.2).abs() < 1e-10);
     }
 
     // ── RewardRatesConfig & validate_reward_rates ─────────────────────────────
@@ -449,9 +461,11 @@ mod tests {
 
     #[test]
     fn reward_rates_exact_ceiling_passes() {
+        // relay(0.03) + bootstrap(0.01) + contribution(0.95) = 0.99 exactly.
         let cfg = RewardRatesConfig {
-            relay_rate: 0.09,
-            contribution_rate: 0.90,
+            relay_rate: 0.03,
+            bootstrap_rate: 0.01,
+            contribution_rate: 0.95,
             ..RewardRatesConfig::default()
         };
         assert!(validate_reward_rates(&cfg).is_ok());
@@ -459,9 +473,11 @@ mod tests {
 
     #[test]
     fn reward_rates_above_ceiling_fails() {
+        // relay(0.03) + bootstrap(0.01) + contribution(0.96) = 1.00 > 0.99.
         let cfg = RewardRatesConfig {
-            relay_rate: 0.10,
-            contribution_rate: 0.90,
+            relay_rate: 0.03,
+            bootstrap_rate: 0.01,
+            contribution_rate: 0.96,
             ..RewardRatesConfig::default()
         };
         let err = validate_reward_rates(&cfg).unwrap_err();

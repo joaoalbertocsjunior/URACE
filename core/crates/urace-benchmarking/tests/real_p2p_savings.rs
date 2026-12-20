@@ -113,8 +113,8 @@ fn p2p_savings_measurement_smoke() {
 
     let ledger = CostLedger::new();
     let local_cost = 0.01_f64;
-    // Bid at 10% of local cost — matches BORROW_COST_CEILING_FRACTION (PR-C) → 90% savings.
-    let bid_usd = local_cost * 0.10;
+    // Bid at 1% of local cost — matches BORROW_COST_CEILING_FRACTION → 99% savings.
+    let bid_usd = local_cost * 0.01;
 
     for i in 0..10 {
         ledger.record_p2p_routing_decision(P2pBorrowParams {

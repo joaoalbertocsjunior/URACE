@@ -68,13 +68,13 @@ URACE is that infrastructure. It is to AI-driven product development what financ
 
 ---
 
-## The one property that makes URACE unique
+## What makes URACE worth using
 
-**Self-evolution without self-authorization.**
+**You earn by outcompeting, not by self-certifying.**
 
-An AI operating inside URACE can improve the product but cannot authorize its own improvements, cannot accept its own work, and cannot credit itself. This separation — between doing and authorizing — is the core architectural property that makes URACE trustworthy at scale.
+A contribution earns revenue only if it clears independent verification, holds quality above continuous decay, and attracts borrowers away from alternatives. The contributor cannot authorize their own work, cannot accept it, and cannot credit themselves. Revenue flows from borrowers to contributors proportionally to adoption — not by declaration, but by sustained competitive performance on a quality-gated ledger.
 
-No other system enforces this boundary.
+This is what gives the marketplace integrity: quality signals cannot be gamed by the producer, so borrowers can trust what they pay for.
 
 ---
 

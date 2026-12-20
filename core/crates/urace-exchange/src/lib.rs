@@ -3,6 +3,10 @@
 
 // PR-C: borrow price ceiling enforcement.
 pub mod price_ceiling;
+
+// Compositional borrow pricing — mild discount compounding with DAG depth.
+pub mod composition_pricing;
+pub use composition_pricing::{composed_borrow_price, discount_factor, COMPOSITION_DISCOUNT};
 pub use price_ceiling::{BorrowPriceCeiling, CeilingError, DefaultBorrowPriceCeiling};
 
 // Wave 8: COMP — Native semantic composition engine
