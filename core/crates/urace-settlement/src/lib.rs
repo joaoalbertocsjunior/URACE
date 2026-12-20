@@ -290,6 +290,11 @@ pub trait RailHandler: Send + Sync {
 
 pub mod chain_anchor;
 pub mod config_guard;
+pub mod custody_reconciliation;
+pub use custody_reconciliation::{
+    CustodyReconciler, HotMultisigClient, RebalanceAction, ReconError, ReconciliationReport,
+    compute_rebalance_action, compute_reserve_ratio,
+};
 pub mod evm;
 pub mod evm_alloy;
 pub mod instruction;
