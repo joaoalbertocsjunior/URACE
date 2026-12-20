@@ -1,0 +1,33 @@
+# Economic scenario: 100-epoch bootstrap-to-market-phase run
+# Used by core/crates/urace-runtime/tests/economic_scenario.rs
+
+[scenario]
+name = "scenario_01_market_phase"
+genesis_pool_units = 10_000_000_000_000  # 100_000 UCR
+standard_pool_units = 5_000_000_000_000  # 50_000 UCR
+bootstrap_genesis_pool = 1_000_000_000_000_000  # large subsidy pool
+
+[config]
+vest_epochs = 10
+cliff_only = false
+max_units_per_epoch = 5_000_000_000  # 50 UCR per epoch
+
+[[epochs]]
+epoch = 0
+actions = [
+  { kind = "deposit", investor = "gen-1", amount_units = 10_000_000_000_000, is_genesis = true },
+  { kind = "deposit", investor = "std-1", amount_units = 5_000_000_000_000, is_genesis = false },
+]
+
+[[epochs]]
+epoch = 1
+actions = [
+  { kind = "mint", contributor = "c-1", score_delta = 0.5 },
+  { kind = "borrow", borrower = "b-1", feature = "f-1", units = 200 },
+]
+
+[[epochs]]
+epoch = 50
+actions = [
+  { kind = "redeem_genesis", investor = "gen-1", share_id = "placeholder" },
+]
