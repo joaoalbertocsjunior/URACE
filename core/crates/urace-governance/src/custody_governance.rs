@@ -26,6 +26,18 @@ pub enum SignerSetAction {
     ChangeThreshold { new_threshold: usize },
 }
 
+impl SignerSetAction {
+    /// Operation descriptor used by the PDP (`governance.signer_set.<Variant>`).
+    pub fn pdp_operation(&self) -> &'static str {
+        match self {
+            SignerSetAction::AddSigner { .. } => "governance.signer_set.AddSigner",
+            SignerSetAction::RemoveSigner { .. } => "governance.signer_set.RemoveSigner",
+            SignerSetAction::RotateSigner { .. } => "governance.signer_set.RotateSigner",
+            SignerSetAction::ChangeThreshold { .. } => "governance.signer_set.ChangeThreshold",
+        }
+    }
+}
+
 /// A single signer in the hot multisig.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CustodySigner {
@@ -320,5 +332,29 @@ mod tests {
         let addrs = set.signer_addresses();
         assert_eq!(addrs.len(), 5);
         assert!(addrs.contains(&"0xA1".to_string()));
+    }
+
+    #[test]
+    fn pdp_operation_strings_cover_all_variants() {
+        assert_eq!(
+            SignerSetAction::AddSigner { peer_id: "p".into(), evm_address: "0x".into() }.pdp_operation(),
+            "governance.signer_set.AddSigner"
+        );
+        assert_eq!(
+            SignerSetAction::RemoveSigner { peer_id: "p".into() }.pdp_operation(),
+            "governance.signer_set.RemoveSigner"
+        );
+        assert_eq!(
+            SignerSetAction::RotateSigner {
+                from_peer_id: "a".into(),
+                to_peer_id: "b".into(),
+                to_evm_address: "0x".into(),
+            }.pdp_operation(),
+            "governance.signer_set.RotateSigner"
+        );
+        assert_eq!(
+            SignerSetAction::ChangeThreshold { new_threshold: 2 }.pdp_operation(),
+            "governance.signer_set.ChangeThreshold"
+        );
     }
 }

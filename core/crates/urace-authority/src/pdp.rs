@@ -41,6 +41,16 @@ pub const OPERATOR_ALLOWED_OPS: &[&str] = &[
     "governance.emergency.QuarantinePeerList",
 ];
 
+/// Reserved principal for hot-multisig signer onboarding/rotation. Scoped
+/// to the signer-set governance namespace — cannot touch emergency actions.
+pub const SIGNER_ID: &str = "signer";
+pub const SIGNER_ALLOWED_OPS: &[&str] = &[
+    "governance.signer_set.AddSigner",
+    "governance.signer_set.RemoveSigner",
+    "governance.signer_set.RotateSigner",
+    "governance.signer_set.ChangeThreshold",
+];
+
 // ── Domain types ──────────────────────────────────────────────────────────────
 
 /// Opaque principal identifier.
@@ -202,6 +212,16 @@ impl AuthorizationPipeline {
         {
             return AuthorizationDecision::Deny(format!(
                 "OPERATOR_ID may only submit {OPERATOR_ALLOWED_OPS:?}; got {:?}",
+                req.operation.0
+            ));
+        }
+
+        // SIGNER_ID is restricted to its signer-set governance ops — no emergency actions.
+        if req.principal_id.0 == SIGNER_ID
+            && !SIGNER_ALLOWED_OPS.contains(&req.operation.0.as_str())
+        {
+            return AuthorizationDecision::Deny(format!(
+                "SIGNER_ID may only submit {SIGNER_ALLOWED_OPS:?}; got {:?}",
                 req.operation.0
             ));
         }
@@ -745,6 +765,107 @@ mod tests {
             !AUTO_PROPOSER_ALLOWED_OPS.contains(&"governance.emergency.CustodyMigration"),
             "AUTO_PROPOSER must never be permitted CustodyMigration"
         );
+    }
+
+    #[test]
+    fn signer_can_add_signer() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let pipeline = AuthorizationPipeline::permissive();
+        let req = AuthorizationRequest {
+            principal_id: PrincipalId(SIGNER_ID.to_owned()),
+            operation: Operation("governance.signer_set.AddSigner".to_owned()),
+            resource: Resource("custody/signers".to_owned()),
+            authority_ref: AuthorityRef("some-anchor".to_owned()),
+            nonce: [0u8; 16],
+            timestamp: now_secs,
+            delegation_ref: None,
+            grant_epoch: None,
+        };
+        assert_eq!(pipeline.evaluate(&req), AuthorizationDecision::Allow);
+    }
+
+    #[test]
+    fn signer_cannot_freeze_minting() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let pipeline = AuthorizationPipeline::permissive();
+        let req = AuthorizationRequest {
+            principal_id: PrincipalId(SIGNER_ID.to_owned()),
+            operation: Operation("governance.emergency.FreezeMinting".to_owned()),
+            resource: Resource("minting".to_owned()),
+            authority_ref: AuthorityRef("some-anchor".to_owned()),
+            nonce: [0u8; 16],
+            timestamp: now_secs,
+            delegation_ref: None,
+            grant_epoch: None,
+        };
+        let decision = pipeline.evaluate(&req);
+        assert!(
+            matches!(decision, AuthorizationDecision::Deny(ref r) if r.contains("SIGNER_ID")),
+            "signer must not submit FreezeMinting (not in allow-list): {decision:?}"
+        );
+    }
+
+    #[test]
+    fn operator_cannot_add_signer() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let pipeline = AuthorizationPipeline::permissive();
+        let req = AuthorizationRequest {
+            principal_id: PrincipalId(OPERATOR_ID.to_owned()),
+            operation: Operation("governance.signer_set.AddSigner".to_owned()),
+            resource: Resource("custody/signers".to_owned()),
+            authority_ref: AuthorityRef("some-anchor".to_owned()),
+            nonce: [0u8; 16],
+            timestamp: now_secs,
+            delegation_ref: None,
+            grant_epoch: None,
+        };
+        let decision = pipeline.evaluate(&req);
+        assert!(
+            matches!(decision, AuthorizationDecision::Deny(ref r) if r.contains("OPERATOR_ID")),
+            "operator must not submit AddSigner (not in allow-list): {decision:?}"
+        );
+    }
+
+    #[test]
+    fn auto_proposer_cannot_add_signer() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let pipeline = AuthorizationPipeline::permissive();
+        let req = AuthorizationRequest {
+            principal_id: PrincipalId(AUTO_PROPOSER_ID.to_owned()),
+            operation: Operation("governance.signer_set.AddSigner".to_owned()),
+            resource: Resource("custody/signers".to_owned()),
+            authority_ref: AuthorityRef("some-anchor".to_owned()),
+            nonce: [0u8; 16],
+            timestamp: now_secs,
+            delegation_ref: None,
+            grant_epoch: None,
+        };
+        let decision = pipeline.evaluate(&req);
+        assert!(
+            matches!(decision, AuthorizationDecision::Deny(ref r) if r.contains("AUTO_PROPOSER_ID")),
+            "auto-proposer must not submit AddSigner: {decision:?}"
+        );
+    }
+
+    #[test]
+    fn allowlists_are_disjoint() {
+        // Three-role separation invariant: no operation appears in more than one role's allowlist.
+        for op in SIGNER_ALLOWED_OPS {
+            assert!(!OPERATOR_ALLOWED_OPS.contains(op), "signer op {op} leaks into operator allowlist");
+            assert!(!AUTO_PROPOSER_ALLOWED_OPS.contains(op), "signer op {op} leaks into auto-proposer allowlist");
+        }
+        for op in OPERATOR_ALLOWED_OPS {
+            assert!(!SIGNER_ALLOWED_OPS.contains(op), "operator op {op} leaks into signer allowlist");
+            assert!(!AUTO_PROPOSER_ALLOWED_OPS.contains(op), "operator op {op} leaks into auto-proposer allowlist");
+        }
+        for op in AUTO_PROPOSER_ALLOWED_OPS {
+            assert!(!SIGNER_ALLOWED_OPS.contains(op), "auto-proposer op {op} leaks into signer allowlist");
+            assert!(!OPERATOR_ALLOWED_OPS.contains(op), "auto-proposer op {op} leaks into operator allowlist");
+        }
     }
 
     #[test]
