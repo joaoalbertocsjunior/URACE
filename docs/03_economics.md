@@ -185,3 +185,53 @@ The blockchain is a settlement and verification rail, not the core system.
 ---
 
 ← [Single Node](02_single-node.md) · [Getting Started →](04_getting-started.md)
+
+---
+
+## Custody architecture: Hybrid-D
+
+URACE uses a split cold/hot reserve model called **Hybrid-D** to protect UCR backing while keeping the hot multisig operational for routine settlement.
+
+### Key decisions (D1–D10)
+
+| # | Decision | Rationale |
+|---|----------|-----------|
+| D1 | USDC as primary settlement rail | Stable value, broad EVM availability; Lightning retired to feature flag |
+| D2 | 80/20 cold/hot split | Minimises hot-wallet attack surface while maintaining operational liquidity |
+| D3 | 24h timelock on cold→hot releases | Forces governance visibility before large USDC movements |
+| D4 | Redemption queue with tranching | Prevents bank-run dynamics; genesis investors protected first |
+| D5 | Mint-side vesting (72 epochs default) | Aligns contributor incentives; unvested UCR cannot be redeemed |
+| D6 | Treasury breaker auto-trigger | Automatic FreezeMinting proposal prevents subsidy drain during stress |
+| D7 | Sub-pool split (ops/insurance/yield) | Independent accounting for operational costs vs. yield guarantees |
+| D8 | Burn-on-redemption | Supply tracks USDC obligations; no phantom UCR |
+| D9 | Bitcoin block anchor for epochs | External, manipulation-resistant clock; dead-man fallback for liveness |
+| D10 | Proof-of-reserves daily export | Public transparency without requiring on-chain attestation |
+
+### Hot/cold split rationale
+
+The cold reserve (`UraceColdReserve.sol`) holds ≥ 80 % of USDC backing and is non-upgradable for principal flows. Only the view periphery (`UraceColdReserveViewProxy`) is upgradable. The hot multisig (threshold-of-N) holds the remaining ≤ 20 % for settlement liquidity.
+
+`CustodyReconciler` checks the actual cold fraction daily. When outside `[target − tolerance, target + tolerance]` (default `[0.75, 0.85]`), it schedules a rebalance via `scheduleReleaseToHot` (cold → hot, 24h timelock) or proposes a hot → cold deposit (immediate, no timelock needed).
+
+### Lightning retirement
+
+Lightning Network settlement is disabled by default (`lightning` feature flag off). Re-enabling requires both the feature flag and a governance proposal via `EmergencyProposal` or parameter change. All existing Lightning tests are gated behind `#[cfg(feature = "lightning")]`.
+
+### Stage roadmap
+
+| Stage | Description | Status |
+|-------|-------------|--------|
+| Stage 1 | Hot multisig = governance multisig (same keys) | Implemented |
+| Stage 2 | Separate hot and governance multisigs | Deferred |
+| Stage 3 | On-chain proof-of-reserves oracle | Deferred |
+
+### Catastrophe-defense table
+
+| Threat | Defence |
+|--------|---------|
+| Hot wallet compromise | 80 % of USDC in cold reserve, unaffected |
+| Cold contract bug | View proxy upgradable; principal flow immutable — no arbitrary sweep |
+| Governance attack | vUCR weighted quorum + timelock on parameter changes |
+| Bank run | Redemption queue with per-epoch cap; GenesisFloor protected first |
+| Subsidy drain | Treasury breaker → automatic FreezeMinting |
+| Epoch gridlock | Bitcoin anchor dead-man fallback (14 400 s max) |

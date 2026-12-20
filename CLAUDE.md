@@ -54,6 +54,32 @@ Always use `-j1` to prevent OOM. Always delegate `cargo build`/`cargo test` to t
 
 **Funder market-value redemption** — `PoolShareRegistry::redeem()` returns `max(invested_units, shares × current_share_price) + paid_yield`. Never return only principal without computing market value first (Wave 4).
 
+**Mint-side vesting invariant** — UCR minted via acceptance-reward paths vests linearly over `MintVestingConfig::vest_epochs` for redemption purposes only. Borrows are not gated. Owned by `urace-economics/src/mint_vesting.rs::MintVestingLedger`.
+
+**Redemption tranche invariant** — All redemption (share + UCR→USDC) flows through `RedemptionQueue::advance_epoch`. Service order: `GenesisFloor → StandardFloor → Contributor (pro-rata)`. Per-epoch throughput ≤ `RedemptionQueueConfig::max_units_per_epoch`.
+
+**Subsidy backing invariant** — Bootstrap subsidies cannot be claimed when `FundingRegistry::check_backing_invariant(peg_rate, reserve_ratio)` fails. Enforced in `BootstrapSubsidyLedger::claim_*`. Owned by `urace-economics/src/bootstrap_subsidy.rs`.
+
+**Treasury breaker invariant** — `TreasuryBreaker::record_epoch` runs once per epoch at cycle tail. A `true` return emits `EmergencyProposal::FreezeMinting`. Owned by `urace-economics/src/treasury_breaker.rs`.
+
+**Burn-on-redemption invariant** — Every UCR→USDC redemption is paired with a `BurnOnRedemptionLedger::burn` and a `TokenLedger::total_supply` decrement. Supply and outstanding USDC claims never diverge. Owned by `urace-ledger/src/burn_on_redemption.rs`.
+
+**Automatic emergency dispatch invariant** — Treasury-level breaker trips emit `EmergencyProposal::FreezeMinting` under reserved `AUTO_PROPOSER_ID`. PDP restricts this proposer to `FreezeMinting` and `HaltProtocol` only. Owned by `urace-governance/src/emergency_dispatch.rs`.
+
+**Epoch anchor invariant** — Epoch advancement anchors on Bitcoin block height. Dead-man force-advance after `max_wall_seconds_per_epoch` (default 14_400 s) prevents gridlock. Epoch counters never regress. Owned by `urace-governance/src/epoch_anchor.rs`.
+
+**Custody signer-set governance invariant** — Hot-multisig signer changes require `peg_change_timelock_epochs` timelock and threshold ≤ signer count after every change. Owned by `urace-governance/src/custody_governance.rs`.
+
+**Lightning dormancy invariant** — Lightning settlement is behind the `lightning` cargo feature and disabled by default. Re-enabling requires both the feature flag and a governance proposal. Default build must never resolve a path through `managed_lightning`.
+
+**Cold reserve immutability invariant** — `UraceColdReserve.sol` principal flow is immutable and non-upgradable. Only views are upgradable via `UraceColdReserveViewProxy`. USDC is the sole accepted asset; address fixed at deploy time.
+
+**Reconciliation cadence invariant** — `CustodyReconciler::reconcile` runs ≤ once per epoch. Rebalance actions are idempotent against in-flight schedules. Owned by `urace-settlement/src/custody_reconciliation.rs`.
+
+**Reserve transparency invariant** — Dashboard at `/reserve` and `/reserve.json` is public, unauthenticated, uncached. `/proof-of-reserves/*` serves atomic daily reports. Owned by `urace-web/src/routes/reserve.rs`.
+
+**Sub-pool separation invariant** — `SubPoolRegistry` splits reserve into Operations / Insurance / Yield per `SubPoolConfig`. Yield payouts draw from Yield then Insurance; Operations is never touched by yield flow. Owned by `urace-economics/src/sub_pools.rs`.
+
 ## Crate ownership (key modules)
 
 | Crate | Owns |
