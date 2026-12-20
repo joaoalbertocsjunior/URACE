@@ -10,6 +10,7 @@ keywords             = ["economics", "ledger", "p2p", "governance", "urace"]
 categories           = ["algorithms", "data-structures"]
 
 [dependencies]
+urace-config = { path = "../urace-config" }
 thiserror.workspace = true
 serde.workspace      = true
 serde_json.workspace = true

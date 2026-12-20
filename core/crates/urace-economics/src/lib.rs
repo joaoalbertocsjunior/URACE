@@ -17,6 +17,7 @@ pub mod duties;
 pub mod economic_store;
 pub mod fee_distribution;
 pub mod funding;
+pub mod mint_vesting;
 pub mod pool_shares;
 pub mod quality_dimensions;
 pub mod reconciliation;
@@ -43,6 +44,7 @@ pub use bootstrap_subsidy::{
 };
 pub use fee_distribution::{distribute_borrow_fee, FeeDistribution};
 pub use funding::{EntitlementFundingSource, FundingError, FundingRegistry, FundingSource};
+pub use mint_vesting::{MintVestingLedger, VestingError, VestingPosition};
 pub use pool_shares::{
     PoolShare, PoolShareRegistry, ShareError,
     EPOCHS_PER_YEAR, GENESIS_FLOOR_APY_BPS, STANDARD_FLOOR_APY_BPS,
