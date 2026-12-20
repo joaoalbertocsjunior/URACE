@@ -1,6 +1,6 @@
 # Glossary — Every Term Explained Simply
 
-← [Back to README](../README.md)
+← [Getting Started](04_getting-started.md)
 
 ---
 
@@ -23,7 +23,10 @@ The governance rule at the center of URACE. Before any action — running code, 
 The rule that permissions can only get narrower as they pass down a chain. If you give an agent permission to "read and write source files," that agent cannot give a sub-agent permission to "modify anything." The sub-agent can receive "read source files only," or less, but never more than what was given.
 
 **Bootstrap Peer**
-A seed node that helps new peers find the network. When a bootstrap peer introduces a new node, and that node completes their first successful task, the bootstrap peer earns a one-time reward.
+A seed node that helps new peers find the network. When a bootstrap peer introduces a new node, that introducing peer earns 1% of the new node's first borrow fee — a one-time reward.
+
+**Bootstrap subsidy**
+The pool-funded payment that early contributors receive during the bootstrap period, before borrow volume is sufficient to sustain market earnings. The subsidy rate is pool-relative (larger genesis pool = more generous rewards), quality-proportional (higher improvement = larger subsidy), and multiplied by up to 3× for first movers (the multiplier decays as the pool is consumed). The bootstrap period ends on the first of: adoption threshold reached, pool naturally depleted, or 2000-epoch governance ceiling hit.
 
 **Capability**
 What a software component or feature *can do* — independent of how it does it. "Tokenize text" is a capability. The specific implementation might be in Rust, Python, or run on a GPU — those are implementations of the capability. Capabilities are persisted in a file-backed `LocalCapabilityStore` (in `urace-exchange`) so they survive node restarts.
@@ -46,8 +49,11 @@ Every economic event creates both a debit (from one account) and a credit (to an
 **DSSE (Dead Simple Signing Envelope)**
 A standard format for cryptographically signed records. When an artifact is accepted or a work result is recorded, it's wrapped in a DSSE envelope: the content + a signature that anyone can verify independently.
 
+**capability_tags**
+Routing keys declared by a publisher on a feature atom (e.g. `["text-generation", "code"]`). The network dispatcher uses these tags to match borrow requests to capable features without reading capability text or MIME types. MIME types remain on artifact payloads for format validation only — they are not used for routing.
+
 **Economic Entitlement**
-A right to receive payment — not payment itself. After accepted work, a contributor earns an entitlement. That entitlement is later settled (converted to real payment) via Lightning or stablecoins.
+A right to receive payment — not payment itself. After accepted work, a contributor earns an entitlement. That entitlement is later settled (converted to real payment) via USDC stablecoin (default) or Lightning BTC (bulk amounts). For investors, redemption returns market value (shares × current pool price per share, floored at original principal) — pool growth is included in the payout.
 
 **Executor**
 An AI agent that does work: Claude Code, OpenHands, Codex, or any compatible agent. URACE governs executors — it assigns work, enforces boundaries, collects evidence, and decides if the result is acceptable. The executor does the work; URACE decides if it counts.
@@ -104,13 +110,22 @@ An independently operated URACE node. Each peer has its own identity, ledger, an
 The traceable history of where something came from: who created it, what process produced it, what evidence supports its quality. URACE records provenance for every accepted artifact.
 
 **Relay**
-When a peer routes a work request to another peer who has the right capability. The relay peer earns a small fee (5%) for successful task routing.
+When a peer routes a borrow request to another peer who has the right capability. The relay peer earns **3% of the borrow fee** (single-hop) or **3%/N** in multi-hop routes where N is the number of hops. Adding more hops divides the pool — relay nodes cannot game their earnings by inflating hop counts. See also: *RelayPath*, *Relay node subsidy*.
+
+**RelayPath**
+The ordered sequence of peers that forward a single borrow request from requester to capable peer. Each hop is recorded with the peer's identity. The 3% relay fee splits evenly across all hops: a three-hop path pays 1% per node. Future versions will attach per-hop cryptographic receipts (proof of forwarding) to close audit gaps.
+
+**Relay node subsidy**
+During the bootstrap period, relay infrastructure operators receive a flat per-epoch payment from the genesis pool, independent of route volume. This compensates early infrastructure operators before borrow volume is sufficient to make relay fees meaningful on their own.
 
 **Reputation**
 A score reflecting a peer's historical behavior: contributions accepted vs. rejected, relay success rate, time in network. Reputation is one input to trust decisions but never the only factor — a reputable peer can still be unauthorized for a specific operation.
 
+**Rate limit (anti-gaming)**
+A maximum of 3 contribution claims per participant per epoch, enforced by the bootstrap subsidy ledger. Prevents flooding the network with low-effort submissions to extract subsidy payments. A minimum quality threshold (score delta ≥ 0.1) also applies — contributions below this threshold earn no subsidy regardless of count.
+
 **Settlement**
-The process of converting internal UCR entitlements into real payment via Lightning, stablecoins, or other external rails.
+The process of converting internal UCR entitlements into real payment. USDC stablecoin is the default settlement rail (1 UCR base unit = 1 microUSDC = $0.000001), suitable for all micro-transaction borrow fees. Lightning BTC is used for bulk payouts above 1 UCR (≈ $100 at the reference peg).
 
 **SLSA (Supply Chain Levels for Software Artifacts)**
 A security framework for software supply chain integrity. URACE aims for SLSA Level 1+: build provenance recorded for every artifact.
@@ -141,4 +156,4 @@ A runtime for executing WebAssembly (WASM) programs in an isolated sandbox. URAC
 
 ---
 
-← [Back to README](../README.md)
+← [Getting Started](04_getting-started.md)

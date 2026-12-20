@@ -1,6 +1,6 @@
 # How the Economics Work
 
-← [How It Works](01_how-it-works.md) · [Getting Started →](04_getting-started.md)
+← [Single Node](02_single-node.md) · [Getting Started →](04_getting-started.md)
 
 ---
 
@@ -71,25 +71,23 @@ This isn't a policy — it's enforced by the system architecture. No configurati
 
 UCR credits are entitlements — they represent a right to settlement, not money itself.
 
-Settlement is optional and happens through external adapters:
+Settlement happens through external adapters. **EVM stablecoins (USDC) are the preferred rail**: 1 UCR base unit = 1 microUSDC ($0.000001), giving UCR the micro-transaction resolution needed for small borrow fees and ensuring earnings are stable and spendable without exchange.
 
-| Rail | How it works |
-|------|-------------|
-| **Lightning Network** | Instant, low-fee Bitcoin payments via BOLT11 invoices |
-| **EVM stablecoins** | ERC-20 token transfers on Ethereum-compatible chains via the `alloy-rs` adapter (`evm-alloy` feature in `urace-settlement`) |
-| **Bank payments** | Via payment provider integration (future) |
+| Rail | How it works | When it's used |
+|------|-------------|---------------|
+| **EVM stablecoins** | USDC/USDT on Ethereum-compatible chains | Default — all micro-transactions |
+| **Lightning Network** | Instant Bitcoin payments via BOLT11 invoices | Bulk payouts above 1 UCR (≈ $100) |
+| **Bank payments** | Via payment provider integration | Future |
 
 **Key insight:** URACE does not mint cryptocurrency. It issues entitlements and coordinates settlement using assets that already exist. This avoids regulatory complexity and dependency on any single blockchain.
 
 **Who actually pays contributors?** Borrowers do — directly. When a peer borrows a capability, the borrow fee is split proportionally among the equity holders of that capability (the contributors who built it). There is no central pool intermediary. No borrowers means no revenue; more adoption means more earnings.
 
-Borrowers also face a market floor: declared borrow prices cannot fall below 90% of the market clearing price, preventing deflation gaming. Access to restricted-tier capabilities requires paying the tier's higher rate.
-
 The flow:
 ```
 Borrower pays borrow fee
         ↓
-Fee split proportionally across capability equity holders
+Fee split: 2% reserve · 3% relay · 1% introducer · 94% contributors
         ↓
 UCR entitlement created per contributor (internal ledger)
         ↓
@@ -97,7 +95,7 @@ Funding source verified
         ↓
 Settlement instruction generated
         ↓
-Payment made via Lightning or stablecoin
+Payment made via USDC or Lightning (bulk)
         ↓
 Settlement receipt recorded in ledger
 ```
@@ -106,22 +104,60 @@ Settlement receipt recorded in ledger
 
 ## Economic incentives in the network
 
-Beyond direct contribution rewards, URACE has two additional incentive mechanisms:
+### Contributors
+Contributors earn **94% of every borrow fee**, split by equity share. Equity is proportional to quality improvement at contribution time. The same contribution earns forever — there is no expiry.
 
-### Relay incentive
-When Peer A relays a work request to Peer B (because Peer B has the right capability), and Peer B successfully completes it, Peer A earns **3% of the task reward** as a relay fee. This incentivizes efficient routing and capability sharing.
+### Relay nodes
+When a peer routes a borrow request through its node to reach a capable peer, it earns a relay fee. The total relay allocation is **3% of the borrow fee**, split evenly across all hops in the route:
 
-### Bootstrap reward
-When a node introduces a new peer to the network, the introducing node earns **1% of the new peer's first task reward** (a one-time reward). This incentivizes network growth.
+- Single-hop route: the relay node gets 3%
+- Three-hop route: each relay node gets 1%
+
+**This design is self-policing**: a relay node cannot increase its own earnings by inserting extra hops — doing so only divides the pool further. Future cryptographic relay receipts (per-hop proofs of forwarding) will close any remaining audit gap.
+
+**Bootstrap relay subsidy**: during the bootstrap period, relay infrastructure operators receive a flat per-epoch payment from the genesis pool, independent of route volume. Running early routing infrastructure is compensated.
+
+### Peer introducers
+When a peer introduces a new participant to the network, the introducing peer earns **1% of the new participant's first borrow fee**. One-time per introduced peer, funded directly from borrow fees.
 
 ### Borrow cost ceiling
-A borrow costs at most **1% of the cheapest qualified executor's direct price** for the same capability. If the cheapest executor lowers their price, the borrow ceiling drops automatically. This guarantees borrowing is always dramatically cheaper than calling an executor directly.
+A borrow costs at most **1% of the cheapest qualified executor's direct price** for the same capability. If the cheapest executor lowers their price, the ceiling drops automatically. Borrowing is always dramatically cheaper than calling an executor directly.
 
 ### Compositional discount
-When a feature is composed from primitives already on the network, the composed borrow price is the sum of primitive prices discounted by **0.90 per composition depth level**. Primitives earn revenue from every downstream borrow of features that build on them. Depth-1 compositions pay full price; deeper compositions pay progressively less, floored at the primitive ceiling.
+When a feature is composed from primitives already on the network, the composed borrow price is the sum of primitive prices discounted by **0.90 per composition depth level**. Primitives earn revenue from every downstream borrow of features that build on them.
 
 ### Automatic supply cap
-The maximum issuable UCR is `pool_balance / (peg_rate × reserve_ratio)`. As borrow fees flow into the pool the cap rises automatically. The only governance-controlled parameter is `reserve_ratio` (default 110%), which requires a timelock before it can change.
+The maximum issuable UCR is `pool_balance / (peg_rate × reserve_ratio)`. As borrow fees flow into the pool, the cap rises automatically. The only governance-controlled parameter is `reserve_ratio` (default 110%), which requires a timelock before it can change.
+
+---
+
+## The pool — how funders earn
+
+Network investors deposit capital into the URACE pool. The pool backs UCR issuance and earns from every borrow fee (via the 2% protocol reserve). Investors earn:
+
+- **Floor APY** on invested principal: 10% for genesis investors, 5% for standard investors — permanent, not time-limited
+- **Market upside**: the pool grows as borrow volume grows. On redemption, investors receive the market value of their shares (shares × current pool price per share), floored at their original principal. Pool growth is passed through directly.
+
+Redemption is gated by a solvency buffer — the pool must retain enough backing to stay solvent after any single redemption. If the protocol reserve cannot cover all simultaneous floor claims, the deficit accrues as protocol debt and is paid when volume recovers.
+
+---
+
+## Cold-start: the bootstrap period
+
+The bootstrap period solves the cold-start problem: how do early contributors earn before the network has borrow volume?
+
+The genesis pool (funded by founding investors) pays subsidies directly. The subsidy rate is pool-relative:
+
+- **Early movers earn up to 3× more** — the multiplier starts at 3× and decays as the pool is consumed
+- **Quality-proportional** — a higher quality improvement earns a larger subsidy; submitting noise earns nothing
+- **Anti-gaming** — maximum 3 contributions per participant per epoch; minimum quality threshold required
+
+The bootstrap period ends on the first of three conditions:
+1. Borrow volume reaches the adoption threshold (network is self-sustaining)
+2. The subsidy rate drops below a meaningful floor (pool naturally distributed)
+3. The governance-set safety ceiling of 2000 epochs is reached
+
+After bootstrap, all earnings come from borrow fees only.
 
 ---
 
@@ -140,7 +176,7 @@ This makes the economic record auditable, reconcilable, and resistant to manipul
 
 URACE does not live on a blockchain. But it can interact with blockchains:
 
-- **Settlement:** When a contributor wants to be paid in Lightning BTC or stablecoins, URACE generates a settlement instruction that is executed via the appropriate adapter
+- **Settlement:** When a contributor wants to be paid in USDC or Lightning BTC, URACE generates a settlement instruction that is executed via the appropriate adapter
 - **Attestation:** Provenance records (who built what, when, with what evidence) can be anchored to public chains for independent verification
 - **Cross-federation:** Future versions can allow independently operated URACE networks to verify each other's authority chains using on-chain anchors
 
@@ -148,16 +184,4 @@ The blockchain is a settlement and verification rail, not the core system.
 
 ---
 
-## What to watch out for
-
-| Risk | How URACE handles it |
-|------|---------------------|
-| Wash trading (fake contributions) | Ring composition detection, wash-trade amount floor, rate limits |
-| Self-crediting | Separation of duties enforced architecturally |
-| Duplicate claims | Content-digest deduplication before credit |
-| Economic fraud | Double-entry ledger; every transaction reconcilable |
-| Unfunded entitlements | Funding source verified before settlement instruction generated |
-
----
-
-← [How It Works](01_how-it-works.md) · [Getting Started →](04_getting-started.md)
+← [Single Node](02_single-node.md) · [Getting Started →](04_getting-started.md)
