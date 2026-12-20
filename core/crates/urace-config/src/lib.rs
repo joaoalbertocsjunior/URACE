@@ -10,6 +10,10 @@ pub use auto_approval::{AutoApprovalDecision, AutoApprovalPolicy, AutoApprover};
 
 use serde::{Deserialize, Serialize};
 
+/// Token scale constant — mirrors `urace_economics::UNIT`. Do NOT change this value.
+/// A compile-time equality assertion lives in `urace-economics` to enforce the two agree.
+pub const UNIT_FOR_CONFIG: u64 = 100_000_000;
+
 /// Resilience parameters: circuit breaker thresholds and retry stages.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -382,6 +386,255 @@ pub fn validate_reward_rates(cfg: &RewardRatesConfig) -> Result<(), ConfigError>
     Ok(())
 }
 
+/// Mint-side redemption vesting. Minted UCR is usable for borrows immediately;
+/// only redemption against the pool is time-gated.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MintVestingConfig {
+    /// Linear vest schedule length in epochs. Default 72 (3 days at 1h epochs).
+    pub vest_epochs: u64,
+    /// If true, newly-minted UCR cannot be redeemed until fully vested
+    /// (no partial redemption during vest). Default false — partial allowed.
+    pub cliff_only: bool,
+    /// Master enable/disable for the vesting path. Default true.
+    pub enabled: bool,
+}
+impl Default for MintVestingConfig {
+    fn default() -> Self { Self { vest_epochs: 72, cliff_only: false, enabled: true } }
+}
+
+/// Epoch-indexed redemption queue parameters.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RedemptionQueueConfig {
+    /// Maximum UCR base units processed per epoch. Default 100 UCR = 100 * UNIT_FOR_CONFIG.
+    pub max_units_per_epoch: u64,
+    /// Overflow policy. Default: defer to next epoch.
+    pub overflow_policy: QueueOverflowPolicy,
+    /// Maximum queue depth before new requests are rejected.
+    pub max_queue_depth: usize,
+}
+impl Default for RedemptionQueueConfig {
+    fn default() -> Self {
+        Self {
+            max_units_per_epoch: 100 * UNIT_FOR_CONFIG,
+            overflow_policy: QueueOverflowPolicy::DeferToNextEpoch,
+            max_queue_depth: 10_000,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum QueueOverflowPolicy {
+    DeferToNextEpoch,
+    RejectExcess,
+}
+impl Default for QueueOverflowPolicy {
+    fn default() -> Self { QueueOverflowPolicy::DeferToNextEpoch }
+}
+
+/// Treasury-level circuit breaker — distinct from the per-provider breaker in urace-runtime.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TreasuryBreakerConfig {
+    /// Consecutive negative-flow epochs required to trip. Default 3.
+    pub consecutive_negative_epochs_to_trip: u64,
+    /// Reserve-ratio threshold below which the breaker trips immediately. Default 1.02.
+    pub trip_reserve_ratio_floor: f64,
+    /// Consecutive positive-flow epochs required for recovery. Default 7.
+    pub recovery_positive_epochs: u64,
+    pub enabled: bool,
+}
+impl Default for TreasuryBreakerConfig {
+    fn default() -> Self {
+        Self {
+            consecutive_negative_epochs_to_trip: 3,
+            trip_reserve_ratio_floor: 1.02,
+            recovery_positive_epochs: 7,
+            enabled: true,
+        }
+    }
+}
+
+/// External epoch anchor configuration.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EpochAnchorConfig {
+    /// Anchor source. Default: BitcoinBlockHeight.
+    pub source: EpochAnchorSource,
+    /// Bitcoin blocks per URACE epoch. Default 6 (~1h at 10-min block cadence).
+    pub btc_blocks_per_epoch: u64,
+    /// Dead-man force-advance threshold in wall seconds. Default 14_400 (4h).
+    pub max_wall_seconds_per_epoch: u64,
+    /// RPC endpoint for Bitcoin block-height query. None = use internal mock.
+    pub btc_rpc_endpoint: Option<String>,
+}
+impl Default for EpochAnchorConfig {
+    fn default() -> Self {
+        Self {
+            source: EpochAnchorSource::BitcoinBlockHeight,
+            btc_blocks_per_epoch: 6,
+            max_wall_seconds_per_epoch: 14_400,
+            btc_rpc_endpoint: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum EpochAnchorSource {
+    BitcoinBlockHeight,
+    WallClock,
+    QuorumTimestamp,
+}
+impl Default for EpochAnchorSource {
+    fn default() -> Self { EpochAnchorSource::BitcoinBlockHeight }
+}
+
+/// Hybrid-D custody configuration (cold contract + hot multisig).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CustodyConfig {
+    /// Target cold fraction of total reserve. Default 0.80.
+    pub cold_fraction_target: f64,
+    /// Tolerance before auto-rebalance triggers. Default 0.05.
+    pub cold_fraction_tolerance: f64,
+    /// Timelock on cold → hot transfer in seconds. Default 86_400 (24h).
+    pub cold_to_hot_timelock_secs: u64,
+    /// Hot multisig signature threshold. Default 3.
+    pub hot_multisig_threshold: usize,
+    /// Hot multisig total signer count. Default 5.
+    pub hot_multisig_signer_count: usize,
+    /// On-chain address of the cold reserve contract (hex). None until deployed.
+    pub cold_reserve_address: Option<String>,
+    /// On-chain address of the hot multisig (hex). None until deployed.
+    pub hot_multisig_address: Option<String>,
+    /// Chain id for the deployment. Default 8453 (Base mainnet).
+    pub chain_id: u64,
+    /// Emergency top-up delay in seconds. Default 86_400 (24h).
+    pub emergency_topup_delay_secs: u64,
+}
+impl Default for CustodyConfig {
+    fn default() -> Self {
+        Self {
+            cold_fraction_target: 0.80,
+            cold_fraction_tolerance: 0.05,
+            cold_to_hot_timelock_secs: 86_400,
+            hot_multisig_threshold: 3,
+            hot_multisig_signer_count: 5,
+            cold_reserve_address: None,
+            hot_multisig_address: None,
+            chain_id: 8453,
+            emergency_topup_delay_secs: 86_400,
+        }
+    }
+}
+
+/// Stage-3 placeholder: stablecoin basket configuration. Single-asset (USDC) in Stage 1.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StablecoinBasketConfig {
+    /// token_address → weight_bps. Must sum to 10_000 if non-empty. Empty = single-asset.
+    pub assets_bps: std::collections::BTreeMap<String, u64>,
+    /// Max single-asset fraction (bps). Default 10_000 (allow 100% single asset).
+    pub max_single_asset_bps: u64,
+}
+impl Default for StablecoinBasketConfig {
+    fn default() -> Self {
+        Self { assets_bps: Default::default(), max_single_asset_bps: 10_000 }
+    }
+}
+
+/// Sub-pool accounting splits. Must satisfy operations + insurance + yield == 1.0.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SubPoolConfig {
+    /// Fraction of reserve routed to operations. Default 0.05.
+    pub operations_fraction: f64,
+    /// Fraction routed to insurance. Default 0.05.
+    pub insurance_fraction: f64,
+    /// Fraction routed to yield payout. Default 0.90.
+    pub yield_fraction: f64,
+}
+impl Default for SubPoolConfig {
+    fn default() -> Self {
+        Self { operations_fraction: 0.05, insurance_fraction: 0.05, yield_fraction: 0.90 }
+    }
+}
+
+/// Validates that operations + insurance + yield == 1.0 ± 1e-9; all >= 0; each <= 1.0.
+pub fn validate_subpool_fractions(c: &SubPoolConfig) -> Result<(), ConfigError> {
+    if c.operations_fraction < 0.0 || c.insurance_fraction < 0.0 || c.yield_fraction < 0.0 {
+        return Err(ConfigError("sub-pool fractions must all be >= 0.0".to_string()));
+    }
+    if c.operations_fraction > 1.0 || c.insurance_fraction > 1.0 || c.yield_fraction > 1.0 {
+        return Err(ConfigError("sub-pool fractions must all be <= 1.0".to_string()));
+    }
+    let sum = c.operations_fraction + c.insurance_fraction + c.yield_fraction;
+    if (sum - 1.0).abs() > 1e-9 {
+        return Err(ConfigError(format!(
+            "sub-pool fractions must sum to 1.0, got {sum}"
+        )));
+    }
+    Ok(())
+}
+
+/// Validates stablecoin basket: if non-empty, weights sum to 10_000; no single > max_single_asset_bps.
+pub fn validate_stablecoin_basket(c: &StablecoinBasketConfig) -> Result<(), ConfigError> {
+    if c.assets_bps.is_empty() {
+        return Ok(());
+    }
+    let total: u64 = c.assets_bps.values().sum();
+    if total != 10_000 {
+        return Err(ConfigError(format!(
+            "stablecoin basket weights must sum to 10_000, got {total}"
+        )));
+    }
+    for (addr, &bps) in &c.assets_bps {
+        if bps > c.max_single_asset_bps {
+            return Err(ConfigError(format!(
+                "asset {addr} weight {bps} exceeds max_single_asset_bps {}",
+                c.max_single_asset_bps
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Validates CustodyConfig:
+/// - cold_fraction_target in (0, 1)
+/// - cold_fraction_tolerance in (0, 0.5)
+/// - hot_multisig_threshold >= 1
+/// - hot_multisig_threshold <= hot_multisig_signer_count
+pub fn validate_custody_config(c: &CustodyConfig) -> Result<(), ConfigError> {
+    if c.cold_fraction_target <= 0.0 || c.cold_fraction_target >= 1.0 {
+        return Err(ConfigError(format!(
+            "cold_fraction_target ({}) must be in (0.0, 1.0)",
+            c.cold_fraction_target
+        )));
+    }
+    if c.cold_fraction_tolerance <= 0.0 || c.cold_fraction_tolerance >= 0.5 {
+        return Err(ConfigError(format!(
+            "cold_fraction_tolerance ({}) must be in (0.0, 0.5)",
+            c.cold_fraction_tolerance
+        )));
+    }
+    if c.hot_multisig_threshold == 0 {
+        return Err(ConfigError("hot_multisig_threshold must be >= 1".to_string()));
+    }
+    if c.hot_multisig_signer_count == 0 {
+        return Err(ConfigError("hot_multisig_signer_count must be >= 1".to_string()));
+    }
+    if c.hot_multisig_threshold > c.hot_multisig_signer_count {
+        return Err(ConfigError(format!(
+            "hot_multisig_threshold ({}) must be <= hot_multisig_signer_count ({})",
+            c.hot_multisig_threshold, c.hot_multisig_signer_count
+        )));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -589,5 +842,139 @@ mod tests {
         let cfg2: RewardRatesConfig = serde_json::from_str(&json).unwrap();
         assert!((cfg2.relay_rate - 0.03).abs() < 1e-10);
         assert!((cfg2.contribution_rate - 0.44).abs() < 1e-10);
+    }
+
+    // ── New hardening config types ────────────────────────────────────────────
+
+    #[test]
+    fn new_config_types_have_serde_defaults() {
+        serde_json::from_str::<MintVestingConfig>("{}").expect("MintVestingConfig");
+        serde_json::from_str::<RedemptionQueueConfig>("{}").expect("RedemptionQueueConfig");
+        serde_json::from_str::<TreasuryBreakerConfig>("{}").expect("TreasuryBreakerConfig");
+        serde_json::from_str::<EpochAnchorConfig>("{}").expect("EpochAnchorConfig");
+        serde_json::from_str::<CustodyConfig>("{}").expect("CustodyConfig");
+        serde_json::from_str::<StablecoinBasketConfig>("{}").expect("StablecoinBasketConfig");
+        serde_json::from_str::<SubPoolConfig>("{}").expect("SubPoolConfig");
+    }
+
+    #[test]
+    fn mint_vesting_config_defaults_and_roundtrip() {
+        let c = MintVestingConfig::default();
+        assert_eq!(c.vest_epochs, 72);
+        assert!(!c.cliff_only);
+        assert!(c.enabled);
+        let json = serde_json::to_string(&c).unwrap();
+        let c2: MintVestingConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(c2.vest_epochs, 72);
+    }
+
+    #[test]
+    fn redemption_queue_config_defaults_and_roundtrip() {
+        let c = RedemptionQueueConfig::default();
+        assert_eq!(c.max_units_per_epoch, 100 * UNIT_FOR_CONFIG);
+        assert_eq!(c.overflow_policy, QueueOverflowPolicy::DeferToNextEpoch);
+        assert_eq!(c.max_queue_depth, 10_000);
+        let json = serde_json::to_string(&c).unwrap();
+        let c2: RedemptionQueueConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(c2.max_units_per_epoch, 100 * UNIT_FOR_CONFIG);
+    }
+
+    #[test]
+    fn treasury_breaker_config_defaults_and_roundtrip() {
+        let c = TreasuryBreakerConfig::default();
+        assert_eq!(c.consecutive_negative_epochs_to_trip, 3);
+        assert!((c.trip_reserve_ratio_floor - 1.02).abs() < 1e-10);
+        assert_eq!(c.recovery_positive_epochs, 7);
+        assert!(c.enabled);
+        let json = serde_json::to_string(&c).unwrap();
+        let c2: TreasuryBreakerConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(c2.consecutive_negative_epochs_to_trip, 3);
+    }
+
+    #[test]
+    fn epoch_anchor_config_defaults_and_roundtrip() {
+        let c = EpochAnchorConfig::default();
+        assert_eq!(c.source, EpochAnchorSource::BitcoinBlockHeight);
+        assert_eq!(c.btc_blocks_per_epoch, 6);
+        assert_eq!(c.max_wall_seconds_per_epoch, 14_400);
+        assert!(c.btc_rpc_endpoint.is_none());
+        let json = serde_json::to_string(&c).unwrap();
+        let c2: EpochAnchorConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(c2.btc_blocks_per_epoch, 6);
+    }
+
+    #[test]
+    fn custody_config_defaults_and_roundtrip() {
+        let c = CustodyConfig::default();
+        assert!((c.cold_fraction_target - 0.80).abs() < 1e-10);
+        assert!((c.cold_fraction_tolerance - 0.05).abs() < 1e-10);
+        assert_eq!(c.cold_to_hot_timelock_secs, 86_400);
+        assert_eq!(c.hot_multisig_threshold, 3);
+        assert_eq!(c.hot_multisig_signer_count, 5);
+        assert_eq!(c.chain_id, 8453);
+        let json = serde_json::to_string(&c).unwrap();
+        let c2: CustodyConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(c2.chain_id, 8453);
+        assert_eq!(c2.hot_multisig_threshold, 3);
+    }
+
+    #[test]
+    fn subpool_fractions_valid() {
+        assert!(validate_subpool_fractions(&SubPoolConfig::default()).is_ok());
+    }
+
+    #[test]
+    fn subpool_fractions_negative_fails() {
+        let c = SubPoolConfig { operations_fraction: -0.01, ..SubPoolConfig::default() };
+        assert!(validate_subpool_fractions(&c).is_err());
+    }
+
+    #[test]
+    fn subpool_fractions_sum_not_one_fails() {
+        let c = SubPoolConfig { operations_fraction: 0.10, ..SubPoolConfig::default() };
+        // 0.10 + 0.05 + 0.90 = 1.05 ≠ 1.0
+        assert!(validate_subpool_fractions(&c).is_err());
+    }
+
+    #[test]
+    fn stablecoin_basket_empty_is_valid() {
+        assert!(validate_stablecoin_basket(&StablecoinBasketConfig::default()).is_ok());
+    }
+
+    #[test]
+    fn stablecoin_basket_non_empty_valid() {
+        let mut c = StablecoinBasketConfig::default();
+        c.assets_bps.insert("0xUSDS".to_string(), 6_000);
+        c.assets_bps.insert("0xDAI".to_string(), 4_000);
+        assert!(validate_stablecoin_basket(&c).is_ok());
+    }
+
+    #[test]
+    fn stablecoin_basket_wrong_sum_fails() {
+        let mut c = StablecoinBasketConfig::default();
+        c.assets_bps.insert("0xUSDS".to_string(), 5_000);
+        assert!(validate_stablecoin_basket(&c).is_err());
+    }
+
+    #[test]
+    fn custody_config_valid_defaults() {
+        assert!(validate_custody_config(&CustodyConfig::default()).is_ok());
+    }
+
+    #[test]
+    fn custody_config_threshold_exceeds_signer_count_fails() {
+        let c = CustodyConfig { hot_multisig_threshold: 6, hot_multisig_signer_count: 5, ..CustodyConfig::default() };
+        assert!(validate_custody_config(&c).is_err());
+    }
+
+    #[test]
+    fn custody_config_cold_fraction_out_of_range_fails() {
+        let c = CustodyConfig { cold_fraction_target: 1.0, ..CustodyConfig::default() };
+        assert!(validate_custody_config(&c).is_err());
+    }
+
+    #[test]
+    fn unit_for_config_is_correct_scale() {
+        assert_eq!(UNIT_FOR_CONFIG, 100_000_000u64);
     }
 }
