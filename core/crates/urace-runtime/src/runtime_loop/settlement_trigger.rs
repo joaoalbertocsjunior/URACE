@@ -12,6 +12,24 @@ pub(crate) async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSigna
         crate::metrics::MINT_ATTEMPTS.with_label_values(&["suppressed"]).inc();
         return;
     }
+    // PR-L1: short-circuit mint when treasury breaker has flipped the global pause flag.
+    if ctx.mint_frozen.load(std::sync::atomic::Ordering::Acquire) {
+        crate::metrics::MINT_ATTEMPTS.with_label_values(&["suppressed"]).inc();
+        warn!(goal_id = %goal_id, "mint suppressed: mint_frozen (treasury breaker open)");
+        let evt = AuditEvent::new(
+            AuditKind::Custom("mint_frozen".into()),
+            "daemon",
+            serde_json::json!({
+                "goal_id": goal_id,
+                "amount": signal.amount,
+                "reason": "treasury_breaker_open",
+            }),
+        );
+        if let Err(e) = ctx.audit.record(evt) {
+            warn!(error = %e, "audit record error for mint_frozen suppression");
+        }
+        return;
+    }
     crate::metrics::MINT_ATTEMPTS.with_label_values(&["minted"]).inc();
 
     // M68: attestation gate — in P2P mode require ≥ 2 distinct peers only when

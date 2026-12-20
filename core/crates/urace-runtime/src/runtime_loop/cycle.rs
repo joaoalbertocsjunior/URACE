@@ -159,6 +159,9 @@ pub(super) async fn run_one_cycle(ctx: &Arc<LoopContext>) -> Result<String> {
         });
     }
 
+    // PR-L1: treasury-level circuit breaker — run once per epoch at the cycle tail.
+    run_treasury_breaker(ctx).await;
+
     // Emit AllGoalsMet when every active goal has a non-negative score_delta.
     // Does not stop the loop — operators control shutdown.
     {
@@ -552,6 +555,67 @@ async fn derive_work_from_goals(ctx: &Arc<LoopContext>) {
     }
 }
 
+
+/// PR-L1: build an `EpochFlowSample` from daemon balance deltas and drive the treasury breaker.
+///
+/// Called once per cycle at the cycle tail. On trip, hands the signal to
+/// `EmergencyDispatcher::on_breaker_trip`, which creates an auto `FreezeMinting` proposal
+/// and flips `ctx.mint_frozen` once the proposal's pause hook fires.
+async fn run_treasury_breaker(ctx: &Arc<LoopContext>) {
+    use std::sync::atomic::Ordering;
+    use urace_economics::treasury_breaker::EpochFlowSample;
+
+    // TODO(PR-L4): replace `cycle_count` with the Bitcoin-anchored epoch counter.
+    let epoch = ctx.status.lock().await.cycle_count;
+    let current_balance = ctx.credit_ledger.balance("daemon").unwrap_or(0);
+    let prev_balance = ctx.prev_balance_for_breaker.swap(current_balance, Ordering::AcqRel);
+    let net_flow = current_balance.saturating_sub(prev_balance);
+
+    // Encode `net_flow` into the sample's unsigned fields (positive → deposits, negative → redemptions).
+    let (deposits, redemptions) = if net_flow >= 0 {
+        (net_flow as u64, 0_u64)
+    } else {
+        (0_u64, net_flow.unsigned_abs())
+    };
+    let sample = EpochFlowSample {
+        epoch,
+        deposits_units: deposits,
+        borrow_fees_units: 0,
+        settlement_fees_units: 0,
+        redemptions_units: redemptions,
+        subsidies_units: 0,
+        payouts_units: 0,
+    };
+
+    // TODO(PR-L2): replace with the on-chain reserve oracle once wired. 1.1 keeps the breaker
+    // out of the ratio-floor trip path so flow-based trips drive the signal.
+    let reserve_ratio = 1.1_f64;
+
+    let tripped = ctx.treasury_breaker.lock().record_epoch(sample, reserve_ratio);
+    if tripped {
+        let proposal_id = ctx.emergency_dispatcher
+            .lock()
+            .on_breaker_trip("treasury-ratio", epoch);
+        warn!(
+            epoch,
+            proposal_id = %proposal_id,
+            "treasury breaker tripped — auto FreezeMinting proposal emitted"
+        );
+        let evt = AuditEvent::new(
+            AuditKind::Custom("treasury_breaker_tripped".into()),
+            "daemon",
+            serde_json::json!({
+                "epoch": epoch,
+                "proposal_id": proposal_id,
+                "net_flow_ucr_units": net_flow,
+                "reserve_ratio": reserve_ratio,
+            }),
+        );
+        if let Err(e) = ctx.audit.record(evt) {
+            warn!(error = %e, "audit record error for treasury breaker trip");
+        }
+    }
+}
 
 /// Emit a telemetry event for this cycle.
 async fn emit_telemetry(ctx: &Arc<LoopContext>, outcome: &str) {

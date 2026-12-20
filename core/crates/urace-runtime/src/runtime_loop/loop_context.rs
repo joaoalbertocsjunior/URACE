@@ -10,7 +10,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicI64};
 use tokio::sync::Mutex;
 use tracing::{error, info, warn};
 use urace_audit::{AuditLedger};
@@ -31,8 +31,11 @@ use urace_p2p::peer_admission::SybilGateAdmissionAdapter;
 use urace_work::{
     AnyPlanner, AutoPlanner, ClaudeAutoPlanner, PlannerKind, WorkMarket, WorkPolicy,
 };
-use urace_config::PegConfig;
+use urace_config::{PegConfig, TreasuryBreakerConfig};
+use urace_economics::treasury_breaker::TreasuryBreaker;
+use urace_governance::emergency_dispatch::EmergencyDispatcher;
 
+use super::mint_pause_hook::AtomicMintPauseHook;
 use super::oracles::{PaymentProofVerifier, PoolBalanceOracle};
 use super::{LoopStatus, LoopEvent, CycleMetrics, load_status};
 use super::runtime_event::RuntimeEvent;
@@ -170,6 +173,14 @@ pub struct LoopContext {
     pub pool_balance_oracle: Option<Arc<dyn PoolBalanceOracle>>,
     /// PR-F: peg config for all UCR↔rail conversions; `None` uses `PegConfig::default()`.
     pub peg_config: Option<Arc<PegConfig>>,
+    /// PR-L1: treasury-level net-flow / reserve-ratio circuit breaker. Driven at the epoch tail.
+    pub treasury_breaker: Arc<parking_lot::Mutex<TreasuryBreaker>>,
+    /// PR-L1: emergency dispatcher — handles breaker trips by issuing auto `FreezeMinting` proposals.
+    pub emergency_dispatcher: Arc<parking_lot::Mutex<EmergencyDispatcher<AtomicMintPauseHook>>>,
+    /// PR-L1: shared flag flipped by the emergency pause hook; polled by every mint call-site.
+    pub mint_frozen: Arc<AtomicBool>,
+    /// PR-L1: daemon balance observed at the end of the previous epoch; net-flow baseline.
+    pub prev_balance_for_breaker: AtomicI64,
 }
 
 impl LoopContext {
@@ -660,6 +671,17 @@ impl LoopContext {
 
         let peg_config = config.peg.clone().map(Arc::new);
 
+        // PR-L1: treasury breaker + emergency dispatcher. Hook shares an `AtomicBool`
+        // with every mint call-site so pause decisions propagate without lock contention.
+        // TODO(PR-L*): expose `TreasuryBreakerConfig` via `RuntimeConfig`.
+        let mint_frozen = Arc::new(AtomicBool::new(false));
+        let treasury_breaker = Arc::new(parking_lot::Mutex::new(
+            TreasuryBreaker::new(TreasuryBreakerConfig::default()),
+        ));
+        let emergency_dispatcher = Arc::new(parking_lot::Mutex::new(
+            EmergencyDispatcher::new(AtomicMintPauseHook::new(Arc::clone(&mint_frozen))),
+        ));
+
         Ok(LoopContext {
             config,
             root,
@@ -722,6 +744,10 @@ impl LoopContext {
             payment_proof_verifier: None,
             pool_balance_oracle: None,
             peg_config,
+            treasury_breaker,
+            emergency_dispatcher,
+            mint_frozen,
+            prev_balance_for_breaker: AtomicI64::new(0),
         })
     }
 

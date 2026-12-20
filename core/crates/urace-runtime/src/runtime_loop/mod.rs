@@ -34,6 +34,7 @@ mod settlement_trigger;
 mod cycle;
 mod p2p_routing;
 mod p2p_dispatch;
+pub mod mint_pause_hook;
 pub mod oracles;
 pub mod runtime_event;
 pub use oracles::{PaymentProofVerifier, PoolBalanceOracle, NoopPaymentProofVerifier, ConstantPoolBalanceOracle};
