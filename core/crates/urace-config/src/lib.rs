@@ -108,29 +108,42 @@ impl Default for AutoTuneParams {
 }
 
 /// Preferred settlement rail for peg enforcement.
+///
+/// `Evm` (stablecoin) is the default: micro-transactions settle on-chain against
+/// USDC/USDT where 1 UCR base unit = 1 microUSDC ($0.000001).
+/// `Lightning` is used for bulk aggregated settlement only (above `lightning_bulk_threshold_units`).
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum PegRail {
+    /// EVM stablecoin — default for micro-transactions. 1 base unit = 1 microUSDC.
     #[default]
-    Lightning,
     Evm,
+    /// Lightning BTC — bulk/aggregated settlement only.
+    Lightning,
     Both,
 }
 
-/// Peg configuration — UCR is pegged to Lightning satoshis and/or EVM stablecoins
-/// at a fixed operator-defined rate. The rate does not float.
+/// Peg configuration — UCR is pegged to EVM stablecoins (primary) and Lightning BTC (bulk).
+///
+/// Stablecoin is primary because feature borrow prices are micro-values ($0.001–$0.25)
+/// that map cleanly to stablecoin micro-units. Lightning is reserved for bulk settlement
+/// above `lightning_bulk_threshold_units` where on-chain fees are amortised.
 ///
 /// Changing `lightning_sats_per_ucr_unit` or `stablecoin_units_per_ucr_unit` via
 /// governance requires waiting `peg_change_timelock_epochs` before activation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PegConfig {
-    /// Satoshis per UCR base unit (1 UCR = 10^8 units, so this is sats per smallest unit).
+    /// Satoshis per UCR base unit. Used for bulk Lightning settlement only.
     pub lightning_sats_per_ucr_unit: u64,
-    /// Stablecoin smallest units per UCR base unit (USDC has 6 decimals, DAI has 18).
+    /// Stablecoin smallest units per UCR base unit.
+    /// Default: 1 (1 base unit = 1 microUSDC = $0.000001 at USDC 6-decimal scale).
     pub stablecoin_units_per_ucr_unit: u64,
-    /// Preferred settlement rail.
+    /// Preferred settlement rail. Default: Evm (stablecoin primary).
     pub preferred_rail: PegRail,
+    /// Minimum UCR base units for Lightning settlement — amounts below this settle on EVM.
+    /// Default: 100_000_000 (1 UCR = $100 at reference peg) to amortise Lightning fees.
+    pub lightning_bulk_threshold_units: u64,
     /// Governance proposals to change the peg rate must wait this many epochs before activating.
     pub peg_change_timelock_epochs: u64,
     /// Pre-fund the genesis pool with this many UCR base units on first mint (0 = no seeding).
@@ -142,7 +155,8 @@ impl Default for PegConfig {
         PegConfig {
             lightning_sats_per_ucr_unit: 1,
             stablecoin_units_per_ucr_unit: 1,
-            preferred_rail: PegRail::Lightning,
+            preferred_rail: PegRail::Evm,
+            lightning_bulk_threshold_units: 100_000_000,
             peg_change_timelock_epochs: 72,
             genesis_pool_units: 0,
         }
@@ -247,6 +261,31 @@ impl Default for BackingInvariantConfig {
             grace_period_secs: 0,
             poll_interval_secs: 60,
             reserve_ratio: 1.1,
+        }
+    }
+}
+
+/// Bootstrap epoch governance parameters.
+///
+/// Set once before epoch 0 via governance vote; `absolute_safety_ceiling` is immutable
+/// after genesis. `adoption_exit_threshold` may be adjusted via the standard governance
+/// timelock (`PegConfig.peg_change_timelock_epochs`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BootstrapGovernanceConfig {
+    /// Hard epoch ceiling — bootstrap cannot run past this epoch under any circumstances.
+    /// Governance-set at genesis; never changed after epoch 0.
+    pub absolute_safety_ceiling: u64,
+    /// Outcome-driven early exit: when 7-day borrow volume reaches this many borrows,
+    /// the bootstrap incentive is withdrawn and market mechanics take over.
+    pub adoption_exit_threshold: u64,
+}
+
+impl Default for BootstrapGovernanceConfig {
+    fn default() -> Self {
+        Self {
+            absolute_safety_ceiling: 2_000,
+            adoption_exit_threshold: 1_000,
         }
     }
 }
@@ -358,6 +397,23 @@ mod tests {
         serde_json::from_str::<DeprecationTriggerParams>("{}").expect("DeprecationTriggerParams: all fields need defaults");
         serde_json::from_str::<BackingInvariantConfig>("{}").expect("BackingInvariantConfig: all fields need defaults");
         serde_json::from_str::<RewardRatesConfig>("{}").expect("RewardRatesConfig: all fields need defaults");
+        serde_json::from_str::<BootstrapGovernanceConfig>("{}").expect("BootstrapGovernanceConfig: all fields need defaults");
+    }
+
+    #[test]
+    fn bootstrap_governance_config_defaults() {
+        let c = BootstrapGovernanceConfig::default();
+        assert_eq!(c.absolute_safety_ceiling, 2_000);
+        assert_eq!(c.adoption_exit_threshold, 1_000);
+    }
+
+    #[test]
+    fn bootstrap_governance_config_round_trips_json() {
+        let c = BootstrapGovernanceConfig { absolute_safety_ceiling: 5_000, adoption_exit_threshold: 500 };
+        let json = serde_json::to_string(&c).unwrap();
+        let c2: BootstrapGovernanceConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(c2.absolute_safety_ceiling, 5_000);
+        assert_eq!(c2.adoption_exit_threshold, 500);
     }
 
     #[test]
@@ -405,7 +461,8 @@ mod tests {
         let p = PegConfig::default();
         assert_eq!(p.lightning_sats_per_ucr_unit, 1);
         assert_eq!(p.stablecoin_units_per_ucr_unit, 1);
-        assert_eq!(p.preferred_rail, PegRail::Lightning);
+        assert_eq!(p.preferred_rail, PegRail::Evm);
+        assert_eq!(p.lightning_bulk_threshold_units, 100_000_000);
         assert_eq!(p.peg_change_timelock_epochs, 72);
         assert_eq!(p.genesis_pool_units, 0);
     }
@@ -415,14 +472,16 @@ mod tests {
         let p = PegConfig {
             lightning_sats_per_ucr_unit: 10,
             stablecoin_units_per_ucr_unit: 100,
-            preferred_rail: PegRail::Evm,
+            preferred_rail: PegRail::Lightning,
+            lightning_bulk_threshold_units: 500_000_000,
             peg_change_timelock_epochs: 48,
             genesis_pool_units: 1_000_000,
         };
         let json = serde_json::to_string(&p).unwrap();
         let p2: PegConfig = serde_json::from_str(&json).unwrap();
         assert_eq!(p2.lightning_sats_per_ucr_unit, 10);
-        assert_eq!(p2.preferred_rail, PegRail::Evm);
+        assert_eq!(p2.preferred_rail, PegRail::Lightning);
+        assert_eq!(p2.lightning_bulk_threshold_units, 500_000_000);
         assert_eq!(p2.genesis_pool_units, 1_000_000);
     }
 
