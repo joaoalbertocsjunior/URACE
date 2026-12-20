@@ -1,3 +1,4 @@
+#![cfg(feature = "lightning")]
 //! Two-node ldk-node round-trip payment test.
 //!
 //! Requires a live Lightning environment (Regtest). Run with:

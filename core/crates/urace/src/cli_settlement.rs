@@ -24,7 +24,15 @@ pub async fn handle_settle(
     match &args.cmd {
         Some(SettleSubcmd::Status) => return handle_settle_status(root, json_mode).await,
         Some(SettleSubcmd::Lightning(la)) => {
+            #[cfg(feature = "lightning")]
             return handle_settle_lightning(&la.cmd, &cfg).await;
+            #[cfg(not(feature = "lightning"))]
+            {
+                let _ = la;
+                return Err(anyhow::anyhow!(
+                    "Lightning settlement requires --features lightning rebuild and governance proposal"
+                ));
+            }
         }
         Some(SettleSubcmd::Configure { rail, credential }) => {
             return handle_settle_configure(root, rail.as_deref(), credential.as_deref()).await;
@@ -93,6 +101,7 @@ pub async fn handle_settle(
 
 // ── settle lightning ──────────────────────────────────────────────────────────
 
+#[cfg(feature = "lightning")]
 async fn handle_settle_lightning(
     cmd: &LightningSettleSubcmd,
     _cfg: &config::RuntimeConfig,

@@ -8,7 +8,7 @@ authors.workspace    = true
 repository.workspace = true
 
 [features]
-default              = ["lightning"]
+default              = []
 lightning            = ["dep:ldk-node", "dep:lightning-invoice"]
 live_settlement_test = []
 evm-alloy            = ["dep:alloy"]

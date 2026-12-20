@@ -8,6 +8,7 @@
 //!   evm_rpc_url, evm_chain_id, evm_contract_address, evm_token_settlement (for evm)
 
 use crate::evm::{EvmConfig, EvmSettlementAdapter};
+#[cfg(feature = "lightning")]
 use crate::managed_lightning::{LightningProvider, ManagedLightningClient, MANAGED_LIGHTNING_RAIL};
 use crate::mesh_llm_passthrough::MeshLlmPassthrough;
 use crate::{SettlementError, SettlementRail, SettlementResult};
@@ -233,6 +234,7 @@ pub struct SettlementManager {
     pub rail: SettlementRail,
     pub evm: Option<EvmSettlementAdapter>,
     pub mesh_llm: Option<MeshLlmPassthrough>,
+    #[cfg(feature = "lightning")]
     pub managed_lightning: Option<ManagedLightningClient>,
     #[cfg(feature = "lightning")]
     pub lightning_adapter: Option<Arc<crate::lightning::LightningSettlementAdapter>>,
@@ -317,31 +319,33 @@ impl SettlementManager {
     ///
     /// Priority order (highest → lowest):
     ///   1. `managed_lightning` — if `STRIKE_API_KEY`, `VOLTAGE_API_KEY`, or
-    ///      `LIGHTNING_API_KEY` is set in the environment.
-    ///   2. `none`              — internal UCR accounting only (no credentials found).
+    ///      `LIGHTNING_API_KEY` is set in the environment (requires `lightning` feature).
+    ///   2. `none-confirmed`    — internal UCR accounting only (no credentials found).
     ///
     /// This constructor is intended for zero-config deployments where operators
     /// export their Lightning API key and want URACE to pick it up automatically.
     pub fn auto_detect() -> Self {
-        // Try Strike → Voltage → Custom in preference order.
-        let providers = [
-            LightningProvider::Strike,
-            LightningProvider::Voltage,
-            LightningProvider::Custom,
-        ];
-        for provider in providers {
-            if let Ok(client) = ManagedLightningClient::from_env(provider) {
-                return SettlementManager {
-                    rail: SettlementRail::Lightning,
-                    evm: None,
-                    mesh_llm: None,
-                    managed_lightning: Some(client),
-                    #[cfg(feature = "lightning")]
-                    lightning_adapter: None,
-                    settling: Arc::new(AtomicBool::new(false)),
-                    pool_balance_units: 0,
-                    outstanding_ucr_units: 0,
-                };
+        #[cfg(feature = "lightning")]
+        {
+            // Try Strike → Voltage → Custom in preference order.
+            let providers = [
+                LightningProvider::Strike,
+                LightningProvider::Voltage,
+                LightningProvider::Custom,
+            ];
+            for provider in providers {
+                if let Ok(client) = ManagedLightningClient::from_env(provider) {
+                    return SettlementManager {
+                        rail: SettlementRail::Lightning,
+                        evm: None,
+                        mesh_llm: None,
+                        managed_lightning: Some(client),
+                        lightning_adapter: None,
+                        settling: Arc::new(AtomicBool::new(false)),
+                        pool_balance_units: 0,
+                        outstanding_ucr_units: 0,
+                    };
+                }
             }
         }
         // No credentials found — explicit none-confirmed (operator gets info! logs, not silent).
@@ -349,6 +353,7 @@ impl SettlementManager {
             rail: SettlementRail::NoneConfirmed,
             evm: None,
             mesh_llm: None,
+            #[cfg(feature = "lightning")]
             managed_lightning: None,
             #[cfg(feature = "lightning")]
             lightning_adapter: None,
@@ -402,6 +407,7 @@ impl SettlementManager {
                     rail: SettlementRail::Lightning,
                     evm: None,
                     mesh_llm: MeshLlmPassthrough::new(endpoint).ok(),
+                    #[cfg(feature = "lightning")]
                     managed_lightning: None,
                     #[cfg(feature = "lightning")]
                     lightning_adapter: None,
@@ -410,6 +416,7 @@ impl SettlementManager {
                     outstanding_ucr_units: 0,
                 }
             }
+            #[cfg(feature = "lightning")]
             MANAGED_LIGHTNING_RAIL => {
                 // Build the managed Lightning client from config.
                 // Provider selection: "strike" | "voltage" | "custom" (default: "strike").
@@ -429,7 +436,6 @@ impl SettlementManager {
                     evm: None,
                     mesh_llm: None,
                     managed_lightning: client,
-                    #[cfg(feature = "lightning")]
                     lightning_adapter: None,
                     settling: Arc::new(AtomicBool::new(false)),
                     pool_balance_units: 0,
@@ -491,6 +497,7 @@ impl SettlementManager {
                     rail: SettlementRail::Evm,
                     evm: Some(EvmSettlementAdapter::new(evm_config)),
                     mesh_llm: None,
+                    #[cfg(feature = "lightning")]
                     managed_lightning: None,
                     #[cfg(feature = "lightning")]
                     lightning_adapter: None,
@@ -503,6 +510,7 @@ impl SettlementManager {
                 rail: SettlementRail::NoneConfirmed,
                 evm: None,
                 mesh_llm: None,
+                #[cfg(feature = "lightning")]
                 managed_lightning: None,
                 #[cfg(feature = "lightning")]
                 lightning_adapter: None,
@@ -516,6 +524,7 @@ impl SettlementManager {
                     rail: SettlementRail::None,
                     evm: None,
                     mesh_llm: None,
+                    #[cfg(feature = "lightning")]
                     managed_lightning: None,
                     #[cfg(feature = "lightning")]
                     lightning_adapter: None,
@@ -539,6 +548,7 @@ impl SettlementManager {
 
         // Priority 2: managed Lightning (Strike/Voltage).
         // `recipient` is treated as a BOLT-11 invoice when managed_lightning is active.
+        #[cfg(feature = "lightning")]
         if let Some(ref ml) = self.managed_lightning {
             let amount_msat = amount_ucr.unsigned_abs() * 1_000;
             return ml.pay_invoice_blocking(recipient, amount_msat);
@@ -673,6 +683,7 @@ impl SettlementManager {
     /// For `evm`: checks RPC reachability via `eth_blockNumber`.
     /// For `none` / unconfigured: returns `Unconfigured`.
     pub async fn health_check(&self) -> SettlementHealth {
+        #[cfg(feature = "lightning")]
         if self.managed_lightning.is_some() {
             return SettlementHealth::Connected { rail: "managed_lightning".into() };
         }
@@ -725,11 +736,18 @@ impl SettlementManager {
         let rail_name = match self.rail {
             SettlementRail::Evm => "evm",
             SettlementRail::Lightning => {
+                #[cfg(feature = "lightning")]
                 if self.managed_lightning.is_some() {
-                    "managed_lightning"
-                } else {
-                    "mesh_llm_passthrough"
+                    return SimulateSettleResult {
+                        rail: "managed_lightning".into(),
+                        rail_configured: true,
+                        amount_ucr,
+                        estimated_fee_ucr: 0,
+                        estimated_gas: None,
+                        description: format!("managed Lightning: settle {amount_ucr} UCR via Strike/Voltage"),
+                    };
                 }
+                "mesh_llm_passthrough"
             }
             SettlementRail::None => "none",
             SettlementRail::NoneConfirmed => "none-confirmed",
@@ -1008,11 +1026,13 @@ mod tests {
 
     /// RAII guard that keeps the mock server alive for the duration of a test.
     /// When dropped, signals the server thread to stop accepting new connections.
+    #[cfg(feature = "lightning")]
     struct MockServerGuard {
         pub port: u16,
         stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     }
 
+    #[cfg(feature = "lightning")]
     impl Drop for MockServerGuard {
         fn drop(&mut self) {
             self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -1025,6 +1045,7 @@ mod tests {
     ///
     /// Returns a `MockServerGuard` whose `port` field gives the bound port.
     /// The server thread stops when the guard is dropped.
+    #[cfg(feature = "lightning")]
     fn start_mock_lightning_server() -> MockServerGuard {
         use std::io::{Read, Write};
         use std::net::TcpListener;
@@ -1064,6 +1085,7 @@ mod tests {
 
     /// End-to-end: ManagedLightningClient → mock server → SettlementResult with
     /// non-null `tx_hash`.  Proves the "can earn money" rail delivers a receipt.
+    #[cfg(feature = "lightning")]
     #[test]
     fn managed_lightning_settle_returns_non_null_tx_hash() {
         use crate::managed_lightning::{LightningProvider, ManagedLightningClient};
@@ -1088,6 +1110,7 @@ mod tests {
 
     /// End-to-end: SettlementManager wired with managed_lightning via
     /// `with_config` → `settle()` returns a receipt with non-null `tx_hash`.
+    #[cfg(feature = "lightning")]
     #[test]
     fn settlement_manager_managed_lightning_e2e() {
         use crate::managed_lightning::{LightningProvider, ManagedLightningClient};
@@ -1103,7 +1126,6 @@ mod tests {
             evm: None,
             mesh_llm: None,
             managed_lightning: Some(client),
-            #[cfg(feature = "lightning")]
             lightning_adapter: None,
             settling: Arc::new(AtomicBool::new(false)),
             pool_balance_units: 0,
@@ -1138,6 +1160,7 @@ mod tests {
             rail: SettlementRail::NoneConfirmed,
             evm: None,
             mesh_llm: None,
+            #[cfg(feature = "lightning")]
             managed_lightning: None,
             #[cfg(feature = "lightning")]
             lightning_adapter: None,
@@ -1166,6 +1189,7 @@ mod tests {
             rail: SettlementRail::NoneConfirmed,
             evm: None,
             mesh_llm: None,
+            #[cfg(feature = "lightning")]
             managed_lightning: None,
             #[cfg(feature = "lightning")]
             lightning_adapter: None,
@@ -1179,6 +1203,7 @@ mod tests {
     }
 
     /// `auto_detect()` with a Strike key wired → rail is Lightning.
+    #[cfg(feature = "lightning")]
     #[test]
     fn auto_detect_with_strike_key_selects_lightning() {
         let _guard = EnvGuard::set(&[("STRIKE_API_KEY", "sk-test-auto-detect")]);
@@ -1337,6 +1362,7 @@ mod tests {
         assert!(matches!(err, SettlementConfigError::PegViolation { .. }), "{err:?}");
     }
 
+    #[cfg(feature = "lightning")]
     #[test]
     #[ignore = "requires STRIKE_API_KEY and URACE_LIGHTNING_INVOICE env vars"]
     fn settlement_live_lightning_integration() {

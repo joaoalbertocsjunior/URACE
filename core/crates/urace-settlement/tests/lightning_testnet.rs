@@ -1,3 +1,4 @@
+#![cfg(feature = "lightning")]
 //! Sprint 190 — Lightning testnet credential validation.
 //!
 //! Tests in this file require `STRIKE_API_KEY` env var to run.

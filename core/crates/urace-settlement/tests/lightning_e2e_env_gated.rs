@@ -1,3 +1,4 @@
+#![cfg(feature = "lightning")]
 //! Environment-gated end-to-end Lightning + CreditLedger test.
 //!
 //! Skips gracefully unless `LIGHTNING_TESTNET=1` is set.

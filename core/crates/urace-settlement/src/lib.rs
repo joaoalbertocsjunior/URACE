@@ -64,6 +64,10 @@ pub enum SettlementError {
     /// Payment proof failed verification — borrow rejected.
     #[error("payment proof invalid: {reason}")]
     PaymentProofInvalid { reason: String },
+    /// Settlement rail is not compiled in this build (feature-gated off).
+    /// Rebuild with `--features lightning` to re-enable.
+    #[error("settlement rail not enabled: {rail} — rebuild with --features lightning")]
+    RailNotEnabled { rail: String },
 }
 
 impl SettlementError {
@@ -291,6 +295,7 @@ pub mod evm_alloy;
 pub mod instruction;
 pub mod journal_reader;
 pub mod lightning;
+#[cfg(feature = "lightning")]
 pub mod managed_lightning;
 pub mod mesh_llm_passthrough;
 pub mod payment_proof;
@@ -303,8 +308,10 @@ pub use instruction::{
 };
 pub use rail_adapters::{
     BankSettlementAdapter as BankRailAdapter, EvmSettlementAdapter as EvmRailAdapter,
-    LightningSettlementAdapter as LightningRailAdapter, RailAdapter, RailError, SubmitReceipt,
+    RailAdapter, RailError, SubmitReceipt,
 };
+#[cfg(feature = "lightning")]
+pub use rail_adapters::LightningSettlementAdapter as LightningRailAdapter;
 pub use chain_anchor::{
     AnchorReceipt, AnchorStatus, AssetEarning, AssetTransfer, ChainAnchorAdapter,
     ChainAnchorConfig, ChainAnchorError, SealRow, StakeEvent, StakeKind,
@@ -315,6 +322,7 @@ pub use evm::{
     POLYGON_MAINNET_RPC, POLYGON_USDC_ADDRESS,
 };
 pub use lightning::LightningRail;
+#[cfg(feature = "lightning")]
 pub use managed_lightning::{
     LightningProvider, ManagedLightningClient, ManagedLightningReceipt, MANAGED_LIGHTNING_RAIL,
 };

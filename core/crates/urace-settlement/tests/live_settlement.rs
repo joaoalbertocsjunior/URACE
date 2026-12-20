@@ -1,3 +1,4 @@
+#![cfg(feature = "lightning")]
 //! Live settlement test — requires STRIKE_API_KEY env var pointing to Strike sandbox.
 //! Skip silently when the key is absent.
 //!

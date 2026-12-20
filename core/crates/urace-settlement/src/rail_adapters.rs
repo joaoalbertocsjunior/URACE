@@ -54,23 +54,27 @@ pub trait RailAdapter: Send + Sync {
 
 // ── Lightning ─────────────────────────────────────────────────────────────────
 
+#[cfg(feature = "lightning")]
 pub struct LightningSettlementAdapter {
     /// Satoshis per UCR base unit — quoted amount = `instruction.amount_units * peg_rate`.
     pub peg_rate: u64,
 }
 
+#[cfg(feature = "lightning")]
 impl LightningSettlementAdapter {
     pub fn new(peg_rate: u64) -> Self {
         Self { peg_rate }
     }
 }
 
+#[cfg(feature = "lightning")]
 impl Default for LightningSettlementAdapter {
     fn default() -> Self {
         Self { peg_rate: 1 }
     }
 }
 
+#[cfg(feature = "lightning")]
 impl RailAdapter for LightningSettlementAdapter {
     fn submit(&self, instruction: &SettlementInstruction) -> Result<SubmitReceipt, RailError> {
         if instruction.status != InstructionStatus::Pending {
@@ -199,6 +203,7 @@ mod tests {
         SettlementInstructionBuilder::build(&ent, &funding, dest, rail)
     }
 
+    #[cfg(feature = "lightning")]
     #[test]
     fn lightning_adapter_submits_ok() {
         let adapter = LightningSettlementAdapter::default();
@@ -208,6 +213,7 @@ mod tests {
         assert!(!receipt.external_ref.is_empty());
     }
 
+    #[cfg(feature = "lightning")]
     #[test]
     fn lightning_adapter_wrong_rail_errors() {
         let adapter = LightningSettlementAdapter::default();
@@ -241,6 +247,7 @@ mod tests {
         assert_eq!(err, RailError::NotConfigured);
     }
 
+    #[cfg(feature = "lightning")]
     #[test]
     fn lightning_adapter_custom_peg_rate() {
         let adapter = LightningSettlementAdapter::new(5);

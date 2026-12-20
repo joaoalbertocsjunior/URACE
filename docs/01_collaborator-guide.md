@@ -8,12 +8,13 @@
 
 URACE has four roles. Every role earns. This document explains what each role earns, under what conditions, and what realistic outcomes look like.
 
-| Role | What you bring | What you earn |
-|------|---------------|---------------|
-| **Investor** | Capital (USDC or BTC) | Guaranteed floor APY + market upside |
-| **Contributor** | Software features | Revenue from every borrow of what you built |
-| **Relay node** | Infrastructure (routing) | Per-hop fee on every task you route |
-| **Peer introducer** | New participants | Cut of every borrow by peers you brought in |
+| Role                | What you bring           | What you earn                               |
+| ------------------- | ------------------------ | ------------------------------------------- |
+| **Investor**        | Capital (USDC or BTC)    | Guaranteed floor APY + market upside        |
+| **Contributor**     | Software features        | Revenue from every borrow of what you built |
+| **Relay node**      | Infrastructure (routing) | Per-hop fee on every task you route         |
+| **Peer introducer** | New participants         | Cut of every borrow by peers you brought in |
+|                     |                          |                                             |
 
 ---
 
@@ -160,7 +161,9 @@ Earnings settle primarily in **USDC**:
 - Features cost micro-amounts ($0.001–$0.25) — USDC handles these cleanly with no price volatility
 - No exchange required; earnings are stable and spendable immediately
 
-**Lightning BTC** is available for bulk payouts above 1 UCR (approximately $100 at the reference peg), where Lightning's economics make sense.
+**Lightning BTC** is dormant. The rail exists in the codebase but is not compiled by default.
+Re-enabling requires recompiling with `--features lightning` AND a governance proposal demonstrating
+demonstrated borrow-volume demand. USDC on Base is the only active settlement rail.
 
 The UCR/USDC peg rate is governance-voted before mainnet and changes only via timelock proposal (minimum 72 epoch notice). Once set, it is stable.
 

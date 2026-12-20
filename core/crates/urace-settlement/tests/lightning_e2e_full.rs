@@ -1,3 +1,4 @@
+#![cfg(feature = "lightning")]
 //! Sprint 191 — Lightning invoice → pay → ledger E2E proof.
 //!
 //! Requires `STRIKE_API_KEY` env var. The test is `#[ignore]`'d without it.
