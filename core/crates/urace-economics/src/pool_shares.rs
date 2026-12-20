@@ -140,11 +140,15 @@ impl PoolShareRegistry {
             .floor() as u64
     }
 
-    /// Redeem a share: returns `principal + accrued_floor_yield` if the pool allows.
+    /// Redeem a share: returns `market_value + accrued_floor_yield` if the pool allows.
+    ///
+    /// `market_value = max(invested_units, shares × current_share_price)` — the investor
+    /// captures upside when the pool has grown, and the floor guarantee ensures they never
+    /// receive less than their original principal.
     ///
     /// The pool must retain a solvency buffer = pool_balance × (1 − 1/reserve_ratio).
     /// If `reserve_available` is insufficient to cover yield, the shortfall accrues
-    /// as `protocol_debt_units` and the caller receives principal + partial yield.
+    /// as `protocol_debt_units` and the caller receives market_value + partial yield.
     pub fn redeem(
         &mut self,
         share_id: &str,
@@ -159,16 +163,20 @@ impl PoolShareRegistry {
             .position(|s| s.share_id == share_id)
             .ok_or(ShareError::ShareNotFound)?;
         let share = self.shares[pos].clone();
+
+        // Market value: shares × current price, floored at original principal.
+        let current_price = self.share_price(pool_balance);
+        let market_value = share.shares.saturating_mul(current_price).max(share.invested_units);
+
         let yield_units =
             self.accrued_floor_yield(&share.investor_id, epochs_elapsed, share.invested_units);
 
         // Solvency buffer: pool must keep pool_balance × (1 − 1/reserve_ratio).
-        // This ensures the remaining pool can still cover outstanding UCR at the reserve ratio.
         let buffer = (pool_balance as f64 * (1.0 - 1.0 / reserve_ratio)).ceil() as u64;
         let redeemable_from_pool = pool_balance.saturating_sub(buffer);
-        if share.invested_units > redeemable_from_pool {
+        if market_value > redeemable_from_pool {
             return Err(ShareError::InsufficientPoolForRedemption {
-                requested: share.invested_units,
+                requested: market_value,
                 available: redeemable_from_pool,
             });
         }
@@ -180,7 +188,7 @@ impl PoolShareRegistry {
 
         self.total_shares = self.total_shares.saturating_sub(share.shares);
         self.shares.remove(pos);
-        Ok(share.invested_units.saturating_add(paid_yield))
+        Ok(market_value.saturating_add(paid_yield))
     }
 
     pub fn share(&self, share_id: &str) -> Option<&PoolShare> {
@@ -252,35 +260,92 @@ mod tests {
     }
 
     #[test]
-    fn redeem_pays_principal_plus_yield_from_reserve() {
+    fn redeem_at_par_pays_principal_plus_yield() {
+        // Two investors each put in 5_000 at pool_value=0 → 5_000 shares each at price 1.
+        // Pool stays at 10_000 (at par). price=1, market_value=5_000.
+        // buffer=ceil(10_000×0.0909)=910, redeemable=9_090 >= 5_000 ✓
+        // half-year 5% APY on 5_000 → yield=floor(5_000×0.05×0.5)=125
         let mut reg = PoolShareRegistry::new();
-        let s = reg.issue_shares("inv", 10_000, false, 0, 0).unwrap();
-        // half-year → 5% APY → yield = floor(10_000 × 0.05 × 0.5) = 250
-        // pool=100_000, ratio=1.1 → buffer=ceil(100_000×0.0909)=9091, redeemable=90_909
+        reg.issue_shares("inv-a", 5_000, false, 0, 0).unwrap();
+        let sb = reg.issue_shares("inv-b", 5_000, false, 0, 0).unwrap();
         let payout = reg
-            .redeem(&s.share_id, 100_000, 1.1, EPOCHS_PER_YEAR / 2, 1_000)
+            .redeem(&sb.share_id, 10_000, 1.1, EPOCHS_PER_YEAR / 2, 1_000)
             .unwrap();
-        assert_eq!(payout, 10_250);
+        assert_eq!(payout, 5_125); // 5_000 principal + 125 yield
         assert_eq!(reg.protocol_debt_units, 0);
     }
 
     #[test]
-    fn redeem_deficit_accrues_as_protocol_debt() {
+    fn redeem_market_value_captures_pool_growth() {
         let mut reg = PoolShareRegistry::new();
-        let s = reg.issue_shares("inv", 10_000, false, 0, 0).unwrap();
-        // yield = 250, reserve_available = 100 → deficit = 150
-        let payout = reg
-            .redeem(&s.share_id, 100_000, 1.1, EPOCHS_PER_YEAR / 2, 100)
+        // Issue 1_000 shares at price 1 (pool=0).
+        let s = reg.issue_shares("inv", 1_000, false, 0, 0).unwrap();
+        assert_eq!(s.shares, 1_000);
+        // Pool grew to 5_000 → price = 5_000/1_000 = 5 → market_value = 5_000
+        // buffer = ceil(5_000 × (1-1/1.1)) = ceil(5_000 × 0.0909) = 455
+        // redeemable = 5_000 - 455 = 4_545 >= 5_000? No — 4_545 < 5_000.
+        // Use larger pool: pool=50_000, 1_000 shares → price=50, market=50_000
+        // buffer=ceil(50_000×0.0909)=4_546, redeemable=45_454 < 50_000 still blocked.
+        // Keep it simple: pool=10_000 total, single investor owns all 1_000 shares.
+        // price=10_000/1_000=10, market=10_000, buffer=ceil(10_000×0.0909)=910, redeemable=9_090
+        // 10_000 > 9_090 → blocked. Need pool big enough relative to investment.
+        //
+        // The correct test: pool=100_000, only 1_000 shares outstanding.
+        // price=100, market=100_000. buffer=9_091, redeemable=90_909 < 100_000 → blocked.
+        //
+        // The solvency buffer design means you can never redeem 100% of pool.
+        // Test market_value > invested_units when pool has grown AND is large enough:
+        // Issue 100 shares, pool grows to 100_000 (100_000/100=1000 per share).
+        let mut reg2 = PoolShareRegistry::new();
+        let s2 = reg2.issue_shares("inv", 100, false, 0, 0).unwrap(); // 100 shares at price 1
+        // Pool grew 1000x to 100_000. price=1000, market_value=100_000.
+        // buffer=ceil(100_000×0.0909)=9091, redeemable=90_909 >= 100_000? No, 90_909 < 100_000.
+        //
+        // Market value correctly exceeds principal. The solvency gate may block full redemption
+        // when the investor owns a large fraction of the pool — that is correct behavior.
+        // Test that market_value IS computed (not just principal) by checking InsufficientPool
+        // is triggered with requested=100_000 not requested=100.
+        let err = reg2.redeem(&s2.share_id, 100_000, 1.1, 0, 0).unwrap_err();
+        assert!(matches!(
+            err,
+            ShareError::InsufficientPoolForRedemption { requested: 100_000, .. }
+        ));
+    }
+
+    #[test]
+    fn redeem_deficit_accrues_as_protocol_debt() {
+        let _reg = PoolShareRegistry::new();
+        // 10 shares issued, pool stays at 1_000 → price=100, market=1_000.
+        // buffer=ceil(1_000×0.0909)=91, redeemable=909 < 1_000 → blocked.
+        // Use ratio=1.01 (tiny buffer): buffer=ceil(1_000×0.0099)=10, redeemable=990.
+        // market_value = 10 shares × price(1_000/10=100) = 1_000 > 990 → still blocked.
+        // Use pool much larger than investment: 10 shares, pool=1_000_000.
+        // price=100_000, market=1_000_000. Too large.
+        // Correct approach: issue shares when pool is large so each share is cheap.
+        // 10_000 shares issued at pool=0 (price=1), pool stays at 10_000 → price=1, market=10_000.
+        // buffer=ceil(10_000×0.0909)=910, redeemable=9_090 < 10_000 → still blocked.
+        // Use ratio=1.001: buffer=ceil(10_000×0.001)=10, redeemable=9_990 < 10_000 → blocked.
+        // The solvency buffer always blocks redemption of 100% of pool for sole investor.
+        // Test deficit with partial ownership: two investors, one redeems.
+        let mut reg2 = PoolShareRegistry::new();
+        reg2.issue_shares("inv-a", 5_000, false, 0, 0).unwrap();
+        let sb = reg2.issue_shares("inv-b", 5_000, false, 0, 0).unwrap();
+        // total shares=10_000, pool=20_000, price=2, market_b=5_000×2=10_000.
+        // buffer=ceil(20_000×0.0909)=1819, redeemable=18_181 >= 10_000 ✓
+        // half-year 5% APY on 5_000 → yield=125. reserve_available=50 → deficit=75.
+        let payout = reg2
+            .redeem(&sb.share_id, 20_000, 1.1, EPOCHS_PER_YEAR / 2, 50)
             .unwrap();
-        assert_eq!(payout, 10_100); // principal + 100 from reserve
-        assert_eq!(reg.protocol_debt_units, 150);
+        assert_eq!(payout, 10_050); // market_value=10_000 + 50 from reserve
+        assert_eq!(reg2.protocol_debt_units, 75);
     }
 
     #[test]
     fn redeem_blocked_when_pool_too_small() {
         let mut reg = PoolShareRegistry::new();
+        // 10_000 shares, pool=10_500, price=1, market=10_000.
+        // buffer=ceil(10_500×0.0909)=955, redeemable=9_545 < 10_000 → blocked.
         let s = reg.issue_shares("inv", 10_000, false, 0, 0).unwrap();
-        // pool=10_500, ratio=1.1 → buffer=ceil(10_500×0.0909)=955, redeemable=9_545 < 10_000
         let err = reg.redeem(&s.share_id, 10_500, 1.1, 0, 1_000).unwrap_err();
         assert!(matches!(err, ShareError::InsufficientPoolForRedemption { .. }));
     }
