@@ -35,6 +35,7 @@ pub use duties::{
     DutiesError,
 };
 pub use bootstrap_subsidy::{
+    BackingContext, BackingInvariantCheck,
     BootstrapConfig, BootstrapExitReason, BootstrapSubsidyLedger, SubsidyError,
     MAX_EPOCH_CONTRIBUTION_CAP, MIN_MEANINGFUL_SUBSIDY, MIN_QUALITY_THRESHOLD,
     MAX_CONTRIBUTIONS_PER_EPOCH, RELAY_EPOCH_SUBSIDY_UNITS,
