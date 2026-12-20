@@ -75,8 +75,7 @@ Settlement happens through external adapters. **EVM stablecoins (USDC) are the p
 
 | Rail | How it works | When it's used |
 |------|-------------|---------------|
-| **EVM stablecoins** | USDC/USDT on Ethereum-compatible chains | Default — all micro-transactions |
-| **Lightning Network** | Instant Bitcoin payments via BOLT11 invoices | Bulk payouts above 1 UCR (≈ $100) |
+| **USDC on Base** | USDC on Ethereum L2 (Base) | Active — all settlement |
 | **Bank payments** | Via payment provider integration | Future |
 
 **Key insight:** URACE does not mint cryptocurrency. It issues entitlements and coordinates settlement using assets that already exist. This avoids regulatory complexity and dependency on any single blockchain.
@@ -95,7 +94,7 @@ Funding source verified
         ↓
 Settlement instruction generated
         ↓
-Payment made via USDC or Lightning (bulk)
+Payment made via USDC on Base
         ↓
 Settlement receipt recorded in ledger
 ```
@@ -176,7 +175,7 @@ This makes the economic record auditable, reconcilable, and resistant to manipul
 
 URACE does not live on a blockchain. But it can interact with blockchains:
 
-- **Settlement:** When a contributor wants to be paid in USDC or Lightning BTC, URACE generates a settlement instruction that is executed via the appropriate adapter
+- **Settlement:** When a contributor wants to be paid, URACE generates a USDC settlement instruction executed via the Base adapter
 - **Attestation:** Provenance records (who built what, when, with what evidence) can be anchored to public chains for independent verification
 - **Cross-federation:** Future versions can allow independently operated URACE networks to verify each other's authority chains using on-chain anchors
 
@@ -196,7 +195,7 @@ URACE uses a split cold/hot reserve model called **Hybrid-D** to protect UCR bac
 
 | # | Decision | Rationale |
 |---|----------|-----------|
-| D1 | USDC as primary settlement rail | Stable value, broad EVM availability; Lightning retired to feature flag |
+| D1 | USDC on Base as sole settlement rail | Stable value, L2 fees, broad EVM availability |
 | D2 | 80/20 cold/hot split | Minimises hot-wallet attack surface while maintaining operational liquidity |
 | D3 | 24h timelock on cold→hot releases | Forces governance visibility before large USDC movements |
 | D4 | Redemption queue with tranching | Prevents bank-run dynamics; genesis investors protected first |
@@ -212,10 +211,6 @@ URACE uses a split cold/hot reserve model called **Hybrid-D** to protect UCR bac
 The cold reserve (`UraceColdReserve.sol`) holds ≥ 80 % of USDC backing and is non-upgradable for principal flows. Only the view periphery (`UraceColdReserveViewProxy`) is upgradable. The hot multisig (threshold-of-N) holds the remaining ≤ 20 % for settlement liquidity.
 
 `CustodyReconciler` checks the actual cold fraction daily. When outside `[target − tolerance, target + tolerance]` (default `[0.75, 0.85]`), it schedules a rebalance via `scheduleReleaseToHot` (cold → hot, 24h timelock) or proposes a hot → cold deposit (immediate, no timelock needed).
-
-### Lightning retirement
-
-Lightning Network settlement is disabled by default (`lightning` feature flag off). Re-enabling requires both the feature flag and a governance proposal via `EmergencyProposal` or parameter change. All existing Lightning tests are gated behind `#[cfg(feature = "lightning")]`.
 
 ### Stage roadmap
 

@@ -19,7 +19,7 @@ The same system does both. The product owner's demand for quality is exactly wha
 | Role | What you bring | What you earn |
 |------|---------------|---------------|
 | **Contributor** | Software features | 94% of borrow revenue × your equity share — forever |
-| **Investor** | Capital (USDC or BTC) | Floor APY (10% genesis / 5% standard) + market upside |
+| **Investor** | Capital (USDC) | Floor APY (10% genesis / 5% standard) + market upside |
 | **Relay node** | Routing infrastructure | 3% of borrow fee per route (÷ hops) + per-epoch subsidy |
 | **Peer introducer** | New participants | 1% of each introduced peer's first borrow fee |
 
@@ -91,7 +91,7 @@ When a borrow happens, the fee splits automatically:
  94% → Contributors       (by equity share)
 ```
 
-Earnings settle in **USDC by default** (1 UCR base unit = 1 microUSDC = $0.000001). Lightning BTC is available for bulk amounts above 1 UCR.
+Earnings settle in **USDC on Base** (1 UCR base unit = 1 microUSDC = $0.000001). No exchange required — earnings are stable and spendable immediately.
 
 ---
 

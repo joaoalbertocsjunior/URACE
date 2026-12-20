@@ -53,7 +53,7 @@ A standard format for cryptographically signed records. When an artifact is acce
 Routing keys declared by a publisher on a feature atom (e.g. `["text-generation", "code"]`). The network dispatcher uses these tags to match borrow requests to capable features without reading capability text or MIME types. MIME types remain on artifact payloads for format validation only — they are not used for routing.
 
 **Economic Entitlement**
-A right to receive payment — not payment itself. After accepted work, a contributor earns an entitlement. That entitlement is later settled (converted to real payment) via USDC stablecoin (default) or Lightning BTC (bulk amounts). For investors, redemption returns market value (shares × current pool price per share, floored at original principal) — pool growth is included in the payout.
+A right to receive payment — not payment itself. After accepted work, a contributor earns an entitlement. That entitlement is later settled (converted to real payment) via USDC on Base. For investors, redemption returns market value (shares × current pool price per share, floored at original principal) — pool growth is included in the payout.
 
 **Executor**
 An AI agent that does work: Claude Code, OpenHands, Codex, or any compatible agent. URACE governs executors — it assigns work, enforces boundaries, collects evidence, and decides if the result is acceptable. The executor does the work; URACE decides if it counts.
@@ -78,9 +78,6 @@ The permanent, append-only, cryptographically signed record of everything that h
 
 **libp2p**
 The networking library URACE uses for P2P communication. libp2p handles encrypted connections (via Noise protocol), peer discovery (Kademlia), and message broadcasting (Gossipsub). It's the same networking stack used by IPFS and Ethereum.
-
-**Lightning Network**
-Bitcoin's payment layer for fast, cheap micropayments. URACE can settle contributor rewards via Lightning — instant payments with minimal fees, without going through a centralized exchange.
 
 **Merkle Tree**
 A mathematical structure that lets you verify any single record in a large dataset without reading the whole dataset. URACE uses Merkle trees for the audit ledger — you can prove any ledger entry is authentic without downloading everything.
@@ -125,7 +122,7 @@ A score reflecting a peer's historical behavior: contributions accepted vs. reje
 A maximum of 3 contribution claims per participant per epoch, enforced by the bootstrap subsidy ledger. Prevents flooding the network with low-effort submissions to extract subsidy payments. A minimum quality threshold (score delta ≥ 0.1) also applies — contributions below this threshold earn no subsidy regardless of count.
 
 **Settlement**
-The process of converting internal UCR entitlements into real payment. USDC stablecoin is the default settlement rail (1 UCR base unit = 1 microUSDC = $0.000001), suitable for all micro-transaction borrow fees. Lightning BTC is used for bulk payouts above 1 UCR (≈ $100 at the reference peg).
+The process of converting internal UCR entitlements into real payment. USDC on Base is the active settlement rail (1 UCR base unit = 1 microUSDC = $0.000001), suitable for all borrow fees.
 
 **SLSA (Supply Chain Levels for Software Artifacts)**
 A security framework for software supply chain integrity. URACE aims for SLSA Level 1+: build provenance recorded for every artifact.
