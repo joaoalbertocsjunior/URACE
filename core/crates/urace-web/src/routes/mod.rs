@@ -19,6 +19,7 @@ pub mod pages;
 pub mod prom;
 pub mod portfolio;
 pub mod products;
+pub mod reserve;
 pub mod rules;
 pub mod settlement;
 pub mod shell;

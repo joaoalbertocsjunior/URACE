@@ -62,6 +62,9 @@ pub async fn serve(root: PathBuf, port: u16, bind: &str, token: String) -> Resul
         .route("/economics", axum::routing::get(routes::pages::economics))
         .route("/composition", axum::routing::get(routes::pages::composition))
         .route("/autoapproval", axum::routing::get(routes::pages::autoapproval))
+        .route("/reserve", axum::routing::get(routes::reserve::reserve_page))
+        // reserve public routes (no auth)
+        .merge(routes::reserve::router())
         // api routes
         .nest("/api/vitals", routes::vitals::router())
         .nest("/api/goals", routes::goals::router())
@@ -172,6 +175,8 @@ fn build_env() -> Environment<'static> {
     env.add_template("composition.html", include_str!("../templates/composition.html"))
         .unwrap();
     env.add_template("autoapproval.html", include_str!("../templates/autoapproval.html"))
+        .unwrap();
+    env.add_template("reserve.html", include_str!("../templates/reserve.html"))
         .unwrap();
     env
 }

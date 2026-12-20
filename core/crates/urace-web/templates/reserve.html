@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title_suffix %} — Reserve{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1>Reserve Dashboard</h1>
+  <p class="muted">Public reserve transparency — updated on-demand</p>
+</div>
+
+<div class="card" id="reserve-summary">
+  <div class="card-title">Backing Summary</div>
+  <div class="card-body">
+    <div id="reserve-content"><span class="muted">Loading…</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">Treasury Breaker</div>
+  <div class="card-body">
+    <div id="breaker-content"><span class="muted">Loading…</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">Redemption Queue</div>
+  <div class="card-body">
+    <div id="queue-content"><span class="muted">Loading…</span></div>
+  </div>
+</div>
+
+<script>
+async function loadReserve() {
+  try {
+    const r = await fetch('/reserve.json');
+    const d = await r.json();
+    document.getElementById('reserve-content').innerHTML = `
+      <dl>
+        <dt>Cold balance (USDC)</dt><dd>${d.cold_balance_usdc}</dd>
+        <dt>Hot balance (USDC)</dt><dd>${d.hot_balance_usdc}</dd>
+        <dt>Total backing</dt><dd>${d.total_backing_usdc}</dd>
+        <dt>Outstanding UCR</dt><dd>${d.outstanding_ucr_units}</dd>
+        <dt>Reserve ratio</dt><dd>${d.reserve_ratio.toFixed(4)}</dd>
+        <dt>Backing invariant</dt><dd>${d.backing_invariant_met ? '✓ Met' : '✗ Violated'}</dd>
+        <dt>Epoch</dt><dd>${d.as_of_epoch}</dd>
+      </dl>`;
+    const b = d.treasury_breaker;
+    document.getElementById('breaker-content').innerHTML =
+      `<p>State: <strong>${b.state}</strong></p>`;
+    const q = d.redemption_queue;
+    document.getElementById('queue-content').innerHTML =
+      `<p>Pending: ${q.pending_count} requests · ${q.pending_units} units</p>`;
+  } catch(e) {
+    document.getElementById('reserve-content').textContent = 'Failed to load: ' + e;
+  }
+}
+loadReserve();
+</script>
+{% endblock %}
