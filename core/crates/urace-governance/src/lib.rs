@@ -21,6 +21,7 @@ pub mod peer_result;
 pub mod peer_reconciliation;
 // PR-F — peg change timelock enforcement
 pub mod peg_governance;
+pub mod epoch_anchor;
 
 pub use voting_escrow::{
     CheckpointRecord, EscrowError, EscrowRegistry, VotingEscrow, CHECKPOINT_INTERVAL_EPOCHS,
@@ -33,3 +34,6 @@ pub use reconciliation::{
 pub use peer_result::PeerResultSubmission;
 pub use peer_reconciliation::{PeerReconciliationError, PeerReconciliationGateway};
 pub use peg_governance::{check_peg_change_timelock, PegChangeProposal, PegTimelockError};
+pub use epoch_anchor::{
+    AnchorError, AnchorSource, BitcoinBlockAnchor, EpochAdvancer, WallClockAnchor,
+};

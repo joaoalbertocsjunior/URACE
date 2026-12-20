@@ -469,6 +469,8 @@ pub struct EpochAnchorConfig {
     pub max_wall_seconds_per_epoch: u64,
     /// RPC endpoint for Bitcoin block-height query. None = use internal mock.
     pub btc_rpc_endpoint: Option<String>,
+    /// Master enable. Default true. Set false in tests that do not want epoch advancement.
+    pub enabled: bool,
 }
 impl Default for EpochAnchorConfig {
     fn default() -> Self {
@@ -477,6 +479,7 @@ impl Default for EpochAnchorConfig {
             btc_blocks_per_epoch: 6,
             max_wall_seconds_per_epoch: 14_400,
             btc_rpc_endpoint: None,
+            enabled: true,
         }
     }
 }
