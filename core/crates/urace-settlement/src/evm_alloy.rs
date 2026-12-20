@@ -12,7 +12,7 @@
 use alloy::{
     network::EthereumWallet,
     primitives::{Address, U256},
-    providers::{Provider, ProviderBuilder},
+    providers::ProviderBuilder,
     signers::local::PrivateKeySigner,
     sol,
 };
@@ -176,6 +176,52 @@ impl RailAdapter for AlloyEvmAdapter {
     }
 }
 
+// ── UraceColdReserve bindings ─────────────────────────────────────────────────
+
+sol! {
+    #[allow(missing_docs)]
+    #[sol(rpc)]
+    interface IUraceColdReserve {
+        function deposit(uint256 amount) external;
+        function scheduleReleaseToHot(uint256 amount, uint256 activationTimestamp) external;
+        function executeScheduledRelease(uint256 scheduleId) external;
+        function cancelScheduledRelease(uint256 scheduleId) external;
+        function emergencyTopUpHot(uint256 amount) external;
+        function pause() external;
+        function unpause() external;
+        function balance() external view returns (uint256);
+        function outstandingUcrEquivalent() external view returns (uint256);
+        function isPaused() external view returns (bool);
+        function hotMultisig() external view returns (address);
+        function usdcToken() external view returns (address);
+        function minTimelock() external view returns (uint256);
+    }
+}
+
+/// Thin Rust wrapper around the `IUraceColdReserve` alloy bindings.
+/// Stores RPC URL and contract address for later use by async callers.
+pub struct ColdReserveClient {
+    rpc_url: String,
+    contract_address: String,
+}
+
+impl ColdReserveClient {
+    pub fn new(rpc_url: impl Into<String>, contract_address: impl Into<String>) -> Self {
+        ColdReserveClient {
+            rpc_url: rpc_url.into(),
+            contract_address: contract_address.into(),
+        }
+    }
+
+    pub fn rpc_url(&self) -> &str {
+        &self.rpc_url
+    }
+
+    pub fn contract_address(&self) -> &str {
+        &self.contract_address
+    }
+}
+
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -206,6 +252,9 @@ mod tests {
             epoch: 0,
             authority_ref: "auth".to_owned(),
             created_at_ms: 0,
+            borrow_ref: None,
+            borrow_price_ucr_at_creation: 0,
+            peg_rate_at_creation: 0,
         };
         let funding = EntitlementFundingSource::new("pool-1", "pool-acct", 10_000);
         let instr = SettlementInstructionBuilder::build(
@@ -234,6 +283,9 @@ mod tests {
             epoch: 0,
             authority_ref: "auth".to_owned(),
             created_at_ms: 0,
+            borrow_ref: None,
+            borrow_price_ucr_at_creation: 0,
+            peg_rate_at_creation: 0,
         };
         let funding = EntitlementFundingSource::new("pool-1", "pool-acct", 10_000);
         let mut instr = SettlementInstructionBuilder::build(
@@ -245,5 +297,18 @@ mod tests {
         instr.status = InstructionStatus::Confirmed;
         let err = adapter.submit(&instr).unwrap_err();
         assert!(matches!(err, RailError::InvalidStatus));
+    }
+
+    #[test]
+    fn cold_reserve_client_builds() {
+        let client = ColdReserveClient::new(
+            "https://base-rpc.publicnode.com",
+            "0x0000000000000000000000000000000000000001",
+        );
+        assert_eq!(client.rpc_url(), "https://base-rpc.publicnode.com");
+        assert_eq!(
+            client.contract_address(),
+            "0x0000000000000000000000000000000000000001"
+        );
     }
 }

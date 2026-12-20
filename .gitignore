@@ -20,6 +20,7 @@
 !/.github/
 !/core/
 !/docs/
+!/contracts/
 
 # core (Rust workspace) — whitelist source, block build artifacts
 /core/*
@@ -63,6 +64,12 @@
 !/core/crates/urace-config/
 !/core/crates/urace/
 !/core/crates/urace-runtime/
+
+# contracts (Foundry) — whitelist source, block build output
+/contracts/out/
+/contracts/cache/
+/contracts/lib/
+/contracts/broadcast/
 
 # Exchange: token contract stub only; initial_ledger published on stable release
 exchange/*
