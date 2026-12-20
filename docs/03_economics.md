@@ -141,6 +141,32 @@ Redemption is gated by a solvency buffer — the pool must retain enough backing
 
 ---
 
+## Capital protections
+
+Five mechanisms protect the pool from stress events and align incentives over time.
+
+### Mint-side vesting
+UCR minted through acceptance-reward paths vests linearly over a configurable number of epochs (default 72). Unvested UCR cannot be redeemed for USDC, but it is immediately usable for borrows and governance votes. This prevents a contributor from minting a large reward and immediately draining USDC from the pool — vesting spreads the redemption impact across months.
+
+### Redemption queue with tranching
+All redemption requests (investor share redemptions and UCR→USDC conversions) enter a single queue that advances one epoch at a time. The queue services claims in priority order: Genesis floor claims first, Standard floor claims second, contributor redemptions third (pro-rata). Each epoch has a per-epoch unit throughput cap. This prevents bank-run dynamics: a surge of simultaneous redemptions is spread over multiple epochs rather than collapsing the pool.
+
+### Sub-pool separation
+The reserve splits into three sub-pools:
+- **Operations** — covers protocol operating costs (never touched by yield payouts)
+- **Insurance** — covers unexpected floor-APY shortfalls after the Yield pool is exhausted
+- **Yield** — the primary source for floor APY payouts
+
+Yield payouts draw from Yield first, then Insurance. Operations is isolated from yield flow, so operational expenses never compete with investor floor obligations.
+
+### Treasury breaker
+A circuit breaker monitors the reserve ratio each epoch. If the ratio stays below a configurable floor for `N` consecutive epochs (default 3), the breaker trips and an `EmergencyProposal::FreezeMinting` is automatically dispatched under a reserved governance role. Minting resumes only after governance votes to close the breaker — subsidy drain during stress is capped by this automatic pause.
+
+### Burn-on-redemption
+Every UCR→USDC redemption burns the redeemed UCR and decrements the token supply atomically. Outstanding UCR and outstanding USDC obligations stay in lockstep — no phantom UCR survives after its USDC backing has been paid out.
+
+---
+
 ## Cold-start: the bootstrap period
 
 The bootstrap period solves the cold-start problem: how do early contributors earn before the network has borrow volume?
@@ -211,6 +237,10 @@ URACE uses a split cold/hot reserve model called **Hybrid-D** to protect UCR bac
 The cold reserve (`UraceColdReserve.sol`) holds ≥ 80 % of USDC backing and is non-upgradable for principal flows. Only the view periphery (`UraceColdReserveViewProxy`) is upgradable. The hot multisig (threshold-of-N) holds the remaining ≤ 20 % for settlement liquidity.
 
 `CustodyReconciler` checks the actual cold fraction daily. When outside `[target − tolerance, target + tolerance]` (default `[0.75, 0.85]`), it schedules a rebalance via `scheduleReleaseToHot` (cold → hot, 24h timelock) or proposes a hot → cold deposit (immediate, no timelock needed).
+
+### Contract tooling
+
+Solidity contracts live under `core/contracts/`. The reference toolchain is [Foundry](https://book.getfoundry.sh/) (`forge`, `cast`, `anvil`). Contract tests are run with `forge test`; Rust integration tests exercise the deployed ABIs via `alloy`. Foundry is not required to run the Rust node — only to develop or audit the contracts.
 
 ### Stage roadmap
 

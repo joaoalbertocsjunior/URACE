@@ -25,6 +25,9 @@ The rule that permissions can only get narrower as they pass down a chain. If yo
 **Bootstrap Peer**
 A seed node that helps new peers find the network. When a bootstrap peer introduces a new node, that introducing peer earns 1% of the new node's first borrow fee — a one-time reward.
 
+**Burn-on-Redemption**
+Every UCR→USDC redemption burns the redeemed UCR and decrements the token supply in the same atomic step. Outstanding UCR and outstanding USDC obligations never diverge — no phantom UCR exists after its backing has been paid out. Enforced by `BurnOnRedemptionLedger` in `urace-ledger`.
+
 **Bootstrap subsidy**
 The pool-funded payment that early contributors receive during the bootstrap period, before borrow volume is sufficient to sustain market earnings. The subsidy rate is pool-relative (larger genesis pool = more generous rewards), quality-proportional (higher improvement = larger subsidy), and multiplied by up to 3× for first movers (the multiplier decays as the pool is consumed). The bootstrap period ends on the first of: adoption threshold reached, pool naturally depleted, or 2000-epoch governance ceiling hit.
 
@@ -85,6 +88,9 @@ A mathematical structure that lets you verify any single record in a large datas
 **Multi-Dimensional Quality Score (QualityDimensions)**
 A decomposition of the APS into four axes: correctness (40%), security (30%), performance (15%), and maintainability (15%). The composite score is a weighted sum. Each axis is independently evaluated so a strong correctness score cannot compensate for a failing security score.
 
+**Mint-Side Vesting**
+UCR minted through acceptance-reward paths vests linearly over a configurable number of epochs (default 72). Unvested UCR can be used for borrows and governance votes but cannot be redeemed for USDC until it vests. Prevents a large reward mint from immediately draining the pool. Owned by `MintVestingLedger` in `urace-economics`.
+
 **MessageEnvelope**
 Every security-relevant message in URACE is wrapped in a standard envelope: who sent it, when, to whom, what the content is, and a cryptographic signature. Any recipient can verify the envelope without trusting the sender.
 
@@ -115,6 +121,9 @@ The ordered sequence of peers that forward a single borrow request from requeste
 **Relay node subsidy**
 During the bootstrap period, relay infrastructure operators receive a flat per-epoch payment from the genesis pool, independent of route volume. This compensates early infrastructure operators before borrow volume is sufficient to make relay fees meaningful on their own.
 
+**Redemption Queue**
+A single epoch-paced queue that services all redemption requests (investor share redemptions and UCR→USDC conversions). Claims are serviced in priority order — Genesis floor first, Standard floor second, contributor redemptions pro-rata third — with a per-epoch unit throughput cap. Prevents bank-run dynamics by spreading redemption pressure across multiple epochs. Owned by `RedemptionQueue` in `urace-economics`.
+
 **Reputation**
 A score reflecting a peer's historical behavior: contributions accepted vs. rejected, relay success rate, time in network. Reputation is one input to trust decisions but never the only factor — a reputable peer can still be unauthorized for a specific operation.
 
@@ -123,6 +132,9 @@ A maximum of 3 contribution claims per participant per epoch, enforced by the bo
 
 **Settlement**
 The process of converting internal UCR entitlements into real payment. USDC on Base is the active settlement rail (1 UCR base unit = 1 microUSDC = $0.000001), suitable for all borrow fees.
+
+**Sub-Pool**
+A compartment of the reserve with isolated accounting. URACE splits the reserve into three sub-pools: **Operations** (protocol operating costs, never touched by yield flow), **Insurance** (covers floor-APY shortfalls after Yield is drained), and **Yield** (primary source of investor floor APY). Owned by `SubPoolRegistry` in `urace-economics`.
 
 **SLSA (Supply Chain Levels for Software Artifacts)**
 A security framework for software supply chain integrity. URACE aims for SLSA Level 1+: build provenance recorded for every artifact.
@@ -141,6 +153,9 @@ A library crate extracted from the `urace` binary that owns the runtime loop, ci
 
 **Temporal**
 A durable workflow engine (MIT license, Rust SDK available). Recommended for URACE production deployments to provide crash-safe, long-running workflow persistence.
+
+**Treasury Breaker**
+A circuit breaker that monitors the reserve ratio each epoch. After `N` consecutive stress epochs (default 3), the breaker trips and an `EmergencyProposal::FreezeMinting` is automatically emitted under a reserved governance role. Minting resumes only after governance closes the breaker. Caps subsidy drain during reserve stress. Owned by `TreasuryBreaker` in `urace-economics`.
 
 **UCAN (User Controlled Authorization Networks)**
 A protocol for cryptographically verifiable, offline-verifiable delegation credentials. URACE uses a UCAN-inspired delegation format for authority grants — the credentials can be verified without calling home.
