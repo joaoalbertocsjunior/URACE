@@ -136,8 +136,11 @@ impl HotMultisigClient {
 #[cfg(feature = "evm-alloy")]
 pub struct CustodyReconciler {
     cold: crate::evm_alloy::ColdReserveClient,
-    hot: HotMultisigClient,
+    // PR-L4/L6: swapped stub for Safe adapter so `reconcile()` reads live balances.
+    hot: crate::hot_multisig_adapter::SafeHotMultisigAdapter,
     config: CustodyConfig,
+    /// Idempotency: track activation timestamps of in-flight scheduled releases.
+    pending_releases: parking_lot::Mutex<Vec<u64>>,
 }
 
 #[cfg(not(feature = "evm-alloy"))]
@@ -150,10 +153,15 @@ pub struct CustodyReconciler {
 impl CustodyReconciler {
     pub fn new(
         cold: crate::evm_alloy::ColdReserveClient,
-        hot: HotMultisigClient,
+        hot: crate::hot_multisig_adapter::SafeHotMultisigAdapter,
         config: CustodyConfig,
     ) -> Self {
-        CustodyReconciler { cold, hot, config }
+        CustodyReconciler {
+            cold,
+            hot,
+            config,
+            pending_releases: parking_lot::Mutex::new(Vec::new()),
+        }
     }
 
     /// Build a report from raw balances without chain calls.
@@ -190,6 +198,53 @@ impl CustodyReconciler {
             target_cold_fraction: self.config.cold_fraction_target,
             action_taken: Some(action),
         }
+    }
+
+    /// Query live balances from cold reserve + hot multisig and build a
+    /// reconciliation report. Honours the `reconciliation cadence invariant`
+    /// — caller is expected to run this at most once per epoch.
+    pub async fn reconcile(
+        &self,
+        epoch: u64,
+        outstanding_ucr_units: u64,
+    ) -> Result<ReconciliationReport, ReconError> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let cold = self
+            .cold
+            .query_balance_u128()
+            .await
+            .map_err(|e| ReconError::RpcFailure(e.to_string()))?;
+        let hot = self
+            .hot
+            .query_balance_u128()
+            .await
+            .map_err(|e| ReconError::RpcFailure(e.to_string()))?;
+        let pending_exists = self.has_pending_release(now);
+        let (action, actual_cold_fraction) =
+            compute_rebalance_action(cold, hot, &self.config, pending_exists, now);
+        // Record newly-scheduled release so repeat calls don't double-schedule.
+        if let RebalanceAction::ScheduledReleaseToHot { activation_ts, .. } = &action {
+            self.pending_releases.lock().push(*activation_ts);
+        }
+        Ok(ReconciliationReport {
+            epoch,
+            cold_balance_usdc: cold,
+            hot_balance_usdc: hot,
+            outstanding_ucr_units,
+            reserve_ratio: compute_reserve_ratio(cold, hot, outstanding_ucr_units, 1),
+            actual_cold_fraction,
+            target_cold_fraction: self.config.cold_fraction_target,
+            action_taken: Some(action),
+        })
+    }
+
+    fn has_pending_release(&self, now_secs: u64) -> bool {
+        let mut pending = self.pending_releases.lock();
+        pending.retain(|ts| *ts > now_secs);
+        !pending.is_empty()
     }
 }
 
@@ -311,5 +366,67 @@ mod tests {
         assert_eq!(report.target_cold_fraction, 0.80);
         assert!(report.action_taken.is_some());
         assert_eq!(report.action_taken.unwrap(), RebalanceAction::NoActionWithinTolerance);
+    }
+}
+
+#[cfg(all(test, feature = "evm-alloy"))]
+mod live_tests {
+    use super::*;
+    use crate::evm_alloy::ColdReserveClient;
+    use crate::hot_multisig_adapter::SafeHotMultisigAdapter;
+    use urace_config::CustodyConfig;
+
+    const USDC: &str = "0xdAC17F958D2ee523a2206206994597C13D831ec7";
+    const SAFE: &str = "0x1234567890123456789012345678901234567890";
+    const COLD: &str = "0xAbCdEf0000000000000000000000000000000001";
+    // Port 1 is reserved and always closed — reliably triggers RPC failure.
+    const BOGUS_RPC: &str = "http://127.0.0.1:1";
+    const DUMMY_KEY: &str = "0000000000000000000000000000000000000000000000000000000000000001";
+
+    fn reconciler() -> CustodyReconciler {
+        let cold = ColdReserveClient::new(COLD, BOGUS_RPC, DUMMY_KEY).expect("cold client");
+        let hot = SafeHotMultisigAdapter::new(BOGUS_RPC, USDC, SAFE).expect("safe adapter");
+        CustodyReconciler::new(cold, hot, CustodyConfig::default())
+    }
+
+    #[test]
+    fn has_pending_release_prunes_expired() {
+        let r = reconciler();
+        {
+            let mut p = r.pending_releases.lock();
+            p.push(10);     // expired at now=1000
+            p.push(50);     // expired at now=1000
+            p.push(5000);   // still pending at now=1000
+        }
+        assert!(r.has_pending_release(1000));
+        // Pruning retained only the future activation.
+        assert_eq!(r.pending_releases.lock().len(), 1);
+        // After passing the final ts, nothing remains.
+        assert!(!r.has_pending_release(5001));
+        assert!(r.pending_releases.lock().is_empty());
+    }
+
+    #[test]
+    fn has_pending_release_empty_is_false() {
+        let r = reconciler();
+        assert!(!r.has_pending_release(0));
+        assert!(!r.has_pending_release(u64::MAX));
+    }
+
+    #[tokio::test]
+    async fn reconcile_returns_rpc_failure_on_bogus_url() {
+        let r = reconciler();
+        let err = r.reconcile(7, 1_000).await.unwrap_err();
+        assert!(matches!(err, ReconError::RpcFailure(_)), "got {err:?}");
+    }
+
+    #[tokio::test]
+    async fn reconcile_sequential_calls_do_not_leak_pending_on_rpc_failure() {
+        // RPC failure returns Err before any pending-release push,
+        // so idempotency state must stay empty across repeat calls.
+        let r = reconciler();
+        let _ = r.reconcile(1, 0).await.unwrap_err();
+        let _ = r.reconcile(2, 0).await.unwrap_err();
+        assert!(r.pending_releases.lock().is_empty());
     }
 }
