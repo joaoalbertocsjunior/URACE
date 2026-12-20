@@ -47,6 +47,7 @@ impl VestingPosition {
 pub struct MintVestingLedger {
     positions: Vec<VestingPosition>,
     config: MintVestingConfig,
+    mint_frozen: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -71,7 +72,11 @@ impl std::error::Error for VestingError {}
 
 impl MintVestingLedger {
     pub fn new(config: MintVestingConfig) -> Self {
-        Self { positions: Vec::new(), config }
+        Self { positions: Vec::new(), config, mint_frozen: false }
+    }
+
+    pub fn set_frozen(&mut self, frozen: bool) {
+        self.mint_frozen = frozen;
     }
 
     /// Record a new vesting position for `amount_units` minted to `holder_id` at `current_epoch`.
@@ -83,6 +88,9 @@ impl MintVestingLedger {
         amount_units: u64,
         current_epoch: u64,
     ) -> u64 {
+        if self.mint_frozen {
+            return 0;
+        }
         if !self.config.enabled {
             return amount_units;
         }
@@ -278,5 +286,15 @@ mod tests {
         // At epoch 36: vested=50, unvested=50
         assert_eq!(ledger.vested_units("alice", 36), 50);
         assert_eq!(ledger.unvested_units("alice", 36), 50);
+    }
+
+    #[test]
+    fn mint_frozen_returns_zero_and_no_position() {
+        let mut ledger = MintVestingLedger::new(MintVestingConfig::default());
+        ledger.set_frozen(true);
+        let result = ledger.record_mint("peer-1", 100, 1);
+        assert_eq!(result, 0);
+        // No position stored — vested balance is also 0
+        assert_eq!(ledger.vested_units("peer-1", 100), 0);
     }
 }

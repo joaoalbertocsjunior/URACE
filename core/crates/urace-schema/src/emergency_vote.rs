@@ -18,6 +18,9 @@ use std::collections::HashMap;
 /// Maximum window for an emergency vote (1 hour).
 pub const EMERGENCY_VOTE_WINDOW_SECS: u64 = 3_600;
 
+/// Reserved proposer identifier for automatic emergency votes triggered by TreasuryBreaker trips.
+pub const AUTO_PROPOSER_ID: &str = "auto-proposer-treasury";
+
 /// Reduced quorum for emergency votes (33% — still > 1/3 to prevent minority capture).
 pub const EMERGENCY_QUORUM_FRACTION: f64 = 0.33;
 
@@ -28,6 +31,13 @@ pub enum EmergencyAction {
     QuarantinePeerList { peers: Vec<String> },
     FreezeMinting,
     RollbackParameter { parameter: String, revert_to: String },
+}
+
+/// Indicates whether an emergency proposal was submitted manually or automatically.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EmergencyProposalKind {
+    Manual,
+    AutomaticFromBreaker { breaker_id: String },
 }
 
 /// A single emergency vote cast by a governance participant.
@@ -47,6 +57,8 @@ pub struct EmergencyProposal {
     votes: HashMap<String, EmergencyVote>,
     /// Accumulated vUCR voting power per voter (weighted tally).
     weighted_power: HashMap<String, f64>,
+    pub proposer_id: String,
+    pub kind: EmergencyProposalKind,
 }
 
 impl EmergencyProposal {
@@ -61,6 +73,26 @@ impl EmergencyProposal {
             initiated_at_unix,
             votes: HashMap::new(),
             weighted_power: HashMap::new(),
+            proposer_id: "manual".to_owned(),
+            kind: EmergencyProposalKind::Manual,
+        }
+    }
+
+    pub fn new_auto(
+        proposal_id: impl Into<String>,
+        action: EmergencyAction,
+        initiated_at_unix: u64,
+        proposer_id: &str,
+        breaker_id: &str,
+    ) -> Self {
+        EmergencyProposal {
+            proposal_id: proposal_id.into(),
+            action,
+            initiated_at_unix,
+            votes: HashMap::new(),
+            weighted_power: HashMap::new(),
+            proposer_id: proposer_id.to_owned(),
+            kind: EmergencyProposalKind::AutomaticFromBreaker { breaker_id: breaker_id.to_owned() },
         }
     }
 

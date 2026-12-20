@@ -23,6 +23,14 @@ use crate::revocation::RevocationRegistry;
 use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// Reserved proposer ID for automatic emergency proposals. Must match urace_schema::AUTO_PROPOSER_ID.
+const AUTO_PROPOSER_ID: &str = "auto-proposer-treasury";
+/// Operations AUTO_PROPOSER_ID is permitted to submit.
+const AUTO_PROPOSER_ALLOWED_OPS: &[&str] = &[
+    "governance.emergency.FreezeMinting",
+    "governance.emergency.HaltProtocol",
+];
+
 // ── Domain types ──────────────────────────────────────────────────────────────
 
 /// Opaque principal identifier.
@@ -132,12 +140,13 @@ impl Default for PipelineConfig {
 pub struct AuthorizationPipeline {
     config: PipelineConfig,
     revocation_registry: Option<RevocationRegistry>,
+    mint_frozen: bool,
 }
 
 impl AuthorizationPipeline {
     /// Construct a new pipeline with the given configuration.
     pub fn new(config: PipelineConfig) -> Self {
-        AuthorizationPipeline { config, revocation_registry: None }
+        AuthorizationPipeline { config, revocation_registry: None, mint_frozen: false }
     }
 
     /// Construct a pipeline with default configuration (permissive, for testing).
@@ -154,11 +163,29 @@ impl AuthorizationPipeline {
         self
     }
 
+    pub fn is_mint_frozen(&self) -> bool {
+        self.mint_frozen
+    }
+
+    pub fn set_mint_frozen(&mut self, frozen: bool) {
+        self.mint_frozen = frozen;
+    }
+
     /// Evaluate an `AuthorizationRequest` through the full pipeline.
     ///
     /// Returns `Allow` only when every step passes.
     /// Any error in any step returns `Deny` (AUTH-007).
     pub fn evaluate(&self, req: &AuthorizationRequest) -> AuthorizationDecision {
+        // AUTO_PROPOSER_ID is restricted to FreezeMinting and HaltProtocol only.
+        if req.principal_id.0 == AUTO_PROPOSER_ID
+            && !AUTO_PROPOSER_ALLOWED_OPS.contains(&req.operation.0.as_str())
+        {
+            return AuthorizationDecision::Deny(format!(
+                "AUTO_PROPOSER_ID may only submit FreezeMinting or HaltProtocol; got {:?}",
+                req.operation.0
+            ));
+        }
+
         // Step 1 — Identity authentication.
         if let Err(reason) = self.step_identity_auth(req) {
             return AuthorizationDecision::Deny(format!("step1 identity auth: {reason}"));
@@ -598,6 +625,63 @@ mod tests {
             matches!(decision, AuthorizationDecision::Deny(_)),
             "revoked credential must produce Deny: {decision:?}"
         );
+    }
+
+    #[test]
+    fn auto_proposer_cannot_quarantine() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let pipeline = AuthorizationPipeline::permissive();
+        let req = AuthorizationRequest {
+            principal_id: PrincipalId("auto-proposer-treasury".to_owned()),
+            operation: Operation("governance.emergency.QuarantinePeerList".to_owned()),
+            resource: Resource("peers".to_owned()),
+            authority_ref: AuthorityRef("some-anchor".to_owned()),
+            nonce: [0u8; 16],
+            timestamp: now_secs,
+            delegation_ref: None,
+            grant_epoch: None,
+        };
+        let decision = pipeline.evaluate(&req);
+        assert!(
+            matches!(decision, AuthorizationDecision::Deny(ref r) if r.contains("AUTO_PROPOSER_ID")),
+            "got: {decision:?}"
+        );
+    }
+
+    #[test]
+    fn auto_proposer_can_freeze_minting() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let pipeline = AuthorizationPipeline::permissive();
+        let req = AuthorizationRequest {
+            principal_id: PrincipalId("auto-proposer-treasury".to_owned()),
+            operation: Operation("governance.emergency.FreezeMinting".to_owned()),
+            resource: Resource("minting".to_owned()),
+            authority_ref: AuthorityRef("some-anchor".to_owned()),
+            nonce: [0u8; 16],
+            timestamp: now_secs,
+            delegation_ref: None,
+            grant_epoch: None,
+        };
+        let decision = pipeline.evaluate(&req);
+        // Should NOT be denied for the AUTO_PROPOSER_ID check (may be denied by other steps, that's ok)
+        if let AuthorizationDecision::Deny(reason) = &decision {
+            assert!(
+                !reason.contains("AUTO_PROPOSER_ID"),
+                "Should not deny FreezeMinting for AUTO_PROPOSER_ID, got: {reason}"
+            );
+        }
+    }
+
+    #[test]
+    fn set_and_get_mint_frozen() {
+        let mut pipeline = AuthorizationPipeline::permissive();
+        assert!(!pipeline.is_mint_frozen());
+        pipeline.set_mint_frozen(true);
+        assert!(pipeline.is_mint_frozen());
+        pipeline.set_mint_frozen(false);
+        assert!(!pipeline.is_mint_frozen());
     }
 
     /// step_policy() is a no-op when cedar_policies is empty, but prior steps must still enforce scope.

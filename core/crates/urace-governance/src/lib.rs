@@ -42,3 +42,7 @@ pub use custody_governance::{
     check_signer_set_timelock, CustodyGovernanceError, CustodySigner, CustodySignerSet,
     SignerSetAction, SignerSetChangeProposal,
 };
+pub mod emergency_dispatch;
+pub use emergency_dispatch::{
+    DispatchError, EmergencyDispatcher, PauseError, StubTreasuryPauseHook, TreasuryPauseHook,
+};

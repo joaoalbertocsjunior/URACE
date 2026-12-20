@@ -99,6 +99,7 @@ pub struct BootstrapSubsidyLedger {
     disbursed_units: u64,
     /// (epoch, claimant_key) → claim count. Used for per-epoch anti-gaming limits.
     epoch_contributions: HashMap<(u64, String), u64>,
+    mint_frozen: bool,
 }
 
 impl BootstrapSubsidyLedger {
@@ -108,11 +109,16 @@ impl BootstrapSubsidyLedger {
             genesis_pool_units,
             disbursed_units: 0,
             epoch_contributions: HashMap::new(),
+            mint_frozen: false,
         }
     }
 
     pub fn with_config(genesis_pool_units: u64, config: BootstrapConfig) -> Self {
-        Self { config, genesis_pool_units, disbursed_units: 0, epoch_contributions: HashMap::new() }
+        Self { config, genesis_pool_units, disbursed_units: 0, epoch_contributions: HashMap::new(), mint_frozen: false }
+    }
+
+    pub fn set_frozen(&mut self, frozen: bool) {
+        self.mint_frozen = frozen;
     }
 
     /// Remaining genesis pool balance available for subsidies.
@@ -185,6 +191,9 @@ impl BootstrapSubsidyLedger {
         borrow_volume_7d: u64,
         backing: &BackingContext<'_, B>,
     ) -> Result<u64, SubsidyError> {
+        if self.mint_frozen {
+            return Err(SubsidyError::MintFrozen);
+        }
         if !backing.registry.is_backed(backing.peg_rate, backing.reserve_ratio) {
             return Err(SubsidyError::BackingInvariantViolated {
                 peg_rate: backing.peg_rate,
@@ -235,6 +244,9 @@ impl BootstrapSubsidyLedger {
         borrow_volume_7d: u64,
         backing: &BackingContext<'_, B>,
     ) -> Result<u64, SubsidyError> {
+        if self.mint_frozen {
+            return Err(SubsidyError::MintFrozen);
+        }
         if !backing.registry.is_backed(backing.peg_rate, backing.reserve_ratio) {
             return Err(SubsidyError::BackingInvariantViolated {
                 peg_rate: backing.peg_rate,
@@ -272,6 +284,7 @@ pub enum SubsidyError {
     EpochContributionLimitReached { limit: u64 },
     GenesisPoolExhausted { requested: u64, remaining: u64 },
     BackingInvariantViolated { peg_rate: u64, reserve_ratio: f64 },
+    MintFrozen,
 }
 
 impl std::fmt::Display for SubsidyError {
@@ -290,6 +303,7 @@ impl std::fmt::Display for SubsidyError {
             Self::BackingInvariantViolated { peg_rate, reserve_ratio } => write!(
                 f, "backing invariant violated: peg_rate={peg_rate}, reserve_ratio={reserve_ratio}"
             ),
+            Self::MintFrozen => write!(f, "minting is frozen by emergency governance"),
         }
     }
 }
@@ -537,5 +551,25 @@ mod tests {
         let ctx = BackingContext { registry: &b, peg_rate: 1, reserve_ratio: 1.1 };
         let err = ledger.claim_contributor_subsidy("c1", 0.5, 2_000, 0, &ctx).unwrap_err();
         assert!(matches!(err, SubsidyError::BackingInvariantViolated { .. }));
+    }
+
+    #[test]
+    fn mint_frozen_rejects_contributor_subsidy() {
+        let mut ledger = large_pool_ledger();
+        ledger.set_frozen(true);
+        let b = MockBacking { ok: true };
+        let ctx = ok_ctx(&b);
+        let result = ledger.claim_contributor_subsidy("peer-1", 1.0, 0, 0, &ctx);
+        assert_eq!(result, Err(SubsidyError::MintFrozen));
+    }
+
+    #[test]
+    fn mint_frozen_rejects_relay_subsidy() {
+        let mut ledger = large_pool_ledger();
+        ledger.set_frozen(true);
+        let b = MockBacking { ok: true };
+        let ctx = ok_ctx(&b);
+        let result = ledger.claim_relay_subsidy("relay-1", 0, 0, &ctx);
+        assert_eq!(result, Err(SubsidyError::MintFrozen));
     }
 }
