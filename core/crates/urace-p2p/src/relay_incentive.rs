@@ -8,10 +8,68 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Fraction of the task reward paid to the relay peer (3 %).
+/// Fraction of the task reward paid to relay peers (3 % total, split N ways for N hops).
 /// Stored as an integer: `relay_credit = task_reward * RELAY_FEE_FRACTION / 100`.
 #[deprecated(since = "0.11.0", note = "use relay_reward() with borrow_price × volume")]
 pub const RELAY_FEE_FRACTION: u64 = 3;
+
+/// A single hop in a multi-hop relay path.
+///
+/// `signature_stub` is a placeholder for a future cryptographic receipt proving
+/// this peer genuinely forwarded the message. Without per-hop receipts, inflating
+/// hop count is detectable only economically (more hops → smaller per-hop share).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RelayHop {
+    pub peer_id: String,
+    /// Reserved for multi-sig relay receipt (future implementation).
+    pub signature_stub: String,
+}
+
+/// Ordered sequence of relay hops for a single borrow request.
+///
+/// The 3 % relay fee is split evenly across all hops — adding phantom hops
+/// reduces each peer's share, closing the economic incentive for hop inflation.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct RelayPath {
+    pub hops: Vec<RelayHop>,
+}
+
+impl RelayPath {
+    pub fn new(hops: Vec<RelayHop>) -> Self {
+        Self { hops }
+    }
+
+    /// Fee paid to each hop: total_relay_fee / N (integer division; dust goes to first hop).
+    ///
+    /// Returns 0 per hop when the path is empty (direct call, no relay fee).
+    pub fn fee_per_hop(&self, total_relay_fee: u64) -> u64 {
+        let n = self.hops.len() as u64;
+        if n == 0 {
+            return 0;
+        }
+        total_relay_fee / n
+    }
+
+    /// All per-hop payouts: `(peer_id, amount)`.
+    ///
+    /// Dust from integer division is added to the first hop's payout.
+    pub fn hop_payouts(&self, total_relay_fee: u64) -> Vec<(String, u64)> {
+        let n = self.hops.len() as u64;
+        if n == 0 {
+            return vec![];
+        }
+        let base = total_relay_fee / n;
+        let dust = total_relay_fee - base * n;
+        self.hops
+            .iter()
+            .enumerate()
+            .map(|(i, hop)| {
+                let amount = if i == 0 { base + dust } else { base };
+                (hop.peer_id.clone(), amount)
+            })
+            .collect()
+    }
+}
 
 /// Volume-based relay reward for peers that relay borrow requests.
 ///
@@ -193,5 +251,64 @@ mod tests {
     #[test]
     fn test_relay_reward_rate_applied() {
         assert_eq!(relay_reward(500, 4, 1.0), 2000);
+    }
+
+    #[test]
+    fn relay_path_single_hop_gets_full_fee() {
+        let path = RelayPath::new(vec![RelayHop { peer_id: "p1".into(), signature_stub: "".into() }]);
+        assert_eq!(path.fee_per_hop(300), 300);
+        let payouts = path.hop_payouts(300);
+        assert_eq!(payouts, vec![("p1".to_string(), 300)]);
+    }
+
+    #[test]
+    fn relay_path_three_hops_split_evenly() {
+        let path = RelayPath::new(vec![
+            RelayHop { peer_id: "p1".into(), signature_stub: "".into() },
+            RelayHop { peer_id: "p2".into(), signature_stub: "".into() },
+            RelayHop { peer_id: "p3".into(), signature_stub: "".into() },
+        ]);
+        // 300 / 3 = 100 each, no dust
+        assert_eq!(path.fee_per_hop(300), 100);
+        let payouts = path.hop_payouts(300);
+        assert_eq!(payouts[0], ("p1".to_string(), 100));
+        assert_eq!(payouts[1], ("p2".to_string(), 100));
+        assert_eq!(payouts[2], ("p3".to_string(), 100));
+    }
+
+    #[test]
+    fn relay_path_dust_goes_to_first_hop() {
+        // 10 / 3 = 3 each, dust=1 → first hop gets 4
+        let path = RelayPath::new(vec![
+            RelayHop { peer_id: "p1".into(), signature_stub: "".into() },
+            RelayHop { peer_id: "p2".into(), signature_stub: "".into() },
+            RelayHop { peer_id: "p3".into(), signature_stub: "".into() },
+        ]);
+        let payouts = path.hop_payouts(10);
+        assert_eq!(payouts[0].1, 4);
+        assert_eq!(payouts[1].1, 3);
+        assert_eq!(payouts[2].1, 3);
+        let total: u64 = payouts.iter().map(|(_, a)| a).sum();
+        assert_eq!(total, 10);
+    }
+
+    #[test]
+    fn relay_path_empty_returns_zero_and_no_payouts() {
+        let path = RelayPath::default();
+        assert_eq!(path.fee_per_hop(300), 0);
+        assert!(path.hop_payouts(300).is_empty());
+    }
+
+    #[test]
+    fn relay_path_more_hops_reduces_per_hop_share() {
+        // Economic sybil deterrent: adding hops reduces each hop's earnings.
+        let total_fee = 300u64;
+        let one_hop = RelayPath::new(vec![RelayHop { peer_id: "p1".into(), signature_stub: "".into() }]);
+        let three_hop = RelayPath::new(vec![
+            RelayHop { peer_id: "p1".into(), signature_stub: "".into() },
+            RelayHop { peer_id: "p2".into(), signature_stub: "".into() },
+            RelayHop { peer_id: "p3".into(), signature_stub: "".into() },
+        ]);
+        assert!(one_hop.fee_per_hop(total_fee) > three_hop.fee_per_hop(total_fee));
     }
 }
