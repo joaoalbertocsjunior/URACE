@@ -24,6 +24,7 @@ pub mod reconciliation;
 pub mod replacement;
 pub mod score_decay;
 pub mod settlement_instruction;
+pub mod treasury_breaker;
 
 pub use economic_store::{EconomicStore, PoolBalanceSnapshot, StoreError};
 pub use quality_dimensions::{DimensionWeights, QualityDimensions};
@@ -57,6 +58,9 @@ pub use settlement_instruction::{
     SettlementStatus,
 };
 pub use double_entry::{Account, AccountType, DoubleEntryLedger, LedgerEntry, LedgerError};
+pub use treasury_breaker::{
+    EpochFlowSample, TreasuryBreaker, TreasuryBreakerState,
+};
 // contribution re-exports the same types as duties for the ECO-SPEC-3 namespace.
 pub use contribution::{ClaimStatus as ContributionClaimStatus, ContributionClaim as Contribution};
 
