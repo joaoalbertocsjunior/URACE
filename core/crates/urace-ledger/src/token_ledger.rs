@@ -230,6 +230,36 @@ impl TokenLedger {
             "peers": balances,
         }))
     }
+
+    /// Compute total circulating supply by replaying the journal.
+    /// Accounts for baseline grants (added on first mint per peer) and TOKEN_BURN entries.
+    pub fn total_supply(&self) -> Result<u64, TokenLedgerError> {
+        let entries = self.journal.verify_integrity()?;
+        let mut supply: i64 = 0;
+        let mut baseline_seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for entry in &entries {
+            match entry.kind.as_str() {
+                "TOKEN_MINT" => {
+                    if let (Some(peer), Some(amount)) = (
+                        entry.payload.get("peer_id").and_then(|v| v.as_str()),
+                        entry.payload.get("amount_units").and_then(|v| v.as_i64()),
+                    ) {
+                        if baseline_seen.insert(peer.to_owned()) {
+                            supply += DEFAULT_BASELINE_GRANT;
+                        }
+                        supply += amount;
+                    }
+                }
+                "TOKEN_BURN" => {
+                    if let Some(amount) = entry.payload.get("amount_units").and_then(|v| v.as_i64()) {
+                        supply -= amount;
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(supply.max(0) as u64)
+    }
 }
 
 #[cfg(test)]
@@ -305,5 +335,27 @@ mod tests {
         // Try to mint 2 more UNIT — would exceed 50 UNIT cap
         let err = l.mint("peer-a", 2.0, "earn").unwrap_err();
         assert!(matches!(err, TokenLedgerError::PeerCapExceeded { .. }));
+    }
+
+    #[test]
+    fn total_supply_tracks_mint_and_burn() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("supply.jsonl");
+        let key = [0u8; 32];
+        let ledger = TokenLedger::open(&path, key).unwrap();
+
+        // Fresh ledger: supply = 0
+        assert_eq!(ledger.total_supply().unwrap(), 0);
+
+        // Mint to peer-A (baseline grant + mint amount)
+        ledger.mint("peer-A", 0.5, "test").unwrap();
+        // supply = baseline(3) + floor(0.5 * UNIT) = 3 + 50_000_000
+        let supply_after_mint = ledger.total_supply().unwrap();
+        assert!(supply_after_mint > 0);
+
+        // Burn some
+        ledger.burn("peer-A", 10, "test-burn").unwrap();
+        let supply_after_burn = ledger.total_supply().unwrap();
+        assert_eq!(supply_after_burn, supply_after_mint - 10);
     }
 }

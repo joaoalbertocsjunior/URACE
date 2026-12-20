@@ -39,6 +39,8 @@ pub mod acceptance_reward;
 pub mod atomic_write;
 pub mod dag_reputation;
 pub mod borrow_epoch;
+pub mod burn_on_redemption;
+pub use burn_on_redemption::{BurnEntry, BurnError, BurnOnRedemptionLedger};
 pub mod roi_ledger;
 pub mod genesis_anchor;
 pub mod subset_grant;
