@@ -67,6 +67,13 @@ impl VotingEscrow {
         self.locked_ucr as f64 * remaining / MAX_LOCK_EPOCHS as f64
     }
 
+    /// Voting power capped at 10% of `total_vp` to limit whale influence (G4).
+    pub fn voting_power_capped(&self, current_epoch: u64, total_vp: f64) -> f64 {
+        let raw = self.voting_power(current_epoch);
+        let cap = total_vp * 0.10;
+        raw.min(cap)
+    }
+
     /// True if the lock has expired at `current_epoch`.
     pub fn is_expired(&self, current_epoch: u64) -> bool {
         current_epoch >= self.unlock_epoch
@@ -378,5 +385,18 @@ mod tests {
         let vp_short = reg.voting_power("short", 0);
         let vp_long = reg.voting_power("long", 0);
         assert!(vp_short < vp_long, "longer lock must have more voting power");
+    }
+
+    #[test]
+    fn vote_cap_limits_whale_influence() {
+        let escrow = VotingEscrow {
+            peer_id: "whale".to_owned(),
+            locked_ucr: 10_000 * ONE_UCR,
+            lock_epoch: 0,
+            unlock_epoch: MAX_LOCK_EPOCHS,
+        };
+        let total_vp = 1_000.0 * ONE_UCR as f64;
+        let capped = escrow.voting_power_capped(0, total_vp);
+        assert!(capped <= total_vp * 0.10 + 1e-6);
     }
 }

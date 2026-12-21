@@ -25,6 +25,12 @@ pub const AUTO_PROPOSER_ID: &str = "auto-proposer-treasury";
 /// Reduced quorum for emergency votes (33% — still > 1/3 to prevent minority capture).
 pub const EMERGENCY_QUORUM_FRACTION: f64 = 0.33;
 
+/// Minimum proposer stake required to submit a non-AUTO proposal (1000 UCR).
+pub const MIN_PROPOSER_STAKE_UCR_UNITS: u64 = 1_000 * 100_000_000;
+
+/// Required slashable bond for a non-AUTO proposal (100 UCR).
+pub const PROPOSAL_BOND_UCR_UNITS: u64 = 100 * 100_000_000;
+
 /// Stricter quorum for CustodyMigration (50% of vUCR supply) — swaps core custody contracts.
 pub const CUSTODY_MIGRATION_QUORUM_FRACTION: f64 = 0.50;
 
@@ -123,12 +129,15 @@ pub struct EmergencyVote {
 #[derive(Debug)]
 pub struct EmergencyProposal {
     pub proposal_id: String,
+    /// Peer that submitted this proposal. Used to enforce proposer ≠ voter.
+    pub proposer_id: String,
     pub action: EmergencyAction,
     pub initiated_at_unix: u64,
+    /// Slashable bond posted by the proposer (UCR base units).
+    pub proposer_bond_units: u64,
     votes: HashMap<String, EmergencyVote>,
     /// Accumulated vUCR voting power per voter (weighted tally).
     weighted_power: HashMap<String, f64>,
-    pub proposer_id: String,
     pub kind: EmergencyProposalKind,
     /// Unix timestamp until which the commit phase is open.
     pub commit_phase_until_unix: u64,
@@ -139,26 +148,49 @@ pub struct EmergencyProposal {
 }
 
 impl EmergencyProposal {
+    /// Create a new emergency proposal.
+    ///
+    /// Returns `Err` if `proposer_bond_units < PROPOSAL_BOND_UCR_UNITS` and
+    /// the proposer is not `AUTO_PROPOSER_ID`.
     pub fn new(
         proposal_id: impl Into<String>,
+        proposer_id: impl Into<String>,
         action: EmergencyAction,
         initiated_at_unix: u64,
-    ) -> Self {
-        // Default commit window = first half of vote window; reveal = second half.
+    ) -> Result<Self, String> {
+        Self::new_with_bond(proposal_id, proposer_id, action, initiated_at_unix, PROPOSAL_BOND_UCR_UNITS)
+    }
+
+    /// Create a new emergency proposal with an explicit bond amount.
+    pub fn new_with_bond(
+        proposal_id: impl Into<String>,
+        proposer_id: impl Into<String>,
+        action: EmergencyAction,
+        initiated_at_unix: u64,
+        proposer_bond_units: u64,
+    ) -> Result<Self, String> {
+        let proposer_id = proposer_id.into();
+        if proposer_id != AUTO_PROPOSER_ID && proposer_bond_units < PROPOSAL_BOND_UCR_UNITS {
+            return Err(format!(
+                "proposer bond {} < required {}",
+                proposer_bond_units, PROPOSAL_BOND_UCR_UNITS
+            ));
+        }
         let commit_until = initiated_at_unix + EMERGENCY_VOTE_WINDOW_SECS / 2;
         let reveal_until = initiated_at_unix + EMERGENCY_VOTE_WINDOW_SECS;
-        EmergencyProposal {
+        Ok(EmergencyProposal {
             proposal_id: proposal_id.into(),
+            proposer_id,
             action,
             initiated_at_unix,
+            proposer_bond_units,
             votes: HashMap::new(),
             weighted_power: HashMap::new(),
-            proposer_id: "manual".to_owned(),
             kind: EmergencyProposalKind::Manual,
             commit_phase_until_unix: commit_until,
             reveal_phase_until_unix: reveal_until,
             commits: HashMap::new(),
-        }
+        })
     }
 
     pub fn new_auto(
@@ -172,11 +204,12 @@ impl EmergencyProposal {
         let reveal_until = initiated_at_unix + EMERGENCY_VOTE_WINDOW_SECS;
         EmergencyProposal {
             proposal_id: proposal_id.into(),
+            proposer_id: proposer_id.to_owned(),
             action,
             initiated_at_unix,
+            proposer_bond_units: 0,
             votes: HashMap::new(),
             weighted_power: HashMap::new(),
-            proposer_id: proposer_id.to_owned(),
             kind: EmergencyProposalKind::AutomaticFromBreaker { breaker_id: breaker_id.to_owned() },
             commit_phase_until_unix: commit_until,
             reveal_phase_until_unix: reveal_until,
@@ -194,6 +227,7 @@ impl EmergencyProposal {
     ) -> Self {
         EmergencyProposal {
             proposal_id: uuid_like(&proposed_by, activation_epoch),
+            proposer_id: proposed_by,
             action: EmergencyAction::CustodyMigration {
                 new_cold_reserve_address: new_cold,
                 new_hot_multisig_address: new_hot,
@@ -201,9 +235,9 @@ impl EmergencyProposal {
                 rationale,
             },
             initiated_at_unix: 0,
+            proposer_bond_units: PROPOSAL_BOND_UCR_UNITS,
             votes: HashMap::new(),
             weighted_power: HashMap::new(),
-            proposer_id: proposed_by,
             kind: EmergencyProposalKind::Manual,
             commit_phase_until_unix: EMERGENCY_VOTE_WINDOW_SECS / 2,
             reveal_phase_until_unix: EMERGENCY_VOTE_WINDOW_SECS,
@@ -251,7 +285,11 @@ impl EmergencyProposal {
     ///
     /// First call for `peer_id` records `voting_power`; subsequent calls are
     /// ignored (same deduplication guarantee as `cast_vote`).
+    /// A vote from the proposer is silently rejected — separation of duties (G6).
     pub fn cast_vote_weighted(&mut self, peer_id: &str, voting_power: f64) {
+        if peer_id == self.proposer_id {
+            return;
+        }
         self.weighted_power.entry(peer_id.to_owned()).or_insert(voting_power);
     }
 
@@ -314,7 +352,7 @@ mod tests {
 
     #[test]
     fn emergency_quorum_requires_minimum_two() {
-        let mut prop = EmergencyProposal::new("e1", EmergencyAction::FreezeMinting, 1000);
+        let mut prop = EmergencyProposal::new("e1", "proposer-1", EmergencyAction::FreezeMinting, 1000).unwrap();
         // With 3 eligible voters: ceil(3 * 0.33) = 1, but max(1, 2) = 2.
         prop.cast_vote(EmergencyVote {
             voter_id: "v1".into(),
@@ -333,7 +371,7 @@ mod tests {
 
     #[test]
     fn emergency_vote_window_expires() {
-        let prop = EmergencyProposal::new("e2", EmergencyAction::HaltProtocol, 1000);
+        let prop = EmergencyProposal::new("e2", "proposer-1", EmergencyAction::HaltProtocol, 1000).unwrap();
         assert!(prop.is_open(1000));
         assert!(prop.is_open(1000 + EMERGENCY_VOTE_WINDOW_SECS - 1));
         assert!(!prop.is_open(1000 + EMERGENCY_VOTE_WINDOW_SECS));
@@ -341,7 +379,7 @@ mod tests {
 
     #[test]
     fn duplicate_votes_not_counted() {
-        let mut prop = EmergencyProposal::new("e3", EmergencyAction::FreezeMinting, 0);
+        let mut prop = EmergencyProposal::new("e3", "proposer-1", EmergencyAction::FreezeMinting, 0).unwrap();
         for _ in 0..5 {
             prop.cast_vote(EmergencyVote {
                 voter_id: "same-voter".into(),
@@ -354,7 +392,7 @@ mod tests {
 
     #[test]
     fn weighted_quorum_requires_33_percent() {
-        let mut prop = EmergencyProposal::new("e4", EmergencyAction::FreezeMinting, 0);
+        let mut prop = EmergencyProposal::new("e4", "proposer-1", EmergencyAction::FreezeMinting, 0).unwrap();
         // total eligible power = 300; threshold = 300 * 0.33 = 99
         prop.cast_vote_weighted("v1", 50.0);
         assert!(!prop.weighted_quorum_reached(300.0), "50/300 — below threshold");
@@ -364,7 +402,7 @@ mod tests {
 
     #[test]
     fn weighted_duplicate_not_counted() {
-        let mut prop = EmergencyProposal::new("e5", EmergencyAction::HaltProtocol, 0);
+        let mut prop = EmergencyProposal::new("e5", "proposer-1", EmergencyAction::HaltProtocol, 0).unwrap();
         for _ in 0..5 {
             prop.cast_vote_weighted("same", 1_000.0);
         }
@@ -374,7 +412,7 @@ mod tests {
 
     #[test]
     fn zero_total_power_never_quorum() {
-        let mut prop = EmergencyProposal::new("e6", EmergencyAction::FreezeMinting, 0);
+        let mut prop = EmergencyProposal::new("e6", "proposer-1", EmergencyAction::FreezeMinting, 0).unwrap();
         prop.cast_vote_weighted("v1", 1_000.0);
         assert!(!prop.weighted_quorum_reached(0.0));
     }
@@ -443,7 +481,7 @@ mod tests {
     #[test]
     fn unrevealed_commit_does_not_count() {
         use crate::commit_reveal_vote::commit_vote;
-        let mut p = EmergencyProposal::new("cr-1", EmergencyAction::FreezeMinting, 1000);
+        let mut p = EmergencyProposal::new("cr-1", "proposer-1", EmergencyAction::FreezeMinting, 1000).unwrap();
         let salt = [0u8; 32];
         p.commit_vote("alice", commit_vote(true, &salt, "alice"));
         assert_eq!(p.total_weighted_power(), 0.0, "commit alone must not add power");
@@ -455,7 +493,7 @@ mod tests {
     #[test]
     fn wrong_reveal_does_not_count() {
         use crate::commit_reveal_vote::commit_vote;
-        let mut p = EmergencyProposal::new("cr-2", EmergencyAction::FreezeMinting, 1000);
+        let mut p = EmergencyProposal::new("cr-2", "proposer-1", EmergencyAction::FreezeMinting, 1000).unwrap();
         let salt = [1u8; 32];
         let wrong_salt = [2u8; 32];
         p.commit_vote("bob", commit_vote(true, &salt, "bob"));
@@ -466,7 +504,7 @@ mod tests {
 
     #[test]
     fn no_commit_reveal_is_rejected() {
-        let mut p = EmergencyProposal::new("cr-3", EmergencyAction::FreezeMinting, 1000);
+        let mut p = EmergencyProposal::new("cr-3", "proposer-1", EmergencyAction::FreezeMinting, 1000).unwrap();
         let salt = [3u8; 32];
         // No commit registered — reveal must fail.
         let revealed = p.reveal_vote("carol", true, &salt);
@@ -485,5 +523,41 @@ mod tests {
             rationale: "x".into(),
         };
         assert_eq!(cm.pdp_operation(), "governance.emergency.CustodyMigration");
+    }
+
+    #[test]
+    fn proposer_self_vote_is_rejected() {
+        let mut prop = EmergencyProposal::new(
+            "e7",
+            "proposer-1",
+            EmergencyAction::FreezeMinting,
+            0,
+        ).unwrap();
+        prop.cast_vote_weighted("proposer-1", 100.0);
+        assert_eq!(prop.total_weighted_power(), 0.0);
+    }
+
+    #[test]
+    fn proposal_without_bond_is_rejected() {
+        let r = EmergencyProposal::new_with_bond(
+            "e8",
+            "p1",
+            EmergencyAction::FreezeMinting,
+            0,
+            0,
+        );
+        assert!(r.is_err());
+    }
+
+    #[test]
+    fn auto_proposer_exempt_from_bond() {
+        let r = EmergencyProposal::new_with_bond(
+            "e9",
+            AUTO_PROPOSER_ID,
+            EmergencyAction::FreezeMinting,
+            0,
+            0,
+        );
+        assert!(r.is_ok());
     }
 }
