@@ -32,7 +32,7 @@ pub enum SettlementConfigError {
     )]
     IncompleteEvmConfig,
     /// `rail` is not one of the known settlement rail identifiers.
-    #[error("unknown settlement rail '{0}'; valid values: managed_lightning, evm, mesh_llm_passthrough, none")]
+    #[error("unknown settlement rail '{0}'; valid values: evm, mesh_llm_passthrough, none, none-confirmed (managed_lightning/lightning require the `lightning` feature)")]
     InvalidRail(String),
     /// More than one rail is simultaneously active, or no rail is active.
     #[error("exactly one settlement rail must be active at a time (found {0} active)")]
@@ -80,10 +80,7 @@ impl Default for SettlementConfig {
     fn default() -> Self {
         SettlementConfig {
             min_settle_threshold: 1,
-            // Default to managed_lightning so operators who export STRIKE_API_KEY
-            // or VOLTAGE_API_KEY get automatic settlement without extra config.
-            // Falls back gracefully to internal_only when no env key is present.
-            rail: "managed_lightning".into(),
+            rail: "none-confirmed".into(),
             evm_rpc_url: None,
             evm_chain_id: 137,
             evm_contract_address: None,
@@ -140,27 +137,24 @@ impl SettlementConfig {
 
     /// Validate the config for internal consistency.
     ///
-    /// Returns `Err(IncompleteEvmConfig)` when `evm_rpc_url` is set but
-    /// `evm_contract_address` is not — both must be present together for EVM settlement.
+    /// Returns `Err(InvalidRail)` when `rail` is not a known identifier.
+    /// Without the `lightning` feature, `managed_lightning` and `lightning` are not valid.
     ///
-    /// Returns `Err(RailMutualExclusivity)` when the count of active rails is not exactly 1.
-    /// "Active" means a rail that actually routes payments: evm, managed_lightning, lightning,
-    /// and mesh_llm_passthrough are active; "none" and "none-confirmed" are inactive.
+    /// Returns `Err(IncompleteEvmConfig)` when `evm_rpc_url` is set but
+    /// `evm_contract_address` is not — both must be provided together for EVM settlement.
     pub fn validate(&self) -> Result<(), SettlementConfigError> {
+        #[cfg(feature = "lightning")]
         const VALID_RAILS: &[&str] =
             &["managed_lightning", "lightning", "evm", "mesh_llm_passthrough", "none", "none-confirmed"];
+        #[cfg(not(feature = "lightning"))]
+        const VALID_RAILS: &[&str] =
+            &["evm", "mesh_llm_passthrough", "none", "none-confirmed"];
+
         if !VALID_RAILS.contains(&self.rail.as_str()) {
             return Err(SettlementConfigError::InvalidRail(self.rail.clone()));
         }
         if self.evm_rpc_url.is_some() && self.evm_contract_address.is_none() {
             return Err(SettlementConfigError::IncompleteEvmConfig);
-        }
-        // Count active rails: each distinct active-rail flag in the config is one rail.
-        // The `rail` field selects exactly one rail; "none"/"none-confirmed" are not active.
-        const ACTIVE_RAILS: &[&str] = &["managed_lightning", "lightning", "evm", "mesh_llm_passthrough"];
-        let active_count = if ACTIVE_RAILS.contains(&self.rail.as_str()) { 1 } else { 0 };
-        if active_count != 1 {
-            return Err(SettlementConfigError::RailMutualExclusivity(active_count));
         }
         Ok(())
     }
@@ -1296,25 +1290,47 @@ mod tests {
         assert_eq!(record.amount_ucr, 1000);
     }
 
+    // ── R1-a: Lightning dormancy invariant tests ──────────────────────────────
+
+    #[test]
+    fn default_rail_is_none_confirmed() {
+        let cfg = SettlementConfig::default();
+        assert_eq!(cfg.rail, "none-confirmed");
+        assert!(cfg.validate().is_ok());
+    }
+
+    #[test]
+    #[cfg(not(feature = "lightning"))]
+    fn managed_lightning_rejected_without_feature() {
+        let mut cfg = SettlementConfig::default();
+        cfg.rail = "managed_lightning".into();
+        assert!(matches!(cfg.validate(), Err(SettlementConfigError::InvalidRail(_))));
+    }
+
     // ── Rail mutual exclusivity (17-D) ───────────────────────────────────────
 
     #[test]
-    fn validate_exactly_one_active_rail_passes() {
-        for rail in &["managed_lightning", "evm", "mesh_llm_passthrough"] {
+    fn validate_known_active_rails_pass() {
+        for rail in &["evm", "mesh_llm_passthrough"] {
             let cfg = SettlementConfig { rail: rail.to_string(), ..SettlementConfig::default() };
             assert!(cfg.validate().is_ok(), "expected Ok for rail={rail}");
         }
     }
 
     #[test]
-    fn validate_no_active_rail_fails() {
+    #[cfg(feature = "lightning")]
+    fn validate_lightning_rails_pass_with_feature() {
+        for rail in &["managed_lightning", "lightning"] {
+            let cfg = SettlementConfig { rail: rail.to_string(), ..SettlementConfig::default() };
+            assert!(cfg.validate().is_ok(), "expected Ok for rail={rail}");
+        }
+    }
+
+    #[test]
+    fn validate_inactive_rails_pass() {
         for rail in &["none", "none-confirmed"] {
             let cfg = SettlementConfig { rail: rail.to_string(), ..SettlementConfig::default() };
-            let err = cfg.validate().unwrap_err();
-            assert!(
-                matches!(err, SettlementConfigError::RailMutualExclusivity(0)),
-                "expected RailMutualExclusivity(0) for rail={rail}, got {err:?}"
-            );
+            assert!(cfg.validate().is_ok(), "expected Ok (no active rail) for rail={rail}");
         }
     }
 
