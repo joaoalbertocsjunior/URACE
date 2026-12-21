@@ -37,6 +37,17 @@ pub const CUSTODY_MIGRATION_QUORUM_FRACTION: f64 = 0.50;
 /// Minimum timelock for CustodyMigration (72 epochs ≈ 3 days at 1h/epoch).
 pub const CUSTODY_MIGRATION_MIN_TIMELOCK_EPOCHS: u64 = 72;
 
+/// Returns the required quorum fraction for a given emergency action type.
+pub fn required_quorum_for_action(action: &EmergencyAction) -> f64 {
+    match action {
+        EmergencyAction::FreezeMinting => EMERGENCY_QUORUM_FRACTION,
+        EmergencyAction::HaltProtocol => EMERGENCY_QUORUM_FRACTION,
+        EmergencyAction::QuarantinePeerList { .. } => 0.25,
+        EmergencyAction::RollbackParameter { .. } => 0.50,
+        EmergencyAction::CustodyMigration { .. } => CUSTODY_MIGRATION_QUORUM_FRACTION,
+    }
+}
+
 /// Categories of emergency action permitted through the fast-path.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EmergencyAction {
