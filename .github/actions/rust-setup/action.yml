@@ -1,0 +1,10 @@
+name: Rust setup
+description: Checkout, stable Rust toolchain, and Swatinem cargo cache (workspaces=core)
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+    - uses: dtolnay/rust-toolchain@stable
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: core
