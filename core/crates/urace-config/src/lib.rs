@@ -654,6 +654,48 @@ pub fn validate_custody_config(c: &CustodyConfig) -> Result<(), ConfigError> {
     Ok(())
 }
 
+/// Configuration params for the Claude agent adapter.
+#[derive(Debug, Clone)]
+pub struct ClaudeAdapterParams {
+    /// Environment variable name holding the API key. Default: `"ANTHROPIC_API_KEY"`.
+    pub api_key_env: String,
+    /// Optional base URL override.
+    pub base_url: Option<String>,
+    /// Request timeout in seconds. Default: 120.
+    pub timeout_secs: u64,
+}
+
+impl Default for ClaudeAdapterParams {
+    fn default() -> Self {
+        Self {
+            api_key_env: "ANTHROPIC_API_KEY".into(),
+            base_url: None,
+            timeout_secs: 120,
+        }
+    }
+}
+
+/// Configuration params for the Codex adapter.
+#[derive(Debug, Clone)]
+pub struct CodexAdapterParams {
+    /// Environment variable name holding the API key. Default: `"OPENAI_API_KEY"`.
+    pub api_key_env: String,
+    /// Environment variable name for the endpoint. Default: `"CODEX_ENDPOINT"`.
+    pub endpoint_env: String,
+    /// Request timeout in seconds. Default: 120.
+    pub timeout_secs: u64,
+}
+
+impl Default for CodexAdapterParams {
+    fn default() -> Self {
+        Self {
+            api_key_env: "OPENAI_API_KEY".into(),
+            endpoint_env: "CODEX_ENDPOINT".into(),
+            timeout_secs: 120,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -41,6 +41,14 @@ impl CodexAdapter {
         Some(Self::new(ep, std::env::var("CODEX_API_KEY").ok()))
     }
 
+    /// Construct from unified executor params; reads the configured env var names.
+    ///
+    /// Returns `None` if the endpoint env var is not set.
+    pub fn from_params(params: &urace_config::CodexAdapterParams) -> Option<Self> {
+        let ep = std::env::var(&params.endpoint_env).ok()?;
+        Some(Self::new(ep, std::env::var(&params.api_key_env).ok()))
+    }
+
     pub fn endpoint(&self) -> &str {
         &self.endpoint
     }

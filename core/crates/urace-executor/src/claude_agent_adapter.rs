@@ -37,6 +37,11 @@ impl ClaudeAgentAdapter {
         Self::new(std::env::var("ANTHROPIC_API_KEY").ok())
     }
 
+    /// Construct from unified executor params; reads the configured env var name.
+    pub fn from_params(params: &urace_config::ClaudeAdapterParams) -> Self {
+        Self::new(std::env::var(&params.api_key_env).ok())
+    }
+
     pub fn model(&self) -> &str {
         &self.model
     }
@@ -111,5 +116,17 @@ mod tests {
         let dbg = format!("{:?}", adapter);
         assert!(!dbg.contains("sk-very-secret"));
         assert!(dbg.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn claude_from_params_uses_configured_env_name() {
+        std::env::set_var("TEST_CLAUDE_KEY_R3D", "test-secret");
+        let params = urace_config::ClaudeAdapterParams {
+            api_key_env: "TEST_CLAUDE_KEY_R3D".into(),
+            base_url: None,
+            timeout_secs: 60,
+        };
+        let adapter = ClaudeAgentAdapter::from_params(&params);
+        assert!(adapter.api_key.is_some());
     }
 }
