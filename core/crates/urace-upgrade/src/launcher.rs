@@ -15,6 +15,7 @@ use tracing::{info, warn};
 
 use crate::candidate_manifest::{CandidateManifest, UpgradeScope};
 use crate::evolution_guard::GovernanceVoteGate;
+use urace_economics::equity_veto::EquityVetoRegistry;
 
 /// Candidate validation passed — re-validate before activation.
 pub const EXIT_REVALIDATE: i32 = 75;
@@ -124,11 +125,15 @@ impl CandidateValidator for DefaultValidator {
 pub struct Launcher {
     validator: Box<dyn CandidateValidator>,
     governance_gate: Arc<GovernanceVoteGate>,
+    /// Optional equity veto registry; checked for EconomicsTouching and Constitutional scopes.
+    equity_registry: Option<Arc<EquityVetoRegistry>>,
     retry_count: u8,
     /// Active/inactive A-B partition pointer; `None` until `open_state_dir` is called.
     pointer: Option<ActivationPointer>,
     /// Armed after successful activation; drives automatic revert.
     health_probe: Option<HealthProbe>,
+    /// State directory path; used by canary shard.
+    state_dir: Option<std::path::PathBuf>,
 }
 
 impl Launcher {
@@ -136,9 +141,11 @@ impl Launcher {
         Launcher {
             validator,
             governance_gate,
+            equity_registry: None,
             retry_count: 0,
             pointer: None,
             health_probe: None,
+            state_dir: None,
         }
     }
 
@@ -149,8 +156,15 @@ impl Launcher {
         )
     }
 
+    /// Attach an equity veto registry; checked for EconomicsTouching and Constitutional scopes.
+    pub fn with_equity_registry(mut self, reg: Arc<EquityVetoRegistry>) -> Self {
+        self.equity_registry = Some(reg);
+        self
+    }
+
     /// Attach a state directory so the launcher can manage the A/B partition pointer.
     pub fn open_state_dir(&mut self, state_dir: &std::path::Path) -> Result<(), std::io::Error> {
+        self.state_dir = Some(state_dir.to_path_buf());
         self.pointer = Some(ActivationPointer::open(state_dir)?);
         Ok(())
     }
@@ -190,8 +204,28 @@ impl Launcher {
                     }
                 }
 
-                // Equity gate placeholder (wired in V3-b):
-                // EconomicsTouching and Constitutional will also check equity_gate.require_ratified().
+                // Equity veto check for economics-touching and constitutional upgrades.
+                if matches!(manifest.scope, UpgradeScope::EconomicsTouching | UpgradeScope::Constitutional) {
+                    if let Some(ref eq_reg) = self.equity_registry {
+                        // TODO: wire total_shares and genesis_shares from live state once
+                        // ShareRegistry is accessible here; using placeholder values for now.
+                        let total_shares: u64 = 1_000_000;
+                        let genesis_shares: u64 = 200_000;
+                        if eq_reg.is_blocked(&manifest.binary_hash, total_shares, genesis_shares) {
+                            warn!(
+                                candidate = candidate_path,
+                                scope = ?manifest.scope,
+                                "EconomicsTouching blocked by equity veto"
+                            );
+                            return LaunchResult {
+                                candidate_path: candidate_path.to_owned(),
+                                validated: false,
+                                exit_code: EXIT_ONE_RETRY,
+                                message: "EconomicsTouching blocked by equity veto".into(),
+                            };
+                        }
+                    }
+                }
 
                 info!(
                     candidate = candidate_path,
@@ -348,6 +382,58 @@ mod tests {
         let result = launcher.launch(path.to_str().unwrap());
         assert!(result.validated, "SecurityHotfix must bypass governance gate");
         assert_eq!(result.exit_code, EXIT_REVALIDATE);
+    }
+
+    #[test]
+    fn economics_touching_blocked_when_equity_vetoes() {
+        use urace_economics::equity_veto::{EquityVetoBallot, EquityVetoRegistry, ShareClass};
+        use crate::evolution_guard::GovernanceApproval;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("candidate");
+        std::fs::write(&path, b"candidate").unwrap();
+
+        let binary_hash = "hash-econ".to_string();
+
+        // Write an EconomicsTouching manifest.
+        let manifest_path = dir.path().join("candidate.manifest.json");
+        let manifest = CandidateManifest {
+            binary_hash: binary_hash.clone(),
+            scope: UpgradeScope::EconomicsTouching,
+            protocol_version: "1.0.0".into(),
+            source_commit: "aabbccdd".into(),
+            canary_epochs: None,
+        };
+        std::fs::write(&manifest_path, serde_json::to_string(&manifest).unwrap()).unwrap();
+
+        // Build a gate with min_approvals=1 and add one approval so governance passes.
+        let mut gate = GovernanceVoteGate::new(1);
+        gate.approve(GovernanceApproval {
+            approver_id: "approver-0".into(),
+            upgrade_version: binary_hash.clone(),
+            approved_at: "2026-01-01".into(),
+        });
+
+        // Build a registry that casts enough vetoes to block (≥20% total shares).
+        let mut reg = EquityVetoRegistry::new();
+        reg.cast_veto(EquityVetoBallot {
+            proposal_id: binary_hash.clone(),
+            investor_id: "big-investor".into(),
+            share_class: ShareClass::Standard,
+            shares: 200_001, // > 20% of 1_000_000 placeholder total
+            cast_at_unix: 0,
+        });
+
+        let mut launcher = Launcher::new(Box::new(DefaultValidator), Arc::new(gate))
+            .with_equity_registry(Arc::new(reg));
+
+        let result = launcher.launch(path.to_str().unwrap());
+        assert!(!result.validated, "equity veto must block the launch");
+        assert!(
+            result.message.contains("equity veto"),
+            "expected equity veto message, got: {}",
+            result.message
+        );
     }
 
     #[test]
