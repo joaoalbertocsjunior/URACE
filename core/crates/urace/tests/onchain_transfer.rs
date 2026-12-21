@@ -47,6 +47,7 @@ fn poll_transfer_events_no_rpc_returns_empty() {
         contract_address: Some("0xAAAABBBBCCCCDDDDEEEEFFFF0000111122223333".into()),
         token_settlement: true,
         default_gas_price_gwei: 30,
+        default_gas_limit: 300_000,
     };
     let adapter = EvmSettlementAdapter::new(cfg);
     let events = adapter.poll_transfer_events(0).expect("must not error without RPC");

@@ -202,6 +202,7 @@ impl ChainAnchorAdapter {
             contract_address: None,
             token_settlement: false,
             default_gas_price_gwei: config.gas_price_gwei,
+            default_gas_limit: 300_000,
         };
         ChainAnchorAdapter {
             evm_nonces: crate::evm::EvmSettlementAdapter::new(evm_config),

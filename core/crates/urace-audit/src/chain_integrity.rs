@@ -204,6 +204,7 @@ fn try_submit_to_evm(chain_root_hash: &str, rpc_url: Option<&str>) -> Option<Str
             contract_address: None,
             token_settlement: false,
             default_gas_price_gwei: POLYGON_GAS_PRICE_GWEI,
+            default_gas_limit: 300_000,
         };
         let adapter = EvmSettlementAdapter::new(config);
         // Encode chain root as a 0x-prefixed hex raw transaction data field.

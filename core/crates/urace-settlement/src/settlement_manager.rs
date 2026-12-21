@@ -500,6 +500,10 @@ impl SettlementManager {
                         .get("evm_default_gas_price_gwei")
                         .and_then(Value::as_u64)
                         .unwrap_or(crate::evm::POLYGON_GAS_PRICE_GWEI),
+                    default_gas_limit: config
+                        .get("evm_default_gas_limit")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(300_000),
                 };
                 SettlementManager {
                     rail: SettlementRail::Evm,

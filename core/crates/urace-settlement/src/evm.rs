@@ -48,10 +48,18 @@ pub struct EvmConfig {
     /// Default gas price in Gwei used when RPC gas oracle is unavailable.
     #[serde(default = "default_gas_price_gwei")]
     pub default_gas_price_gwei: u64,
+    /// Default gas limit for ERC-20 transfers when a live estimate is unavailable.
+    /// Used by `simulate_transfer` when `rpc_url` is not configured. Default 300_000.
+    #[serde(default = "default_gas_limit")]
+    pub default_gas_limit: u64,
 }
 
 fn default_gas_price_gwei() -> u64 {
     POLYGON_GAS_PRICE_GWEI
+}
+
+fn default_gas_limit() -> u64 {
+    300_000
 }
 
 pub struct EvmSettlementAdapter {
@@ -413,7 +421,7 @@ impl EvmSettlementAdapter {
     /// Falls back to a conservative static estimate when RPC is not configured.
     pub fn simulate_transfer(&self, to: &str, _amount_ucr: i64) -> Result<u64, SettlementError> {
         if !self.config.token_settlement || self.config.rpc_url.is_none() {
-            return Ok(21_000); // static estimate — no RPC configured
+            return Ok(self.config.default_gas_limit); // static estimate — no RPC configured
         }
 
         // Use the contract address as `from` placeholder (no signing needed for estimation).
@@ -1399,6 +1407,7 @@ impl ContractRegistry {
             contract_address: Some(entry.address.clone()),
             token_settlement: true,
             default_gas_price_gwei: POLYGON_GAS_PRICE_GWEI,
+            default_gas_limit: 300_000,
         })
     }
 
@@ -1455,6 +1464,7 @@ impl EvmConfig {
             contract_address: Some(contract_address),
             token_settlement: true,
             default_gas_price_gwei: POLYGON_GAS_PRICE_GWEI,
+            default_gas_limit: 300_000,
         })
     }
 }
@@ -1488,6 +1498,7 @@ mod tests {
             contract_address: Some("0xdAC17F958D2ee523a2206206994597C13D831ec7".into()),
             token_settlement: true,
             default_gas_price_gwei: POLYGON_GAS_PRICE_GWEI,
+            default_gas_limit: 300_000,
         }
     }
 

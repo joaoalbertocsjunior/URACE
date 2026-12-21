@@ -499,6 +499,7 @@ pub async fn handle_withdraw(
         contract_address: Some(contract_address.clone()),
         token_settlement: true,
         default_gas_price_gwei: 30,
+        default_gas_limit: 300_000,
     };
     let adapter = EvmSettlementAdapter::new(cfg);
     let result = adapter.submit_transfer(to, amount as i64, None);

@@ -57,6 +57,7 @@ fn evm_testnet_transfer_to_receipt() {
         contract_address: Some(contract_addr.clone()),
         token_settlement: true,
         default_gas_price_gwei: urace_settlement::evm::POLYGON_GAS_PRICE_GWEI,
+        default_gas_limit: 300_000,
     };
     let adapter = EvmSettlementAdapter::new(config);
 
