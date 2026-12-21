@@ -1,6 +1,6 @@
 # Glossary — Every Term Explained Simply
 
-← [Getting Started](04_getting-started.md)
+← [Getting Started](04_getting-started.md) · [Live Network →](06_live-network.md)
 
 ---
 
@@ -168,4 +168,4 @@ A runtime for executing WebAssembly (WASM) programs in an isolated sandbox. URAC
 
 ---
 
-← [Getting Started](04_getting-started.md)
+← [Getting Started](04_getting-started.md) · [Live Network →](06_live-network.md)
