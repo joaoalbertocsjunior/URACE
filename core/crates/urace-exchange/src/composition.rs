@@ -213,6 +213,15 @@ impl Composer {
         self.composite_authority.insert(cap_id.clone(), authority_ref.to_owned());
         self.composite_fragments.insert(cap_id.clone(), fragments.to_vec());
 
+        // COMP-2 — enforce composition authority invariant inline.
+        if let Err(e) = self.check_authority_amplification(&cap_id) {
+            self.graph.remove_node(cap_idx);
+            self.capability_index.remove(&cap_id);
+            self.composite_authority.remove(&cap_id);
+            self.composite_fragments.remove(&cap_id);
+            return Err(e);
+        }
+
         let attestation = CompositionAttestationRecord {
             composite_id: cap_id.clone(),
             constituent_fragments: fragments.to_vec(),
@@ -225,6 +234,7 @@ impl Composer {
 
     // ── COMP-2: Authority amplification guard ─────────────────────────────
 
+    // Also called inline by compose(); remains pub for callers validating existing composites.
     /// Reject the composition if the composite's authority scope exceeds the
     /// union of constituent fragment scopes.
     ///
@@ -467,11 +477,10 @@ mod tests {
         let fa_id = c.add_fragment(fa);
 
         // Composite authority_ref claims "read,write,admin" — write and admin are absent.
-        let (cap_id, _) = c
+        // compose() now enforces the guard inline; it must return Err directly.
+        let err = c
             .compose(&[fa_id], "auth:read,write,admin", 0)
-            .unwrap();
-
-        let err = c.check_authority_amplification(&cap_id).unwrap_err();
+            .unwrap_err();
         assert!(matches!(err, CompositionError::AuthorityAmplification { .. }));
     }
 
@@ -516,5 +525,35 @@ mod tests {
         assert_eq!(rec.timestamp_ms, 9999);
         assert_eq!(rec.authority_ref, "auth-provenance");
         assert_eq!(rec.constituent_fragments, vec![fid]);
+    }
+
+    #[test]
+    fn compose_rejects_authority_amplification_automatically() {
+        let mut c = Composer::new();
+        // Both fragments carry only "read" in their contracts.
+        let fa = make_fragment("fa-auto-amp", &["read"]);
+        let fb = make_fragment("fb-auto-amp", &["read"]);
+        let fa_id = c.add_fragment(fa);
+        let fb_id = c.add_fragment(fb);
+
+        // authority_ref scope "read,write" is a superset — "write" is absent from both fragments.
+        let err = c
+            .compose(&[fa_id.clone(), fb_id.clone()], "auth:read,write", 0)
+            .unwrap_err();
+        assert!(
+            matches!(err, CompositionError::AuthorityAmplification { .. }),
+            "expected AuthorityAmplification, got {err:?}",
+        );
+
+        // The graph must not retain any node for the rejected composite.
+        let composite_nodes: Vec<_> = c
+            .graph
+            .node_indices()
+            .filter(|&nx| matches!(&c.graph[nx], NodeKind::Composite(_)))
+            .collect();
+        assert!(
+            composite_nodes.is_empty(),
+            "rollback failed: composite node still present in graph",
+        );
     }
 }
