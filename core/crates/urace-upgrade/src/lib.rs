@@ -8,6 +8,7 @@
 
 pub mod build_attestation;
 pub mod candidate_manifest;
+pub mod canary;
 pub mod evolution_guard;
 pub mod launcher;
 pub mod runtime_integrity;
