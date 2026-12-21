@@ -21,6 +21,7 @@ uuid.workspace        = true
 ed25519-dalek.workspace = true
 serde_bytes           = "0.11"
 urace-crypto          = { path = "../urace-crypto" }
+urace-schema          = { path = "../urace-schema" }
 urace-types           = { path = "../urace-types" }
 
 [features]

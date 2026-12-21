@@ -22,15 +22,16 @@
 use crate::revocation::RevocationRegistry;
 use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
-
-/// Reserved proposer ID for automatic emergency proposals. Must match urace_schema::AUTO_PROPOSER_ID.
-const AUTO_PROPOSER_ID: &str = "auto-proposer-treasury";
+use urace_schema::AUTO_PROPOSER_ID;
 /// Operations AUTO_PROPOSER_ID is permitted to submit.
 /// CustodyMigration is intentionally excluded — only human operators may propose it.
 const AUTO_PROPOSER_ALLOWED_OPS: &[&str] = &[
     "governance.emergency.FreezeMinting",
     "governance.emergency.HaltProtocol",
 ];
+
+#[allow(dead_code)]
+const _ASSERT_AUTO_PROPOSER_ID_MATCHES: &str = AUTO_PROPOSER_ID;
 
 /// Reserved human operator principal — may submit custody migration + other operator-gated ops.
 pub const OPERATOR_ID: &str = "operator";
@@ -923,6 +924,12 @@ mod tests {
             matches!(decision, AuthorizationDecision::Deny(_)),
             "out-of-scope resource must be denied even with deferred policy step: {decision:?}"
         );
+    }
+
+    #[test]
+    fn auto_proposer_id_source_is_urace_schema() {
+        assert_eq!(AUTO_PROPOSER_ID, urace_schema::AUTO_PROPOSER_ID);
+        assert_eq!(AUTO_PROPOSER_ID, "auto-proposer-treasury");
     }
 }
 
