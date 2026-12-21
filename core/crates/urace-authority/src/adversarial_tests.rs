@@ -134,9 +134,9 @@ mod adversarial_tests {
             &subject.verifying_key(),
             "*",
             vec![],
-            vec![],
+            None,
             3600,
-        );
+        ).unwrap();
 
         // Force expiry by setting exp to a past timestamp.
         cred.exp = 1;
@@ -259,7 +259,7 @@ mod adversarial_tests {
         let subject = SigningKey::generate(&mut OsRng);
 
         let mut cred =
-            DelegationCredential::issue(&key, &subject.verifying_key(), "*", vec![], vec![], 1);
+            DelegationCredential::issue(&key, &subject.verifying_key(), "*", vec![], None, 1).unwrap();
 
         // Force expiry.
         cred.exp = 1;
