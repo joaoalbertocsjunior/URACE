@@ -10,9 +10,11 @@ pub mod build_attestation;
 pub mod evolution_guard;
 pub mod launcher;
 pub mod runtime_integrity;
+pub mod trust_root;
 pub mod updater;
 
-pub use build_attestation::{BuildAttestation, BuildAttestationError};
+pub use build_attestation::{BuildAttestation, BuildAttestationError, BuilderSignature};
+pub use trust_root::BuilderTrustRoot;
 pub use evolution_guard::{
     EvolutionGuard, EvolutionGuardError, GovernanceApproval, GovernanceVoteGate,
     MIN_GOVERNANCE_APPROVALS, MIN_WEIGHTED_APPROVAL_FRACTION,
