@@ -1,7 +1,9 @@
 //! Hot↔cold custody reconciliation and daily proof-of-reserves.
 
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+#[cfg(feature = "evm-alloy")]
+use std::path::Path;
+use std::path::PathBuf;
 use urace_config::CustodyConfig;
 
 // ── Report types (always available) ──────────────────────────────────────────
@@ -353,7 +355,12 @@ impl CustodyReconciler {
 impl CustodyReconciler {
     /// Create a reconciler without the evm-alloy feature (for testing).
     pub fn new_stub(hot: HotMultisigClient, config: CustodyConfig) -> Self {
-        CustodyReconciler { hot, config }
+        CustodyReconciler {
+            hot,
+            config,
+            state_dir: PathBuf::from("state"),
+            pending_journal: Vec::new(),
+        }
     }
 
     /// Build a report from raw balances without chain calls.

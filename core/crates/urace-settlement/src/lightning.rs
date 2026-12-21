@@ -8,6 +8,7 @@
 //! Activate with `--features lightning` (or via `default = ["lightning"]`).
 
 use crate::{SettlementError, SettlementRail, SettlementResult};
+#[cfg(feature = "lightning")]
 use urace_config::LightningConfig;
 
 /// Lightning Network settlement rail.
