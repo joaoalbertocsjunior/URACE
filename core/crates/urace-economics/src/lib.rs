@@ -14,6 +14,7 @@ pub mod contribution;
 pub mod deprecation_trigger;
 pub mod double_entry;
 pub mod duties;
+pub mod equity_veto;
 pub mod economic_store;
 pub mod fee_distribution;
 pub mod funding;
