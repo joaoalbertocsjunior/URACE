@@ -30,6 +30,7 @@ urace-ledger          = { path = "../urace-ledger" }
 urace-settlement      = { path = "../urace-settlement" }
 libc                  = "0.2"
 axum                  = { workspace = true, optional = true }
+secrecy.workspace     = true
 # Wave 5 — Wasmtime-based executor isolation + universal execution contract.
 wasmtime              = { version = "25", features = ["cranelift", "component-model", "async"] }
 wasmtime-wasi         = { version = "25" }
@@ -38,7 +39,6 @@ anyhow.workspace      = true
 
 [dev-dependencies]
 tempfile = "3"
-secrecy.workspace = true
 reqwest.workspace = true
 axum = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net"] }

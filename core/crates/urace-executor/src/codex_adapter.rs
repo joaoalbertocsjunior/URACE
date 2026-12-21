@@ -13,14 +13,23 @@ use urace_authority::AuthorizationDecision;
 pub struct CodexAdapter {
     endpoint: String,
     #[allow(dead_code)]
-    api_key: Option<String>,
+    api_key: Option<secrecy::SecretString>,
+}
+
+impl std::fmt::Debug for CodexAdapter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CodexAdapter")
+            .field("endpoint", &self.endpoint)
+            .field("api_key", &self.api_key.as_ref().map(|_| "[REDACTED]"))
+            .finish()
+    }
 }
 
 impl CodexAdapter {
     pub fn new(endpoint: impl Into<String>, api_key: Option<String>) -> Self {
         Self {
             endpoint: endpoint.into(),
-            api_key,
+            api_key: api_key.map(secrecy::SecretString::new),
         }
     }
 
@@ -88,5 +97,13 @@ mod tests {
         // We don't set the env var in this test, so None is expected.
         // (CI may have CODEX_ENDPOINT set; we only assert that from_env() doesn't panic.)
         let _ = CodexAdapter::from_env();
+    }
+
+    #[test]
+    fn api_key_is_redacted_in_debug() {
+        let adapter = CodexAdapter::new("http://localhost", Some("sk-very-secret".into()));
+        let dbg = format!("{:?}", adapter);
+        assert!(!dbg.contains("sk-very-secret"));
+        assert!(dbg.contains("[REDACTED]"));
     }
 }

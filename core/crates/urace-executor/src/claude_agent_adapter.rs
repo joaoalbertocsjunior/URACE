@@ -11,14 +11,23 @@ use crate::executor_trait::{BoxFuture, Executor, ExecutorOutput, ExecutorResult}
 use urace_authority::AuthorizationDecision;
 
 pub struct ClaudeAgentAdapter {
-    api_key: Option<String>,
+    api_key: Option<secrecy::SecretString>,
     model: String,
+}
+
+impl std::fmt::Debug for ClaudeAgentAdapter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClaudeAgentAdapter")
+            .field("api_key", &self.api_key.as_ref().map(|_| "[REDACTED]"))
+            .field("model", &self.model)
+            .finish()
+    }
 }
 
 impl ClaudeAgentAdapter {
     pub fn new(api_key: Option<String>) -> Self {
         Self {
-            api_key,
+            api_key: api_key.map(secrecy::SecretString::new),
             model: "claude-sonnet-4-6".to_string(),
         }
     }
@@ -94,5 +103,13 @@ mod tests {
         let decision = AuthorizationDecision::Allow;
         let result = adapter.execute(&spec, &decision).await;
         assert!(result.success);
+    }
+
+    #[test]
+    fn api_key_is_redacted_in_debug() {
+        let adapter = ClaudeAgentAdapter::new(Some("sk-very-secret".into()));
+        let dbg = format!("{:?}", adapter);
+        assert!(!dbg.contains("sk-very-secret"));
+        assert!(dbg.contains("[REDACTED]"));
     }
 }

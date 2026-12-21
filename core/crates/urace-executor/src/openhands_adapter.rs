@@ -21,18 +21,31 @@ use {
 
 /// Configuration for the OpenHands adapter.
 #[cfg(feature = "openhands")]
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct OpenHandsConfig {
     /// Base URL of the OpenHands server, e.g. "http://localhost:3000"
     pub base_url: String,
     /// Optional API key for hosted instances.
-    pub api_key: Option<String>,
+    pub api_key: Option<secrecy::SecretString>,
     /// Polling interval in milliseconds when waiting for completion.
     pub poll_interval_ms: u64,
     /// Maximum polls before declaring timeout (~5 minutes at 2 s intervals).
     pub max_polls: u32,
     /// HTTP request timeout in seconds. Prevents hung tasks from holding dispatch slots.
     pub request_timeout_secs: u64,
+}
+
+#[cfg(feature = "openhands")]
+impl std::fmt::Debug for OpenHandsConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OpenHandsConfig")
+            .field("base_url", &self.base_url)
+            .field("api_key", &self.api_key.as_ref().map(|_| "[REDACTED]"))
+            .field("poll_interval_ms", &self.poll_interval_ms)
+            .field("max_polls", &self.max_polls)
+            .field("request_timeout_secs", &self.request_timeout_secs)
+            .finish()
+    }
 }
 
 #[cfg(feature = "openhands")]
@@ -94,9 +107,10 @@ impl OpenHandsAdapter {
             .timeout(std::time::Duration::from_secs(config.request_timeout_secs));
 
         if let Some(ref key) = config.api_key {
+            use secrecy::ExposeSecret;
             let mut headers = reqwest::header::HeaderMap::new();
             let mut auth_value =
-                reqwest::header::HeaderValue::from_str(&format!("Bearer {key}"))
+                reqwest::header::HeaderValue::from_str(&format!("Bearer {}", key.expose_secret()))
                     .expect("API key contains invalid header characters");
             auth_value.set_sensitive(true);
             headers.insert(reqwest::header::AUTHORIZATION, auth_value);
@@ -568,6 +582,21 @@ mod tests {
         assert!(cfg.api_key.is_none());
         assert_eq!(cfg.poll_interval_ms, 2000);
         assert_eq!(cfg.max_polls, 150);
+    }
+
+    #[cfg(feature = "openhands")]
+    #[test]
+    fn api_key_is_redacted_in_debug() {
+        let cfg = OpenHandsConfig {
+            base_url: "http://localhost".into(),
+            api_key: Some(secrecy::SecretString::new("sk-very-secret".into())),
+            poll_interval_ms: 2000,
+            max_polls: 150,
+            request_timeout_secs: 60,
+        };
+        let dbg = format!("{:?}", cfg);
+        assert!(!dbg.contains("sk-very-secret"));
+        assert!(dbg.contains("[REDACTED]"));
     }
 
     #[test]

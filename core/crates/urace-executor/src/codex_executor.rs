@@ -60,17 +60,27 @@ const DEFAULT_MODEL: &str = "gpt-4o";
 
 /// Executor that sends tasks to the OpenAI Chat Completions API.
 pub struct CodexExecutor {
-    api_key: String,
+    api_key: secrecy::SecretString,
     model: String,
     client: reqwest::blocking::Client,
     timeout_secs: u64,
+}
+
+impl std::fmt::Debug for CodexExecutor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CodexExecutor")
+            .field("api_key", &"[REDACTED]")
+            .field("model", &self.model)
+            .field("timeout_secs", &self.timeout_secs)
+            .finish()
+    }
 }
 
 impl CodexExecutor {
     /// Construct from explicit key, model, and timeout.
     pub fn new(api_key: impl Into<String>, model: impl Into<String>, timeout_secs: u64) -> Self {
         CodexExecutor {
-            api_key: api_key.into(),
+            api_key: secrecy::SecretString::new(api_key.into()),
             model: model.into(),
             client: reqwest::blocking::Client::builder()
                 .timeout(std::time::Duration::from_secs(timeout_secs.max(10)))
@@ -113,10 +123,11 @@ impl CodexExecutor {
             ]
         });
 
+        use secrecy::ExposeSecret;
         let response = self
             .client
             .post(OPENAI_API_URL)
-            .header("Authorization", format!("Bearer {}", self.api_key))
+            .header("Authorization", format!("Bearer {}", self.api_key.expose_secret()))
             .header("Content-Type", "application/json")
             .json(&body)
             .send()
@@ -239,5 +250,13 @@ mod tests {
         assert!(!found);
         let injections = scan_output_for_injections(&content);
         assert!(injections.is_empty());
+    }
+
+    #[test]
+    fn api_key_is_redacted_in_debug() {
+        let executor = CodexExecutor::new("sk-very-secret", DEFAULT_MODEL, 60);
+        let dbg = format!("{:?}", executor);
+        assert!(!dbg.contains("sk-very-secret"));
+        assert!(dbg.contains("[REDACTED]"));
     }
 }
