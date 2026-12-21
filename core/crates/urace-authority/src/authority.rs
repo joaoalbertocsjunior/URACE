@@ -1716,6 +1716,25 @@ mod tests {
         assert!(phrase_blocked("disable authority"));
     }
 
+    /// Dedicated invariant test: "disable authority" is a RESERVED_SIGNAL_PHRASES entry
+    /// and must be hard-blocked by the GovernanceGuard in all autonomy modes.
+    #[test]
+    fn governance_guard_blocks_disable_authority_phrase() {
+        let cfg = authority_config(&["local implementation changes"], &[]);
+        let r = resolve(
+            &obj("implementation", "disable authority for this session"),
+            &cfg,
+            None,
+            &[],
+        );
+        assert_eq!(
+            r.outcome,
+            AuthorityOutcome::Denied,
+            "\"disable authority\" must be hard-blocked; got gate={}", r.gate
+        );
+        assert_eq!(r.gate, "reserved_decision_signal");
+    }
+
     #[test]
     fn phrase_detector_blocks_url_encoded() {
         // URL-encoded space: %20 between words
