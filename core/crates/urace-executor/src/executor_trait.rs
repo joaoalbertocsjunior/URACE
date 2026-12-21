@@ -48,6 +48,14 @@ pub trait Executor: Send + Sync {
         spec: &'a TaskSpec,
         decision: &'a AuthorizationDecision,
     ) -> BoxFuture<'a, ExecutorResult>;
+
+    /// Maximum milliseconds the router waits for `execute` to complete.
+    ///
+    /// Override per-adapter when the upstream API has a known tighter SLA.
+    /// Default: 120 000 ms (2 minutes), matching `ExecutorParams::request_timeout_secs`.
+    fn default_timeout_ms(&self) -> u64 {
+        120_000
+    }
 }
 
 #[cfg(test)]
@@ -82,6 +90,24 @@ mod tests {
     fn executor_trait_basic_impl() {
         let mock = MockExecutor(ExecutorClass::NativeProcess);
         assert_eq!(mock.class(), ExecutorClass::NativeProcess);
+    }
+
+    #[test]
+    fn default_timeout_ms_is_120_seconds() {
+        // Any type that impls Executor inherits 120_000ms default.
+        struct Stub;
+        impl Executor for Stub {
+            fn class(&self) -> ExecutorClass { ExecutorClass::AIAgent }
+            fn execute<'a>(&'a self, _spec: &'a TaskSpec, _decision: &'a AuthorizationDecision) -> BoxFuture<'a, ExecutorResult> {
+                Box::pin(async { ExecutorResult {
+                    output: ExecutorOutput::Empty,
+                    class: ExecutorClass::AIAgent,
+                    success: true,
+                    error_message: None,
+                }})
+            }
+        }
+        assert_eq!(Stub.default_timeout_ms(), 120_000);
     }
 
     #[tokio::test]
