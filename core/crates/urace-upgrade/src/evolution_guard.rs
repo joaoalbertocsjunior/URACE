@@ -172,6 +172,15 @@ impl GovernanceVoteGate {
     pub fn approval_count(&self, upgrade_version: &str) -> usize {
         self.approvals.get(upgrade_version).map(|a| a.len()).unwrap_or(0)
     }
+
+    /// Returns `Ok(())` iff `binary_hash` has sufficient governance approvals.
+    pub fn require_approved(&self, binary_hash: &str) -> Result<(), String> {
+        if self.is_approved(binary_hash) {
+            Ok(())
+        } else {
+            Err(format!("no governance approval for {binary_hash}"))
+        }
+    }
 }
 
 impl Default for GovernanceVoteGate {

@@ -7,6 +7,7 @@
 //! Rust port of `launcher.py`, `evolution_guard.py`, `updater.py`.
 
 pub mod build_attestation;
+pub mod candidate_manifest;
 pub mod evolution_guard;
 pub mod launcher;
 pub mod runtime_integrity;
@@ -14,6 +15,7 @@ pub mod trust_root;
 pub mod updater;
 
 pub use build_attestation::{BuildAttestation, BuildAttestationError, BuilderSignature};
+pub use candidate_manifest::{CandidateManifest, UpgradeScope};
 pub use trust_root::BuilderTrustRoot;
 pub use evolution_guard::{
     EvolutionGuard, EvolutionGuardError, GovernanceApproval, GovernanceVoteGate,
