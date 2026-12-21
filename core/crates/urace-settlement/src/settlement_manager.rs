@@ -364,7 +364,9 @@ impl SettlementManager {
     /// This is the preferred constructor — it ensures the manager's rail matches the
     /// config's `rail` field. The `from_config(&HashMap::new())` path defaults to
     /// `"none"` when the map is empty, which silently ignores `SettlementConfig::default()`.
-    pub fn from_settlement_config(cfg: &SettlementConfig) -> Self {
+    ///
+    /// Returns `Err(SettlementConfigError)` if the config fails validation.
+    pub fn from_settlement_config(cfg: &SettlementConfig) -> Result<Self, SettlementConfigError> {
         let mut map: HashMap<String, Value> = HashMap::new();
         map.insert("settlement_rail".into(), Value::String(cfg.rail.clone()));
         if let Some(ref url) = cfg.evm_rpc_url {
@@ -380,18 +382,30 @@ impl SettlementManager {
 
     /// Build from operator config map.
     ///
+    /// Returns `Err(SettlementConfigError)` immediately if the config is invalid
+    /// (unknown rail, incomplete EVM config, etc.). Callers must handle the `Result`.
+    ///
     /// Priority (Option 3 → Option 2 → none):
     ///   1. mesh_llm_passthrough — if `settlement_rail == "mesh_llm_passthrough"` and
     ///      `executor_endpoint` is set.
     ///   2. evm — if `settlement_rail == "evm"` (or unset) and evm config present.
     ///   3. none — internal UCR accounting only.
-    pub fn from_config(config: &HashMap<String, Value>) -> Self {
+    pub fn from_config(config: &HashMap<String, Value>) -> Result<Self, SettlementConfigError> {
         let rail_str = config
             .get("settlement_rail")
             .and_then(Value::as_str)
             .unwrap_or("none");
 
-        match rail_str {
+        let cfg = SettlementConfig {
+            rail: rail_str.to_string(),
+            evm_rpc_url: config.get("evm_rpc_url").and_then(Value::as_str).map(String::from),
+            evm_contract_address: config.get("evm_contract_address").and_then(Value::as_str).map(String::from),
+            ..SettlementConfig::default()
+        };
+        cfg.validate()?;
+        tracing::info!(rail = %cfg.rail, "settlement manager configured with rail");
+
+        Ok(match rail_str {
             "mesh_llm_passthrough" => {
                 let endpoint = config
                     .get("executor_endpoint")
@@ -513,7 +527,7 @@ impl SettlementManager {
                 outstanding_ucr_units: 0,
             },
             _ => {
-                // "none" or unknown — internal UCR accounting only.
+                // "none" — internal UCR accounting only. (validate() already rejected unknown rails)
                 SettlementManager {
                     rail: SettlementRail::None,
                     evm: None,
@@ -527,7 +541,7 @@ impl SettlementManager {
                     outstanding_ucr_units: 0,
                 }
             }
-        }
+        })
     }
 
     /// Settle `amount_ucr` to `recipient` for `work_ref`.
@@ -888,7 +902,7 @@ mod tests {
 
     #[test]
     fn test_no_rail_config() {
-        let manager = SettlementManager::from_config(&cfg(&[]));
+        let manager = SettlementManager::from_config(&cfg(&[])).unwrap();
         assert_eq!(manager.rail, SettlementRail::None);
         let result = manager.settle(1000, "peer-x", "work-1");
         assert_eq!(result.status, "internal_only");
@@ -901,7 +915,7 @@ mod tests {
             ("settlement_rail", json!("mesh_llm_passthrough")),
             ("executor_endpoint", json!("https://executor:8080")),
         ]);
-        let manager = SettlementManager::from_config(&config);
+        let manager = SettlementManager::from_config(&config).unwrap();
         // Verify the rail is wired — actual HTTPS is integration-tested against a live executor.
         assert!(manager.mesh_llm.is_some());
         assert_eq!(manager.rail, SettlementRail::Lightning);
@@ -918,7 +932,7 @@ mod tests {
             ("evm_token_settlement", json!(true)),
             // No evm_rpc_url — should return rpc_error.
         ]);
-        let manager = SettlementManager::from_config(&config);
+        let manager = SettlementManager::from_config(&config).unwrap();
         assert!(manager.evm.is_some());
         let result = manager.settle(1000, "0x0000000000000000000000000000000000000001", "work-3");
         // Without rpc_url, EVM adapter returns rpc_error.
@@ -927,7 +941,7 @@ mod tests {
 
     #[test]
     fn payment_settler_trait_dispatches() {
-        let mut manager = SettlementManager::from_config(&cfg(&[]));
+        let mut manager = SettlementManager::from_config(&cfg(&[])).unwrap();
         assert_eq!(manager.payment_type(), "none");
         let receipt = manager
             .settle_payment("mech-1", "requester-1", 10_000, [0u8; 32])
@@ -939,7 +953,7 @@ mod tests {
 
     #[test]
     fn receipt_has_correct_fields() {
-        let mut manager = SettlementManager::from_config(&cfg(&[]));
+        let mut manager = SettlementManager::from_config(&cfg(&[])).unwrap();
         let receipt = manager
             .settle_payment("m", "r", 20_000, [0u8; 32])
             .unwrap();
@@ -949,7 +963,7 @@ mod tests {
 
     #[test]
     fn maybe_auto_settle_below_threshold_returns_none() {
-        let manager = SettlementManager::from_config(&cfg(&[]));
+        let manager = SettlementManager::from_config(&cfg(&[])).unwrap();
         let config = SettlementConfig { min_settle_threshold: 100, ..SettlementConfig::default() };
         let result = manager
             .maybe_auto_settle(50, &config, "peer-x", "work-1")
@@ -959,7 +973,7 @@ mod tests {
 
     #[test]
     fn maybe_auto_settle_at_threshold_triggers_settlement() {
-        let manager = SettlementManager::from_config(&cfg(&[]));
+        let manager = SettlementManager::from_config(&cfg(&[])).unwrap();
         let config = SettlementConfig { min_settle_threshold: 100, ..SettlementConfig::default() };
         // balance == threshold: should trigger
         let receipt = manager
@@ -973,7 +987,7 @@ mod tests {
 
     #[test]
     fn maybe_auto_settle_custom_threshold() {
-        let manager = SettlementManager::from_config(&cfg(&[]));
+        let manager = SettlementManager::from_config(&cfg(&[])).unwrap();
         let config = SettlementConfig {
             min_settle_threshold: 1000,
             ..SettlementConfig::default()
@@ -1172,7 +1186,7 @@ mod tests {
     #[test]
     fn none_confirmed_from_config() {
         let config = cfg(&[("settlement_rail", serde_json::Value::String("none-confirmed".into()))]);
-        let manager = SettlementManager::from_config(&config);
+        let manager = SettlementManager::from_config(&config).unwrap();
         assert_eq!(manager.rail, SettlementRail::NoneConfirmed);
         assert_eq!(manager.payment_type(), "none-confirmed");
     }
@@ -1218,7 +1232,7 @@ mod tests {
             ("settlement_rail", serde_json::json!("lightning")),
             ("lightning_node_dir", serde_json::json!(node_dir)),
         ]);
-        let manager = SettlementManager::from_config(&config);
+        let manager = SettlementManager::from_config(&config).unwrap();
         assert_eq!(manager.rail, SettlementRail::Lightning);
         // Adapter may fail to start in CI — both outcomes are acceptable for unit test.
         // Key invariant: no panic, and if adapter started it is Some.
@@ -1233,14 +1247,14 @@ mod tests {
 
     #[test]
     fn check_pool_invariant_passes_when_pool_zero_disabled() {
-        let manager = SettlementManager::from_config(&cfg(&[]));
+        let manager = SettlementManager::from_config(&cfg(&[])).unwrap();
         // pool_balance_units=0 disables the check
         assert!(manager.check_pool_invariant(1).is_ok());
     }
 
     #[test]
     fn check_pool_invariant_passes_when_backed() {
-        let mut manager = SettlementManager::from_config(&cfg(&[]));
+        let mut manager = SettlementManager::from_config(&cfg(&[])).unwrap();
         manager.pool_balance_units = 1000;
         manager.outstanding_ucr_units = 500;
         assert!(manager.check_pool_invariant(1).is_ok());
@@ -1248,7 +1262,7 @@ mod tests {
 
     #[test]
     fn check_pool_invariant_fails_when_underfunded() {
-        let mut manager = SettlementManager::from_config(&cfg(&[]));
+        let mut manager = SettlementManager::from_config(&cfg(&[])).unwrap();
         manager.pool_balance_units = 100;
         manager.outstanding_ucr_units = 200;
         let err = manager.check_pool_invariant(1).unwrap_err();
@@ -1257,7 +1271,7 @@ mod tests {
 
     #[test]
     fn maybe_auto_settle_blocked_when_pool_underfunded() {
-        let mut manager = SettlementManager::from_config(&cfg(&[]));
+        let mut manager = SettlementManager::from_config(&cfg(&[])).unwrap();
         manager.pool_balance_units = 50;
         manager.outstanding_ucr_units = 200;
         let config = SettlementConfig {
@@ -1403,7 +1417,7 @@ mod tests {
 
     #[test]
     fn verify_payment_proof_bypass_always_ok() {
-        let manager = SettlementManager::from_config(&cfg(&[]));
+        let manager = SettlementManager::from_config(&cfg(&[])).unwrap();
         let systemic = crate::payment_proof::PaymentProof::SystemicRelease { nonce: "n1".into() };
         assert!(manager.verify_payment_proof(&systemic, 1000, 2).is_ok());
         let solo = crate::payment_proof::PaymentProof::Solo { nonce: "s1".into() };
@@ -1412,7 +1426,7 @@ mod tests {
 
     #[test]
     fn verify_payment_proof_lightning_sufficient() {
-        let manager = SettlementManager::from_config(&cfg(&[]));
+        let manager = SettlementManager::from_config(&cfg(&[])).unwrap();
         // 100 UCR × 2 peg_rate = 200 sats required; pay exactly 200.
         let proof = crate::payment_proof::PaymentProof::Lightning {
             invoice_id: "inv-1".into(),
@@ -1424,7 +1438,7 @@ mod tests {
 
     #[test]
     fn verify_payment_proof_lightning_1pct_tolerance() {
-        let manager = SettlementManager::from_config(&cfg(&[]));
+        let manager = SettlementManager::from_config(&cfg(&[])).unwrap();
         // 100 UCR × 100 peg_rate = 10 000 sats required; 1% tolerance = 100 sats.
         // pay 9 901 sats → within tolerance (floor = 9 900).
         let proof = crate::payment_proof::PaymentProof::Lightning {
@@ -1437,7 +1451,7 @@ mod tests {
 
     #[test]
     fn verify_payment_proof_lightning_insufficient() {
-        let manager = SettlementManager::from_config(&cfg(&[]));
+        let manager = SettlementManager::from_config(&cfg(&[])).unwrap();
         let proof = crate::payment_proof::PaymentProof::Lightning {
             invoice_id: "inv-fail".into(),
             amount_sats: 1,
@@ -1449,7 +1463,7 @@ mod tests {
 
     #[test]
     fn verify_payment_proof_evm_sufficient() {
-        let manager = SettlementManager::from_config(&cfg(&[]));
+        let manager = SettlementManager::from_config(&cfg(&[])).unwrap();
         // 50 UCR × 3 peg_rate = 150 wei required; pay exactly 150.
         let proof = crate::payment_proof::PaymentProof::Evm {
             tx_hash: "0xabc".into(),
@@ -1461,7 +1475,7 @@ mod tests {
 
     #[test]
     fn verify_payment_proof_evm_insufficient() {
-        let manager = SettlementManager::from_config(&cfg(&[]));
+        let manager = SettlementManager::from_config(&cfg(&[])).unwrap();
         let proof = crate::payment_proof::PaymentProof::Evm {
             tx_hash: "0xbad".into(),
             block_num: 1,
@@ -1469,5 +1483,17 @@ mod tests {
         };
         let err = manager.verify_payment_proof(&proof, 100, 2).unwrap_err();
         assert!(matches!(err, SettlementError::PaymentProofInvalid { .. }), "got: {err:?}");
+    }
+
+    #[test]
+    fn from_config_with_invalid_rail_errors_at_construction() {
+        // An unknown rail must be caught at construction time, not at first use.
+        let config = cfg(&[("settlement_rail", serde_json::Value::String("bogus_rail".into()))]);
+        let err = SettlementManager::from_config(&config)
+            .expect_err("from_config must return Err for an unknown rail");
+        assert!(
+            matches!(err, SettlementConfigError::InvalidRail(_)),
+            "expected InvalidRail error, got: {err:?}"
+        );
     }
 }

@@ -42,7 +42,8 @@ pub async fn handle_settle(
 
     // Build a settlement config from the runtime config's settlement section.
     let settlement_config = SettlementConfig::default();
-    let manager = SettlementManager::from_config(&HashMap::new());
+    let manager = SettlementManager::from_config(&HashMap::new())
+        .expect("default settlement config must be valid");
 
     if args.dry_run {
         let sim = manager.simulate_settle(args.amount);

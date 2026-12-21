@@ -209,7 +209,8 @@ pub async fn handle_setup(
 
     // 4. Check settlement config
     let settlement_config = SettlementConfig::default();
-    let manager = SettlementManager::from_config(&HashMap::new());
+    let manager = SettlementManager::from_config(&HashMap::new())
+        .expect("default settlement config must be valid");
 
     if settlement_config.rail == "none" {
         println!("\n  [--] Settlement rail: none (internal UCR accounting only)");

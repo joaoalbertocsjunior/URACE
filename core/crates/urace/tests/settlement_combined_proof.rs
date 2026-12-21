@@ -78,7 +78,7 @@ fn evm_happy_path_authorized() {
         ]
         .into_iter()
         .collect(),
-    );
+    ).unwrap();
     assert!(manager.evm.is_some(), "evm field must be populated for rail=evm");
 }
 
@@ -132,7 +132,7 @@ fn rail_substitution_fingerprint_abort() {
 fn concurrent_settlement_one_winner() {
     use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 
-    let manager = Arc::new(SettlementManager::from_config(&std::collections::HashMap::new()));
+    let manager = Arc::new(SettlementManager::from_config(&std::collections::HashMap::new()).unwrap());
     let winners = Arc::new(AtomicUsize::new(0));
     let already_settling = Arc::new(AtomicUsize::new(0));
 

@@ -64,7 +64,7 @@ fn settlement_manager_lightning_rail_sets_correct_variant() {
     .into_iter()
     .collect();
 
-    let manager = SettlementManager::from_config(&config);
+    let manager = SettlementManager::from_config(&config).unwrap();
     assert_eq!(manager.rail, SettlementRail::NoneConfirmed);
 
     // A "none" config must never produce AutonomouslyAuthorized settlement
