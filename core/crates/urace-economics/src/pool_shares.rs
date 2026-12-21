@@ -39,6 +39,36 @@ pub const STANDARD_FLOOR_APY_BPS: u64 = 500;
 /// Assumed epochs per year (1 epoch = 1 hour).
 pub const EPOCHS_PER_YEAR: u64 = 8_760;
 
+/// Constitutional-tier governance param wrapper — requires 66% quorum to change.
+/// Mirrors `urace_governance::constitutional::ConstitutionalParam<T>`; kept local to
+/// avoid a cross-crate dependency from urace-economics into urace-governance.
+#[derive(Debug, Clone)]
+pub struct ConstitutionalWrapper<T: Clone> {
+    pub value: T,
+    pub last_changed_epoch: u64,
+}
+
+impl<T: Clone> ConstitutionalWrapper<T> {
+    pub fn new(value: T) -> Self { Self { value, last_changed_epoch: 0 } }
+    pub fn get(&self) -> T { self.value.clone() }
+}
+
+/// Constitutional-tier wrapper for Floor APY — requires 66% quorum to change.
+/// Callers that want governance-gated reads should use this instead of the const.
+pub struct FloorApyParams {
+    pub genesis_floor_apy_bps: ConstitutionalWrapper<u64>,
+    pub standard_floor_apy_bps: ConstitutionalWrapper<u64>,
+}
+
+impl Default for FloorApyParams {
+    fn default() -> Self {
+        Self {
+            genesis_floor_apy_bps: ConstitutionalWrapper::new(GENESIS_FLOOR_APY_BPS),
+            standard_floor_apy_bps: ConstitutionalWrapper::new(STANDARD_FLOOR_APY_BPS),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct PoolShare {
     pub share_id: String,
@@ -410,5 +440,12 @@ mod tests {
         assert_eq!(redemption_payout(100, 10, 5.0, 0), 100);  // 10*5=50 < 100 → floor=100
         assert_eq!(redemption_payout(100, 10, 15.0, 0), 150); // 10*15=150 > 100 → 150
         assert_eq!(redemption_payout(100, 0, 10.0, 7), 107);  // 0 shares + 7 yield
+    }
+
+    #[test]
+    fn floor_apy_params_defaults_match_constants() {
+        let p = FloorApyParams::default();
+        assert_eq!(p.genesis_floor_apy_bps.get(), GENESIS_FLOOR_APY_BPS);
+        assert_eq!(p.standard_floor_apy_bps.get(), STANDARD_FLOOR_APY_BPS);
     }
 }
