@@ -1,20 +1,35 @@
-URACE — Future Directions
-=========================
+---
 
-Two live-network gaps remain after the post-MVP sprint (Cycles 9–16, Sprints 121–175):
+layer/s for:
 
-1. EVM gas estimation + chain anchor (alloy integration)
-   - Auto-settle threshold for EVM stablecoin rail
-   - Requires production Ethereum RPC endpoint and alloy crate wiring
+---
 
-2. Lightning settlement (ldk-node)
-   - Bulk settlement path for amounts >= lightning_bulk_threshold_units
-   - Gated behind `lightning` cargo feature; requires governance proposal to re-enable
-   - ldk-node peer channel lifecycle management
+contracts and decisions - version control and contract portability:
 
-Constitutional governance parameters (SubPoolConstitutionalRatios, FloorApyParams)
-are live but have not been exercised through a full on-chain governance proposal cycle
-on mainnet.
+governance/equity shareholders -> record onchain
 
-Canary shadow-shard (V3-e) is implemented; production deployment requires a live
-multi-node fleet to observe the reserve_ratio divergence signal meaningfully.
+governance neutral
+
+validate contract migrations and version control on-chain
+
+immutable vs mutable -> equity-holders first & base governance 'primitives'
+
+repo url change -> allowance first
+
+schemas + hashs
+
+source code + binary hashes
+
+design
+
+---
+
+---
+
+weighted, audit-first protection rule
+
+&
+
+"voting pool first" design
+
+---
