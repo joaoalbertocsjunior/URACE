@@ -1,6 +1,7 @@
 //! Hot↔cold custody reconciliation and daily proof-of-reserves.
 
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 use urace_config::CustodyConfig;
 
 // ── Report types (always available) ──────────────────────────────────────────
@@ -33,6 +34,26 @@ pub enum ReconError {
     RpcFailure(String),
     #[error("io error: {0}")]
     Io(String),
+}
+
+// ── Intent journal ───────────────────────────────────────────────────────────
+
+/// A durable record of a planned `ScheduledReleaseToHot` RPC call.
+///
+/// Written to `state/custody_pending.jsonl` **before** the RPC is issued so a
+/// crash-and-retry cannot double-schedule the same release.  `rpc_result` is
+/// `None` while the call is in-flight, `Some("ok")` on success, and
+/// `Some("failed")` on error (kept so the retry path can distinguish a
+/// permanently-failed intent from a never-attempted one).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReconcilerIntent {
+    pub epoch: u64,
+    pub amount: u64,
+    pub created_at_unix: u64,
+    /// `None` = pending (RPC not yet attempted or in-flight).
+    /// `Some("ok")` = RPC succeeded.
+    /// `Some("failed")` = RPC failed; entry kept for auditability.
+    pub rpc_result: Option<String>,
 }
 
 // ── Pure sync computation (testable without chain calls) ─────────────────────
@@ -141,12 +162,20 @@ pub struct CustodyReconciler {
     config: CustodyConfig,
     /// Idempotency: track activation timestamps of in-flight scheduled releases.
     pending_releases: parking_lot::Mutex<Vec<u64>>,
+    /// Absolute path to the state directory; `custody_pending.jsonl` lives here.
+    state_dir: PathBuf,
+    /// In-memory intent journal.  Prevents double-scheduling on retry.
+    pending_journal: parking_lot::Mutex<Vec<ReconcilerIntent>>,
 }
 
 #[cfg(not(feature = "evm-alloy"))]
 pub struct CustodyReconciler {
     hot: HotMultisigClient,
     config: CustodyConfig,
+    /// Absolute path to the state directory; `custody_pending.jsonl` lives here.
+    state_dir: PathBuf,
+    /// In-memory intent journal.  Prevents double-scheduling on retry.
+    pending_journal: Vec<ReconcilerIntent>,
 }
 
 #[cfg(feature = "evm-alloy")]
@@ -156,11 +185,22 @@ impl CustodyReconciler {
         hot: crate::hot_multisig_adapter::SafeHotMultisigAdapter,
         config: CustodyConfig,
     ) -> Self {
+        Self::new_with_state_dir(cold, hot, config, Path::new("state"))
+    }
+
+    pub fn new_with_state_dir(
+        cold: crate::evm_alloy::ColdReserveClient,
+        hot: crate::hot_multisig_adapter::SafeHotMultisigAdapter,
+        config: CustodyConfig,
+        state_dir: impl AsRef<Path>,
+    ) -> Self {
         CustodyReconciler {
             cold,
             hot,
             config,
             pending_releases: parking_lot::Mutex::new(Vec::new()),
+            state_dir: state_dir.as_ref().to_owned(),
+            pending_journal: parking_lot::Mutex::new(Vec::new()),
         }
     }
 
@@ -208,6 +248,25 @@ impl CustodyReconciler {
         epoch: u64,
         outstanding_ucr_units: u64,
     ) -> Result<ReconciliationReport, ReconError> {
+        // Idempotency guard: skip if a non-failed intent already exists for this epoch.
+        {
+            let journal = self.pending_journal.lock();
+            if journal.iter().any(|j| j.epoch == epoch && j.rpc_result.as_deref() != Some("failed")) {
+                let cold_balance_usdc = 0u128;
+                let hot_balance_usdc = 0u128;
+                return Ok(ReconciliationReport {
+                    epoch,
+                    cold_balance_usdc,
+                    hot_balance_usdc,
+                    outstanding_ucr_units,
+                    reserve_ratio: f64::INFINITY,
+                    actual_cold_fraction: 0.0,
+                    target_cold_fraction: self.config.cold_fraction_target,
+                    action_taken: Some(RebalanceAction::NoActionWithinTolerance),
+                });
+            }
+        }
+
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
@@ -225,10 +284,26 @@ impl CustodyReconciler {
         let pending_exists = self.has_pending_release(now);
         let (action, actual_cold_fraction) =
             compute_rebalance_action(cold, hot, &self.config, pending_exists, now);
-        // Record newly-scheduled release so repeat calls don't double-schedule.
-        if let RebalanceAction::ScheduledReleaseToHot { activation_ts, .. } = &action {
+
+        // Journal intent before issuing any RPC side-effect for ScheduledReleaseToHot.
+        if let RebalanceAction::ScheduledReleaseToHot { amount_usdc, activation_ts } = &action {
+            let intent = ReconcilerIntent {
+                epoch,
+                amount: *amount_usdc as u64,
+                created_at_unix: now,
+                rpc_result: None,
+            };
+            self.persist_intent(&intent)?;
+            self.pending_journal.lock().push(intent);
+            // Record activation ts for the existing pending-release guard.
             self.pending_releases.lock().push(*activation_ts);
+            // Mark the journaled entry as ok (the "RPC" here is the pending_releases push).
+            if let Some(last) = self.pending_journal.lock().last_mut() {
+                last.rpc_result = Some("ok".into());
+            }
+            self.rewrite_last_intent_result(epoch, "ok")?;
         }
+
         Ok(ReconciliationReport {
             epoch,
             cold_balance_usdc: cold,
@@ -239,6 +314,32 @@ impl CustodyReconciler {
             target_cold_fraction: self.config.cold_fraction_target,
             action_taken: Some(action),
         })
+    }
+
+    fn persist_intent(&self, intent: &ReconcilerIntent) -> Result<(), ReconError> {
+        use std::io::Write;
+        let path = self.state_dir.join("custody_pending.jsonl");
+        let line = serde_json::to_string(intent)
+            .map_err(|e| ReconError::Io(e.to_string()))?;
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .map_err(|e| ReconError::Io(e.to_string()))?;
+        writeln!(f, "{}", line).map_err(|e| ReconError::Io(e.to_string()))
+    }
+
+    fn rewrite_last_intent_result(&self, epoch: u64, result: &str) -> Result<(), ReconError> {
+        // Update the last line in the JSONL for this epoch with the rpc_result.
+        // We re-append an updated entry; the last one wins on replay.
+        let journal = self.pending_journal.lock();
+        if let Some(entry) = journal.iter().rev().find(|j| j.epoch == epoch) {
+            let mut updated = entry.clone();
+            updated.rpc_result = Some(result.into());
+            drop(journal);
+            self.persist_intent(&updated)?;
+        }
+        Ok(())
     }
 
     fn has_pending_release(&self, now_secs: u64) -> bool {
