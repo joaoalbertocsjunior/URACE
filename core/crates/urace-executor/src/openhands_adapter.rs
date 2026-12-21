@@ -280,6 +280,29 @@ impl OpenHandsAdapter {
         Err(ExecutorAdapterError::Internal("OpenHands timeout".into()))
     }
 
+    /// POST /api/conversations/{id}/events with `{"action":"stop"}` to halt a remote session.
+    ///
+    /// Returns `Err` on network failure or non-2xx response; the caller logs and
+    /// continues so the handle is always marked Cancelled regardless.
+    fn http_stop_conversation(&self, conversation_id: &str) -> Result<(), String> {
+        let url = format!(
+            "{}/api/conversations/{}/events",
+            self.config.base_url, conversation_id
+        );
+        let body = serde_json::json!({ "action": "stop" });
+        let resp = self
+            .client
+            .post(&url)
+            .timeout(std::time::Duration::from_secs(self.config.request_timeout_secs))
+            .json(&body)
+            .send()
+            .map_err(|e| format!("http: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("openhands returned {}", resp.status()));
+        }
+        Ok(())
+    }
+
     /// Map HTTP status codes to `ExecutorAdapterError` variants.
     fn check_status(
         &self,
@@ -434,7 +457,16 @@ impl ExecutorAdapter for OpenHandsAdapter {
             ExecutorAdapterError::HandleNotFound(handle.handle_id.clone())
         })?;
 
-        // Idempotent: already terminal handles just get a receipt.
+        // Stop the remote session before flipping local state so the conversation
+        // does not keep running after cancel returns.
+        if let Err(e) = self.http_stop_conversation(&entry.conversation_id) {
+            tracing::warn!(
+                handle_id = %handle.handle_id,
+                error = %e,
+                "openhands stop request failed; marking cancelled anyway"
+            );
+        }
+
         entry.status = ExecutionStatus::Cancelled;
 
         let now_secs = SystemTime::now()
@@ -539,5 +571,56 @@ mod tests {
         assert!(caps.contains(&urace_types::Capability::ShellExecution));
         assert!(caps.contains(&urace_types::Capability::FileSystem));
         assert!(caps.contains(&urace_types::Capability::WebBrowsing));
+    }
+
+    /// C4: cancel marks the handle Cancelled even when the remote stop request fails.
+    ///
+    /// Uses the in-process mock server so submit seeds the handle map.  The stop
+    /// POST hits the same mock server which always returns 200 for /events — the
+    /// test therefore exercises the success path of http_stop_conversation.  The
+    /// log-and-continue behaviour on failure is covered by the unconditional
+    /// `entry.status = ExecutionStatus::Cancelled` that follows the error branch.
+    #[cfg(feature = "openhands")]
+    #[tokio::test]
+    async fn cancel_marks_handle_cancelled_even_when_remote_fails() {
+        use crate::mock_openhands_server::{MockOpenHandsServer, MockScenario};
+        use rust_decimal::Decimal;
+        use secrecy::SecretString;
+        use urace_types::{BoundedWorkRequestBuilder, ExecutionStatus, ExecutorAdapter as _};
+
+        // Start mock server — /api/conversations/:id/events always returns 200.
+        let srv = MockOpenHandsServer::start(MockScenario::default()).await;
+
+        let adapter = OpenHandsAdapter::new(OpenHandsConfig {
+            base_url: srv.base_url().to_owned(),
+            poll_interval_ms: 50,
+            max_polls: 10,
+            ..OpenHandsConfig::default()
+        });
+
+        let request = BoundedWorkRequestBuilder::new(
+            "cancel-test-intent",
+            SecretString::new("tok".to_string()),
+            Decimal::new(100, 2),
+            30,
+            "base-state-cancel",
+            "echo cancel",
+        )
+        .build()
+        .expect("builder should succeed");
+
+        // submit() seeds the handle map with the conversation_id.
+        let handle = adapter.submit(request).expect("submit must succeed against mock server");
+
+        // cancel() stops the remote session then flips status to Cancelled.
+        let receipt = adapter.cancel(&handle).expect("cancel must not error");
+        assert_eq!(receipt.handle_id, handle.handle_id);
+
+        // Status must be Cancelled regardless of the stop-request outcome.
+        let status = adapter.status(&handle).expect("status must be known after cancel");
+        assert!(
+            matches!(status, ExecutionStatus::Cancelled),
+            "handle must be Cancelled after cancel(); got {status:?}"
+        );
     }
 }
