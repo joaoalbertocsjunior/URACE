@@ -71,6 +71,10 @@ impl AnchorSource for WallClockAnchor {
     fn current(&self) -> Result<u64, AnchorError> { Ok(self.wall_secs) }
 }
 
+/// Reorg cooldown: dead-man force-advance is suppressed for this many epochs after a detected
+/// Bitcoin block regression, preventing spurious epoch increments during chain reorgs.
+const REORG_COOLDOWN_EPOCHS: u64 = 3;
+
 /// Drives epoch advancement using a primary anchor source + a wall-time dead-man.
 pub struct EpochAdvancer<A: AnchorSource> {
     pub source: A,
@@ -80,6 +84,9 @@ pub struct EpochAdvancer<A: AnchorSource> {
     anchor_at_last_advance: u64,
     /// Wall-seconds at the last epoch advance.
     wall_secs_at_last_advance: u64,
+    /// Epoch at which the last Bitcoin block regression (reorg) was detected.
+    /// Dead-man force-advance is suppressed while within REORG_COOLDOWN_EPOCHS of this value.
+    last_reorg_epoch: u64,
 }
 
 impl<A: AnchorSource> EpochAdvancer<A> {
@@ -96,6 +103,7 @@ impl<A: AnchorSource> EpochAdvancer<A> {
             current_epoch: starting_epoch,
             anchor_at_last_advance: initial_anchor,
             wall_secs_at_last_advance: wall_secs,
+            last_reorg_epoch: 0,
         }
     }
 
@@ -108,15 +116,19 @@ impl<A: AnchorSource> EpochAdvancer<A> {
 
         let wall_elapsed = now_wall_secs.saturating_sub(self.wall_secs_at_last_advance);
 
-        // Dead-man: force-advance regardless of anchor state.
-        let dead_man_fires = wall_elapsed >= self.config.max_wall_seconds_per_epoch;
+        // Dead-man: force-advance regardless of anchor state, unless in reorg cooldown.
+        let dead_man_elapsed = wall_elapsed >= self.config.max_wall_seconds_per_epoch;
+        let in_reorg_cooldown = self.current_epoch.saturating_sub(self.last_reorg_epoch)
+            < REORG_COOLDOWN_EPOCHS;
+        let dead_man_fires = dead_man_elapsed && !in_reorg_cooldown;
 
         // Primary: anchor-based advance.
         let anchor_fires = match self.source.current() {
             Ok(current_anchor) => {
                 if current_anchor < self.anchor_at_last_advance {
-                    // Regression (chain reorg) — log warning, do not advance.
+                    // Regression (chain reorg) — record epoch and do not advance.
                     // Caller can inspect via blocks_since_last_advance.
+                    self.last_reorg_epoch = self.current_epoch;
                     false
                 } else {
                     let blocks_elapsed = current_anchor - self.anchor_at_last_advance;
@@ -226,10 +238,47 @@ mod tests {
 
     #[test]
     fn btc_regression_then_dead_man() {
+        // With the reorg cooldown, a regression recorded at epoch 5 sets last_reorg_epoch=5.
+        // current_epoch(5) - last_reorg_epoch(5) = 0 < 3, so dead-man is suppressed.
         let mut adv = btc_advancer(1000, 5, 0);
         adv.source.current_height = Some(999); // regression
-        let result = adv.maybe_advance(14_400); // dead-man fires
-        assert_eq!(result, Some(6), "dead-man must still advance despite regression");
+        let result = adv.maybe_advance(14_400); // dead-man would fire but cooldown suppresses it
+        assert!(result.is_none(), "dead-man must be suppressed during reorg cooldown");
+    }
+
+    #[test]
+    fn dead_man_suppressed_during_reorg_cooldown() {
+        // Start at epoch 10. Trigger a reorg to record last_reorg_epoch = 10.
+        let mut adv = btc_advancer(1000, 10, 0);
+        adv.source.current_height = Some(999); // below anchor — reorg detected
+        let r1 = adv.maybe_advance(14_400); // dead-man elapsed but cooldown active (10-10=0 < 3)
+        assert!(r1.is_none(), "force-advance must be suppressed immediately after reorg");
+        assert_eq!(adv.current_epoch(), 10, "epoch must not change during cooldown");
+
+        // Advance 2 more epochs via Bitcoin blocks (still within 3-epoch cooldown window).
+        adv.source.current_height = Some(1006); // 6 blocks above original anchor
+        let r2 = adv.maybe_advance(14_401); // anchor fires — epoch 11
+        assert_eq!(r2, Some(11));
+        adv.source.advance(6); // source now at 1012
+        let r3 = adv.maybe_advance(28_802); // anchor fires — epoch 12
+        assert_eq!(r3, Some(12));
+
+        // Dead-man elapsed, but current_epoch=12, last_reorg_epoch=10: 12-10=2 < 3 — cooldown active.
+        // Keep anchor healthy (no regression) so only dead-man is tested.
+        adv.source.advance(0); // source stays at 1012; 1012 - 1012 = 0 < 6, anchor won't fire
+        let r4 = adv.maybe_advance(43_203); // dead-man elapsed; suppressed (12-10=2 < 3)
+        assert!(r4.is_none(), "dead-man must remain suppressed within 3-epoch cooldown window");
+
+        // Advance one more epoch via anchor to reach current_epoch=13 (13-10=3 >= 3 → cooldown over).
+        adv.source.advance(6); // source now 1018; 1018-1012=6 >= 6
+        let r5 = adv.maybe_advance(43_204); // anchor fires — epoch 13
+        assert_eq!(r5, Some(13));
+
+        // Dead-man can now fire: current_epoch=13, last_reorg_epoch=10: 13-10=3 >= 3.
+        // Keep anchor inactive (no regression, but not enough blocks) to isolate dead-man.
+        adv.source.advance(0); // source stays at 1018; already updated anchor_at_last_advance=1018; 0 new blocks
+        let r6 = adv.maybe_advance(57_605); // 57_605 - 43_204 = 14_401 >= 14_400 — dead-man fires
+        assert_eq!(r6, Some(14), "dead-man must fire once reorg cooldown has expired");
     }
 
     #[test]
