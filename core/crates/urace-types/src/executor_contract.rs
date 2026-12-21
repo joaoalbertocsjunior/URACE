@@ -202,6 +202,8 @@ pub enum ExecutorAdapterError {
     NotTerminal(String),
     #[error("executor internal error: {0}")]
     Internal(String),
+    #[error("executor unauthorized: {0}")]
+    Unauthorized(String),
 }
 
 /// Universal executor contract. All executor implementations must implement this trait.

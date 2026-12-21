@@ -890,6 +890,22 @@ impl ExecutorGate {
         }
         Ok(())
     }
+
+    /// Gate check for `BoundedWorkRequest` — validates the authority token is present.
+    ///
+    /// Returns `Err(ExecutorAdapterError::Unauthorized)` when the token is empty.
+    /// All adapter `submit()` implementations must call this as their first line.
+    pub fn authorize_bounded_request(
+        req: &BoundedWorkRequest,
+    ) -> Result<(), ExecutorAdapterError> {
+        use secrecy::ExposeSecret;
+        if req.authority_token.expose_secret().is_empty() {
+            return Err(ExecutorAdapterError::Unauthorized(
+                "authority token is empty".to_owned(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

@@ -371,6 +371,7 @@ impl ExecutorAdapter for OpenHandsAdapter {
         &self,
         request: BoundedWorkRequest,
     ) -> Result<ExecutionHandle, ExecutorAdapterError> {
+        crate::ExecutorGate::authorize_bounded_request(&request)?;
         let handle = ExecutionHandle::new(request.request_id.clone());
         let handle_id = handle.handle_id.clone();
 
