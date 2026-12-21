@@ -4,6 +4,7 @@
 //! `mime_policy.py`, `mime_validator.py`, and `rules.py`.
 
 pub mod adaptive_params;
+pub mod commit_reveal_vote;
 pub mod compliance_export;
 pub mod emergency_vote;
 pub mod governance_veto;
@@ -21,6 +22,7 @@ pub use adaptive_params::{
     DEFAULT_MARKET_FLOOR_UCR, DEFAULT_MINT_RATE_CIRCUIT_THRESHOLD, DEFAULT_TASK_RATE_PER_MIN,
     DEFAULT_TIMELOCK_SECS,
 };
+pub use commit_reveal_vote::{commit_vote, reveal_vote};
 pub use compliance_export::{
     generate_compliance_report, ComplianceEvent, ComplianceEventKind, ComplianceReport,
 };

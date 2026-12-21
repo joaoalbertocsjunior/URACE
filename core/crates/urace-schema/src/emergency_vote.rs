@@ -12,6 +12,7 @@
 //! Emergency votes are limited to: protocol halt, quarantine peer list,
 //! temporary mint freeze, emergency parameter rollback, and custody migration.
 
+use crate::commit_reveal_vote;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -129,6 +130,12 @@ pub struct EmergencyProposal {
     weighted_power: HashMap<String, f64>,
     pub proposer_id: String,
     pub kind: EmergencyProposalKind,
+    /// Unix timestamp until which the commit phase is open.
+    pub commit_phase_until_unix: u64,
+    /// Unix timestamp until which the reveal phase is open.
+    pub reveal_phase_until_unix: u64,
+    /// Commit hashes submitted during the commit phase: peer_id → H(vote||salt||peer_id).
+    pub commits: HashMap<String, [u8; 32]>,
 }
 
 impl EmergencyProposal {
@@ -137,6 +144,9 @@ impl EmergencyProposal {
         action: EmergencyAction,
         initiated_at_unix: u64,
     ) -> Self {
+        // Default commit window = first half of vote window; reveal = second half.
+        let commit_until = initiated_at_unix + EMERGENCY_VOTE_WINDOW_SECS / 2;
+        let reveal_until = initiated_at_unix + EMERGENCY_VOTE_WINDOW_SECS;
         EmergencyProposal {
             proposal_id: proposal_id.into(),
             action,
@@ -145,6 +155,9 @@ impl EmergencyProposal {
             weighted_power: HashMap::new(),
             proposer_id: "manual".to_owned(),
             kind: EmergencyProposalKind::Manual,
+            commit_phase_until_unix: commit_until,
+            reveal_phase_until_unix: reveal_until,
+            commits: HashMap::new(),
         }
     }
 
@@ -155,6 +168,8 @@ impl EmergencyProposal {
         proposer_id: &str,
         breaker_id: &str,
     ) -> Self {
+        let commit_until = initiated_at_unix + EMERGENCY_VOTE_WINDOW_SECS / 2;
+        let reveal_until = initiated_at_unix + EMERGENCY_VOTE_WINDOW_SECS;
         EmergencyProposal {
             proposal_id: proposal_id.into(),
             action,
@@ -163,6 +178,9 @@ impl EmergencyProposal {
             weighted_power: HashMap::new(),
             proposer_id: proposer_id.to_owned(),
             kind: EmergencyProposalKind::AutomaticFromBreaker { breaker_id: breaker_id.to_owned() },
+            commit_phase_until_unix: commit_until,
+            reveal_phase_until_unix: reveal_until,
+            commits: HashMap::new(),
         }
     }
 
@@ -187,7 +205,41 @@ impl EmergencyProposal {
             weighted_power: HashMap::new(),
             proposer_id: proposed_by,
             kind: EmergencyProposalKind::Manual,
+            commit_phase_until_unix: EMERGENCY_VOTE_WINDOW_SECS / 2,
+            reveal_phase_until_unix: EMERGENCY_VOTE_WINDOW_SECS,
+            commits: HashMap::new(),
         }
+    }
+
+    /// Record a commit-phase hash for `peer_id`.
+    ///
+    /// Only the first commit per peer is accepted (idempotent, no replay).
+    pub fn commit_vote(&mut self, peer_id: &str, commit_hash: [u8; 32]) {
+        if !self.commits.contains_key(peer_id) {
+            self.commits.insert(peer_id.to_string(), commit_hash);
+        }
+    }
+
+    /// Reveal a previously committed vote.
+    ///
+    /// Returns `true` iff:
+    /// 1. A commit exists for `peer_id`, and
+    /// 2. `H(vote || salt || peer_id)` matches the stored commitment.
+    ///
+    /// On a valid reveal the weighted power is updated (placeholder weight 1.0;
+    /// real vUCR weight must be supplied by callers that have access to the
+    /// voting escrow registry).
+    pub fn reveal_vote(&mut self, peer_id: &str, vote: bool, salt: &[u8; 32]) -> bool {
+        if let Some(&expected) = self.commits.get(peer_id) {
+            if commit_reveal_vote::reveal_vote(vote, salt, peer_id, expected) {
+                if vote {
+                    // Placeholder weight of 1.0; real weight comes from vUCR escrow.
+                    self.cast_vote_weighted(peer_id, 1.0);
+                }
+                return true;
+            }
+        }
+        false
     }
 
     /// Cast a flat vote (unweighted). Deduplicates by voter_id.
@@ -386,6 +438,40 @@ mod tests {
         let json = serde_json::to_string(&action).unwrap();
         let back: EmergencyAction = serde_json::from_str(&json).unwrap();
         assert_eq!(action, back);
+    }
+
+    #[test]
+    fn unrevealed_commit_does_not_count() {
+        use crate::commit_reveal_vote::commit_vote;
+        let mut p = EmergencyProposal::new("cr-1", EmergencyAction::FreezeMinting, 1000);
+        let salt = [0u8; 32];
+        p.commit_vote("alice", commit_vote(true, &salt, "alice"));
+        assert_eq!(p.total_weighted_power(), 0.0, "commit alone must not add power");
+        let revealed = p.reveal_vote("alice", true, &salt);
+        assert!(revealed, "valid reveal must return true");
+        assert!(p.total_weighted_power() > 0.0, "reveal must credit voting power");
+    }
+
+    #[test]
+    fn wrong_reveal_does_not_count() {
+        use crate::commit_reveal_vote::commit_vote;
+        let mut p = EmergencyProposal::new("cr-2", EmergencyAction::FreezeMinting, 1000);
+        let salt = [1u8; 32];
+        let wrong_salt = [2u8; 32];
+        p.commit_vote("bob", commit_vote(true, &salt, "bob"));
+        let revealed = p.reveal_vote("bob", true, &wrong_salt);
+        assert!(!revealed, "wrong salt must not reveal");
+        assert_eq!(p.total_weighted_power(), 0.0, "failed reveal must not add power");
+    }
+
+    #[test]
+    fn no_commit_reveal_is_rejected() {
+        let mut p = EmergencyProposal::new("cr-3", EmergencyAction::FreezeMinting, 1000);
+        let salt = [3u8; 32];
+        // No commit registered — reveal must fail.
+        let revealed = p.reveal_vote("carol", true, &salt);
+        assert!(!revealed, "reveal without prior commit must return false");
+        assert_eq!(p.total_weighted_power(), 0.0);
     }
 
     #[test]
