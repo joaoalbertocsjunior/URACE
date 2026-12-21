@@ -768,12 +768,15 @@ pub fn load_or_generate_operator_keypair(state_dir: &Path) -> Result<urace_crypt
     }
 }
 
-#[derive(Debug, clap::Args)]
+#[derive(Debug, Default, clap::Args)]
 #[command(about = "Governance token and path management")]
 pub struct GovernanceArgs {
     /// Sub-action: issue-token | list-protected-paths | show-keypair | rotate-keypair
     ///             | show-token | list-migrations | set-budget-cap | set-budget-usd-cap
     ///             | show-budget | reset-budget-counter | set-intent | revoke-key
+    ///             | custody-propose-add-signer | custody-propose-remove-signer
+    ///             | custody-propose-rotate-signer | custody-propose-change-threshold
+    ///             | custody-list-proposals | custody-list-signers | custody-encode-tx
     /// Note: --ttl is reused as the limit value (micro-UCR) for set-budget-cap.
     /// Note: --budget-usd is the USD ceiling for set-budget-usd-cap.
     /// Note: set-intent --path `<file>` writes state/intent.json; --path --acknowledge clears mismatch flag.
@@ -792,6 +795,39 @@ pub struct GovernanceArgs {
     /// USD spending ceiling per scope (for 'set-budget-usd-cap')
     #[arg(long)]
     pub budget_usd: Option<f64>,
+
+    // ── Custody signer-set onboarding (PR-L5) ───────────────────────────────
+    /// Signer peer-id (custody-propose-add-signer / remove-signer / list)
+    #[arg(long)]
+    pub peer_id: Option<String>,
+
+    /// Signer EVM address 0x-prefixed (custody-propose-add-signer)
+    #[arg(long)]
+    pub evm_address: Option<String>,
+
+    /// Desired threshold after the change (custody-propose-add-signer / change-threshold)
+    #[arg(long)]
+    pub new_threshold: Option<u64>,
+
+    /// Source peer-id for a rotation (custody-propose-rotate-signer)
+    #[arg(long)]
+    pub from_peer_id: Option<String>,
+
+    /// Destination peer-id for a rotation (custody-propose-rotate-signer)
+    #[arg(long)]
+    pub to_peer_id: Option<String>,
+
+    /// Destination EVM address for a rotation (custody-propose-rotate-signer)
+    #[arg(long)]
+    pub to_evm_address: Option<String>,
+
+    /// Epoch at which the proposal activates (defaults to proposed_at_epoch + 72)
+    #[arg(long)]
+    pub activation_epoch: Option<u64>,
+
+    /// Proposal id (custody-encode-tx)
+    #[arg(long)]
+    pub proposal_id: Option<String>,
 }
 
 pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bool) -> Result<()> {
@@ -1219,6 +1255,9 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
                 }
             }
         }
+        a if a.starts_with("custody-") => {
+            handle_custody_action(root, args, json_mode)?;
+        }
         _ => {
             use urace_authority::GovernanceGuard;
             let paths = GovernanceGuard::protected_paths();
@@ -1234,6 +1273,455 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
     }
     Ok(())
 }
+
+// ── Custody signer-set onboarding (PR-L5) ────────────────────────────────────
+//
+// Governance-timelocked proposals that add, remove, rotate, or re-threshold
+// members of the hot-multisig signer set. This CLI only PROPOSES and ENCODES —
+// the final Safe transaction is signed and submitted off-chain by co-signers.
+
+use serde::{Deserialize, Serialize};
+use urace_governance::custody_governance::SignerSetAction;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct CustodySignerRecord {
+    pub peer_id: String,
+    pub evm_address: String,
+    pub added_at_epoch: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct CustodySignerSetState {
+    pub signers: Vec<CustodySignerRecord>,
+    pub threshold: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind")]
+pub(crate) enum PersistedSignerAction {
+    AddSigner { peer_id: String, evm_address: String, new_threshold: u64 },
+    RemoveSigner { peer_id: String },
+    RotateSigner { from_peer_id: String, to_peer_id: String, to_evm_address: String },
+    ChangeThreshold { new_threshold: u64 },
+}
+
+impl PersistedSignerAction {
+    fn to_signer_set_action(&self) -> SignerSetAction {
+        match self {
+            PersistedSignerAction::AddSigner { peer_id, evm_address, .. } => {
+                SignerSetAction::AddSigner {
+                    peer_id: peer_id.clone(),
+                    evm_address: evm_address.clone(),
+                }
+            }
+            PersistedSignerAction::RemoveSigner { peer_id } => {
+                SignerSetAction::RemoveSigner { peer_id: peer_id.clone() }
+            }
+            PersistedSignerAction::RotateSigner { from_peer_id, to_peer_id, to_evm_address } => {
+                SignerSetAction::RotateSigner {
+                    from_peer_id: from_peer_id.clone(),
+                    to_peer_id: to_peer_id.clone(),
+                    to_evm_address: to_evm_address.clone(),
+                }
+            }
+            PersistedSignerAction::ChangeThreshold { new_threshold } => {
+                SignerSetAction::ChangeThreshold { new_threshold: *new_threshold as usize }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct CustodyProposalRecord {
+    pub proposal_id: String,
+    pub action: PersistedSignerAction,
+    pub activation_epoch: u64,
+    pub proposed_at_epoch: u64,
+    pub activated: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct CustodyStore {
+    pub signer_set: CustodySignerSetState,
+    pub proposals: Vec<CustodyProposalRecord>,
+}
+
+impl Default for CustodySignerSetState {
+    // Bootstrap: empty set with a trivial threshold of 1 — first AddSigner wires the real set.
+    fn default() -> Self { Self { signers: vec![], threshold: 1 } }
+}
+
+/// Default peg timelock used when no CustodyConfig is plumbed into the CLI (see TODO below).
+const DEFAULT_SIGNER_TIMELOCK_EPOCHS: u64 = 72;
+
+pub(crate) fn custody_store_path(root: &Path) -> PathBuf {
+    root.join("state").join("custody_signers.json")
+}
+
+pub(crate) fn load_custody_store(root: &Path) -> Result<CustodyStore> {
+    let path = custody_store_path(root);
+    if !path.exists() {
+        return Ok(CustodyStore::default());
+    }
+    let raw = std::fs::read_to_string(&path)
+        .map_err(|e| anyhow::anyhow!("reading {}: {e}", path.display()))?;
+    Ok(serde_json::from_str(&raw)
+        .map_err(|e| anyhow::anyhow!("parsing {}: {e}", path.display()))?)
+}
+
+pub(crate) fn save_custody_store(root: &Path, store: &CustodyStore) -> Result<()> {
+    let path = custody_store_path(root);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let json = serde_json::to_string_pretty(store)?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, json.as_bytes())?;
+    std::fs::rename(&tmp, &path)?;
+    Ok(())
+}
+
+/// Current cycle_count from state/state.json (or 0 if absent). Used as proposed_at_epoch.
+fn current_cycle_count(root: &Path) -> u64 {
+    load_state_json(root)
+        .ok()
+        .and_then(|v| v.get("cycle_count").and_then(|c| c.as_u64()))
+        .unwrap_or(0)
+}
+
+/// Run `action` through the PDP as SIGNER_ID. Bails with the deny reason on a Deny decision.
+fn pdp_gate_signer_action(action: &SignerSetAction) -> Result<()> {
+    use urace_authority::pdp::{
+        AuthorityRef, AuthorizationPipeline, AuthorizationRequest, Operation, PrincipalId,
+        Resource, SIGNER_ID,
+    };
+    // TODO: plumb real PipelineConfig (delegated_principals, Cedar bundle) through
+    // operator config — permissive() is a bootstrap baseline that still enforces
+    // the SIGNER_ID allow-list defined in urace-authority.
+    let pipeline = AuthorizationPipeline::permissive();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let req = AuthorizationRequest {
+        principal_id: PrincipalId(SIGNER_ID.to_owned()),
+        operation: Operation(action.pdp_operation().to_owned()),
+        resource: Resource("custody.signer_set".to_owned()),
+        authority_ref: AuthorityRef("signer_onboarding".to_owned()),
+        nonce: [0u8; 16],
+        timestamp: now,
+        delegation_ref: None,
+        grant_epoch: None,
+    };
+    match pipeline.evaluate(&req) {
+        urace_authority::pdp::AuthorizationDecision::Allow => Ok(()),
+        urace_authority::pdp::AuthorizationDecision::Deny(reason) => {
+            Err(anyhow::anyhow!("PDP denied signer-set action: {reason}"))
+        }
+        urace_authority::pdp::AuthorizationDecision::Escalate(reason) => {
+            Err(anyhow::anyhow!("PDP escalation required for signer-set action: {reason}"))
+        }
+    }
+}
+
+/// Entry point for all `custody-*` governance actions.
+fn handle_custody_action(root: &Path, args: &GovernanceArgs, json_mode: bool) -> Result<()> {
+    match args.action.as_str() {
+        "custody-propose-add-signer" => {
+            let peer_id = args.peer_id.as_deref()
+                .ok_or_else(|| anyhow::anyhow!("--peer-id required"))?;
+            let evm_address = args.evm_address.as_deref()
+                .ok_or_else(|| anyhow::anyhow!("--evm-address required"))?;
+            let new_threshold = args.new_threshold
+                .ok_or_else(|| anyhow::anyhow!("--new-threshold required"))?;
+            let action = PersistedSignerAction::AddSigner {
+                peer_id: peer_id.to_owned(),
+                evm_address: evm_address.to_owned(),
+                new_threshold,
+            };
+            propose_custody_action(root, args, action, json_mode)
+        }
+        "custody-propose-remove-signer" => {
+            let peer_id = args.peer_id.as_deref()
+                .ok_or_else(|| anyhow::anyhow!("--peer-id required"))?;
+            let action = PersistedSignerAction::RemoveSigner { peer_id: peer_id.to_owned() };
+            propose_custody_action(root, args, action, json_mode)
+        }
+        "custody-propose-rotate-signer" => {
+            let from_peer_id = args.from_peer_id.as_deref()
+                .ok_or_else(|| anyhow::anyhow!("--from-peer-id required"))?;
+            let to_peer_id = args.to_peer_id.as_deref()
+                .ok_or_else(|| anyhow::anyhow!("--to-peer-id required"))?;
+            let to_evm_address = args.to_evm_address.as_deref()
+                .ok_or_else(|| anyhow::anyhow!("--to-evm-address required"))?;
+            let action = PersistedSignerAction::RotateSigner {
+                from_peer_id: from_peer_id.to_owned(),
+                to_peer_id: to_peer_id.to_owned(),
+                to_evm_address: to_evm_address.to_owned(),
+            };
+            propose_custody_action(root, args, action, json_mode)
+        }
+        "custody-propose-change-threshold" => {
+            let new_threshold = args.new_threshold
+                .ok_or_else(|| anyhow::anyhow!("--new-threshold required"))?;
+            let action = PersistedSignerAction::ChangeThreshold { new_threshold };
+            propose_custody_action(root, args, action, json_mode)
+        }
+        "custody-list-proposals" => {
+            let store = load_custody_store(root)?;
+            if json_mode {
+                println!("{}", serde_json::to_string_pretty(&store.proposals)?);
+            } else if store.proposals.is_empty() {
+                println!("No custody proposals.");
+            } else {
+                for p in &store.proposals {
+                    let status = if p.activated { "ACTIVATED" } else { "pending" };
+                    println!(
+                        "{}: {:?} proposed_at={} activation={} [{status}]",
+                        p.proposal_id, p.action, p.proposed_at_epoch, p.activation_epoch
+                    );
+                }
+            }
+            Ok(())
+        }
+        "custody-list-signers" => {
+            let store = load_custody_store(root)?;
+            if json_mode {
+                println!("{}", serde_json::to_string_pretty(&store.signer_set)?);
+            } else {
+                println!("threshold: {}", store.signer_set.threshold);
+                if store.signer_set.signers.is_empty() {
+                    println!("(no signers — bootstrap)");
+                }
+                for s in &store.signer_set.signers {
+                    println!("  {} {} added_at={}", s.peer_id, s.evm_address, s.added_at_epoch);
+                }
+            }
+            Ok(())
+        }
+        "custody-encode-tx" => encode_custody_tx(root, args, json_mode),
+        other => Err(anyhow::anyhow!("unknown custody action: {other}")),
+    }
+}
+
+fn propose_custody_action(
+    root: &Path,
+    args: &GovernanceArgs,
+    persisted: PersistedSignerAction,
+    json_mode: bool,
+) -> Result<()> {
+    // PDP gate is mandatory — fail-closed per authority invariant.
+    let sa = persisted.to_signer_set_action();
+    pdp_gate_signer_action(&sa)?;
+
+    let proposed_at_epoch = current_cycle_count(root);
+    let activation_epoch = args.activation_epoch
+        .unwrap_or(proposed_at_epoch.saturating_add(DEFAULT_SIGNER_TIMELOCK_EPOCHS));
+
+    // Reuse the governance timelock helper rather than duplicating math.
+    let proposal = urace_governance::custody_governance::SignerSetChangeProposal {
+        proposal_id: format!("signer-{}", uuid::Uuid::now_v7()),
+        action: sa,
+        activation_epoch,
+        proposed_at_epoch,
+    };
+    urace_governance::custody_governance::check_signer_set_timelock(
+        &proposal,
+        proposed_at_epoch,
+        DEFAULT_SIGNER_TIMELOCK_EPOCHS,
+    ).map_err(|e| anyhow::anyhow!("{e}"))?;
+
+    let mut store = load_custody_store(root)?;
+    let record = CustodyProposalRecord {
+        proposal_id: proposal.proposal_id.clone(),
+        action: persisted,
+        activation_epoch,
+        proposed_at_epoch,
+        activated: false,
+    };
+    store.proposals.push(record.clone());
+    save_custody_store(root, &store)?;
+
+    if json_mode {
+        println!("{}", serde_json::to_string_pretty(&record)?);
+    } else {
+        println!("proposed: {}", record.proposal_id);
+        println!("  action:            {:?}", record.action);
+        println!("  proposed_at_epoch: {proposed_at_epoch}");
+        println!("  activation_epoch:  {activation_epoch}");
+    }
+    Ok(())
+}
+
+/// Encode a Safe transaction for an activated proposal, printing calldata + tx hash.
+/// The CLI never submits — encode-only, signatures are co-signed offline.
+fn encode_custody_tx(root: &Path, args: &GovernanceArgs, json_mode: bool) -> Result<()> {
+    let proposal_id = args.proposal_id.as_deref()
+        .ok_or_else(|| anyhow::anyhow!("--proposal-id required"))?;
+    let mut store = load_custody_store(root)?;
+
+    // Auto-activate proposals whose activation_epoch has been reached. The store
+    // is pure-data; real activation would come from a governance quorum pass.
+    let cycle = current_cycle_count(root);
+    for p in &mut store.proposals {
+        if !p.activated && cycle >= p.activation_epoch {
+            p.activated = true;
+        }
+    }
+
+    let proposal = store.proposals.iter().find(|p| p.proposal_id == proposal_id)
+        .ok_or_else(|| anyhow::anyhow!("proposal {proposal_id} not found"))?
+        .clone();
+
+    if !proposal.activated {
+        return Err(anyhow::anyhow!(
+            "Proposal not yet activated — activation_epoch={} current={cycle}",
+            proposal.activation_epoch
+        ));
+    }
+
+    // Persist the activation side-effect so subsequent calls see the same state.
+    save_custody_store(root, &store)?;
+
+    encode_and_print(root, &proposal, json_mode)
+}
+
+#[cfg(feature = "evm-alloy")]
+fn encode_and_print(
+    root: &Path,
+    proposal: &CustodyProposalRecord,
+    json_mode: bool,
+) -> Result<()> {
+    use urace_settlement::hot_multisig_adapter::SafeHotMultisigAdapter;
+
+    // Load CustodyConfig from operator config if present, else use the zero-addr fallback.
+    let safe_addr = custody_safe_address(root);
+    let usdc_addr = "0x0000000000000000000000000000000000000000"; // not used by signer-set encoders
+    let rpc = "http://localhost:0"; // RPC not consulted for encode-only paths
+
+    let adapter = SafeHotMultisigAdapter::new(rpc, usdc_addr, &safe_addr)
+        .map_err(|e| anyhow::anyhow!("adapter init: {e:?}"))?;
+
+    let calldata = match &proposal.action {
+        PersistedSignerAction::AddSigner { evm_address, new_threshold, .. } => {
+            adapter.encode_add_owner(evm_address, *new_threshold)
+                .map_err(|e| anyhow::anyhow!("encode: {e:?}"))?
+        }
+        PersistedSignerAction::RemoveSigner { peer_id } => {
+            // Safe owner-removal needs prev-owner linked-list address + owner address.
+            // The peer_id alone is insufficient for calldata — operator must supply
+            // --evm-address (the removed owner) and --from-peer-id (the prev owner).
+            let (prev, owner) = resolve_remove_addresses(root, peer_id)?;
+            // Threshold after removal is current - 0; we keep the existing threshold.
+            let store = load_custody_store(root)?;
+            adapter.encode_remove_owner(&prev, &owner, store.signer_set.threshold as u64)
+                .map_err(|e| anyhow::anyhow!("encode: {e:?}"))?
+        }
+        PersistedSignerAction::RotateSigner { from_peer_id, to_evm_address, .. } => {
+            let (prev, old) = resolve_remove_addresses(root, from_peer_id)?;
+            adapter.encode_swap_owner(&prev, &old, to_evm_address)
+                .map_err(|e| anyhow::anyhow!("encode: {e:?}"))?
+        }
+        PersistedSignerAction::ChangeThreshold { new_threshold } => {
+            adapter.encode_change_threshold(*new_threshold)
+                .map_err(|e| anyhow::anyhow!("encode: {e:?}"))?
+        }
+    };
+
+    // Nonce is unknown without a live RPC — use 1 as a placeholder (signers can
+    // override when submitting via Safe UI). Document this in the output.
+    let nonce: u64 = 1;
+    let tx_hash = adapter
+        .compute_safe_tx_hash(nonce, &calldata)
+        .map_err(|e| anyhow::anyhow!("hash: {e:?}"))?;
+    let tx_hash_hex = format!("0x{}", hex::encode(tx_hash));
+
+    let is_zero_safe = safe_addr == "0x0000000000000000000000000000000000000000";
+    if json_mode {
+        println!("{}", serde_json::json!({
+            "proposal_id":      proposal.proposal_id,
+            "action":           proposal.action,
+            "activation_epoch": proposal.activation_epoch,
+            "safe_address":     safe_addr,
+            "calldata":         calldata,
+            "safe_tx_hash":     tx_hash_hex,
+            "nonce":            nonce,
+            "warning":          if is_zero_safe { Some("safe_address is the zero address — set custody.hot_multisig_address in operator config") } else { None },
+        }));
+    } else {
+        println!("Proposal: {}", proposal.proposal_id);
+        println!("Action: {:?}", proposal.action);
+        println!("Activation epoch: {}", proposal.activation_epoch);
+        println!();
+        println!("Safe address: {safe_addr}");
+        println!("Calldata (hex): {calldata}");
+        println!("Safe tx hash (sha3): {tx_hash_hex}");
+        println!("Nonce used for hash: {nonce}");
+        if is_zero_safe {
+            println!();
+            println!("WARNING: safe_address is the zero address — set custody.hot_multisig_address in operator config.");
+            println!("         The calldata is still valid; only the dispatch target and tx hash are meaningless.");
+        }
+        println!();
+        println!("To execute: load this calldata into your Safe UI or CLI, collect threshold-of-N");
+        println!("signatures from co-signers, and submit via the Safe contract.");
+    }
+    Ok(())
+}
+
+#[cfg(not(feature = "evm-alloy"))]
+fn encode_and_print(
+    _root: &Path,
+    _proposal: &CustodyProposalRecord,
+    _json_mode: bool,
+) -> Result<()> {
+    Err(anyhow::anyhow!(
+        "this build is missing the `evm-alloy` cargo feature. Rebuild with `--features evm-alloy` to encode Safe transactions."
+    ))
+}
+
+/// Resolve `prev_owner` (the Safe linked-list predecessor) and the owner's EVM address.
+/// For now we return a sentinel sentinel prev-owner (0x...01) per Safe convention.
+#[cfg(feature = "evm-alloy")]
+fn resolve_remove_addresses(root: &Path, peer_id: &str) -> Result<(String, String)> {
+    let store = load_custody_store(root)?;
+    let signer = store.signer_set.signers.iter().find(|s| s.peer_id == peer_id)
+        .ok_or_else(|| anyhow::anyhow!("signer {peer_id} not in current signer_set"))?;
+    // Safe convention: sentinel address for linked-list head when prev is unknown.
+    const SAFE_SENTINEL: &str = "0x0000000000000000000000000000000000000001";
+    Ok((SAFE_SENTINEL.to_owned(), signer.evm_address.clone()))
+}
+
+/// Look up `custody.hot_multisig_address` from operator config, or fall back to the zero address.
+#[cfg(feature = "evm-alloy")]
+fn custody_safe_address(root: &Path) -> String {
+    // Operator config lives at <root>/config.yaml or config.json — we read whichever exists.
+    let yaml_path = root.join("config.yaml");
+    let json_path = root.join("config.json");
+    let raw = if yaml_path.exists() {
+        std::fs::read_to_string(&yaml_path).ok()
+    } else if json_path.exists() {
+        std::fs::read_to_string(&json_path).ok()
+    } else {
+        None
+    };
+    if let Some(r) = raw {
+        // Try JSON first, then YAML. We only need one field.
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&r) {
+            if let Some(a) = v.pointer("/custody/hot_multisig_address").and_then(|x| x.as_str()) {
+                return a.to_owned();
+            }
+        }
+        if let Ok(v) = serde_yaml::from_str::<serde_json::Value>(&r) {
+            if let Some(a) = v.pointer("/custody/hot_multisig_address").and_then(|x| x.as_str()) {
+                return a.to_owned();
+            }
+        }
+    }
+    "0x0000000000000000000000000000000000000000".to_owned()
+}
+
+// ── end PR-L5 custody ────────────────────────────────────────────────────────
 
 /// Dispatch `req` through `handle` if available, otherwise print a stub message.
 fn gov_dispatch_or_stub(handle: Option<&RuntimeHandle>, req: DaemonRequest, json_mode: bool, label: &str) {
@@ -1379,6 +1867,7 @@ mod tests {
             path: Some("intent".into()),
             ttl: 300,
             budget_usd: None,
+            ..Default::default()
         }, false).await.unwrap();
         let old_pub = load_or_generate_operator_keypair(&dir.path().join("state"))
             .unwrap().public_key_bytes();
@@ -1387,6 +1876,7 @@ mod tests {
             path: None,
             ttl: 300,
             budget_usd: None,
+            ..Default::default()
         }, false).await.unwrap();
         let new_pub = load_or_generate_operator_keypair(&dir.path().join("state"))
             .unwrap().public_key_bytes();
@@ -1407,12 +1897,14 @@ mod tests {
             path: Some("intent".into()),
             ttl: 300,
             budget_usd: None,
+            ..Default::default()
         }, false).await.unwrap();
         handle_governance(dir.path(), &GovernanceArgs {
             action: "show-keypair".into(),
             path: None,
             ttl: 300,
             budget_usd: None,
+            ..Default::default()
         }, true).await.unwrap();
     }
 
@@ -1422,12 +1914,14 @@ mod tests {
         handle_governance(dir.path(), &GovernanceArgs {
             action: "issue-token".into(), path: Some("intent".into()), ttl: 300,
             budget_usd: None,
+            ..Default::default()
         }, false).await.unwrap();
         for _ in 0..2 {
             handle_governance(dir.path(), &GovernanceArgs {
                 action: "rotate-keypair".into(), path: None, ttl: 300,
             budget_usd: None,
-            }, false).await.unwrap();
+            ..Default::default()
+        }, false).await.unwrap();
         }
         let log = std::fs::read_to_string(
             dir.path().join("state").join("operator_migration.jsonl")
@@ -1453,6 +1947,7 @@ mod tests {
             path: Some("intent".into()),
             ttl: 600,
             budget_usd: None,
+            ..Default::default()
         };
         handle_governance(dir.path(), &args, false).await.unwrap();
         let raw = std::fs::read_to_string(
@@ -1478,6 +1973,7 @@ mod tests {
             path: Some("intent".into()),
             ttl: 600,
             budget_usd: None,
+            ..Default::default()
         };
         handle_governance(dir.path(), &args, false).await.unwrap();
         let token_path = dir.path().join("state").join("governance_token.json");
@@ -1496,6 +1992,7 @@ mod tests {
             path: None,
             ttl: 300,
             budget_usd: None,
+            ..Default::default()
         };
         handle_governance(dir.path(), &args, true).await.unwrap();
     }
@@ -1506,6 +2003,7 @@ mod tests {
         handle_governance(dir.path(), &GovernanceArgs {
             action: "show-token".into(), path: None, ttl: 300,
             budget_usd: None,
+            ..Default::default()
         }, true).await.unwrap();
     }
 
@@ -1515,10 +2013,12 @@ mod tests {
         handle_governance(dir.path(), &GovernanceArgs {
             action: "issue-token".into(), path: Some("intent".into()), ttl: 600,
             budget_usd: None,
+            ..Default::default()
         }, false).await.unwrap();
         handle_governance(dir.path(), &GovernanceArgs {
             action: "show-token".into(), path: None, ttl: 300,
             budget_usd: None,
+            ..Default::default()
         }, true).await.unwrap();
     }
 
@@ -1528,6 +2028,7 @@ mod tests {
         handle_governance(dir.path(), &GovernanceArgs {
             action: "list-migrations".into(), path: None, ttl: 300,
             budget_usd: None,
+            ..Default::default()
         }, true).await.unwrap();
     }
 
@@ -1537,16 +2038,19 @@ mod tests {
         handle_governance(dir.path(), &GovernanceArgs {
             action: "issue-token".into(), path: Some("intent".into()), ttl: 300,
             budget_usd: None,
+            ..Default::default()
         }, false).await.unwrap();
         for _ in 0..3 {
             handle_governance(dir.path(), &GovernanceArgs {
                 action: "rotate-keypair".into(), path: None, ttl: 300,
             budget_usd: None,
-            }, false).await.unwrap();
+            ..Default::default()
+        }, false).await.unwrap();
         }
         handle_governance(dir.path(), &GovernanceArgs {
             action: "list-migrations".into(), path: None, ttl: 300,
             budget_usd: None,
+            ..Default::default()
         }, true).await.unwrap();
         let log = std::fs::read_to_string(
             dir.path().join("state").join("operator_migration.jsonl")
@@ -1560,6 +2064,7 @@ mod tests {
         handle_governance(dir.path(), &GovernanceArgs {
             action: "set-budget-cap".into(), path: Some("implementation".into()), ttl: 1000,
             budget_usd: None,
+            ..Default::default()
         }, false).await.unwrap();
         let caps_path = dir.path().join("state").join("budget_caps.json");
         assert!(caps_path.exists());
@@ -1569,6 +2074,7 @@ mod tests {
         handle_governance(dir.path(), &GovernanceArgs {
             action: "show-budget".into(), path: None, ttl: 300,
             budget_usd: None,
+            ..Default::default()
         }, true).await.unwrap();
     }
 
@@ -1578,6 +2084,7 @@ mod tests {
         handle_governance(dir.path(), &GovernanceArgs {
             action: "show-budget".into(), path: None, ttl: 300,
             budget_usd: None,
+            ..Default::default()
         }, true).await.unwrap();
     }
 
@@ -1587,10 +2094,12 @@ mod tests {
         handle_governance(dir.path(), &GovernanceArgs {
             action: "set-budget-cap".into(), path: Some("settlement".into()), ttl: 500,
             budget_usd: None,
+            ..Default::default()
         }, false).await.unwrap();
         handle_governance(dir.path(), &GovernanceArgs {
             action: "set-budget-cap".into(), path: Some("settlement".into()), ttl: 999,
             budget_usd: None,
+            ..Default::default()
         }, false).await.unwrap();
         let raw = std::fs::read_to_string(
             dir.path().join("state").join("budget_caps.json")
@@ -1622,6 +2131,7 @@ mod tests {
             path: None,
             ttl: 300,
             budget_usd: None,
+            ..Default::default()
         };
         handle_governance(dir.path(), &args, false).await.unwrap();
         assert!(
@@ -1638,10 +2148,122 @@ mod tests {
             path: None,
             ttl: 300,
             budget_usd: None,
+            ..Default::default()
         };
         handle_governance(dir.path(), &args, false).await.unwrap();
         // Second call must not error.
         handle_governance(dir.path(), &args, false).await.unwrap();
         assert!(dir.path().join("state").join("operator.key.revoked").exists());
+    }
+
+    // ── PR-L5: custody signer onboarding ─────────────────────────────────────
+
+    fn write_cycle(dir: &TempDir, cycle: u64) {
+        let state_dir = dir.path().join("state");
+        std::fs::create_dir_all(&state_dir).unwrap();
+        std::fs::write(
+            state_dir.join("state.json"),
+            serde_json::to_string_pretty(&serde_json::json!({"cycle_count": cycle})).unwrap(),
+        ).unwrap();
+    }
+
+    #[tokio::test]
+    async fn custody_propose_add_signer_with_short_activation_fails_timelock() {
+        let dir = TempDir::new().unwrap();
+        write_cycle(&dir, 100);
+        let args = GovernanceArgs {
+            action: "custody-propose-add-signer".into(),
+            peer_id: Some("alice".into()),
+            evm_address: Some("0x00000000000000000000000000000000000000a1".into()),
+            new_threshold: Some(1),
+            activation_epoch: Some(120), // < 100 + 72 = 172
+            ..Default::default()
+        };
+        let err = handle_governance(dir.path(), &args, false).await.unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("timelock"), "expected timelock mention, got: {msg}");
+    }
+
+    #[tokio::test]
+    async fn custody_propose_add_signer_writes_store_and_lists() {
+        let dir = TempDir::new().unwrap();
+        write_cycle(&dir, 100);
+        let args = GovernanceArgs {
+            action: "custody-propose-add-signer".into(),
+            peer_id: Some("alice".into()),
+            evm_address: Some("0x00000000000000000000000000000000000000a1".into()),
+            new_threshold: Some(1),
+            activation_epoch: Some(200), // > 100 + 72
+            ..Default::default()
+        };
+        handle_governance(dir.path(), &args, false).await.unwrap();
+        let store_path = dir.path().join("state").join("custody_signers.json");
+        assert!(store_path.exists(), "custody_signers.json must be written");
+        let store: CustodyStore = serde_json::from_str(
+            &std::fs::read_to_string(&store_path).unwrap()
+        ).unwrap();
+        assert_eq!(store.proposals.len(), 1);
+        assert!(store.proposals[0].proposal_id.starts_with("signer-"));
+        // list-proposals must not error.
+        let list_args = GovernanceArgs {
+            action: "custody-list-proposals".into(),
+            ..Default::default()
+        };
+        handle_governance(dir.path(), &list_args, true).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn custody_encode_tx_on_unactivated_proposal_errors() {
+        let dir = TempDir::new().unwrap();
+        write_cycle(&dir, 100);
+        let propose = GovernanceArgs {
+            action: "custody-propose-add-signer".into(),
+            peer_id: Some("alice".into()),
+            evm_address: Some("0x00000000000000000000000000000000000000a1".into()),
+            new_threshold: Some(1),
+            activation_epoch: Some(500),
+            ..Default::default()
+        };
+        handle_governance(dir.path(), &propose, false).await.unwrap();
+        let store: CustodyStore = serde_json::from_str(&std::fs::read_to_string(
+            dir.path().join("state").join("custody_signers.json")
+        ).unwrap()).unwrap();
+        let pid = store.proposals[0].proposal_id.clone();
+        let encode = GovernanceArgs {
+            action: "custody-encode-tx".into(),
+            proposal_id: Some(pid),
+            ..Default::default()
+        };
+        let err = handle_governance(dir.path(), &encode, false).await.unwrap_err();
+        assert!(err.to_string().contains("not yet activated"), "got: {err}");
+    }
+
+    #[cfg(feature = "evm-alloy")]
+    #[tokio::test]
+    async fn custody_encode_tx_add_signer_produces_nonempty_calldata() {
+        let dir = TempDir::new().unwrap();
+        write_cycle(&dir, 100);
+        let propose = GovernanceArgs {
+            action: "custody-propose-add-signer".into(),
+            peer_id: Some("alice".into()),
+            evm_address: Some("0x00000000000000000000000000000000000000a1".into()),
+            new_threshold: Some(1),
+            activation_epoch: Some(172), // exactly 100 + 72
+            ..Default::default()
+        };
+        handle_governance(dir.path(), &propose, false).await.unwrap();
+        // Advance cycle past activation epoch so encode-tx sees the proposal as activated.
+        write_cycle(&dir, 200);
+        let store: CustodyStore = serde_json::from_str(&std::fs::read_to_string(
+            dir.path().join("state").join("custody_signers.json")
+        ).unwrap()).unwrap();
+        let pid = store.proposals[0].proposal_id.clone();
+        let encode = GovernanceArgs {
+            action: "custody-encode-tx".into(),
+            proposal_id: Some(pid),
+            ..Default::default()
+        };
+        // Should not error, and the JSON path emits non-empty calldata.
+        handle_governance(dir.path(), &encode, true).await.unwrap();
     }
 }

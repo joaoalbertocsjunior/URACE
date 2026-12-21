@@ -30,6 +30,20 @@ sol! {
     }
 }
 
+// Minimal Safe owner-management ABI for signer-set change encoding.
+// Param names chosen to be valid Rust identifiers (no leading underscores)
+// so the generated `sol!` structs have ergonomic field names.
+sol! {
+    #[allow(missing_docs)]
+    #[sol(rpc)]
+    interface ISafe {
+        function addOwnerWithThreshold(address owner, uint256 threshold) external;
+        function removeOwner(address prevOwner, address owner, uint256 threshold) external;
+        function swapOwner(address prevOwner, address oldOwner, address newOwner) external;
+        function changeThreshold(uint256 threshold) external;
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum HotMultisigError {
     #[error("rpc failure: {0}")]
@@ -126,6 +140,72 @@ impl SafeHotMultisigAdapter {
     pub fn safe_address(&self) -> &Address { &self.safe_address }
     pub fn usdc_address(&self) -> &Address { &self.usdc_address }
     pub fn rpc_url(&self) -> &str { &self.rpc_url }
+
+    // ── Safe signer-set encoders ────────────────────────────────────────────
+    // Each returns the raw `0x`-prefixed ABI-encoded calldata for a Safe
+    // owner-management call. Signing/submission is strictly off-chain.
+
+    pub fn encode_add_owner(
+        &self,
+        new_owner: &str,
+        new_threshold: u64,
+    ) -> Result<String, HotMultisigError> {
+        let owner = Address::from_str(new_owner)
+            .map_err(|e| HotMultisigError::Address(format!("new_owner: {e}")))?;
+        let call = ISafe::addOwnerWithThresholdCall {
+            owner,
+            threshold: U256::from(new_threshold),
+        };
+        Ok(format!("0x{}", hex::encode(call.abi_encode())))
+    }
+
+    pub fn encode_remove_owner(
+        &self,
+        prev_owner: &str,
+        owner: &str,
+        new_threshold: u64,
+    ) -> Result<String, HotMultisigError> {
+        let prev = Address::from_str(prev_owner)
+            .map_err(|e| HotMultisigError::Address(format!("prev_owner: {e}")))?;
+        let owner_addr = Address::from_str(owner)
+            .map_err(|e| HotMultisigError::Address(format!("owner: {e}")))?;
+        let call = ISafe::removeOwnerCall {
+            prevOwner: prev,
+            owner: owner_addr,
+            threshold: U256::from(new_threshold),
+        };
+        Ok(format!("0x{}", hex::encode(call.abi_encode())))
+    }
+
+    pub fn encode_swap_owner(
+        &self,
+        prev_owner: &str,
+        old_owner: &str,
+        new_owner: &str,
+    ) -> Result<String, HotMultisigError> {
+        let prev = Address::from_str(prev_owner)
+            .map_err(|e| HotMultisigError::Address(format!("prev_owner: {e}")))?;
+        let old = Address::from_str(old_owner)
+            .map_err(|e| HotMultisigError::Address(format!("old_owner: {e}")))?;
+        let new_ = Address::from_str(new_owner)
+            .map_err(|e| HotMultisigError::Address(format!("new_owner: {e}")))?;
+        let call = ISafe::swapOwnerCall {
+            prevOwner: prev,
+            oldOwner: old,
+            newOwner: new_,
+        };
+        Ok(format!("0x{}", hex::encode(call.abi_encode())))
+    }
+
+    pub fn encode_change_threshold(
+        &self,
+        new_threshold: u64,
+    ) -> Result<String, HotMultisigError> {
+        let call = ISafe::changeThresholdCall {
+            threshold: U256::from(new_threshold),
+        };
+        Ok(format!("0x{}", hex::encode(call.abi_encode())))
+    }
 }
 
 // ── HotColdReserveOracle ─────────────────────────────────────────────────────

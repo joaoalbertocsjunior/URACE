@@ -82,6 +82,7 @@ lazy_static            = "1"
 full_p2p_test      = []
 interactive-init   = ["dep:dialoguer"]
 lightning          = ["urace-settlement/lightning"]
+evm-alloy          = ["urace-settlement/evm-alloy"]
 default            = ["interactive-init"]
 
 [dev-dependencies]
