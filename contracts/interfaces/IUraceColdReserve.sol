@@ -4,6 +4,7 @@ pragma solidity ^0.8.24;
 interface IUraceColdReserve {
     // ── Events ────────────────────────────────────────────────────────────────
     event Deposited(address indexed from, uint256 amount);
+    event DepositedWithToken(address indexed depositor, address indexed token, uint256 amount);
     event ReleaseScheduled(uint256 indexed scheduleId, uint256 amount, uint256 activationTimestamp);
     event ReleaseExecuted(uint256 indexed scheduleId, uint256 amount);
     event ReleaseCancelled(uint256 indexed scheduleId);

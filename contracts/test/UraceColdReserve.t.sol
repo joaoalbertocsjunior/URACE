@@ -74,4 +74,22 @@ contract UraceColdReserveTest {
         vm.expectRevert("paused");
         cold.deposit(100e6);
     }
+
+    // Test R4-h: deposit rejects zero amount
+    function test_DepositRequiresNonZeroAmount() public {
+        vm.prank(depositor);
+        vm.expectRevert("zero amount");
+        cold.deposit(0);
+    }
+
+    // Test R4-h: deposit emits DepositedWithToken with correct token address
+    function test_DepositEmitsTokenInEvent() public {
+        uint256 amt = 50e6;
+        vm.prank(depositor);
+        usdc.approve(address(cold), amt);
+        vm.prank(depositor);
+        vm.expectEmit(true, true, false, true);
+        emit IUraceColdReserve.DepositedWithToken(depositor, address(usdc), amt);
+        cold.deposit(amt);
+    }
 }

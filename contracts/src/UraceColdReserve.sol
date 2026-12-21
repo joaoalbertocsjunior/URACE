@@ -61,8 +61,10 @@ contract UraceColdReserve is IUraceColdReserve, ReentrancyGuard {
 
     function deposit(uint256 amount) external override whenNotPaused nonReentrant {
         require(amount > 0, "zero amount");
-        IERC20(usdcToken).transferFrom(msg.sender, address(this), amount);
-        emit Deposited(msg.sender, amount);
+        // M9: explicit success check — usdcToken is immutable so only USDC is ever pulled.
+        require(IERC20(usdcToken).transferFrom(msg.sender, address(this), amount), "transferFrom failed");
+        emit DepositedWithToken(msg.sender, usdcToken, amount);
+        emit Deposited(msg.sender, amount); // keep legacy event
     }
 
     function scheduleReleaseToHot(uint256 amount, uint256 activationTimestamp)
