@@ -26,18 +26,6 @@ impl LocalRouteReputation {
         Default::default()
     }
 
-    /// Record a successful interaction with a peer.
-    pub fn record_success(&self, peer_id: &str) {
-        let mut e = self.counters.entry(peer_id.to_string()).or_insert((0, 0));
-        e.0 += 1;
-    }
-
-    /// Record a failed interaction with a peer.
-    pub fn record_failure(&self, peer_id: &str) {
-        let mut e = self.counters.entry(peer_id.to_string()).or_insert((0, 0));
-        e.1 += 1;
-    }
-
     /// Return (successes, failures) for a peer. Returns (0, 0) if unknown.
     pub fn stats(&self, peer_id: &str) -> (u64, u64) {
         self.counters.get(peer_id).map(|v| *v).unwrap_or((0, 0))
@@ -118,18 +106,6 @@ mod tests {
     fn test_reputation_initial_neutral() {
         let rep = LocalRouteReputation::new();
         assert!((rep.score("unknown") - 0.5).abs() < 1e-9);
-    }
-
-    #[test]
-    fn test_reputation_tracking() {
-        let rep = LocalRouteReputation::new();
-        rep.record_success("peer-a");
-        rep.record_success("peer-a");
-        rep.record_failure("peer-a");
-        let (s, f) = rep.stats("peer-a");
-        assert_eq!(s, 2);
-        assert_eq!(f, 1);
-        assert!((rep.score("peer-a") - 2.0 / 3.0).abs() < 1e-9);
     }
 
     #[test]
