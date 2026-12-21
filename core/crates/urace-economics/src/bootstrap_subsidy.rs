@@ -629,4 +629,39 @@ mod tests {
         let result = ledger.set_absolute_safety_ceiling(5_000);
         assert!(result.is_err(), "default ledger ceiling already set — double-init rejected");
     }
+
+    // ── R5-c: bootstrap three-condition exit ordering ─────────────────────────
+
+    #[test]
+    fn bootstrap_exit_prefers_ceiling_over_adoption_and_natural_death() {
+        // Construct a ledger where all three exit conditions are simultaneously true:
+        //   1. CeilingReached:  current_epoch (100) >= absolute_safety_ceiling (50)
+        //   2. AdoptionReached: borrow_volume_7d (2_000) >= adoption_exit_threshold (1_000)
+        //   3. NaturalDeath:    tiny pool (10 units) → dynamic_rate < MIN_MEANINGFUL_SUBSIDY
+        let ledger = BootstrapSubsidyLedger::with_config(
+            10, // tiny genesis pool → dynamic_rate will be < MIN_MEANINGFUL_SUBSIDY
+            BootstrapConfig {
+                absolute_safety_ceiling: Some(50),
+                adoption_exit_threshold: 1_000,
+            },
+        );
+        let current_epoch = 100;    // past ceiling (50)
+        let borrow_volume_7d = 2_000; // past adoption threshold (1_000)
+
+        // Verify all three conditions individually hold.
+        assert!(current_epoch >= 50, "ceiling condition must hold");
+        assert!(borrow_volume_7d >= 1_000, "adoption condition must hold");
+        assert!(
+            ledger.dynamic_rate(0) < MIN_MEANINGFUL_SUBSIDY,
+            "natural-death condition must hold (tiny pool)"
+        );
+
+        // The reported reason must be CeilingReached — it is checked first.
+        let reason = ledger.exit_reason(current_epoch, borrow_volume_7d);
+        assert_eq!(
+            reason,
+            Some(BootstrapExitReason::CeilingReached),
+            "CeilingReached must win when all three exit conditions are true"
+        );
+    }
 }
