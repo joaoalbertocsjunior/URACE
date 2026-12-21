@@ -8,6 +8,7 @@
 
 use crate::executor_class::{ExecutorClass, TaskSpec};
 use crate::executor_trait::{BoxFuture, Executor, ExecutorOutput, ExecutorResult};
+use urace_authority::AuthorizationDecision;
 
 pub struct ClaudeAgentAdapter {
     api_key: Option<String>,
@@ -37,7 +38,11 @@ impl Executor for ClaudeAgentAdapter {
         ExecutorClass::AIAgent
     }
 
-    fn execute<'a>(&'a self, spec: &'a TaskSpec) -> BoxFuture<'a, ExecutorResult> {
+    fn execute<'a>(
+        &'a self,
+        spec: &'a TaskSpec,
+        _decision: &'a AuthorizationDecision,
+    ) -> BoxFuture<'a, ExecutorResult> {
         Box::pin(async move {
             if self.api_key.is_none() {
                 return ExecutorResult {
@@ -64,12 +69,14 @@ impl Executor for ClaudeAgentAdapter {
 mod tests {
     use super::*;
     use crate::executor_class::TaskSpec;
+    use urace_authority::AuthorizationDecision;
 
     #[tokio::test]
     async fn claude_agent_adapter_no_key_returns_failure() {
         let adapter = ClaudeAgentAdapter::new(None);
         let spec = TaskSpec::new("g1", "planning");
-        let result = adapter.execute(&spec).await;
+        let decision = AuthorizationDecision::Allow;
+        let result = adapter.execute(&spec, &decision).await;
         assert!(!result.success);
         assert!(result.error_message.as_deref().unwrap_or("").contains("ANTHROPIC_API_KEY"));
     }
@@ -84,7 +91,8 @@ mod tests {
     async fn claude_agent_adapter_with_key_returns_success() {
         let adapter = ClaudeAgentAdapter::new(Some("test-key".into()));
         let spec = TaskSpec::new("g2", "review");
-        let result = adapter.execute(&spec).await;
+        let decision = AuthorizationDecision::Allow;
+        let result = adapter.execute(&spec, &decision).await;
         assert!(result.success);
     }
 }

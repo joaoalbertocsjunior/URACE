@@ -8,6 +8,7 @@ use crate::executor_class::{ExecutorClass, TaskSpec};
 use crate::executor_trait::{Executor, ExecutorOutput, ExecutorResult};
 use std::collections::HashMap;
 use std::sync::Arc;
+use urace_authority::AuthorizationDecision;
 
 pub struct HybridAIAgentRouter {
     registry: ProfileRegistry,
@@ -45,12 +46,16 @@ impl HybridAIAgentRouter {
         }
     }
 
-    /// Route a task to the best available executor.
+    /// Route a task to the best available executor using a pre-resolved authority decision.
+    ///
+    /// `decision` is resolved once by the caller and threaded unchanged through every
+    /// fallback attempt — adapters must not re-request authority, preventing TOCTOU
+    /// escalation on the fallback path (audit C3).
     ///
     /// Tries executors in descending score order for the inferred dimension.
     /// Returns the first successful result; if all fail (or none are registered),
     /// returns a failure result.
-    pub async fn route(&self, spec: &TaskSpec) -> ExecutorResult {
+    pub async fn route(&self, spec: &TaskSpec, decision: &AuthorizationDecision) -> ExecutorResult {
         let dim = Self::preferred_dimension(spec);
 
         // Build ranked list: highest capability score first.
@@ -67,7 +72,7 @@ impl HybridAIAgentRouter {
 
         for (agent_id, _score) in &ranked {
             if let Some(exec) = self.executors.get(*agent_id) {
-                let result = exec.execute(spec).await;
+                let result = exec.execute(spec, decision).await;
                 if result.success {
                     return result;
                 }
@@ -83,8 +88,8 @@ impl HybridAIAgentRouter {
     }
 
     /// Route a single subtask spec independently (same logic as `route`).
-    pub async fn route_subtask(&self, spec: &TaskSpec) -> ExecutorResult {
-        self.route(spec).await
+    pub async fn route_subtask(&self, spec: &TaskSpec, decision: &AuthorizationDecision) -> ExecutorResult {
+        self.route(spec, decision).await
     }
 }
 
@@ -93,11 +98,15 @@ mod tests {
     use super::*;
     use crate::executor_class::ExecutorClass;
     use crate::executor_trait::{BoxFuture, ExecutorOutput, ExecutorResult};
+    use urace_authority::AuthorizationDecision;
+    use std::sync::Mutex as StdMutex;
 
     /// Local mock executor for router tests only.
     struct MockExecutor {
         agent_id: String,
         always_success: bool,
+        /// Records each decision variant name observed by execute().
+        observed_decisions: StdMutex<Vec<String>>,
     }
 
     impl MockExecutor {
@@ -105,6 +114,7 @@ mod tests {
             Self {
                 agent_id: agent_id.into(),
                 always_success,
+                observed_decisions: StdMutex::new(Vec::new()),
             }
         }
     }
@@ -114,7 +124,20 @@ mod tests {
             ExecutorClass::AIAgent
         }
 
-        fn execute<'a>(&'a self, _spec: &'a TaskSpec) -> BoxFuture<'a, ExecutorResult> {
+        fn execute<'a>(
+            &'a self,
+            _spec: &'a TaskSpec,
+            decision: &'a AuthorizationDecision,
+        ) -> BoxFuture<'a, ExecutorResult> {
+            // Record the decision variant so tests can assert propagation.
+            let variant = match decision {
+                AuthorizationDecision::Allow => "Allow",
+                AuthorizationDecision::Deny(_) => "Deny",
+                AuthorizationDecision::Escalate(_) => "Escalate",
+            }
+            .to_owned();
+            self.observed_decisions.lock().unwrap().push(variant);
+
             let success = self.always_success;
             let agent_id = self.agent_id.clone();
             Box::pin(async move {
@@ -149,7 +172,8 @@ mod tests {
         // "planning" dimension — claude scores 0.9, openhands 0.7 → claude tried first
         // But even if openhands is tried first, it fails and falls back to claude.
         let spec = TaskSpec::new("g1", "planning");
-        let result = router.route(&spec).await;
+        let decision = AuthorizationDecision::Allow;
+        let result = router.route(&spec, &decision).await;
         assert!(result.success, "router should return success from claude");
     }
 
@@ -161,9 +185,10 @@ mod tests {
 
         let spec1 = TaskSpec::new("g1", "code_generation");
         let spec2 = TaskSpec::new("g2", "review");
+        let decision = AuthorizationDecision::Allow;
 
-        let r1 = router.route_subtask(&spec1).await;
-        let r2 = router.route_subtask(&spec2).await;
+        let r1 = router.route_subtask(&spec1, &decision).await;
+        let r2 = router.route_subtask(&spec2, &decision).await;
 
         assert!(r1.success, "spec1 should succeed");
         assert!(r2.success, "spec2 should succeed");
@@ -175,8 +200,41 @@ mod tests {
         let router = HybridAIAgentRouter::new(registry);
 
         let spec = TaskSpec::new("g1", "planning");
-        let result = router.route(&spec).await;
+        let decision = AuthorizationDecision::Allow;
+        let result = router.route(&spec, &decision).await;
         assert!(!result.success);
         assert!(result.error_message.as_deref().unwrap_or("").contains("no available executor"));
+    }
+
+    /// C3: primary decision is threaded unchanged to every fallback executor.
+    ///
+    /// Two mock executors: primary fails, fallback succeeds.
+    /// Both must observe the identical decision variant that was passed to `route`.
+    #[tokio::test]
+    async fn fallback_preserves_primary_decision() {
+        let registry = ProfileRegistry::default_registry();
+        let mut router = HybridAIAgentRouter::new(registry);
+
+        // Register primary (fails) at a score that places it first for "planning".
+        // We use agent IDs that match the default ProfileRegistry entries so scores apply.
+        let primary = Arc::new(MockExecutor::new("openhands", false));
+        let fallback = Arc::new(MockExecutor::new("claude", true));
+        router.register("openhands", Arc::clone(&primary));
+        router.register("claude", Arc::clone(&fallback));
+
+        let spec = TaskSpec::new("g1", "planning");
+        let decision = AuthorizationDecision::Allow;
+        let result = router.route(&spec, &decision).await;
+        assert!(result.success, "fallback executor should succeed");
+
+        // Both executors that were tried must have seen exactly "Allow".
+        let primary_seen = primary.observed_decisions.lock().unwrap();
+        let fallback_seen = fallback.observed_decisions.lock().unwrap();
+
+        // At least the fallback was called; if primary was tried it must also see Allow.
+        assert!(!fallback_seen.is_empty(), "fallback executor must have been called");
+        for seen in primary_seen.iter().chain(fallback_seen.iter()) {
+            assert_eq!(seen, "Allow", "every executor must observe the same Allow decision");
+        }
     }
 }

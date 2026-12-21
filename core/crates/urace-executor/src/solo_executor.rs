@@ -16,6 +16,7 @@ use urace_settlement::payment_proof::PaymentProof;
 use crate::claude_agent_adapter::ClaudeAgentAdapter;
 use crate::executor_class::{ExecutorClass, TaskSpec};
 use crate::executor_trait::{BoxFuture, Executor, ExecutorOutput, ExecutorResult};
+use urace_authority::AuthorizationDecision;
 
 /// Identity peg rate for solo mode — 1 UCR base unit = 1 sat = 1 stablecoin unit.
 ///
@@ -69,10 +70,14 @@ impl Executor for SoloExecutor {
         ExecutorClass::AIAgent
     }
 
-    fn execute<'a>(&'a self, spec: &'a TaskSpec) -> BoxFuture<'a, ExecutorResult> {
+    fn execute<'a>(
+        &'a self,
+        spec: &'a TaskSpec,
+        decision: &'a AuthorizationDecision,
+    ) -> BoxFuture<'a, ExecutorResult> {
         Box::pin(async move {
             match &self.inner {
-                Some(adapter) => adapter.execute(spec).await,
+                Some(adapter) => adapter.execute(spec, decision).await,
                 None => ExecutorResult {
                     output: ExecutorOutput::Text(format!(
                         "solo-noop: completed task {}",
@@ -91,13 +96,15 @@ impl Executor for SoloExecutor {
 mod tests {
     use super::*;
     use crate::executor_class::TaskSpec;
+    use urace_authority::AuthorizationDecision;
 
     /// 25-A: SoloExecutor accepts a work item and returns a result without network calls.
     #[tokio::test]
     async fn test_solo_executor_dispatches_work() {
         let executor = SoloExecutor::new();
         let spec = TaskSpec::new("goal-1", "compute_hash");
-        let result = executor.execute(&spec).await;
+        let decision = AuthorizationDecision::Allow;
+        let result = executor.execute(&spec, &decision).await;
         assert!(result.success, "SoloExecutor no-op must succeed");
         assert_eq!(result.class, ExecutorClass::AIAgent);
         match result.output {
@@ -112,7 +119,8 @@ mod tests {
         let adapter = ClaudeAgentAdapter::new(None);
         let executor = SoloExecutor::with_claude(adapter);
         let spec = TaskSpec::new("goal-2", "planning");
-        let result = executor.execute(&spec).await;
+        let decision = AuthorizationDecision::Allow;
+        let result = executor.execute(&spec, &decision).await;
         // No API key → ClaudeAgentAdapter returns failure (graceful degradation).
         assert!(!result.success);
         assert!(result.error_message.as_deref().unwrap_or("").contains("ANTHROPIC_API_KEY"));

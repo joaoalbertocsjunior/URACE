@@ -8,6 +8,7 @@
 
 use crate::executor_class::{ExecutorClass, TaskSpec};
 use crate::executor_trait::{BoxFuture, Executor, ExecutorOutput, ExecutorResult};
+use urace_authority::AuthorizationDecision;
 
 pub struct CodexAdapter {
     endpoint: String,
@@ -41,7 +42,11 @@ impl Executor for CodexAdapter {
         ExecutorClass::LLMApi
     }
 
-    fn execute<'a>(&'a self, spec: &'a TaskSpec) -> BoxFuture<'a, ExecutorResult> {
+    fn execute<'a>(
+        &'a self,
+        spec: &'a TaskSpec,
+        _decision: &'a AuthorizationDecision,
+    ) -> BoxFuture<'a, ExecutorResult> {
         Box::pin(async move {
             ExecutorResult {
                 output: ExecutorOutput::Text(format!(
@@ -60,6 +65,7 @@ impl Executor for CodexAdapter {
 mod tests {
     use super::*;
     use crate::executor_class::TaskSpec;
+    use urace_authority::AuthorizationDecision;
 
     #[test]
     fn codex_adapter_class_is_llm_api() {
@@ -71,7 +77,8 @@ mod tests {
     async fn codex_adapter_execute_returns_success() {
         let adapter = CodexAdapter::new("http://localhost", None);
         let spec = TaskSpec::new("g1", "code_generation");
-        let result = adapter.execute(&spec).await;
+        let decision = AuthorizationDecision::Allow;
+        let result = adapter.execute(&spec, &decision).await;
         assert!(result.success);
     }
 

@@ -6,6 +6,7 @@
 use crate::executor_class::{ExecutorClass, TaskSpec};
 use std::future::Future;
 use std::pin::Pin;
+use urace_authority::AuthorizationDecision;
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -37,11 +38,16 @@ pub trait Executor: Send + Sync {
     /// Return the class of this executor (determines routing and validation).
     fn class(&self) -> ExecutorClass;
 
-    /// Execute a task spec asynchronously.
+    /// Execute a task spec asynchronously using a pre-resolved authority decision.
     ///
-    /// Returns a pinned future so callers can `.await` without boxing on the
-    /// call site. Use `BoxFuture` to avoid `async_trait` overhead.
-    fn execute<'a>(&'a self, spec: &'a TaskSpec) -> BoxFuture<'a, ExecutorResult>;
+    /// `decision` is resolved once by the caller (e.g. `HybridAIAgentRouter::route`)
+    /// and threaded unchanged through every fallback attempt so adapters never
+    /// re-request authority — preventing TOCTOU escalation on the fallback path.
+    fn execute<'a>(
+        &'a self,
+        spec: &'a TaskSpec,
+        decision: &'a AuthorizationDecision,
+    ) -> BoxFuture<'a, ExecutorResult>;
 }
 
 #[cfg(test)]
@@ -56,7 +62,11 @@ mod tests {
             self.0.clone()
         }
 
-        fn execute<'a>(&'a self, _spec: &'a TaskSpec) -> BoxFuture<'a, ExecutorResult> {
+        fn execute<'a>(
+            &'a self,
+            _spec: &'a TaskSpec,
+            _decision: &'a AuthorizationDecision,
+        ) -> BoxFuture<'a, ExecutorResult> {
             Box::pin(async move {
                 ExecutorResult {
                     output: ExecutorOutput::Text("ok".into()),
@@ -78,7 +88,8 @@ mod tests {
     async fn executor_trait_execute_returns_ok() {
         let mock = MockExecutor(ExecutorClass::NativeProcess);
         let spec = TaskSpec::new("g1", "native_run");
-        let result = mock.execute(&spec).await;
+        let decision = AuthorizationDecision::Allow;
+        let result = mock.execute(&spec, &decision).await;
         assert!(result.success);
         assert_eq!(result.output, ExecutorOutput::Text("ok".into()));
     }
