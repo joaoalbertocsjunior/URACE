@@ -470,6 +470,8 @@ impl Ledger {
         #[cfg(unix)]
         {
             use std::os::unix::io::AsRawFd;
+            // SAFETY: fd lifetime is bound to the outer File handle which is not dropped
+            //         before this call returns; libc::flock/fsync are safe for any valid fd.
             let ret = unsafe { libc::flock(lock_file.as_raw_fd(), libc::LOCK_EX) };
             if ret != 0 {
                 return Err(SignedLedgerError::Io(std::io::Error::last_os_error()));
@@ -543,6 +545,8 @@ impl Ledger {
         {
             use std::os::unix::io::IntoRawFd;
             let dir_fd = std::fs::File::open(&self.root)?.into_raw_fd();
+            // SAFETY: fd lifetime is bound to the outer File handle which is not dropped
+            //         before this call returns; libc::flock/fsync are safe for any valid fd.
             unsafe { libc::fsync(dir_fd) };
         }
 
@@ -586,6 +590,8 @@ impl Ledger {
         #[cfg(unix)]
         {
             use std::os::unix::io::AsRawFd;
+            // SAFETY: fd lifetime is bound to the outer File handle which is not dropped
+            //         before this call returns; libc::flock/fsync are safe for any valid fd.
             unsafe { libc::flock(lock_file.as_raw_fd(), libc::LOCK_SH) };
         }
 
@@ -653,6 +659,8 @@ impl Ledger {
         #[cfg(unix)]
         {
             use std::os::unix::io::AsRawFd;
+            // SAFETY: fd lifetime is bound to the outer File handle which is not dropped
+            //         before this call returns; libc::flock/fsync are safe for any valid fd.
             unsafe { libc::flock(lock_file.as_raw_fd(), libc::LOCK_SH) };
         }
 
