@@ -13,6 +13,7 @@
 //! - Unlocking returns exactly `locked_ucr` base units to the holder.
 
 pub mod commit_reveal_vote;
+pub mod constitutional;
 pub mod voting_escrow;
 // Step 4 (Phase 2) — reconciliation engine
 pub mod reconciliation;

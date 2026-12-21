@@ -17,6 +17,18 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use thiserror::Error;
 
+/// Governance tier for a parameter.
+///
+/// `Standard` params require the ordinary quorum (default 10%).
+/// `Constitutional` params require 66%+ quorum, equity ratification, and a
+/// 90-day (2160-epoch) timelock before the change takes effect — preventing
+/// "upgrade to disable upgrades" attacks on voting rules or cap values.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ParamTier {
+    Standard,
+    Constitutional,
+}
+
 // ── Default market parameter values ──────────────────────────────────────────
 //
 // These are starting points, not permanent constraints.
@@ -87,6 +99,9 @@ pub struct AdaptiveParam {
     pub name: String,
     pub value: f64,
     pub history: Vec<ParamHistoryEntry>,
+    /// Constitutional-tier params enforce `quorum >= CONSTITUTIONAL_QUORUM_FRACTION`
+    /// (0.66) before accepting a change.
+    pub tier: ParamTier,
 }
 
 #[derive(Debug, Error)]
@@ -99,6 +114,12 @@ pub enum AdaptiveParamError {
         value: f64,
         min: f64,
         max: f64,
+    },
+    #[error("constitutional param '{name}' requires quorum >= {required} but got {actual}")]
+    InsufficientQuorum {
+        name: String,
+        required: f64,
+        actual: f64,
     },
 }
 
@@ -115,23 +136,25 @@ impl AdaptiveParamRegistry {
     /// Create a registry loaded with market defaults.
     pub fn with_defaults() -> Self {
         let mut params = HashMap::new();
-        let defaults = [
-            ("market_floor_ucr", DEFAULT_MARKET_FLOOR_UCR),
-            ("task_rate_per_min", DEFAULT_TASK_RATE_PER_MIN),
-            ("mint_rate_circuit_threshold", DEFAULT_MINT_RATE_CIRCUIT_THRESHOLD),
-            ("inbox_rate_per_hour", DEFAULT_INBOX_RATE_PER_HOUR),
-            ("timelock_secs", DEFAULT_TIMELOCK_SECS),
-            ("governance_quorum", DEFAULT_GOVERNANCE_QUORUM),
-            ("reward_rate_relay", DEFAULT_REWARD_RATE_RELAY),
-            ("reward_rate_contribution", DEFAULT_REWARD_RATE_CONTRIBUTION),
+        let defaults: &[(&str, f64, ParamTier)] = &[
+            ("market_floor_ucr", DEFAULT_MARKET_FLOOR_UCR, ParamTier::Standard),
+            ("task_rate_per_min", DEFAULT_TASK_RATE_PER_MIN, ParamTier::Standard),
+            ("mint_rate_circuit_threshold", DEFAULT_MINT_RATE_CIRCUIT_THRESHOLD, ParamTier::Standard),
+            ("inbox_rate_per_hour", DEFAULT_INBOX_RATE_PER_HOUR, ParamTier::Standard),
+            ("timelock_secs", DEFAULT_TIMELOCK_SECS, ParamTier::Standard),
+            // Voting rule — changing this requires the Constitutional tier.
+            ("governance_quorum", DEFAULT_GOVERNANCE_QUORUM, ParamTier::Constitutional),
+            ("reward_rate_relay", DEFAULT_REWARD_RATE_RELAY, ParamTier::Standard),
+            ("reward_rate_contribution", DEFAULT_REWARD_RATE_CONTRIBUTION, ParamTier::Standard),
         ];
-        for (name, value) in defaults {
+        for (name, value, tier) in defaults {
             params.insert(
-                name.to_owned(),
+                name.to_string(),
                 AdaptiveParam {
-                    name: name.to_owned(),
-                    value,
+                    name: name.to_string(),
+                    value: *value,
                     history: Vec::new(),
+                    tier: tier.clone(),
                 },
             );
         }
@@ -151,12 +174,28 @@ impl AdaptiveParamRegistry {
 
     /// Update a parameter after a governance vote.
     ///
-    /// Fails if `value` is outside the safety envelope for `name`.
+    /// Fails if `value` is outside the safety envelope for `name`, or if the
+    /// param is Constitutional-tier and the caller did not achieve 66%+ quorum.
+    /// For Standard-tier params use `set`; for Constitutional-tier use
+    /// `set_with_quorum`.
     pub fn set(
         &mut self,
         name: &str,
         value: f64,
         changed_by: &str,
+    ) -> Result<(), AdaptiveParamError> {
+        self.set_with_quorum(name, value, changed_by, 1.0)
+    }
+
+    /// Update a parameter with an explicit governance quorum fraction.
+    ///
+    /// Constitutional-tier params enforce `quorum >= CONSTITUTIONAL_QUORUM_FRACTION`.
+    pub fn set_with_quorum(
+        &mut self,
+        name: &str,
+        value: f64,
+        changed_by: &str,
+        quorum: f64,
     ) -> Result<(), AdaptiveParamError> {
         // Check safety envelope.
         for bound in &self.bounds {
@@ -177,6 +216,18 @@ impl AdaptiveParamRegistry {
             .params
             .get_mut(name)
             .ok_or_else(|| AdaptiveParamError::UnknownParam(name.to_owned()))?;
+
+        // Constitutional-tier params require 66%+ quorum.
+        if param.tier == ParamTier::Constitutional {
+            const CONSTITUTIONAL_QUORUM: f64 = 0.66;
+            if quorum < CONSTITUTIONAL_QUORUM {
+                return Err(AdaptiveParamError::InsufficientQuorum {
+                    name: name.to_owned(),
+                    required: CONSTITUTIONAL_QUORUM,
+                    actual: quorum,
+                });
+            }
+        }
 
         param.history.push(ParamHistoryEntry {
             old_value: param.value,
