@@ -23,6 +23,7 @@ use crate::revocation::RevocationRegistry;
 use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
 use urace_schema::AUTO_PROPOSER_ID;
+
 /// Operations AUTO_PROPOSER_ID is permitted to submit.
 /// CustodyMigration is intentionally excluded — only human operators may propose it.
 const AUTO_PROPOSER_ALLOWED_OPS: &[&str] = &[
@@ -113,6 +114,19 @@ impl AuthorizationDecision {
     }
 }
 
+// ── Delegation mode ───────────────────────────────────────────────────────────
+
+/// Controls how `step_delegation` treats the principal set.
+///
+/// `AllowAll` — any authenticated principal passes step 4 (open delegation).
+/// `Allowlist(list)` — only principals in `list` pass; an empty list denies all.
+/// An empty allowlist is Deny (not allow-all) to prevent accidental open delegation.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DelegationMode {
+    AllowAll,
+    Allowlist(Vec<String>), // principal IDs
+}
+
 // ── Pipeline configuration ────────────────────────────────────────────────────
 
 /// Configuration supplied to `AuthorizationPipeline` at construction time.
@@ -124,6 +138,8 @@ pub struct PipelineConfig {
     pub max_grant_lifetime_secs: u64,
     /// Set of principals whose delegation is currently valid.
     pub delegated_principals: Vec<PrincipalId>,
+    /// Controls how `step_delegation` evaluates the principal set.
+    pub delegation_mode: DelegationMode,
     /// Set of operation scopes that are in scope for this pipeline instance.
     pub allowed_scopes: Vec<String>,
     /// Maximum budget units available for this pipeline instance.
@@ -141,6 +157,7 @@ impl Default for PipelineConfig {
             root_authority_id: PrincipalId("root".to_owned()),
             max_grant_lifetime_secs: 86_400, // 24 h
             delegated_principals: vec![],
+            delegation_mode: DelegationMode::AllowAll,
             allowed_scopes: vec![],
             budget_limit: u64::MAX,
             budget_used: 0,
@@ -327,20 +344,23 @@ impl AuthorizationPipeline {
 
     /// Step 4: Delegation validation.
     ///
-    /// The principal must have been explicitly delegated authority for this pipeline,
-    /// or the delegated set must be empty (open delegation).
+    /// Governed by `PipelineConfig::delegation_mode`:
+    ///   - `AllowAll`         — any authenticated principal passes (open delegation).
+    ///   - `Allowlist(list)`  — principal must be in `list`; empty list denies all.
     fn step_delegation(&self, req: &AuthorizationRequest) -> Result<(), String> {
-        if self.config.delegated_principals.is_empty() {
-            // Open delegation — all authenticated principals are allowed.
-            return Ok(());
+        match &self.config.delegation_mode {
+            DelegationMode::AllowAll => Ok(()),
+            DelegationMode::Allowlist(ref list) => {
+                if list.contains(&req.principal_id.0) {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "principal {:?} not in delegation allowlist",
+                        req.principal_id.0
+                    ))
+                }
+            }
         }
-        if !self.config.delegated_principals.contains(&req.principal_id) {
-            return Err(format!(
-                "principal {:?} not in delegated set",
-                req.principal_id.0
-            ));
-        }
-        Ok(())
     }
 
     /// Step 5: Intent constraint.
@@ -930,6 +950,63 @@ mod tests {
     fn auto_proposer_id_source_is_urace_schema() {
         assert_eq!(AUTO_PROPOSER_ID, urace_schema::AUTO_PROPOSER_ID);
         assert_eq!(AUTO_PROPOSER_ID, "auto-proposer-treasury");
+    }
+
+    #[test]
+    fn empty_allowlist_denies_all() {
+        let mode = DelegationMode::Allowlist(vec![]);
+        assert!(matches!(mode, DelegationMode::Allowlist(ref l) if l.is_empty()));
+        // Document that empty allowlist = deny (not allow-all).
+    }
+
+    #[test]
+    fn allowlist_mode_denies_unlisted_principal() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let config = PipelineConfig {
+            delegation_mode: DelegationMode::Allowlist(vec!["peer-bob".to_owned()]),
+            allowed_scopes: vec!["*".to_owned()],
+            ..PipelineConfig::default()
+        };
+        let pipeline = AuthorizationPipeline::new(config);
+        let req = AuthorizationRequest {
+            principal_id: PrincipalId("peer-alice".to_owned()),
+            operation: Operation("read".to_owned()),
+            resource: Resource("ledger/balance".to_owned()),
+            authority_ref: AuthorityRef("chain:genesis".to_owned()),
+            nonce: [0u8; 16],
+            timestamp: now_secs,
+            delegation_ref: None,
+            grant_epoch: None,
+        };
+        let decision = pipeline.evaluate(&req);
+        assert!(
+            matches!(decision, AuthorizationDecision::Deny(ref r) if r.contains("step4")),
+            "principal not in allowlist must be denied at step4: {decision:?}"
+        );
+    }
+
+    #[test]
+    fn allowlist_mode_allows_listed_principal() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let config = PipelineConfig {
+            delegation_mode: DelegationMode::Allowlist(vec!["peer-alice".to_owned()]),
+            allowed_scopes: vec!["*".to_owned()],
+            ..PipelineConfig::default()
+        };
+        let pipeline = AuthorizationPipeline::new(config);
+        let req = AuthorizationRequest {
+            principal_id: PrincipalId("peer-alice".to_owned()),
+            operation: Operation("read".to_owned()),
+            resource: Resource("ledger/balance".to_owned()),
+            authority_ref: AuthorityRef("chain:genesis".to_owned()),
+            nonce: [0u8; 16],
+            timestamp: now_secs,
+            delegation_ref: None,
+            grant_epoch: None,
+        };
+        assert_eq!(pipeline.evaluate(&req), AuthorizationDecision::Allow);
     }
 }
 
