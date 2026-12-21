@@ -80,6 +80,8 @@ Always use `-j1` to prevent OOM. Always delegate `cargo build`/`cargo test` to t
 
 **Sub-pool separation invariant** — `SubPoolRegistry` splits reserve into Operations / Insurance / Yield per `SubPoolConfig`. Yield payouts draw from Yield then Insurance; Operations is never touched by yield flow. Owned by `urace-economics/src/sub_pools.rs`.
 
+**Bicameral upgrade invariant** — Upgrade activation requires both governance approval (`GovernanceVoteGate::require_approved`) AND equity ratification for `EconomicsTouching`/`Constitutional` scopes (`EquityVetoRegistry::is_blocked`). `SecurityHotfix` bypasses the governance gate only; equity veto still applies. Canary shadow-shard runs for any candidate with `canary_epochs` set before the A/B pointer flips. Owned by `urace-upgrade/src/launcher.rs`.
+
 ## Crate ownership (key modules)
 
 | Crate | Owns |
