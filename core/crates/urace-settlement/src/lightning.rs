@@ -8,6 +8,7 @@
 //! Activate with `--features lightning` (or via `default = ["lightning"]`).
 
 use crate::{SettlementError, SettlementRail, SettlementResult};
+use urace_config::LightningConfig;
 
 /// Lightning Network settlement rail.
 ///
@@ -164,6 +165,8 @@ pub struct LightningSettlementAdapter {
     node: Option<ldk_node::Node>,
     /// Strike API key — set when using `connect_testnet()` instead of ldk-node.
     api_key: Option<String>,
+    /// Settlement rail parameters; `invoice_ttl_secs` replaces the former hardcoded 3600.
+    pub config: LightningConfig,
 }
 
 #[cfg(feature = "lightning")]
@@ -194,6 +197,7 @@ impl LightningSettlementAdapter {
             network,
             node: Some(node),
             api_key: None,
+            config: LightningConfig::default(),
         })
     }
 
@@ -218,6 +222,7 @@ impl LightningSettlementAdapter {
                 network: ldk_node::bitcoin::Network::Testnet,
                 node: None,
                 api_key: Some(api_key.to_owned()),
+                config: LightningConfig::default(),
             }),
         }
     }
@@ -268,7 +273,7 @@ impl LightningSettlementAdapter {
         let invoice = self
             .ldk_node()?
             .bolt11_payment()
-            .receive(amount_msat, description, 3600)
+            .receive(amount_msat, description, self.config.invoice_ttl_secs)
             .map_err(|e| SettlementError::Rpc(format!("create_invoice failed: {e}")))?;
 
         Ok(invoice.to_string())

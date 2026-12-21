@@ -534,6 +534,22 @@ impl Default for CustodyConfig {
     }
 }
 
+/// Lightning Network settlement rail parameters.
+///
+/// Used by `urace-settlement::LightningSettlementAdapter` to avoid hardcoded constants.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LightningConfig {
+    /// BOLT-11 invoice expiry in seconds. Default 3600 (1 hour).
+    pub invoice_ttl_secs: u64,
+}
+
+impl Default for LightningConfig {
+    fn default() -> Self {
+        LightningConfig { invoice_ttl_secs: 3600 }
+    }
+}
+
 /// Stage-3 placeholder: stablecoin basket configuration. Single-asset (USDC) in Stage 1.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -654,6 +670,7 @@ mod tests {
         serde_json::from_str::<BackingInvariantConfig>("{}").expect("BackingInvariantConfig: all fields need defaults");
         serde_json::from_str::<RewardRatesConfig>("{}").expect("RewardRatesConfig: all fields need defaults");
         serde_json::from_str::<BootstrapGovernanceConfig>("{}").expect("BootstrapGovernanceConfig: all fields need defaults");
+        serde_json::from_str::<LightningConfig>("{}").expect("LightningConfig: all fields need defaults");
     }
 
     #[test]
