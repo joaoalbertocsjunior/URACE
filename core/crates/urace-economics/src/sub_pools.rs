@@ -1,4 +1,24 @@
 use urace_config::SubPoolConfig;
+use crate::pool_shares::ConstitutionalWrapper;
+
+/// Constitutional-tier split ratio config — requires 66% quorum to change.
+/// Values in basis points (10_000 = 100%). Must sum to 10_000.
+/// Mirrors the fractions in `SubPoolConfig::default()` (ops=5%, ins=5%, yield=90%).
+pub struct SubPoolConstitutionalRatios {
+    pub operations_bps: ConstitutionalWrapper<u64>,
+    pub insurance_bps: ConstitutionalWrapper<u64>,
+    pub yield_bps: ConstitutionalWrapper<u64>,
+}
+
+impl Default for SubPoolConstitutionalRatios {
+    fn default() -> Self {
+        Self {
+            operations_bps: ConstitutionalWrapper::new(500),
+            insurance_bps: ConstitutionalWrapper::new(500),
+            yield_bps: ConstitutionalWrapper::new(9_000),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 pub enum SubPool {
@@ -141,5 +161,11 @@ mod tests {
         r.deposit(1_000); // yield=900, ins=50, ops=50
         r.pay_yield(10_000); // exhaust yield and insurance, ops must stay at 50
         assert_eq!(r.operations_units, 50);
+    }
+
+    #[test]
+    fn sub_pool_ratios_sum_to_10000_bps() {
+        let r = SubPoolConstitutionalRatios::default();
+        assert_eq!(r.operations_bps.get() + r.insurance_bps.get() + r.yield_bps.get(), 10_000);
     }
 }
