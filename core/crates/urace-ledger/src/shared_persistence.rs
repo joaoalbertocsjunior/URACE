@@ -6,7 +6,7 @@ use rusqlite::{params, Connection};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use urace_economics::{EconomicEntitlement, EntitlementReason};
+use urace_economics::EconomicEntitlement;
 use urace_economics::double_entry::{AccountType, LedgerEntry};
 use crate::persistent_ledger::PersistenceError;
 
