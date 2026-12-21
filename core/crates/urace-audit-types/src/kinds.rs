@@ -64,6 +64,8 @@ pub enum AuditKind {
     IntentMismatch,
     // Multi-peer attestation
     AttestContradicted,
+    // Economics
+    ProtocolDebtIncreased,
     // Generic
     #[strum(to_string = "{0}")]
     Custom(String),

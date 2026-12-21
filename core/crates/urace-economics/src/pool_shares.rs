@@ -29,6 +29,9 @@ pub(crate) fn redemption_payout(
     principal_or_market.saturating_add(paid_yield_units)
 }
 
+/// Advisory threshold: 100 UCR. Crossing triggers a governance advisory (V4).
+pub const PROTOCOL_DEBT_ADVISORY_UCR_UNITS: u64 = 100 * 100_000_000;
+
 /// Genesis founding investor floor APY: 10%. Permanent.
 pub const GENESIS_FLOOR_APY_BPS: u64 = 1_000;
 /// Standard investor floor APY: 5%. Permanent.
@@ -206,14 +209,19 @@ impl PoolShareRegistry {
         let paid_yield = payout.paid_from_yield.saturating_add(payout.paid_from_insurance);
         if payout.deficit_units > 0 {
             let new_total = self.protocol_debt_units.saturating_add(payout.deficit_units);
-            tracing::info!(
+            tracing::warn!(
                 delta = payout.deficit_units,
                 cumulative = new_total,
-                "protocol_debt_units increased"
+                "ProtocolDebtIncreased"
             );
+            if new_total >= PROTOCOL_DEBT_ADVISORY_UCR_UNITS {
+                tracing::warn!(
+                    cumulative = new_total,
+                    threshold = PROTOCOL_DEBT_ADVISORY_UCR_UNITS,
+                    "ProtocolDebtAdvisoryThresholdCrossed"
+                );
+            }
             self.protocol_debt_units = new_total;
-        } else {
-            self.protocol_debt_units = self.protocol_debt_units.saturating_add(payout.deficit_units);
         }
 
         self.total_shares = self.total_shares.saturating_sub(share.shares);
