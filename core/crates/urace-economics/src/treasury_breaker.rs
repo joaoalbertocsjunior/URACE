@@ -5,7 +5,7 @@
 //! Trips on N consecutive negative-flow epochs OR if reserve_ratio drops below floor.
 //! Recovery requires M consecutive positive-flow epochs or governance force-close.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use urace_config::TreasuryBreakerConfig;
 
 /// Net flow for one epoch across all treasury pools.
@@ -50,6 +50,8 @@ pub struct TreasuryBreaker {
     /// Rolling window of recent epoch samples (capped at max(trip_window, recovery_window)).
     history: VecDeque<EpochFlowSample>,
     opened_at_epoch: Option<u64>,
+    /// Epochs already processed — guards against double-trip from replayed signals.
+    recorded_epochs: BTreeSet<u64>,
 }
 
 impl TreasuryBreaker {
@@ -59,17 +61,24 @@ impl TreasuryBreaker {
             config,
             history: VecDeque::new(),
             opened_at_epoch: None,
+            recorded_epochs: BTreeSet::new(),
         }
     }
 
     /// Record one epoch's flow sample and optionally transition state.
     /// Returns `true` if the breaker just tripped on this call (caller must emit
     /// `EmergencyProposal::FreezeMinting`).
+    /// Idempotent: a second call with the same epoch number is a no-op (returns `false`).
     pub fn record_epoch(
         &mut self,
         sample: EpochFlowSample,
         current_reserve_ratio: f64,
     ) -> bool {
+        if self.recorded_epochs.contains(&sample.epoch) {
+            return false;
+        }
+        self.recorded_epochs.insert(sample.epoch);
+
         if !self.config.enabled {
             self.history.push_back(sample);
             return false;
@@ -296,5 +305,36 @@ mod tests {
         assert_eq!(pos.net_units(), 500);
         let neg = sample(0, -300);
         assert_eq!(neg.net_units(), -300);
+    }
+
+    #[test]
+    fn record_epoch_idempotent_on_replay() {
+        let mut b = TreasuryBreaker::new(config());
+        // A positive-flow epoch — should never trip.
+        let first = b.record_epoch(sample(1, 100), healthy_ratio());
+        let second = b.record_epoch(sample(1, 100), healthy_ratio());
+        // Neither call trips the breaker.
+        assert!(!first);
+        assert!(!second, "replay must be a no-op");
+        // State after two calls equals state after one call.
+        assert_eq!(b.state(), TreasuryBreakerState::Closed);
+        // History must contain the sample exactly once.
+        assert_eq!(b.latest_sample().unwrap().epoch, 1);
+    }
+
+    #[test]
+    fn record_epoch_idempotent_does_not_double_trip() {
+        let mut b = TreasuryBreaker::new(config());
+        // Drive to the brink: two negative epochs (not yet tripped).
+        b.record_epoch(sample(0, -1), healthy_ratio());
+        b.record_epoch(sample(1, -1), healthy_ratio());
+        // Third negative trips on first call.
+        let first = b.record_epoch(sample(2, -1), healthy_ratio());
+        assert!(first, "third consecutive negative must trip");
+        assert_eq!(b.state(), TreasuryBreakerState::Open);
+        // Replaying epoch 2 must not re-trip (breaker is already Open).
+        let second = b.record_epoch(sample(2, -1), healthy_ratio());
+        assert!(!second, "replay of a tripping epoch must be a no-op");
+        assert_eq!(b.state(), TreasuryBreakerState::Open);
     }
 }
