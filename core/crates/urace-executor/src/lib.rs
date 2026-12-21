@@ -105,7 +105,7 @@ pub use execution_contract::{
     ExecutionRequest as ContractRequest, ExecutionResponse,
     AuthorityGrant, AllowedOperation, ResourceBudget, IsolationLevel,
     OutputFormat, EvidenceRequirements, ExecutionStatus as ContractStatus,
-    ResourceConsumed, FailureClass,
+    ResourceConsumed, FailureClass, CancellationToken,
 };
 pub use lifecycle_failure::{
     LifecycleFailureAction, LifecycleFailureError, LifecycleFailureHandler, LifecycleFailureMode,

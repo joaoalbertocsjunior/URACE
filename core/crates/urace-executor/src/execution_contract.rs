@@ -13,7 +13,38 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use uuid::Uuid;
+
+// ── Cancellation infrastructure ───────────────────────────────────────────────
+
+/// Atomic cancellation signal shared between the dispatch layer and a running poll loop.
+///
+/// Created per-handle at submit time. `cancel()` stores `true`; poll loops check
+/// `is_cancelled()` between iterations and break early when it returns `true`.
+#[derive(Clone, Debug)]
+pub struct CancellationToken {
+    cancelled: Arc<AtomicBool>,
+}
+
+impl CancellationToken {
+    /// Create a new, unset token.
+    pub fn new() -> Self {
+        Self {
+            cancelled: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Signal cancellation. After this call `is_cancelled()` returns `true`.
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+    }
+
+    /// Returns `true` if `cancel()` has been called.
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+}
 
 /// Universal execution request — passed from dispatch to any executor.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -276,6 +307,22 @@ pub enum FailureClass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancellation_token_starts_unset() {
+        let token = CancellationToken::new();
+        assert!(!token.is_cancelled());
+        token.cancel();
+        assert!(token.is_cancelled());
+    }
+
+    #[test]
+    fn cancellation_token_clone_shares_state() {
+        let token = CancellationToken::new();
+        let clone = token.clone();
+        token.cancel();
+        assert!(clone.is_cancelled(), "clone must observe the same AtomicBool");
+    }
 
     #[test]
     fn test_execution_request_work_id_is_uuid_v7() {

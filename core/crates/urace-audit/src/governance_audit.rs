@@ -1,10 +1,16 @@
 //! Governance audit — records policy updates and violation events.
 //!
 //! Rust port of `governance_audit.py`.
+//!
+//! # HMAC-chained journal (G15)
+//! [`GovernanceAuditLog`] persists every governance [`AuditEvent`] directly into
+//! the same HMAC-chained [`urace_ledger::Journal`] used by the ledger subsystem.
+//! Call [`GovernanceAuditLog::verify_chain`] to assert integrity end-to-end.
 
 use crate::audit_kinds::AuditKind;
 use crate::audit_ledger::{AuditError, AuditEvent, AuditLedger};
 use serde_json::json;
+use urace_ledger::{Journal, JournalError};
 
 /// Convenience wrapper that records governance-specific audit events.
 pub struct GovernanceAuditor<'a> {
@@ -99,6 +105,44 @@ impl<'a> GovernanceAuditor<'a> {
     }
 }
 
+/// Journal kind string written for every governance audit entry.
+const GOVERNANCE_AUDIT_KIND: &str = "governance_audit_event";
+
+/// Governance audit log backed directly by the HMAC-chained [`Journal`].
+///
+/// Every call to [`record`][GovernanceAuditLog::record] appends a signed,
+/// append-only entry.  [`verify_chain`][GovernanceAuditLog::verify_chain]
+/// checks the full chain in one pass.
+pub struct GovernanceAuditLog {
+    journal: Journal,
+}
+
+impl GovernanceAuditLog {
+    /// Open (or create) a governance audit log at `path`.
+    pub fn open(
+        path: impl AsRef<std::path::Path>,
+        hmac_key: [u8; 32],
+    ) -> Result<Self, JournalError> {
+        let journal = Journal::open(path, hmac_key)?;
+        Ok(GovernanceAuditLog { journal })
+    }
+
+    /// Append `event` to the HMAC-chained journal.
+    pub fn record(&mut self, event: AuditEvent) -> Result<(), JournalError> {
+        let payload = serde_json::to_value(&event)
+            .map_err(|e| JournalError::Io(std::io::Error::other(e.to_string())))?;
+        self.journal.append(GOVERNANCE_AUDIT_KIND, payload)?;
+        Ok(())
+    }
+
+    /// Verify HMAC chain integrity over all appended entries.
+    ///
+    /// Returns `true` iff [`Journal::verify_integrity`] reports no violations.
+    pub fn verify_chain(&self) -> bool {
+        self.journal.verify_integrity().is_ok()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -106,6 +150,32 @@ mod tests {
     use crate::audit_ledger::AuditLedger;
 
     const KEY: [u8; 32] = *b"governance-audit-key-00000000000";
+
+    fn make_test_event() -> AuditEvent {
+        AuditEvent::new(
+            AuditKind::PolicyUpdated,
+            "test-node",
+            serde_json::json!({ "policy_id": "p1", "detail": "test" }),
+        )
+    }
+
+    #[test]
+    fn governance_event_appended_to_hmac_chain_verifies() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut log =
+            GovernanceAuditLog::open(dir.path().join("gov_chain.jsonl"), KEY).unwrap();
+        log.record(make_test_event()).unwrap();
+        log.record(make_test_event()).unwrap();
+        assert!(log.verify_chain(), "HMAC chain must verify after two appends");
+    }
+
+    #[test]
+    fn governance_audit_log_empty_journal_verifies() {
+        let dir = tempfile::tempdir().unwrap();
+        let log =
+            GovernanceAuditLog::open(dir.path().join("empty.jsonl"), KEY).unwrap();
+        assert!(log.verify_chain(), "empty journal must verify");
+    }
 
     #[test]
     fn record_policy_update() {
