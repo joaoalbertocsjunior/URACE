@@ -48,6 +48,16 @@ pub fn required_quorum_for_action(action: &EmergencyAction) -> f64 {
     }
 }
 
+/// Returns the minimum voting window duration in seconds for a given action type.
+pub fn min_voting_window_secs(action: &EmergencyAction) -> u64 {
+    match action {
+        EmergencyAction::FreezeMinting | EmergencyAction::HaltProtocol => EMERGENCY_VOTE_WINDOW_SECS,
+        EmergencyAction::QuarantinePeerList { .. } => 3_600,
+        EmergencyAction::RollbackParameter { .. } => 172_800,   // 2 days
+        EmergencyAction::CustodyMigration { .. } => 604_800,    // 7 days
+    }
+}
+
 /// Categories of emergency action permitted through the fast-path.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EmergencyAction {
@@ -570,5 +580,27 @@ mod tests {
             0,
         );
         assert!(r.is_ok());
+    }
+
+    #[test]
+    fn freeze_minting_uses_emergency_window() {
+        assert_eq!(min_voting_window_secs(&EmergencyAction::FreezeMinting), EMERGENCY_VOTE_WINDOW_SECS);
+    }
+
+    #[test]
+    fn custody_migration_requires_long_window() {
+        let cm = EmergencyAction::CustodyMigration {
+            new_cold_reserve_address: "a".into(),
+            new_hot_multisig_address: "b".into(),
+            activation_epoch: 100,
+            rationale: "r".into(),
+        };
+        assert!(min_voting_window_secs(&cm) >= 86_400 * 7);
+    }
+
+    #[test]
+    fn rollback_parameter_uses_two_day_window() {
+        let r = EmergencyAction::RollbackParameter { parameter: "x".into(), revert_to: "y".into() };
+        assert_eq!(min_voting_window_secs(&r), 172_800);
     }
 }

@@ -27,10 +27,10 @@ pub use compliance_export::{
     generate_compliance_report, ComplianceEvent, ComplianceEventKind, ComplianceReport,
 };
 pub use emergency_vote::{
-    validate_activation_timelock, EmergencyAction, EmergencyProposal, EmergencyVote, TimelockError,
-    AUTO_PROPOSER_ID, CUSTODY_MIGRATION_MIN_TIMELOCK_EPOCHS, CUSTODY_MIGRATION_QUORUM_FRACTION,
-    EMERGENCY_QUORUM_FRACTION, EMERGENCY_VOTE_WINDOW_SECS, MIN_PROPOSER_STAKE_UCR_UNITS,
-    PROPOSAL_BOND_UCR_UNITS,
+    min_voting_window_secs, validate_activation_timelock, EmergencyAction, EmergencyProposal,
+    EmergencyVote, TimelockError, AUTO_PROPOSER_ID, CUSTODY_MIGRATION_MIN_TIMELOCK_EPOCHS,
+    CUSTODY_MIGRATION_QUORUM_FRACTION, EMERGENCY_QUORUM_FRACTION, EMERGENCY_VOTE_WINDOW_SECS,
+    MIN_PROPOSER_STAKE_UCR_UNITS, PROPOSAL_BOND_UCR_UNITS,
 };
 pub use governance_veto::{VetoError, VetoRecord, VetoRegistry, VETO_THRESHOLD_FRACTION};
 pub use mime_policy::MimePolicy;
