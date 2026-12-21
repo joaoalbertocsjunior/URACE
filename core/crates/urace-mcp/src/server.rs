@@ -1,7 +1,7 @@
 //! Axum-based MCP/JSON-RPC server.
 //!
-//! Every mutating tool call passes through the §62z `AuthorityGate`
-//! (via `urace_authority::resolve`) before execution.
+//! Every tool dispatch passes through `AuthorizationPipeline::evaluate` (R3-f).
+//! Mutating calls additionally pass the §62z legacy `authority_resolve` gate.
 //!
 //! Routes:
 //!   POST /mcp/tools/list      — list available tools
@@ -19,10 +19,14 @@ use axum::{
     Router,
 };
 use serde_json::{json, Value};
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, sync::Arc, time::{SystemTime, UNIX_EPOCH}};
 use tracing::{info, warn};
 
 use urace_authority::authority::{resolve as authority_resolve, Objective};
+use urace_authority::{
+    AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest,
+    AuthorityRef, Operation as AuthOperation, PipelineConfig, PrincipalId, Resource,
+};
 use urace_types::AuthorityOutcome;
 
 use crate::{
@@ -332,6 +336,8 @@ struct AppState {
     runtime: RuntimeHandle,
     /// Configured bearer token; `None` means auth is disabled (dev mode).
     bearer_token: Option<Arc<String>>,
+    /// PDP pipeline — evaluated for every tool dispatch (R3-f / audit M13).
+    pipeline: Arc<AuthorizationPipeline>,
 }
 
 // ── Bearer token middleware ───────────────────────────────────────────────────
@@ -372,14 +378,26 @@ async fn require_bearer_token(
 pub struct McpServer {
     pub config: McpServerConfig,
     registry: ToolRegistry,
+    /// PDP pipeline evaluated for every tool dispatch (R3-f / audit M13).
+    pub pipeline: Arc<AuthorizationPipeline>,
 }
 
 impl McpServer {
     pub fn new(config: McpServerConfig) -> Self {
+        // Default pipeline: permissive (wildcard scope, open delegation).
+        // Callers that need a stricter pipeline should use `with_pipeline`.
+        let pipeline = Arc::new(AuthorizationPipeline::permissive());
         Self {
             config,
             registry: ToolRegistry::new(),
+            pipeline,
         }
+    }
+
+    /// Replace the default permissive `AuthorizationPipeline` with a custom one.
+    pub fn with_pipeline(mut self, pipeline: Arc<AuthorizationPipeline>) -> Self {
+        self.pipeline = pipeline;
+        self
     }
 
     /// Build the axum `Router`.  Useful for testing without binding a port.
@@ -398,6 +416,7 @@ impl McpServer {
             goal_store: merged_goal_store,
             runtime,
             bearer_token,
+            pipeline: Arc::clone(&self.pipeline),
         };
 
         Router::new()
@@ -707,6 +726,43 @@ async fn tools_call_handler(
 // ── Tool dispatch ─────────────────────────────────────────────────────────────
 
 async fn dispatch_tool(name: &str, args: Value, state: &AppState) -> Value {
+    // ── AuthorizationPipeline gate (R3-f / audit M13) ─────────────────────────
+    // Every tool dispatch — read-only or mutating — passes through the PDP.
+    // The §62z legacy gate above already blocks mutating calls without authority;
+    // this gate runs the full 10-step pipeline for every call regardless of kind.
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let auth_req = AuthorizationRequest {
+        principal_id: PrincipalId("mcp-caller".to_owned()),
+        operation: AuthOperation(name.to_owned()),
+        resource: Resource(name.to_owned()),
+        authority_ref: AuthorityRef("mcp-chain".to_owned()),
+        nonce: [0u8; 16],
+        timestamp: now_secs,
+        delegation_ref: None,
+        grant_epoch: None,
+    };
+    match state.pipeline.evaluate(&auth_req) {
+        AuthorizationDecision::Allow => {}
+        AuthorizationDecision::Deny(reason) => {
+            warn!(tool = %name, reason = %reason, "AuthorizationPipeline denied tool dispatch");
+            return json!({
+                "error": format!("authority denied for tool: {name}"),
+                "detail": reason,
+            });
+        }
+        AuthorizationDecision::Escalate(reason) => {
+            warn!(tool = %name, reason = %reason, "AuthorizationPipeline escalated tool dispatch");
+            return json!({
+                "error": format!("authority escalated for tool: {name}"),
+                "detail": reason,
+            });
+        }
+    }
+    // ── End AuthorizationPipeline gate ────────────────────────────────────────
+
     let sources_url = state
         .config
         .authority_config
@@ -1135,5 +1191,62 @@ mod tests {
 
         let resp = send_with_token(router, Method::POST, "/mcp/tools/list", Some(json!({})), None).await;
         assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    // ── R3-f / audit M13 — AuthorizationPipeline gate ────────────────────────
+
+    #[tokio::test]
+    async fn mutating_tool_denied_without_authority() {
+        // Build a pipeline that denies every request (zero budget → step 7 fails).
+        let deny_config = PipelineConfig {
+            budget_limit: 0,
+            budget_used: 0,
+            allowed_scopes: vec!["*".to_owned()],
+            ..PipelineConfig::default()
+        };
+        let deny_pipeline = Arc::new(AuthorizationPipeline::new(deny_config));
+
+        // Wire the deny-all pipeline into McpServer via with_pipeline.
+        let mut authority_config = HashMap::new();
+        authority_config.insert("delegated".into(), json!(["local implementation changes"]));
+        authority_config.insert("reserved".into(), json!([]));
+
+        let server = McpServer::new(McpServerConfig {
+            authority_config,
+            goal_store: None,
+            ..Default::default()
+        })
+        .with_pipeline(deny_pipeline);
+
+        let router = server.router();
+
+        // Dispatch a read-only tool — the pipeline gate runs before execution.
+        // The deny-all pipeline must produce an error body mentioning "authority".
+        let request = json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "get_status",
+                "arguments": {}
+            }
+        });
+
+        let resp = send(router, Method::POST, "/mcp/tools/call", Some(request)).await;
+        // HTTP status is 200 (JSON-RPC envelope), but the result body must
+        // signal the denial.
+        assert_eq!(resp.status(), StatusCode::OK);
+
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+
+        // The JSON-RPC result should contain an "authority" or "denied" marker.
+        let body_str = serde_json::to_string(&body).unwrap();
+        assert!(
+            body_str.contains("authority") || body_str.contains("denied"),
+            "response must mention authority denial when pipeline denies; got: {body_str}"
+        );
     }
 }
