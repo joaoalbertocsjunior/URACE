@@ -8,6 +8,7 @@
 
 #[cfg(feature = "openhands")]
 use {
+    crate::execution_contract::CancellationToken,
     parking_lot::Mutex,
     rust_decimal::Decimal,
     std::collections::HashMap,
@@ -68,6 +69,8 @@ struct OpenHandsHandle {
     baseline_state_id: String,
     status: ExecutionStatus,
     result: Option<OpenHandsResult>,
+    /// Cancellation token; `cancel()` signals the poll loop to exit early.
+    cancel_token: CancellationToken,
 }
 
 // ── Adapter ───────────────────────────────────────────────────────────────────
@@ -194,10 +197,12 @@ impl OpenHandsAdapter {
     /// GET /api/conversations/{id} until state is "stopped"/"finished" or timeout.
     ///
     /// Returns (output, tokens_used, actual_cost_usd, wall_seconds).
+    /// Exits early when `cancel_token.is_cancelled()` returns true.
     fn poll_until_done(
         &self,
         conversation_id: &str,
         timeout_seconds: u64,
+        cancel_token: &CancellationToken,
     ) -> Result<OpenHandsResult, ExecutorAdapterError> {
         let url = format!(
             "{}/api/conversations/{}",
@@ -209,6 +214,13 @@ impl OpenHandsAdapter {
         let max_polls = self.config.max_polls;
 
         for poll in 0..max_polls {
+            // Early exit on cancellation — checked before every HTTP round-trip.
+            if cancel_token.is_cancelled() {
+                return Err(ExecutorAdapterError::Internal(
+                    "cancelled".into(),
+                ));
+            }
+
             // Respect the per-request timeout_seconds ceiling too.
             if start.elapsed().as_secs() >= timeout_seconds {
                 return Err(ExecutorAdapterError::Internal(
@@ -348,6 +360,10 @@ impl ExecutorAdapter for OpenHandsAdapter {
         let handle = ExecutionHandle::new(request.request_id.clone());
         let handle_id = handle.handle_id.clone();
 
+        // Allocate a cancellation token for this handle so cancel() can signal
+        // the poll loop to exit early.
+        let cancel_token = CancellationToken::new();
+
         // 1. Create the conversation.
         let conversation_id = self.start_conversation(
             &request.baseline_state_id,
@@ -357,9 +373,9 @@ impl ExecutorAdapter for OpenHandsAdapter {
         // 2. Send the task.
         self.send_task(&conversation_id, &request.work_payload)?;
 
-        // 3. Poll synchronously until done.
+        // 3. Poll synchronously until done (or cancelled).
         let oh_result =
-            self.poll_until_done(&conversation_id, request.timeout_seconds);
+            self.poll_until_done(&conversation_id, request.timeout_seconds, &cancel_token);
 
         // 4. Store outcome in the handle map.
         {
@@ -374,6 +390,7 @@ impl ExecutorAdapter for OpenHandsAdapter {
                             baseline_state_id: request.baseline_state_id,
                             status: ExecutionStatus::Completed,
                             result: Some(r),
+                            cancel_token,
                         },
                     );
                 }
@@ -387,6 +404,7 @@ impl ExecutorAdapter for OpenHandsAdapter {
                             baseline_state_id: request.baseline_state_id,
                             status: ExecutionStatus::Failed { reason },
                             result: None,
+                            cancel_token,
                         },
                     );
                     return Err(e);
@@ -457,6 +475,9 @@ impl ExecutorAdapter for OpenHandsAdapter {
             ExecutorAdapterError::HandleNotFound(handle.handle_id.clone())
         })?;
 
+        // Signal the poll loop to exit early on the next iteration check.
+        entry.cancel_token.cancel();
+
         // Stop the remote session before flipping local state so the conversation
         // does not keep running after cancel returns.
         if let Err(e) = self.http_stop_conversation(&entry.conversation_id) {
@@ -466,6 +487,7 @@ impl ExecutorAdapter for OpenHandsAdapter {
                 "openhands stop request failed; marking cancelled anyway"
             );
         }
+
 
         entry.status = ExecutionStatus::Cancelled;
 
