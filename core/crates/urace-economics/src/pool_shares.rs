@@ -14,6 +14,21 @@
 
 use tracing;
 
+/// Shared market-value redemption formula used by both `redeem_direct` and
+/// the Contributor tranche in `RedemptionQueue`.
+///
+/// Returns `max(invested_units, floor(shares × current_share_price)) + paid_yield_units`.
+pub(crate) fn redemption_payout(
+    invested_units: u64,
+    shares: u64,
+    current_share_price: f64,
+    paid_yield_units: u64,
+) -> u64 {
+    let market = (shares as f64 * current_share_price).floor() as u64;
+    let principal_or_market = std::cmp::max(invested_units, market);
+    principal_or_market.saturating_add(paid_yield_units)
+}
+
 /// Genesis founding investor floor APY: 10%. Permanent.
 pub const GENESIS_FLOOR_APY_BPS: u64 = 1_000;
 /// Standard investor floor APY: 5%. Permanent.
@@ -170,7 +185,8 @@ impl PoolShareRegistry {
 
         // Market value: shares × current price, floored at original principal.
         let current_price = self.share_price(pool_balance);
-        let market_value = share.shares.saturating_mul(current_price).max(share.invested_units);
+        // Use the shared formula so redeem_direct and RedemptionQueue::Contributor agree.
+        let market_value = redemption_payout(share.invested_units, share.shares, current_price as f64, 0);
 
         let yield_units =
             self.accrued_floor_yield(&share.investor_id, epochs_elapsed, share.invested_units);
@@ -202,7 +218,7 @@ impl PoolShareRegistry {
 
         self.total_shares = self.total_shares.saturating_sub(share.shares);
         self.shares.remove(pos);
-        Ok(market_value.saturating_add(paid_yield))
+        Ok(redemption_payout(share.invested_units, share.shares, current_price as f64, paid_yield))
     }
 
     pub fn share(&self, share_id: &str) -> Option<&PoolShare> {
@@ -378,5 +394,13 @@ mod tests {
         let mut reg = PoolShareRegistry::new();
         let err = reg.issue_shares("inv", 0, false, 0, 0).unwrap_err();
         assert_eq!(err, ShareError::ZeroPrincipal);
+    }
+
+    #[test]
+    fn redemption_payout_floor_is_invested_units() {
+        use crate::pool_shares::redemption_payout;
+        assert_eq!(redemption_payout(100, 10, 5.0, 0), 100);  // 10*5=50 < 100 → floor=100
+        assert_eq!(redemption_payout(100, 10, 15.0, 0), 150); // 10*15=150 > 100 → 150
+        assert_eq!(redemption_payout(100, 0, 10.0, 7), 107);  // 0 shares + 7 yield
     }
 }

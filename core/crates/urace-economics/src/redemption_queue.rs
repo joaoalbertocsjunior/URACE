@@ -237,8 +237,14 @@ impl RedemptionQueue {
                         continue; // skip — insufficient vested balance; try next epoch
                     }
 
+                    // Use the shared formula: contributor UCR→USDC has no share price
+                    // component (amount_units already represents market value), so
+                    // shares=0 and paid_yield=0 — the floor is amount_units itself.
+                    let payout_units = crate::pool_shares::redemption_payout(
+                        service_amount, 0, 0.0, 0,
+                    );
                     let mut serviced_clone = self.requests[i].clone();
-                    serviced_clone.amount_units = service_amount;
+                    serviced_clone.amount_units = payout_units;
                     self.requests[i].amount_units -= service_amount;
                     self.serviced_this_epoch += service_amount;
                     serviced.push(serviced_clone);

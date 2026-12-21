@@ -64,8 +64,11 @@ pub const RELAY_EPOCH_SUBSIDY_UNITS: u64 = 1_000_000;
 #[derive(Debug, Clone)]
 pub struct BootstrapConfig {
     /// Hard ceiling epoch. Bootstrap cannot exceed this regardless of pool balance.
-    /// Governance sets this once before epoch 0; it is never changed.
-    pub absolute_safety_ceiling: u64,
+    /// Set once before epoch 0 via `BootstrapSubsidyLedger::set_absolute_safety_ceiling`;
+    /// a second call returns an error. `None` means not-yet-set (bootstrap never expires
+    /// by ceiling — only adoption or natural-death exits apply).
+    /// Stored as `Option<u64>` to distinguish "not yet initialised" from any epoch value.
+    pub absolute_safety_ceiling: Option<u64>,
     /// Outcome-driven early exit: once 7-day borrow volume reaches this threshold,
     /// the network has achieved adoption and the bootstrap incentive is withdrawn.
     pub adoption_exit_threshold: u64,
@@ -74,7 +77,7 @@ pub struct BootstrapConfig {
 impl Default for BootstrapConfig {
     fn default() -> Self {
         Self {
-            absolute_safety_ceiling: 2_000,
+            absolute_safety_ceiling: Some(2_000),
             adoption_exit_threshold: 1_000,
         }
     }
@@ -121,6 +124,21 @@ impl BootstrapSubsidyLedger {
         self.mint_frozen = frozen;
     }
 
+    /// Set the absolute safety ceiling epoch. May only be called once (genesis time).
+    /// A second call returns an error rather than silently overwriting the genesis value.
+    pub fn set_absolute_safety_ceiling(&mut self, ceiling: u64) -> Result<(), String> {
+        if self.config.absolute_safety_ceiling.is_some() {
+            return Err("absolute_safety_ceiling already initialized".into());
+        }
+        self.config.absolute_safety_ceiling = Some(ceiling);
+        Ok(())
+    }
+
+    /// Read the current absolute safety ceiling, if set.
+    pub fn absolute_safety_ceiling(&self) -> Option<u64> {
+        self.config.absolute_safety_ceiling
+    }
+
     /// Remaining genesis pool balance available for subsidies.
     pub fn remaining_genesis_pool(&self) -> u64 {
         self.genesis_pool_units.saturating_sub(self.disbursed_units)
@@ -132,7 +150,10 @@ impl BootstrapSubsidyLedger {
 
     /// Dynamic subsidy rate per unit of quality: remaining_pool / (remaining_epochs × CAP).
     pub fn dynamic_rate(&self, current_epoch: u64) -> u64 {
-        let ceiling = self.config.absolute_safety_ceiling;
+        let ceiling = match self.config.absolute_safety_ceiling {
+            Some(c) => c,
+            None => return self.remaining_genesis_pool() / MAX_EPOCH_CONTRIBUTION_CAP.max(1),
+        };
         if current_epoch >= ceiling {
             return 0;
         }
@@ -166,8 +187,10 @@ impl BootstrapSubsidyLedger {
         current_epoch: u64,
         borrow_volume_7d: u64,
     ) -> Option<BootstrapExitReason> {
-        if current_epoch >= self.config.absolute_safety_ceiling {
-            return Some(BootstrapExitReason::CeilingReached);
+        if let Some(ceiling) = self.config.absolute_safety_ceiling {
+            if current_epoch >= ceiling {
+                return Some(BootstrapExitReason::CeilingReached);
+            }
         }
         if borrow_volume_7d >= self.config.adoption_exit_threshold {
             return Some(BootstrapExitReason::AdoptionReached);
@@ -254,8 +277,10 @@ impl BootstrapSubsidyLedger {
             });
         }
         // Absolute conditions only — rate not relevant for flat relay amount.
-        if current_epoch >= self.config.absolute_safety_ceiling {
-            return Err(SubsidyError::BootstrapEnded { reason: BootstrapExitReason::CeilingReached });
+        if let Some(ceiling) = self.config.absolute_safety_ceiling {
+            if current_epoch >= ceiling {
+                return Err(SubsidyError::BootstrapEnded { reason: BootstrapExitReason::CeilingReached });
+            }
         }
         if borrow_volume_7d >= self.config.adoption_exit_threshold {
             return Err(SubsidyError::BootstrapEnded { reason: BootstrapExitReason::AdoptionReached });
@@ -571,5 +596,37 @@ mod tests {
         let ctx = ok_ctx(&b);
         let result = ledger.claim_relay_subsidy("relay-1", 0, 0, &ctx);
         assert_eq!(result, Err(SubsidyError::MintFrozen));
+    }
+
+    // ── R5-b: absolute_safety_ceiling freeze ─────────────────────────────────
+
+    #[test]
+    fn double_init_absolute_safety_ceiling_rejected() {
+        // The ledger starts with the default ceiling (Some(2_000)).
+        // A fresh ledger created with no ceiling via a modified config can be set once.
+        // We test the double-init rejection by starting from a None ceiling.
+        let mut ledger = BootstrapSubsidyLedger::with_config(
+            1_000_000_000_000,
+            BootstrapConfig {
+                absolute_safety_ceiling: None,
+                adoption_exit_threshold: 1_000,
+            },
+        );
+        // First set succeeds.
+        ledger.set_absolute_safety_ceiling(100_000).unwrap();
+        assert_eq!(ledger.absolute_safety_ceiling(), Some(100_000));
+        // Second set is rejected.
+        let second = ledger.set_absolute_safety_ceiling(200_000);
+        assert!(second.is_err(), "double-init must return an error");
+        // The original value is preserved.
+        assert_eq!(ledger.absolute_safety_ceiling(), Some(100_000));
+    }
+
+    #[test]
+    fn set_ceiling_on_default_ledger_rejected() {
+        // Default ledger already has Some(2_000); setting it again must fail.
+        let mut ledger = large_pool_ledger();
+        let result = ledger.set_absolute_safety_ceiling(5_000);
+        assert!(result.is_err(), "default ledger ceiling already set — double-init rejected");
     }
 }
