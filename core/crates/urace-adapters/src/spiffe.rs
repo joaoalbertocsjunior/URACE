@@ -37,21 +37,29 @@ impl SpiffeAdapter {
         SpiffeAdapter { socket_path }
     }
 
-    /// Fetch current SVID. Without socket, returns a stub SVID valid for 1 hour.
+    /// Fetch current SVID. Without socket, returns a stub SVID with zero validity.
     pub fn fetch_svid(&self, peer_id: &str) -> Svid {
-        let valid_until = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs()
-            + 3600;
+        tracing::warn!("SPIFFE stub in use — zero validity; not for production");
         Svid {
             spiffe_id: format!("spiffe://urace.dev/peer/{peer_id}"),
             cert_pem: "[stub-cert]".to_owned(),
-            valid_until_secs: valid_until,
+            valid_until_secs: 0,
         }
     }
 
     pub fn is_stub(&self) -> bool {
         self.socket_path.is_none()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spiffe_stub_cert_has_zero_validity() {
+        let adapter = SpiffeAdapter::new(None);
+        let svid = adapter.fetch_svid("test-peer");
+        assert_eq!(svid.valid_until_secs, 0);
     }
 }
