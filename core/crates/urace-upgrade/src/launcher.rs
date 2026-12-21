@@ -227,6 +227,27 @@ impl Launcher {
                     }
                 }
 
+                // Canary run: if manifest requests it, shadow-spawn candidate for N epochs.
+                if let Some(epochs) = manifest.canary_epochs {
+                    if let Some(ref state_dir) = self.state_dir {
+                        let canary = crate::canary::CanaryShard::new(
+                            candidate_path,
+                            state_dir,
+                            crate::canary::CanaryBaseline::default(),
+                        );
+                        let report = canary.run(epochs);
+                        if !report.passed {
+                            warn!(candidate = candidate_path, reason = %report.reason, "canary shard failed");
+                            return LaunchResult {
+                                candidate_path: candidate_path.to_owned(),
+                                validated: false,
+                                exit_code: EXIT_ONE_RETRY,
+                                message: format!("canary failed: {}", report.reason),
+                            };
+                        }
+                    }
+                }
+
                 info!(
                     candidate = candidate_path,
                     "candidate validated — requesting re-validate"
