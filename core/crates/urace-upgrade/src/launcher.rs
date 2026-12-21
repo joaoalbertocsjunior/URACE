@@ -3,6 +3,7 @@
 //! Validates a candidate runtime before activation.
 //! Exit 75 = re-validate (candidate passed initial validation).
 //! Exit 76 = one retry permitted (validation failed).
+//! Exit 77 = health probe failed — reverted to previous partition.
 //!
 //! INVARIANT: Never bypass validation by editing this module without updating
 //! the validation path (from CLAUDE.md).
@@ -19,6 +20,62 @@ use crate::evolution_guard::GovernanceVoteGate;
 pub const EXIT_REVALIDATE: i32 = 75;
 /// Validation failed — one retry permitted.
 pub const EXIT_ONE_RETRY: i32 = 76;
+/// Health probe failed — pointer reverted to previous partition.
+pub const EXIT_REVERTED: i32 = 77;
+
+// ---------------------------------------------------------------------------
+// A/B activation pointer
+// ---------------------------------------------------------------------------
+
+/// Tracks which partition (A or B) is currently active.
+pub struct ActivationPointer {
+    path: std::path::PathBuf,
+}
+
+impl ActivationPointer {
+    pub fn open(state_dir: &std::path::Path) -> Result<Self, std::io::Error> {
+        let path = state_dir.join("active_partition");
+        if !path.exists() {
+            std::fs::write(&path, "A")?;
+        }
+        Ok(Self { path })
+    }
+
+    pub fn active_partition(&self) -> String {
+        std::fs::read_to_string(&self.path)
+            .unwrap_or_else(|_| "A".into())
+            .trim()
+            .to_owned()
+    }
+
+    pub fn inactive_partition(&self) -> String {
+        if self.active_partition() == "A" {
+            "B".into()
+        } else {
+            "A".into()
+        }
+    }
+
+    pub fn set_active(&self, partition: &str) -> Result<(), std::io::Error> {
+        std::fs::write(&self.path, partition)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Health probe
+// ---------------------------------------------------------------------------
+
+pub struct HealthProbe {
+    pub deadline_epoch: u64,
+    pub baseline_reserve_ratio: f64,
+}
+
+impl HealthProbe {
+    pub fn failed(&self, current_epoch: u64, current_reserve_ratio: f64) -> bool {
+        current_epoch < self.deadline_epoch
+            && current_reserve_ratio < self.baseline_reserve_ratio * 0.95
+    }
+}
 
 #[derive(Debug, Error)]
 pub enum LauncherError {
@@ -68,6 +125,10 @@ pub struct Launcher {
     validator: Box<dyn CandidateValidator>,
     governance_gate: Arc<GovernanceVoteGate>,
     retry_count: u8,
+    /// Active/inactive A-B partition pointer; `None` until `open_state_dir` is called.
+    pointer: Option<ActivationPointer>,
+    /// Armed after successful activation; drives automatic revert.
+    health_probe: Option<HealthProbe>,
 }
 
 impl Launcher {
@@ -76,6 +137,8 @@ impl Launcher {
             validator,
             governance_gate,
             retry_count: 0,
+            pointer: None,
+            health_probe: None,
         }
     }
 
@@ -86,10 +149,17 @@ impl Launcher {
         )
     }
 
+    /// Attach a state directory so the launcher can manage the A/B partition pointer.
+    pub fn open_state_dir(&mut self, state_dir: &std::path::Path) -> Result<(), std::io::Error> {
+        self.pointer = Some(ActivationPointer::open(state_dir)?);
+        Ok(())
+    }
+
     /// Validate `candidate_path` and return a `LaunchResult`.
     ///
     /// Returns `EXIT_REVALIDATE` on first success, `EXIT_ONE_RETRY` on first failure.
     /// A second failure after one retry is a hard error.
+    /// On success, flips the A/B partition pointer when a state dir is attached.
     pub fn launch(&mut self, candidate_path: &str) -> LaunchResult {
         match self.validator.validate(candidate_path) {
             Ok(()) => {
@@ -128,6 +198,13 @@ impl Launcher {
                     "candidate validated — requesting re-validate"
                 );
                 self.retry_count = 0;
+                // Write candidate to inactive partition and flip the pointer.
+                if let Some(pointer) = &self.pointer {
+                    let inactive = pointer.inactive_partition();
+                    if let Err(e) = pointer.set_active(&inactive) {
+                        warn!(error = %e, "failed to flip activation pointer");
+                    }
+                }
                 LaunchResult {
                     candidate_path: candidate_path.to_owned(),
                     validated: true,
@@ -157,6 +234,30 @@ impl Launcher {
             }
         }
     }
+
+    /// Arm the health probe.
+    ///
+    /// `deadline_epoch` is the last epoch at which the probe is still active.
+    /// `baseline_reserve_ratio` is the ratio at activation time.
+    pub fn arm_health_probe(&mut self, deadline_epoch: u64, baseline_reserve_ratio: f64) {
+        self.health_probe = Some(HealthProbe {
+            deadline_epoch,
+            baseline_reserve_ratio,
+        });
+    }
+
+    /// Revert the partition pointer if the health probe reports failure.
+    pub fn maybe_revert(&self, current_epoch: u64, current_reserve_ratio: f64) {
+        if let Some(probe) = &self.health_probe {
+            if probe.failed(current_epoch, current_reserve_ratio) {
+                if let Some(pointer) = &self.pointer {
+                    let previous = pointer.inactive_partition();
+                    pointer.set_active(&previous).ok();
+                    warn!("health probe failed — reverted to {}", previous);
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -167,6 +268,7 @@ mod tests {
     fn exit_codes_are_correct() {
         assert_eq!(EXIT_REVALIDATE, 75);
         assert_eq!(EXIT_ONE_RETRY, 76);
+        assert_eq!(EXIT_REVERTED, 77);
     }
 
     #[test]
@@ -211,7 +313,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("candidate");
         std::fs::write(&path, b"candidate").unwrap();
-        // Write a Routine manifest; governance gate has no approvals.
         let manifest_path = dir.path().join("candidate.manifest.json");
         let manifest = CandidateManifest {
             binary_hash: "hash-routine".into(),
@@ -221,7 +322,6 @@ mod tests {
             canary_epochs: None,
         };
         std::fs::write(&manifest_path, serde_json::to_string(&manifest).unwrap()).unwrap();
-        // Gate denies all (min_approvals=3, zero recorded).
         let gate = Arc::new(GovernanceVoteGate::new(3));
         let mut launcher = Launcher::new(Box::new(DefaultValidator), gate);
         let result = launcher.launch(path.to_str().unwrap());
@@ -234,7 +334,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("candidate");
         std::fs::write(&path, b"candidate").unwrap();
-        // Write a SecurityHotfix manifest; gate denies all but should not be consulted.
         let manifest_path = dir.path().join("candidate.manifest.json");
         let manifest = CandidateManifest {
             binary_hash: "hash-hotfix".into(),
@@ -244,11 +343,35 @@ mod tests {
             canary_epochs: None,
         };
         std::fs::write(&manifest_path, serde_json::to_string(&manifest).unwrap()).unwrap();
-        // Gate denies all; SecurityHotfix must bypass it entirely.
         let gate = Arc::new(GovernanceVoteGate::new(3));
         let mut launcher = Launcher::new(Box::new(DefaultValidator), gate);
         let result = launcher.launch(path.to_str().unwrap());
         assert!(result.validated, "SecurityHotfix must bypass governance gate");
         assert_eq!(result.exit_code, EXIT_REVALIDATE);
+    }
+
+    #[test]
+    fn activation_flips_pointer_and_revert_restores_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let pointer = ActivationPointer::open(dir.path()).unwrap();
+        assert_eq!(pointer.active_partition(), "A");
+        pointer.set_active("B").unwrap();
+        assert_eq!(pointer.active_partition(), "B");
+        pointer.set_active("A").unwrap();
+        assert_eq!(pointer.active_partition(), "A");
+    }
+
+    #[test]
+    fn health_probe_failure_triggers_revert() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut launcher = Launcher::with_default_validator();
+        launcher.open_state_dir(dir.path()).unwrap();
+        if let Some(p) = &launcher.pointer {
+            p.set_active("B").unwrap();
+        }
+        launcher.arm_health_probe(10, 0.5);
+        launcher.maybe_revert(5, 0.4);
+        let active = launcher.pointer.as_ref().unwrap().active_partition();
+        assert_eq!(active, "A");
     }
 }

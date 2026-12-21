@@ -22,7 +22,8 @@ pub use evolution_guard::{
     MIN_GOVERNANCE_APPROVALS, MIN_WEIGHTED_APPROVAL_FRACTION,
 };
 pub use launcher::{
-    CandidateValidator, LaunchResult, Launcher, LauncherError, EXIT_ONE_RETRY, EXIT_REVALIDATE,
+    ActivationPointer, CandidateValidator, HealthProbe, LaunchResult, Launcher, LauncherError,
+    EXIT_ONE_RETRY, EXIT_REVALIDATE, EXIT_REVERTED,
 };
 pub use runtime_integrity::{
     compute_config_hash, verify_runtime_integrity, IntegrityStatus, RuntimeIntegrityRecord,
