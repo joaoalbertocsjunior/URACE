@@ -6,6 +6,7 @@
 
 use urace_config::RedemptionQueueConfig;
 use crate::mint_vesting::MintVestingLedger;
+use tracing;
 
 /// Priority tier for redemption requests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -19,6 +20,12 @@ pub enum RedemptionTranche {
     Contributor = 2,
 }
 
+/// Contributor-tranche requests skipped this many times are promoted to the head of
+/// the tranche on the next epoch.
+pub const MAX_SKIPS_BEFORE_BOOST: u32 = 5;
+/// Contributor-tranche requests skipped this many times trigger an advisory warning.
+pub const MAX_SKIPS_BEFORE_ADVISORY: u32 = 10;
+
 /// A redemption request submitted to the queue.
 #[derive(Debug, Clone)]
 pub struct RedemptionRequest {
@@ -29,6 +36,9 @@ pub struct RedemptionRequest {
     pub amount_units: u64,
     pub tranche: RedemptionTranche,
     pub submitted_at_epoch: u64,
+    /// Number of epochs a Contributor-tranche request was skipped (vesting or cap).
+    /// Used for starvation detection and boost promotion.
+    pub skip_count: u32,
 }
 
 impl RedemptionRequest {
@@ -46,6 +56,7 @@ impl RedemptionRequest {
             amount_units,
             tranche,
             submitted_at_epoch,
+            skip_count: 0,
         }
     }
 
@@ -211,6 +222,17 @@ impl RedemptionQueue {
                     };
 
                     if !vesting_ok {
+                        self.requests[i].skip_count += 1;
+                        let sc = self.requests[i].skip_count;
+                        if sc > MAX_SKIPS_BEFORE_ADVISORY {
+                            tracing::warn!(
+                                request_id = %self.requests[i].request_id,
+                                holder_id  = %self.requests[i].holder_id,
+                                skip_count = sc,
+                                "contributor redemption request starvation advisory: \
+                                 skipped > MAX_SKIPS_BEFORE_ADVISORY epochs"
+                            );
+                        }
                         i += 1;
                         continue; // skip — insufficient vested balance; try next epoch
                     }
@@ -229,10 +251,36 @@ impl RedemptionQueue {
             }
         }
 
+        // ── Post-epoch: promote boosted Contributor requests to head of tranche ──
+        // A boosted request gets submitted_at_epoch = 0 so the sort places it
+        // before all other Contributor requests on the next advance_epoch call.
+        let mut needs_resort = false;
+        for req in self.requests.iter_mut() {
+            if req.tranche == RedemptionTranche::Contributor
+                && req.skip_count > MAX_SKIPS_BEFORE_BOOST
+                && req.submitted_at_epoch != 0
+            {
+                req.submitted_at_epoch = 0;
+                needs_resort = true;
+            }
+        }
+        if needs_resort {
+            self.requests.sort_by(|a, b| {
+                a.tranche.cmp(&b.tranche)
+                    .then_with(|| a.submitted_at_epoch.cmp(&b.submitted_at_epoch))
+            });
+        }
+
         serviced
     }
 
     pub fn pending_count(&self) -> usize { self.requests.len() }
+
+    /// Expose the internal request list for unit tests only.
+    #[cfg(test)]
+    pub(crate) fn requests(&self) -> &[RedemptionRequest] {
+        &self.requests
+    }
 
     pub fn pending_units(&self) -> u64 {
         self.requests.iter().map(|r| r.amount_units).sum()
@@ -368,5 +416,63 @@ mod tests {
         assert_eq!(q.pending_by_tranche(RedemptionTranche::GenesisFloor), 100);
         assert_eq!(q.pending_by_tranche(RedemptionTranche::StandardFloor), 0);
         assert_eq!(q.pending_by_tranche(RedemptionTranche::Contributor), 200);
+    }
+
+    // ── Starvation guard ──────────────────────────────────────────────────────
+
+    #[test]
+    fn contributor_request_boosted_after_max_skips() {
+        // Build a queue with one contributor request submitted at epoch 50.
+        // A second contributor submitted at epoch 1 (earlier) has no vesting issue.
+        // After MAX_SKIPS_BEFORE_BOOST+1 skips the starved request must be promoted
+        // to the head of the Contributor tranche (submitted_at_epoch reset to 0).
+        use urace_config::MintVestingConfig;
+        use crate::mint_vesting::MintVestingLedger;
+
+        // Cliff vesting with a very long schedule so "starved" holder never vests
+        // during this test run.
+        let cliff_config = MintVestingConfig {
+            vest_epochs: 1_000,
+            cliff_only: true,
+            enabled: true,
+        };
+        let mut vesting = MintVestingLedger::new(cliff_config);
+        // Register a mint for the starved holder so the vesting position exists
+        // but has nothing vested before epoch 1000.
+        vesting.record_mint("starved", 500, 0);
+        // The "ahead" holder has vesting disabled so it always passes.
+        let no_vest = MintVestingConfig { enabled: false, ..MintVestingConfig::default() };
+        let mut vesting2 = MintVestingLedger::new(no_vest);
+        vesting2.record_mint("ahead", 200, 0);
+
+        // We use two separate MintVestingLedgers but advance_epoch only accepts one.
+        // Build the queue with two contributors:
+        //   "ahead"   submitted_at_epoch=1  → will be serviced fine
+        //   "starved" submitted_at_epoch=50 → vesting gate fails each epoch
+        // Use only one ledger for the queue; the "ahead" request is handled without vesting.
+        // For simplicity: single contributor "starved" in the queue with vesting that always fails.
+        let mut q = RedemptionQueue::new(small_config(1000));
+        // submitted_at_epoch must be >= current_epoch=0
+        q.submit(RedemptionRequest::new("r-starved", "starved", 100, RedemptionTranche::Contributor, 50)).unwrap();
+
+        // Skip MAX_SKIPS_BEFORE_BOOST+1 times. Each advance_epoch with the cliff
+        // vesting ledger skips "starved" because no units vest before epoch 1000.
+        let skips_needed = MAX_SKIPS_BEFORE_BOOST + 1;
+        for epoch in 1..=(skips_needed as u64) {
+            let s = q.advance_epoch(epoch, 0, 1.1, Some(&mut vesting));
+            // Nothing serviced — "starved" is always skipped.
+            assert!(s.is_empty(), "epoch {epoch}: expected no serviced requests");
+        }
+
+        // After MAX_SKIPS_BEFORE_BOOST+1 skips the boost should have kicked in,
+        // resetting submitted_at_epoch to 0 (head of Contributor tranche).
+        let pending = q.requests()
+            .iter()
+            .find(|r| r.request_id == "r-starved")
+            .expect("starved request still in queue");
+        assert_eq!(pending.submitted_at_epoch, 0,
+            "boosted request must have submitted_at_epoch=0 (head of tranche)");
+        assert!(pending.skip_count > MAX_SKIPS_BEFORE_BOOST,
+            "skip_count must exceed MAX_SKIPS_BEFORE_BOOST");
     }
 }

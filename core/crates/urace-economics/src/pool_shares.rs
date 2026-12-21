@@ -12,6 +12,8 @@
 //! If the reserve cannot cover all simultaneous floor claims, the deficit accrues
 //! as protocol debt — the obligation is never eliminated, only deferred.
 
+use tracing;
+
 /// Genesis founding investor floor APY: 10%. Permanent.
 pub const GENESIS_FLOOR_APY_BPS: u64 = 1_000;
 /// Standard investor floor APY: 5%. Permanent.
@@ -186,7 +188,17 @@ impl PoolShareRegistry {
         // Cover yield from sub-pools (yield → insurance → deficit).
         let payout = sub_pools.pay_yield(yield_units);
         let paid_yield = payout.paid_from_yield.saturating_add(payout.paid_from_insurance);
-        self.protocol_debt_units = self.protocol_debt_units.saturating_add(payout.deficit_units);
+        if payout.deficit_units > 0 {
+            let new_total = self.protocol_debt_units.saturating_add(payout.deficit_units);
+            tracing::info!(
+                delta = payout.deficit_units,
+                cumulative = new_total,
+                "protocol_debt_units increased"
+            );
+            self.protocol_debt_units = new_total;
+        } else {
+            self.protocol_debt_units = self.protocol_debt_units.saturating_add(payout.deficit_units);
+        }
 
         self.total_shares = self.total_shares.saturating_sub(share.shares);
         self.shares.remove(pos);
