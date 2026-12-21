@@ -78,12 +78,25 @@ pub struct ContributionClaim {
 }
 
 impl ContributionClaim {
-    pub fn submit(contributor_id: &str, work_ref: &str, artifact_digest: &str) -> Self {
+    /// Create a new claim, optionally checking that the contributor is not already
+    /// in the active verifier set (economic separation-of-duties, §CLAUDE.md).
+    /// Pass `verifier_set = None` when no verifier pool is established yet.
+    pub fn submit(
+        contributor_id: &str,
+        work_ref: &str,
+        artifact_digest: &str,
+        verifier_set: Option<&std::collections::HashSet<String>>,
+    ) -> Result<Self, ContributionError> {
+        if let Some(verifiers) = verifier_set {
+            if verifiers.contains(contributor_id) {
+                return Err(ContributionError::SelfVerification);
+            }
+        }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis() as u64;
-        Self {
+        Ok(Self {
             claim_id: uuid::Uuid::now_v7().to_string(),
             contributor_id: contributor_id.to_owned(),
             work_ref: work_ref.to_owned(),
@@ -92,7 +105,7 @@ impl ContributionClaim {
             submitted_at_ms: now,
             verifier_id: None,
             attributed_amount: None,
-        }
+        })
     }
 
     /// Record the verifier, enforcing `verifier_id != contributor_id`.
@@ -161,7 +174,7 @@ mod tests {
 
     #[test]
     fn test_contributor_cannot_self_verify() {
-        let mut claim = ContributionClaim::submit("alice", "work-1", "sha256:abc");
+        let mut claim = ContributionClaim::submit("alice", "work-1", "sha256:abc", None).unwrap();
         let err = claim.verify("alice");
         assert_eq!(err, Err(ContributionError::SelfVerification));
         // Status must remain Submitted on rejection.
@@ -171,7 +184,7 @@ mod tests {
 
     #[test]
     fn test_verify_then_attribute() {
-        let mut claim = ContributionClaim::submit("alice", "work-2", "sha256:def");
+        let mut claim = ContributionClaim::submit("alice", "work-2", "sha256:def", None).unwrap();
         assert_eq!(claim.status, ClaimStatus::Submitted);
 
         claim.verify("bob").unwrap();
@@ -185,7 +198,7 @@ mod tests {
 
     #[test]
     fn test_attribute_requires_verified() {
-        let mut claim = ContributionClaim::submit("alice", "work-3", "sha256:ghi");
+        let mut claim = ContributionClaim::submit("alice", "work-3", "sha256:ghi", None).unwrap();
         let err = claim.attribute(100);
         assert_eq!(err, Err(ContributionError::NotVerified));
         assert_eq!(claim.status, ClaimStatus::Submitted);
@@ -193,7 +206,7 @@ mod tests {
 
     #[test]
     fn test_double_verify_rejected() {
-        let mut claim = ContributionClaim::submit("alice", "work-4", "sha256:jkl");
+        let mut claim = ContributionClaim::submit("alice", "work-4", "sha256:jkl", None).unwrap();
         claim.verify("bob").unwrap();
         let err = claim.verify("carol");
         assert_eq!(err, Err(ContributionError::AlreadyVerified));
@@ -201,10 +214,26 @@ mod tests {
 
     #[test]
     fn test_claim_id_is_uuid_v7() {
-        let claim = ContributionClaim::submit("alice", "work-5", "sha256:mno");
+        let claim = ContributionClaim::submit("alice", "work-5", "sha256:mno", None).unwrap();
         // UUID v7 strings are 36 chars with the version nibble '7' at index 14.
         assert_eq!(claim.claim_id.len(), 36);
         assert_eq!(claim.claim_id.chars().nth(14), Some('7'));
+    }
+
+    #[test]
+    fn contributor_in_verifier_set_is_rejected() {
+        let mut set = std::collections::HashSet::new();
+        set.insert("alice".to_string());
+        let err = ContributionClaim::submit("alice", "work-6", "sha256:pqr", Some(&set));
+        assert_eq!(err, Err(ContributionError::SelfVerification));
+    }
+
+    #[test]
+    fn contributor_not_in_verifier_set_is_accepted() {
+        let mut set = std::collections::HashSet::new();
+        set.insert("bob".to_string());
+        let claim = ContributionClaim::submit("alice", "work-7", "sha256:stu", Some(&set));
+        assert!(claim.is_ok());
     }
 
     // ── check_funder_not_authorizer (ECO-SPEC-3) ─────────────────────────────
