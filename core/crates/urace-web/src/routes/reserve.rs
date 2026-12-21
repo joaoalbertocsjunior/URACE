@@ -10,6 +10,7 @@ use std::fs;
 
 pub fn router() -> Router<AppState> {
     Router::new()
+        .route("/reserve", get(reserve_page))
         .route("/reserve.json", get(reserve_json))
         .route("/proof-of-reserves/latest", get(proof_of_reserves_latest))
         .route("/proof-of-reserves/:date", get(proof_of_reserves_by_date))
