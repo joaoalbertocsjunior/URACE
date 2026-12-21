@@ -297,9 +297,32 @@ impl AcceptanceRewardEngine {
             }
         }
 
+        // Compute floored per-publisher shares.
+        let mut payouts: Vec<u128> = publisher_weights
+            .iter()
+            .map(|(_, weight)| (total_mint * (*weight as u128)) / (total_weight as u128))
+            .collect();
+
+        // Redistribute dust (total_mint - sum(payouts)) one unit at a time in deterministic
+        // (lexicographic publisher_id) order so sum(payouts) == total_mint always.
+        let total_paid: u128 = payouts.iter().sum();
+        let mut dust = total_mint.saturating_sub(total_paid);
+        if dust > 0 {
+            let mut sorted_indices: Vec<usize> = (0..payouts.len()).collect();
+            sorted_indices.sort_by_key(|&i| &publisher_weights[i].0);
+            for &idx in sorted_indices.iter() {
+                if dust == 0 {
+                    break;
+                }
+                payouts[idx] = payouts[idx].saturating_add(1);
+                dust -= 1;
+            }
+        }
+
+        // Credit each publisher and accumulate total.
         let mut total_credited: u128 = 0;
-        for (peer_id, weight) in publisher_weights {
-            let share = (total_mint * (*weight as u128)) / (total_weight as u128);
+        for (idx, (peer_id, _weight)) in publisher_weights.iter().enumerate() {
+            let share = payouts[idx];
             if share == 0 {
                 continue;
             }
@@ -740,5 +763,63 @@ mod tests {
         let engine = engine.with_volume(0);
         let ent = engine.compute_entitlement("peer-fb", 50, "work-fb", 0, "auth");
         assert!(ent.is_some());
+    }
+
+    // ── R4-d: weighted-reward dust redistribution ────────────────────────────
+
+    #[test]
+    fn weighted_reward_sum_equals_total_mint() {
+        // Verify sum(payouts) == total_mint for non-divisible cases.
+        // We bypass reward_acceptance_weighted (which uses the log emission curve) by
+        // unit-testing the redistribution logic directly on the payout vector.
+
+        // Helper: apply the dust-redistribution algorithm to a list of (id, floored_share) pairs
+        // and return the adjusted payouts.
+        fn redistribute(total_mint: u128, weights: &[(&str, u64)]) -> Vec<u128> {
+            let total_weight: u64 = weights.iter().map(|(_, w)| w).sum();
+            let mut payouts: Vec<u128> = weights
+                .iter()
+                .map(|(_, w)| (total_mint * (*w as u128)) / (total_weight as u128))
+                .collect();
+            let total_paid: u128 = payouts.iter().sum();
+            let mut dust = total_mint.saturating_sub(total_paid);
+            if dust > 0 {
+                let mut sorted_indices: Vec<usize> = (0..payouts.len()).collect();
+                sorted_indices.sort_by_key(|&i| weights[i].0);
+                for &idx in sorted_indices.iter() {
+                    if dust == 0 {
+                        break;
+                    }
+                    payouts[idx] = payouts[idx].saturating_add(1);
+                    dust -= 1;
+                }
+            }
+            payouts
+        }
+
+        // Case 1: total_mint=7 with 3 publishers of equal weight (non-divisible: 7/3=2 each, dust=1).
+        let weights_equal = [("alice", 1u64), ("bob", 1u64), ("carol", 1u64)];
+        let payouts = redistribute(7, &weights_equal);
+        assert_eq!(payouts.iter().sum::<u128>(), 7, "sum must equal total_mint=7 for equal weights");
+
+        // Case 2: total_mint=10 with 3 unequal weights (5000+3000+2000 bps).
+        let weights_bps = [("peer-a", 5000u64), ("peer-b", 3000u64), ("peer-c", 2000u64)];
+        let payouts2 = redistribute(10, &weights_bps);
+        assert_eq!(payouts2.iter().sum::<u128>(), 10, "sum must equal total_mint=10 for bps weights");
+
+        // Case 3: total_mint=1 with 3 publishers — only one gets the unit.
+        let payouts3 = redistribute(1, &weights_equal);
+        assert_eq!(payouts3.iter().sum::<u128>(), 1, "sum must equal total_mint=1");
+        assert_eq!(payouts3.iter().filter(|&&p| p > 0).count(), 1, "exactly one publisher receives the unit");
+
+        // Case 4: total_mint=0 — no dust, all payouts zero.
+        let payouts4 = redistribute(0, &weights_equal);
+        assert_eq!(payouts4.iter().sum::<u128>(), 0, "sum must equal total_mint=0");
+
+        // Case 5: total_mint=100 exactly divisible by 4 equal weights — no dust.
+        let weights4 = [("p1", 1u64), ("p2", 1u64), ("p3", 1u64), ("p4", 1u64)];
+        let payouts5 = redistribute(100, &weights4);
+        assert_eq!(payouts5.iter().sum::<u128>(), 100);
+        assert!(payouts5.iter().all(|&p| p == 25), "equal weights on divisible total must produce equal payouts");
     }
 }
