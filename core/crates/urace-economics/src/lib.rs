@@ -610,6 +610,14 @@ mod tests {
         assert_eq!(MINT_MIN_SCORE_DELTA, 0.0);
     }
 
+    #[allow(deprecated)]
+    #[test]
+    fn should_reject_mint_on_negative_score_delta() {
+        assert!(!should_mint(-0.1));
+        assert!(!should_mint(0.0));
+        assert!(should_mint(0.1));
+    }
+
     // ── to_display ────────────────────────────────────────────────────────────
 
     #[test]
