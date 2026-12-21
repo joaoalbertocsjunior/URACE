@@ -18,19 +18,31 @@ impl CedarPolicyAdapter {
     /// Evaluate whether `principal` can perform `action` on `resource`.
     /// Returns true (allow) or false (deny). Without a live Cedar runtime,
     /// this implements a simple keyword-based deny list.
+    ///
+    /// Requires the `stub` cargo feature. Panics in release builds without it
+    /// to prevent silently shipping an allow-all stub in production.
     pub fn evaluate(&self, principal: &str, action: &str, resource: &str) -> bool {
-        // Deny any action explicitly listed as "forbid" in the policy set.
-        let key = format!("forbid {action}");
-        if self.policy_set.contains(&key) {
-            return false;
+        #[cfg(not(feature = "stub"))]
+        {
+            let _ = (principal, action, resource);
+            panic!("Cedar stub is not enabled. Build with --features stub only in dev/test.");
         }
-        // Deny wildcard forbid.
-        if self.policy_set.contains("forbid *") {
-            return false;
+        #[cfg(feature = "stub")]
+        {
+            tracing::warn!("CEDAR stub adapter in use — not for production");
+            // Deny any action explicitly listed as "forbid" in the policy set.
+            let key = format!("forbid {action}");
+            if self.policy_set.contains(&key) {
+                return false;
+            }
+            // Deny wildcard forbid.
+            if self.policy_set.contains("forbid *") {
+                return false;
+            }
+            // Default: allow (open-world assumption for non-live Cedar).
+            let _ = (principal, resource);
+            true
         }
-        // Default: allow (open-world assumption for non-live Cedar).
-        let _ = (principal, resource);
-        true
     }
 }
 

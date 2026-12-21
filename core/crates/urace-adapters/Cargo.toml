@@ -9,6 +9,7 @@ repository.workspace = true
 
 [features]
 default    = []           # all adapters off by default
+stub       = []           # dev/test only: allow-all stubs for Cedar & OPA
 temporal   = []           # Tier 2: lifecycle durability
 cedar      = []           # Tier 2: Cedar policy PDP
 opa        = []           # Tier 2: OPA policy PDP
