@@ -15,6 +15,7 @@ ci_integration_test = []
 tempfile = "3"
 axum = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+rand.workspace = true
 
 [dependencies]
 serde.workspace       = true
@@ -27,6 +28,7 @@ dashmap.workspace     = true
 uuid.workspace        = true
 sha2.workspace        = true
 hex.workspace         = true
+ed25519-dalek.workspace = true
 petgraph.workspace    = true
 reqwest               = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking"] }
 urace-authority       = { path = "../urace-authority" }

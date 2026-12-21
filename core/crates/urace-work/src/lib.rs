@@ -17,6 +17,7 @@
 //!   any leniency must be explicitly configured.
 
 pub mod capability;
+pub mod capability_token;
 pub mod composition_engine;
 pub mod equivalence;
 pub mod gap_detector;
