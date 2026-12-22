@@ -185,7 +185,7 @@ jobs:
       - name: Generate SBOM
         run: cd core && cargo cyclonedx --format json --override-filename urace-sbom
       - name: Upload SBOM
-        uses: actions/upload-artifact@4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1 # v4.6.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: urace-sbom
           path: core/urace-sbom.cdx.json
@@ -218,7 +218,7 @@ jobs:
           }
           EOF
       - name: Upload provenance
-        uses: actions/upload-artifact@4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1 # v4.6.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: slsa-provenance
           path: provenance.json
