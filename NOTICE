@@ -10,9 +10,13 @@ of the project maintainer. Use of these marks is subject to project guidelines.
 
 PATENT STATEMENT
 ----------------
-Patent licenses granted under Apache License 2.0 (for code) and the Community 
-Specification License 1.0 (for specs) are explicitly restricted to the official 
-URACE open-source software and specification implementations. 
+Patent licenses are granted under the Apache License 2.0 (for code) and the
+Community Specification License 1.0 (for specifications) according to the full
+terms of those licenses. Nothing in this NOTICE narrows, conditions, or
+restricts the patent grants provided by those licenses, including grants that
+extend to independent implementations of the URACE specification.
 
-All underlying patent rights, hardware claims, proprietary extensions, and 
-independent non-URACE implementations held by the maintainer are expressly reserved.
+Patent rights not licensed by Apache License 2.0 or the Community Specification
+License 1.0 — including claims directed solely to hardware embodiments or to
+subject matter outside the scope of the URACE code and specification — remain
+reserved by the maintainer.

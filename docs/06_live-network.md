@@ -4,6 +4,14 @@
 
 ---
 
+> **Scope note.** This document describes the behavior of operator-run networks
+> that run the URACE reference implementation. It is not a deliverable of any
+> LFDT Lab proposal. Settlement rails, pool mechanics, and custody contracts
+> described here are operated by independent network participants, not by the
+> Linux Foundation or LFDT.
+
+---
+
 ## Who this is for
 
 You are running — or preparing to run — a node that participates in the live USDC-settled network: a hot-multisig signer, a custody operator, a treasury-reserve monitor, or anyone who touches on-chain state. This guide covers the specific flows that only exist on mainnet, not on the solo-mode runtime.
