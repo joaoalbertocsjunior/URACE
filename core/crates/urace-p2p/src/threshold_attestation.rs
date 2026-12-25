@@ -41,10 +41,7 @@ impl SignedAttestation {
             return Ok(false);
         }
         let payload = self.signing_payload();
-        let sig = frost::Signature::from_bytes(
-            self.signature_bytes.as_slice().try_into()
-                .map_err(|_| anyhow::anyhow!("invalid signature length"))?,
-        )?;
+        let sig = frost::Signature::deserialize(self.signature_bytes.as_slice())?;
         Ok(policy.public_key.verifying_key().verify(&payload, &sig).is_ok())
     }
 
