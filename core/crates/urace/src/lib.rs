@@ -29,7 +29,10 @@ pub mod cli_runtime;
 pub mod cli_settlement;
 pub mod cli_setup;
 pub mod cli_work;
+pub mod commands;
+pub mod scaffolds;
 pub mod settlement_sink_adapter;
+pub mod spec_synthesis;
 pub mod version;
 
 // Re-export runtime-loop modules from urace-runtime so existing `crate::` paths
@@ -275,6 +278,45 @@ pub async fn run() -> anyhow::Result<()> {
                 args.json || cli_args.json,
             ).await?;
         }
+
+        Commands::Synthesise(args) => {
+            use std::sync::Arc;
+            use urace_authority::AuthorizationDecision;
+            use urace_executor::{ClaudeAgentAdapter, SoloExecutor};
+            use crate::spec_synthesis::SpecSynthesiser;
+
+            let spec_text = std::fs::read_to_string(&args.spec)
+                .context("failed to read spec file")?;
+            let adapter = ClaudeAgentAdapter::from_env();
+            let executor: Arc<dyn urace_executor::Executor> =
+                Arc::new(SoloExecutor::with_claude(adapter));
+            let synth = SpecSynthesiser::new(executor, AuthorizationDecision::Allow);
+            match synth.run(&spec_text).await {
+                Ok(claim_id) => {
+                    if cli_args.json {
+                        println!("{{\"claim_id\":\"{claim_id}\"}}");
+                    } else {
+                        println!("claim_id: {claim_id}");
+                    }
+                }
+                Err(e) => anyhow::bail!("{e}"),
+            }
+        }
+
+        // ── Solo loop (O4, W1, W2) ────────────────────────────────────────────
+        Commands::Improve(args) => {
+            crate::commands::improve::run(args, cli_args.config).await?;
+        }
+        Commands::Explain(args) => {
+            crate::commands::explain::run(args, cli_args.config).await?;
+        }
+        Commands::Replay(args) => {
+            crate::commands::replay::run(args, cli_args.config).await?;
+        }
+        Commands::ClaimReview(args) => {
+            crate::commands::review::run(args, cli_args.config).await?;
+        }
+
         Commands::Configure { cmd } => {
             use crate::cli::ConfigureCommands;
             match cmd {
