@@ -91,6 +91,43 @@ impl HybridAIAgentRouter {
     pub async fn route_subtask(&self, spec: &TaskSpec, decision: &AuthorizationDecision) -> ExecutorResult {
         self.route(spec, decision).await
     }
+
+    /// Dispatch up to `n` executors in parallel (ranked by capability score for
+    /// the inferred dimension) and return the highest-scoring successful result.
+    ///
+    /// `decision` is resolved once by the caller and shared across all parallel
+    /// executors — adapters must not re-request authority (TOCTOU, audit C3).
+    ///
+    /// If all fail (or no executors are registered), returns a failure result.
+    pub async fn route_ensemble(
+        &self,
+        spec: &TaskSpec,
+        decision: &AuthorizationDecision,
+        n: usize,
+    ) -> ExecutorResult {
+        let dim = Self::preferred_dimension(spec);
+
+        let mut ranked: Vec<(&str, f64)> = self
+            .registry
+            .all()
+            .iter()
+            .map(|p| (p.agent_id.as_str(), p.score(&dim)))
+            .collect();
+        ranked.sort_by(|a, b| {
+            b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal)
+        });
+
+        // H6: wrap each member with a RuntimeBudget before ensemble dispatch so
+        // per-member wall-time and memory caps are enforced uniformly.
+        let picks: Vec<Arc<dyn Executor>> = ranked
+            .into_iter()
+            .take(n)
+            .filter_map(|(id, _)| self.executors.get(id).cloned())
+            .map(|e| crate::resource_budget::budgeted(e, crate::resource_budget::RuntimeBudget::default()))
+            .collect();
+
+        crate::ensemble::route_ensemble(&picks, spec, decision, picks.len()).await
+    }
 }
 
 #[cfg(test)]

@@ -76,6 +76,12 @@ pub struct TaskSpec {
     pub max_tokens: u32,
     #[serde(default)]
     pub sla_ms: u64,
+    /// When true, the dispatcher wraps this spec in a `RefineLoop` (A1).
+    #[serde(default)]
+    pub refine_enabled: bool,
+    /// Context string prepended to the description (used by refine loop critique injection).
+    #[serde(default)]
+    pub prepended_context: Option<String>,
 }
 
 fn default_max_tokens() -> u32 { 4096 }
@@ -89,7 +95,23 @@ impl TaskSpec {
             preferred_class: ExecutorClass::default(),
             max_tokens: default_max_tokens(),
             sla_ms: 0,
+            refine_enabled: false,
+            prepended_context: None,
         }
+    }
+
+    /// Return a clone of this spec with `refine_enabled = true`.
+    pub fn with_refine_enabled(mut self) -> Self {
+        self.refine_enabled = true;
+        self
+    }
+
+    /// Return a clone of this spec with `ctx` prepended to description.
+    pub fn with_prepended_critique(&self, ctx: &str) -> Self {
+        let mut s = self.clone();
+        s.prepended_context = Some(ctx.to_owned());
+        s.description = format!("{ctx}\n\n{}", self.description);
+        s
     }
 }
 
