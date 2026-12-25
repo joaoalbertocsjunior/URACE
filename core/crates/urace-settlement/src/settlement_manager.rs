@@ -240,6 +240,18 @@ pub struct SettlementManager {
     pub outstanding_ucr_units: u64,
 }
 
+impl std::fmt::Debug for SettlementManager {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SettlementManager")
+            .field("rail", &self.rail)
+            .field("evm", &self.evm.is_some())
+            .field("mesh_llm", &self.mesh_llm.is_some())
+            .field("pool_balance_units", &self.pool_balance_units)
+            .field("outstanding_ucr_units", &self.outstanding_ucr_units)
+            .finish()
+    }
+}
+
 impl SettlementManager {
     /// Verify a `PaymentProof` against the expected UCR entitlement and peg rate.
     ///
