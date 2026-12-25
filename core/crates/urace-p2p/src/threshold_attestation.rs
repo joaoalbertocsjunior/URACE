@@ -135,7 +135,7 @@ pub fn test_sign(
     }
 
     let sig = frost::aggregate(&signing_package, &shares_map, &policy.public_key)?;
-    Ok(sig.serialize().to_vec())
+    Ok(sig.serialize()?)
 }
 
 #[cfg(test)]

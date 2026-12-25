@@ -41,7 +41,7 @@ sources.workspace     = true
 urace-authority       = { path = "../urace-authority", version = "0.1.0" }
 urace-p2p             = { path = "../urace-p2p", version = "0.1.0" }
 urace-net             = { path = "../urace-net", version = "0.1.0" }
-urace-executor        = { path = "../urace-executor", version = "0.1.0", features = ["openhands"] }
+urace-executor        = { path = "../urace-executor", version = "0.1.0", features = ["openhands", "noop-fallback"] }
 urace-settlement      = { path = "../urace-settlement", version = "0.1.0" }
 urace-identity        = { path = "../urace-identity", version = "0.1.0" }
 urace-cost            = { path = "../urace-cost", version = "0.1.0" }
