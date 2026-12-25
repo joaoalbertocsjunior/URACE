@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Claim {{ claim_id }} — URACE Solo Dashboard</title>
+  <style>
+    body { font-family: monospace; background: #1a1a2e; color: #e0e0e0; padding: 2em; }
+    .card { background: #16213e; border-radius: 8px; padding: 1.5em; margin: 1em 0; }
+    .gate-pass { color: #4caf50; }
+    .gate-fail { color: #f44336; }
+    button { padding: 0.5em 1.5em; margin: 0.5em; border: none; border-radius: 4px; cursor: pointer; font-size: 1em; }
+    .btn-approve { background: #4caf50; color: white; }
+    .btn-reject  { background: #f44336; color: white; }
+    .btn-replay  { background: #2196f3; color: white; }
+    pre { overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <h1>Claim <code>{{ claim_id }}</code></h1>
+
+  <div class="card">
+    <h2>Spec</h2>
+    <pre>{{ spec_text }}</pre>
+  </div>
+
+  <div class="card">
+    <h2>Diff</h2>
+    <div id="diff-view">{{ diff_html | safe }}</div>
+  </div>
+
+  <div class="card">
+    <h2>Gate Breakdown</h2>
+    <table>
+      <tr><th>Gate</th><th>Result</th><th>Reason</th></tr>
+      {% for gate in gates %}
+      <tr>
+        <td>{{ gate.gate_name }}</td>
+        <td class="{{ 'gate-pass' if gate.passed else 'gate-fail' }}">
+          {{ "PASS" if gate.passed else "FAIL" }}
+        </td>
+        <td>{{ gate.reason | default("") }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Actions</h2>
+    <form method="post" action="/solo/claim/{{ claim_id }}/approve" style="display:inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}"/>
+      <button type="submit" class="btn-approve">Approve</button>
+    </form>
+    <form method="post" action="/solo/claim/{{ claim_id }}/reject" style="display:inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}"/>
+      <button type="submit" class="btn-reject">Reject</button>
+    </form>
+    <form method="post" action="/solo/claim/{{ claim_id }}/replay" style="display:inline">
+      <button type="submit" class="btn-replay">Replay</button>
+    </form>
+  </div>
+
+  <p><a href="/solo">Back to dashboard</a></p>
+</body>
+</html>

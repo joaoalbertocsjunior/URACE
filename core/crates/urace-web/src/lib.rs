@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod observability;
 pub mod routes;
 pub mod state_reader;
 
@@ -62,6 +63,7 @@ pub async fn serve(root: PathBuf, port: u16, bind: &str, token: String) -> Resul
         .route("/economics", axum::routing::get(routes::pages::economics))
         .route("/composition", axum::routing::get(routes::pages::composition))
         .route("/autoapproval", axum::routing::get(routes::pages::autoapproval))
+        .route("/solo", axum::routing::get(routes::solo_dashboard::solo_dashboard_page))
         .route("/reserve", axum::routing::get(routes::reserve::reserve_page))
         // reserve public routes (no auth)
         .merge(routes::reserve::router())
@@ -91,7 +93,10 @@ pub async fn serve(root: PathBuf, port: u16, bind: &str, token: String) -> Resul
         .nest("/api/economics", routes::economics::router())
         .nest("/api/composition", routes::composition::router())
         .nest("/api/autoapproval", routes::autoapproval::router())
+        .merge(routes::solo_dashboard::router())
         .route("/api/events", axum::routing::get(routes::events::sse_events))
+        .route("/healthz", axum::routing::get(routes::healthz))
+        .route("/readyz", axum::routing::get(routes::readyz))
         .route("/metrics", axum::routing::get(routes::prom::prometheus_metrics))
         // static files
         .nest_service("/static", ServeDir::new(static_dir))
