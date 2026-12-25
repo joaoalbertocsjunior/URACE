@@ -46,6 +46,11 @@ pub use custody_governance::{
 };
 pub mod accountability;
 pub mod emergency_dispatch;
+pub mod governance_dry_run;
 pub use emergency_dispatch::{
     DispatchError, EmergencyDispatcher, PauseError, StubTreasuryPauseHook, TreasuryPauseHook,
+};
+pub use governance_dry_run::{
+    run_dry_run, DryRunProposal, DryRunReport, ProposalScope, SimulatedVote,
+    STANDARD_QUORUM_FRACTION, STANDARD_TIMELOCK_EPOCHS,
 };
