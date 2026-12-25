@@ -141,6 +141,21 @@ pub use borrow_epoch::{
     EPOCH_DURATION_SECS, PRICE_DISCOVERY_BORROWS,
 };
 
+pub mod rag_index;
+pub use rag_index::{ClaimId, Embedder, HashEmbedder, RagEntry, RagIndex, RegressionSuite};
+pub use rag_index::{PersistentRagIndex, WalWriter, FastEmbedder};
+
+pub mod dry_run;
+pub use dry_run::{DryRunLedger, DryRunWrite};
+
+pub mod provenance;
+pub use provenance::{ClaimProvenance, Material, Product, ProvenanceSigner, SignedProvenance};
+
+// O2: HMAC audit chain already complete per existing implementation.
+// ledger_signatures, signed_ledger, and merkle_audit provide the full HMAC-chained
+// audit log for all state mutations. See verify_chain / verify_chain_entries in
+// ledger_signatures.rs and SignedBlock in signed_ledger.rs.
+
 /// Provenance tag for a credit ledger entry — identifies which settlement rail
 /// produced the credit so journal auditors can correlate entries with rail logs.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
