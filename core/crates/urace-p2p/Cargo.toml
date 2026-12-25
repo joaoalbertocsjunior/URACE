@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 serde.workspace       = true
 serde_json.workspace  = true
+anyhow.workspace      = true
 thiserror.workspace   = true
 parking_lot.workspace = true
 tracing.workspace     = true
@@ -44,7 +45,9 @@ libp2p                = { version = "0.54", features = [
     "kad", "gossipsub", "request-response",
     "mdns", "identify", "autonat",
     "macros", "tokio",
+    "tls", "dcutr", "relay", "ping",
 ] }
+frost-ed25519         = "2"
 futures               = { workspace = true }
 async-trait           = "0.1"
 
