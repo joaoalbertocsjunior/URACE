@@ -16,6 +16,11 @@ pub mod trust_root;
 pub mod updater;
 
 pub use build_attestation::{BuildAttestation, BuildAttestationError, BuilderSignature};
+pub use canary::{
+    CanaryBaseline, CanaryReport, CanaryShard,
+    MultiNodeCanaryHarness, MultiNodeCanaryReport, NodeCanaryReport,
+    check_reserve_ratio_divergence,
+};
 pub use candidate_manifest::{CandidateManifest, UpgradeScope};
 pub use trust_root::BuilderTrustRoot;
 pub use evolution_guard::{
