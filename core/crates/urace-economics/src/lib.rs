@@ -29,6 +29,11 @@ pub mod score_decay;
 pub mod sub_pools;
 pub mod settlement_instruction;
 pub mod treasury_breaker;
+pub mod mutation_gate;
+pub use mutation_gate::{EvidenceGrade, MutationGate, MutationGateError, MutationReport, uplift_grade};
+
+pub mod cost_accounting;
+pub use cost_accounting::{CostAccounting, ClaimProjection, CostSnapshot};
 
 pub use economic_store::{EconomicStore, PoolBalanceSnapshot, StoreError};
 pub use quality_dimensions::{DimensionWeights, QualityDimensions};
