@@ -1532,9 +1532,10 @@ mod tests {
                 can: vec!["read".to_owned()],
                 caveats: vec![],
             }],
-            vec![],
+            None,
             3600,
-        );
+        )
+        .expect("issue credential");
 
         // Wire a verifier with the credential pre-revoked.
         let registry = RevocationRegistry::new();

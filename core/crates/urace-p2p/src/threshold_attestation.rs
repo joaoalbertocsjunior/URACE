@@ -204,7 +204,7 @@ mod tests {
         let att = SignedAttestation {
             claim_id: "claim-1".into(),
             verdict: Verdict::Reject { reason: "tampered".into() },  // tampered
-            signature_bytes: sig.serialize().to_vec(),
+            signature_bytes: sig.serialize().expect("serialize FROST signature"),
             signer_indices: vec![0, 1],
         };
         let result = att.verify(&policy).unwrap();
