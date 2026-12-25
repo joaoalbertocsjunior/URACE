@@ -56,6 +56,61 @@ impl Default for ExecutorParams {
     }
 }
 
+/// Configuration for the unattended gap-closing loop (solo mode).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UnattendedParams {
+    /// Whether the unattended loop is enabled when running in solo mode.
+    pub enabled: bool,
+    /// How often the loop ticks, in seconds.
+    pub period_secs: u64,
+    /// Maximum executor dispatches per tick period.
+    pub max_dispatches_per_period: u32,
+    /// Max concurrent dispatches within a tick (default 1 = serial).
+    #[serde(default = "default_tick_concurrency")]
+    pub max_concurrent_dispatches: u32,
+    /// Max age of sandbox directories before the sweeper deletes them (seconds).
+    #[serde(default = "default_sandbox_ttl_secs")]
+    pub sandbox_ttl_secs: u64,
+}
+
+fn default_tick_concurrency() -> u32 { 1 }
+fn default_sandbox_ttl_secs() -> u64 { 3600 }
+
+impl Default for UnattendedParams {
+    fn default() -> Self {
+        UnattendedParams {
+            enabled: false,
+            period_secs: 300,
+            max_dispatches_per_period: 3,
+            max_concurrent_dispatches: default_tick_concurrency(),
+            sandbox_ttl_secs: default_sandbox_ttl_secs(),
+        }
+    }
+}
+
+/// Per-dispatch runtime budget parameters.
+///
+/// Used by `urace_executor::RuntimeBudget` to enforce wall-time and memory caps.
+/// Defaults: 5-minute wall-time, 2 GiB memory.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ResourceBudgetParams {
+    /// Wall-clock timeout per executor dispatch in milliseconds.
+    pub wall_ms: u64,
+    /// Memory cap per executor dispatch in MiB.
+    pub memory_mb: u64,
+}
+
+impl Default for ResourceBudgetParams {
+    fn default() -> Self {
+        ResourceBudgetParams {
+            wall_ms: 300_000,
+            memory_mb: 2048,
+        }
+    }
+}
+
 /// Network-level parameters used by work routing and bid rate limiting.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -696,6 +751,43 @@ impl Default for CodexAdapterParams {
     }
 }
 
+/// EVM RPC connectivity parameters — shared single source of truth for all crates
+/// that need an EVM JSON-RPC endpoint (settlement, chain anchor, cold reserve).
+///
+/// Defaults to Polygon Mainnet (chain_id=137). Override via config or env vars.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EvmRpcConfig {
+    /// HTTP(S) JSON-RPC endpoint URL.
+    pub rpc_url: Option<String>,
+    /// EIP-155 chain ID. Default: 137 (Polygon Mainnet).
+    pub chain_id: u64,
+    /// ERC-20 contract address (USDC token for settlement). None = not configured.
+    pub contract_address: Option<String>,
+    /// Default gas limit for contract calls.
+    pub gas_limit: u64,
+    /// Default gas price in Gwei.
+    pub gas_price_gwei: u64,
+    /// Environment variable name holding the hex private key (never hardcoded).
+    pub wallet_key_env: String,
+    /// Log tx but do not broadcast. Safe default — set false only after full setup.
+    pub dry_run: bool,
+}
+
+impl Default for EvmRpcConfig {
+    fn default() -> Self {
+        Self {
+            rpc_url: None,
+            chain_id: 137,
+            contract_address: None,
+            gas_limit: 60_000,
+            gas_price_gwei: 30,
+            wallet_key_env: "URACE_EVM_WALLET_KEY".into(),
+            dry_run: true,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -704,6 +796,7 @@ mod tests {
     fn all_config_fields_have_serde_defaults() {
         serde_json::from_str::<ResilienceParams>("{}").expect("ResilienceParams: all fields need defaults");
         serde_json::from_str::<ExecutorParams>("{}").expect("ExecutorParams: all fields need defaults");
+        serde_json::from_str::<UnattendedParams>("{}").expect("UnattendedParams: all fields need defaults");
         serde_json::from_str::<NetworkParams>("{}").expect("NetworkParams: all fields need defaults");
         serde_json::from_str::<AutoTuneParams>("{}").expect("AutoTuneParams: all fields need defaults");
         serde_json::from_str::<PegConfig>("{}").expect("PegConfig: all fields need defaults");
@@ -1038,5 +1131,35 @@ mod tests {
     #[test]
     fn unit_for_config_is_correct_scale() {
         assert_eq!(UNIT_FOR_CONFIG, 100_000_000u64);
+    }
+
+    #[test]
+    fn evm_rpc_config_defaults() {
+        let c = EvmRpcConfig::default();
+        assert_eq!(c.chain_id, 137);
+        assert_eq!(c.gas_limit, 60_000);
+        assert_eq!(c.gas_price_gwei, 30);
+        assert!(c.dry_run, "dry_run must default to true for safety");
+        assert!(c.rpc_url.is_none());
+        assert!(c.contract_address.is_none());
+    }
+
+    #[test]
+    fn evm_rpc_config_roundtrips_json() {
+        let c = EvmRpcConfig {
+            rpc_url: Some("https://polygon-rpc.com".into()),
+            chain_id: 137,
+            contract_address: Some("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48".into()),
+            gas_limit: 80_000,
+            gas_price_gwei: 50,
+            wallet_key_env: "MY_WALLET_KEY".into(),
+            dry_run: false,
+        };
+        let json = serde_json::to_string(&c).unwrap();
+        let c2: EvmRpcConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(c2.chain_id, 137);
+        assert_eq!(c2.gas_limit, 80_000);
+        assert!(!c2.dry_run);
+        assert_eq!(c2.rpc_url.as_deref(), Some("https://polygon-rpc.com"));
     }
 }
