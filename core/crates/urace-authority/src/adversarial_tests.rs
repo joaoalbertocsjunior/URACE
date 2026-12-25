@@ -202,7 +202,8 @@ mod adversarial_tests {
     fn auth_010_peer_cannot_self_verify_contribution() {
         use urace_economics::duties::ContributionClaim;
 
-        let mut claim = ContributionClaim::submit("peer-alice", "work-1", "digest-abc");
+        let mut claim = ContributionClaim::submit("peer-alice", "work-1", "digest-abc", None)
+            .expect("submit claim");
         // Peer tries to verify their own claim.
         let result = claim.verify("peer-alice");
         assert!(
@@ -281,7 +282,8 @@ mod adversarial_tests {
         use urace_economics::duties::ContributionClaim;
 
         // A claim not yet verified must not be attributable.
-        let mut claim = ContributionClaim::submit("peer-bob", "work-2", "digest-def");
+        let mut claim = ContributionClaim::submit("peer-bob", "work-2", "digest-def", None)
+            .expect("submit claim");
         let result = claim.attribute(1_000_000_000); // 10 UNIT — but not yet verified
         assert!(result.is_err(), "SEC-008: attribution without verification must fail");
     }

@@ -422,7 +422,7 @@ mod tests {
     async fn test_claim_upsert_roundtrip() {
         let (_g, db) = tmp_db();
         let store = EconomicStore::open(&db).await.unwrap();
-        let mut claim = ContributionClaim::submit("alice", "work-1", "sha256:abc");
+        let mut claim = ContributionClaim::submit("alice", "work-1", "sha256:abc", None).unwrap();
         store.save_claim(&claim).await.unwrap();
         claim.verify("bob").unwrap();
         store.save_claim(&claim).await.unwrap(); // upsert

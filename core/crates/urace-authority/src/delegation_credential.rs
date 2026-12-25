@@ -101,7 +101,7 @@ impl DelegationCredential {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum DelegationError {
     Expired, NotYetValid, IssuerMismatch, InvalidSignature, SignatureInvalid,
     AttenuationViolation(String),

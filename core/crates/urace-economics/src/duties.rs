@@ -225,7 +225,7 @@ mod tests {
         let mut set = std::collections::HashSet::new();
         set.insert("alice".to_string());
         let err = ContributionClaim::submit("alice", "work-6", "sha256:pqr", Some(&set));
-        assert_eq!(err, Err(ContributionError::SelfVerification));
+        assert!(matches!(err, Err(ContributionError::SelfVerification)));
     }
 
     #[test]
