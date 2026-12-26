@@ -24,13 +24,6 @@ use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
 use urace_schema::AUTO_PROPOSER_ID;
 
-/// Operations AUTO_PROPOSER_ID is permitted to submit.
-/// CustodyMigration is intentionally excluded — only human operators may propose it.
-const AUTO_PROPOSER_ALLOWED_OPS: &[&str] = &[
-    "governance.emergency.FreezeMinting",
-    "governance.emergency.HaltProtocol",
-];
-
 #[allow(dead_code)]
 const _ASSERT_AUTO_PROPOSER_ID_MATCHES: &str = AUTO_PROPOSER_ID;
 
@@ -226,34 +219,10 @@ impl AuthorizationPipeline {
     /// Returns `Allow` only when every step passes.
     /// Any error in any step returns `Deny` (AUTH-007).
     pub fn evaluate(&self, req: &AuthorizationRequest) -> AuthorizationDecision {
-        // AUTO_PROPOSER_ID is restricted to FreezeMinting and HaltProtocol only.
-        if req.principal_id.0 == AUTO_PROPOSER_ID
-            && !AUTO_PROPOSER_ALLOWED_OPS.contains(&req.operation.0.as_str())
-        {
-            return AuthorizationDecision::Deny(format!(
-                "AUTO_PROPOSER_ID may only submit FreezeMinting or HaltProtocol; got {:?}",
-                req.operation.0
-            ));
-        }
-
-        // OPERATOR_ID is restricted to its allow-listed emergency operations.
-        if req.principal_id.0 == OPERATOR_ID
-            && !OPERATOR_ALLOWED_OPS.contains(&req.operation.0.as_str())
-        {
-            return AuthorizationDecision::Deny(format!(
-                "OPERATOR_ID may only submit {OPERATOR_ALLOWED_OPS:?}; got {:?}",
-                req.operation.0
-            ));
-        }
-
-        // SIGNER_ID is restricted to its signer-set governance ops — no emergency actions.
-        if req.principal_id.0 == SIGNER_ID
-            && !SIGNER_ALLOWED_OPS.contains(&req.operation.0.as_str())
-        {
-            return AuthorizationDecision::Deny(format!(
-                "SIGNER_ID may only submit {SIGNER_ALLOWED_OPS:?}; got {:?}",
-                req.operation.0
-            ));
+        // Reserved-role separation (compile-time types mirrored by this runtime gate).
+        // See `crate::roles` for the sealed `ReservedRole` trait and per-role markers.
+        if let Err(reason) = crate::roles::enforce_reserved_role_gate(req) {
+            return AuthorizationDecision::Deny(reason);
         }
 
         // Step 1 — Identity authentication.
@@ -544,6 +513,7 @@ fn evaluate_with_cedar(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::roles::AUTO_PROPOSER_ALLOWED_OPS;
 
     fn fresh_req() -> AuthorizationRequest {
         AuthorizationRequest {
