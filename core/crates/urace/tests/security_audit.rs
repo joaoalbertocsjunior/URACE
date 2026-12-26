@@ -14,6 +14,8 @@
 /// `AutonomouslyAuthorized`.
 #[test]
 fn bypass_62z_without_financial_delegation_is_denied() {
+    use std::sync::atomic::AtomicU64;
+    use std::sync::Arc;
     use urace_authority::authority::{
         AuthorityConfig, Autonomy, BudgetWindow, Objective, resolve_with_config,
     };
@@ -27,6 +29,7 @@ fn bypass_62z_without_financial_delegation_is_denied() {
             "assessment".to_owned(),
         ],
         reserved: vec![],
+        policy_version: Arc::new(AtomicU64::new(0)),
     };
 
     let objective = Objective {

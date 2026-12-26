@@ -1,7 +1,8 @@
 //! Integration test: G-CRIT-01 — authority gate bypass attempt must fail
 //! G-CRIT-05 — mint-without-score-delta must fail
 
-use urace_ledger::tokenomics::{mint_amount, mint_on_qualified_acceptance, PEER_CAP, UNIT};
+use urace_ledger::tokenomics::{mint_amount, mint_on_qualified_acceptance, UNIT};
+use urace_ledger::PEER_CAP;
 
 #[test]
 fn g_crit_05_no_mint_on_zero_delta() {

@@ -115,6 +115,7 @@ fn s04_redemption_queue_tranching() {
         amount_units: 200_000_000,
         tranche: RedemptionTranche::GenesisFloor,
         submitted_at_epoch: 0,
+        skip_count: 0,
     }).unwrap();
 
     // Contributor redeems 1 UCR
@@ -125,6 +126,7 @@ fn s04_redemption_queue_tranching() {
         amount_units: 100_000_000,
         tranche: RedemptionTranche::Contributor,
         submitted_at_epoch: 0,
+        skip_count: 0,
     }).unwrap();
 
     assert_eq!(queue.pending_count(), 2);

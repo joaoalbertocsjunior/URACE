@@ -7,6 +7,8 @@
 //! 4. Rail substitution: tampered fingerprint → ConfigChanged error
 //! 5. Concurrent settlement: 10 threads → exactly 1 wins, rest get AlreadySettling
 
+use std::sync::atomic::AtomicU64;
+use std::sync::Arc;
 use urace_authority::authority::{resolve_with_config, AuthorityConfig, Autonomy, Objective};
 use urace_settlement::config_guard::SettlementConfigGuard;
 use urace_settlement::settlement_manager::{SettlementManager, SettlementConfig};
@@ -30,6 +32,7 @@ fn config_with_delegation() -> AuthorityConfig {
         autonomy: Autonomy::Full,
         delegated: vec!["financial_operations".into()],
         reserved: vec![],
+        policy_version: Arc::new(AtomicU64::new(0)),
     }
 }
 
@@ -38,6 +41,7 @@ fn config_without_delegation() -> AuthorityConfig {
         autonomy: Autonomy::Full,
         delegated: vec![],
         reserved: vec![],
+        policy_version: Arc::new(AtomicU64::new(0)),
     }
 }
 

@@ -79,6 +79,7 @@ fn balanced_autonomy_cycle_with_delegation() {
         autonomy: Autonomy::Balanced,
         delegated: vec!["local implementation changes".to_owned()],
         reserved: vec![],
+        policy_version: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
     };
     let budget = BudgetWindow::from_autonomy(&Autonomy::Balanced);
 
@@ -99,6 +100,7 @@ fn conservative_autonomy_respects_budget() {
         autonomy: Autonomy::Conservative,
         delegated: vec!["local implementation changes".to_owned()],
         reserved: vec![],
+        policy_version: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
     };
     // Budget of exactly 3 ops.
     let budget = BudgetWindow::new(3600, 3);

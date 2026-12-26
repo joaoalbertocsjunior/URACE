@@ -1,5 +1,7 @@
 //! Sprint 206 — urace withdraw: ledger-to-chain bridge §62z-gated.
 
+use std::sync::atomic::AtomicU64;
+use std::sync::Arc;
 use urace_authority::authority::{AuthorityConfig, Autonomy, BudgetWindow, Objective, resolve_with_config};
 use urace_types::AuthorityOutcome;
 
@@ -23,6 +25,7 @@ fn withdraw_denied_without_financial_ops_delegation() {
         autonomy: Autonomy::Full,
         delegated: vec![],  // no financial_operations
         reserved: vec![],
+        policy_version: Arc::new(AtomicU64::new(0)),
     };
     let budget = BudgetWindow::unlimited();
     let resolution = resolve_with_config(&obj, &config, None, &[], &budget);
