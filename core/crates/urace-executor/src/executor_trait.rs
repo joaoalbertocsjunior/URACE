@@ -21,6 +21,13 @@ pub enum ExecutorOutput {
     Empty,
 }
 
+impl ExecutorOutput {
+    /// Return the text content if this is a `Text` variant, otherwise `None`.
+    pub fn as_text(&self) -> Option<&str> {
+        if let Self::Text(s) = self { Some(s.as_str()) } else { None }
+    }
+}
+
 /// Result returned by `Executor::execute`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExecutorResult {
@@ -55,6 +62,12 @@ pub trait Executor: Send + Sync {
     /// Default: 120 000 ms (2 minutes), matching `ExecutorParams::request_timeout_secs`.
     fn default_timeout_ms(&self) -> u64 {
         120_000
+    }
+
+    /// Returns true if this executor is already wrapped by `BudgetedExecutor`.
+    /// Used by `resource_budget::budgeted()` to prevent double-wrapping.
+    fn is_budgeted(&self) -> bool {
+        false
     }
 }
 

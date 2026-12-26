@@ -60,6 +60,23 @@ pub mod peer_revalidation;
 pub mod relay_incentive;
 pub mod bootstrap_incentive;
 pub mod settlement_sink;
+pub mod cross_verification;
+pub mod rag_gossip;
+pub mod quic_transport;
+pub mod threshold_attestation;
+pub mod regression_gossip;
+pub mod federated_rag;
+pub mod reputation;
+pub mod dispute;
+pub mod nat_traversal;
+
+pub use cross_verification::{
+    CrossVerificationReport, CrossVerifier, PeerVerificationResult, PeerVerifier,
+};
+pub use rag_gossip::{
+    compute_embedding_commitment, encode_embedding,
+    RagGossipEntry, RagGossipRegistry, RagMembershipProof,
+};
 
 pub use transport_adapter_impl::UdpTransportAdapter;
 
@@ -170,3 +187,26 @@ pub use peer_admission::{CollisionDetector, NoOpCollisionDetector};
 
 // Settlement decoupling — P2P emits events through this trait; the binary wires the real adapter.
 pub use settlement_sink::{noop_sink, NoopSettlementSink, SettlementSink};
+
+// N1 — QUIC-v1 transport builder with TCP fallback.
+pub use quic_transport::{build_transport, UraceP2pConfig};
+
+// N2 — FROST-Ed25519 threshold attestations.
+pub use threshold_attestation::{SignedAttestation, ThresholdPolicy, Verdict, SigningSession};
+#[cfg(any(test, feature = "p2p_integration_test"))]
+pub use threshold_attestation::{test_keygen, test_sign};
+
+// N3 — Regression test gossip protocol.
+pub use regression_gossip::{IngestOutcome, RegressionGossipConfig, RegressionGossipIngestor, TestPublication};
+
+// N4 — Federated RagIndex queries.
+pub use federated_rag::{FederatedRagConfig, FederatedRagEntry, FederatedRagHandler, RagQuery, RagResponse, EmptyRagHandler, MAX_K, MAX_TEASER_BYTES, validate_query, teaser};
+
+// N5 — Peer reputation ledger with economic slashing.
+pub use reputation::{PeerRecord, ReputationLedger, SlashAction, SlashParams};
+
+// N6 — Dispute resolution window + fisherman incentive.
+pub use dispute::{Dispute, DisputeArena, DisputeConfig, DisputeOutcome};
+
+// N7 — NAT traversal configuration via AutoNAT + DCUtR + circuit v2 relay.
+pub use nat_traversal::{BandwidthGuard, NatConfig, NatType, RelayMode, can_direct_dial, should_relay};

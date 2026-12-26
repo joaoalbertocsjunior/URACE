@@ -35,6 +35,13 @@ members = [
     "crates/urace-adapters",
     "crates/urace-config",
     "crates/urace-capabilities",
+    "crates/urace-proptest-gate",
+    "crates/urace-fuzz-gate",
+    "crates/urace-semdiff-gate",
+    "crates/urace-spec-dsl",
+    "crates/urace-lints",
+    "crates/urace-chaos",
+    "xtask",
 ]
 
 [workspace.metadata.dist]
@@ -58,6 +65,9 @@ repository  = "https://github.com/urace/urace"
 [workspace.dependencies]
 # Sources
 sources        = { git = "https://github.com/joaoalbertocsjunior/sources", version = "0.1" }
+
+# Internal
+urace-chaos    = { path = "crates/urace-chaos", version = "0.1.0" }
 
 # Serialization
 serde          = { version = "1", features = ["derive"] }

@@ -11,13 +11,15 @@ categories           = ["algorithms", "data-structures"]
 
 [dependencies]
 urace-config = { path = "../urace-config" }
-thiserror.workspace = true
-serde.workspace      = true
-serde_json.workspace = true
-uuid.workspace       = true
-rusqlite.workspace   = true
-tokio.workspace      = true
-tracing.workspace    = true
+thiserror.workspace    = true
+serde.workspace        = true
+serde_json.workspace   = true
+uuid.workspace         = true
+rusqlite.workspace     = true
+tokio.workspace        = true
+tracing.workspace      = true
+parking_lot.workspace  = true
+anyhow.workspace       = true
 
 [dev-dependencies]
 tempfile = "3"

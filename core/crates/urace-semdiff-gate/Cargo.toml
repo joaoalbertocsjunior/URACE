@@ -1,0 +1,19 @@
+[package]
+name        = "urace-semdiff-gate"
+version.workspace    = true
+edition.workspace    = true
+license.workspace    = true
+authors.workspace    = true
+repository.workspace = true
+
+[dependencies]
+anyhow        = { workspace = true }
+serde         = { workspace = true }
+thiserror     = { workspace = true }
+tokio         = { workspace = true }
+tracing       = { workspace = true }
+tree-sitter       = "0.22"
+tree-sitter-rust  = "0.21"
+
+[dev-dependencies]
+tempfile      = { workspace = true }

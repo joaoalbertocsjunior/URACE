@@ -37,6 +37,12 @@ mod p2p_dispatch;
 pub mod mint_pause_hook;
 pub mod oracles;
 pub mod runtime_event;
+pub mod unattended_loop;
+pub mod panic_shield;
+pub use unattended_loop::{
+    AlwaysEpochZero, AuthorityResolver, CapabilityDetector, CapabilityGap, EpochSource,
+    UnattendedLoop, UnattendedLoopConfig,
+};
 pub use oracles::{PaymentProofVerifier, PoolBalanceOracle, NoopPaymentProofVerifier, ConstantPoolBalanceOracle};
 use runtime_event::RuntimeEvent;
 use cycle::{run_one_cycle, check_intent_mismatch, check_stuck_goals, goal_score_delta};

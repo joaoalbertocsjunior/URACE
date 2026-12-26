@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title_suffix %} · Solo{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1>Solo Dashboard</h1>
+  {% if solo_mode %}<span class="badge badge-solo">Solo Mode</span>{% endif %}
+  <span class="epoch-label">Epoch {{ epoch }}</span>
+</div>
+
+<div class="dashboard-grid">
+
+  <!-- Ledger Summary -->
+  <section id="ledger" class="card">
+    <h2>Ledger</h2>
+    <dl class="stat-list">
+      <dt>Earned UCR</dt><dd>{{ earned_ucr }}</dd>
+      <dt>Spent UCR</dt><dd>{{ spent_ucr }}</dd>
+      <dt>Net UCR</dt><dd class="{% if net_ucr >= 0 %}positive{% else %}negative{% endif %}">{{ net_ucr }}</dd>
+      <dt>Records</dt><dd>{{ ledger_records }}</dd>
+    </dl>
+  </section>
+
+  <!-- Wallet Snapshot -->
+  <section id="wallet" class="card">
+    <h2>Wallet</h2>
+    <dl class="stat-list">
+      <dt>Actual cost</dt><dd>${{ "%.4f"|format(total_actual_usd) }}</dd>
+      <dt>Direct cost</dt><dd>${{ "%.4f"|format(total_direct_usd) }}</dd>
+      <dt>Avg savings</dt><dd>{{ "%.1f"|format(avg_savings_pct) }}%</dd>
+      <dt>P2P tasks</dt><dd>{{ p2p_tasks_routed }}</dd>
+    </dl>
+  </section>
+
+  <!-- Capability Map -->
+  <section id="caps" class="card">
+    <h2>Capabilities</h2>
+    <p class="stat-big">{{ capability_count }} registered</p>
+  </section>
+
+  <!-- Gap List -->
+  <section id="gaps" class="card">
+    <h2>Gaps</h2>
+    {% if gaps %}
+    <ul class="gap-list">
+      {% for gap in gaps %}
+      <li>{{ gap }}</li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="empty">No gaps detected.</p>
+    {% endif %}
+  </section>
+
+</div>
+{% endblock %}

@@ -84,9 +84,11 @@ interactive-init   = ["dep:dialoguer"]
 lightning          = ["urace-settlement/lightning"]
 evm-alloy          = ["urace-settlement/evm-alloy"]
 default            = ["interactive-init"]
+noop-fallback      = ["urace-executor/noop-fallback"]
 
 [dev-dependencies]
 tempfile          = "3"
+insta             = { version = "1", features = ["yaml","json","redactions"] }
 urace-audit       = { path = "../urace-audit" }
 urace-audit-types = { path = "../urace-audit-types" }
 rust_decimal.workspace = true
@@ -107,3 +109,8 @@ proptest.workspace = true
 tower             = { version = "0.4", features = ["util"] }
 urace-web         = { path = "../urace-web" }
 urace-adapters    = { path = "../urace-adapters" }
+urace-chaos       = { path = "../urace-chaos", version = "0.1.0" }
+
+[build-dependencies]
+clap_mangen = "0.2"
+clap        = { version = "4", features = ["derive"] }

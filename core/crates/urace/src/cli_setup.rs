@@ -1,6 +1,6 @@
 //! Setup subcommand handlers for the `urace` CLI.
 //!
-//! Covers: setup, init, config.
+//! Covers: setup, init, config, executor resolution.
 
 use anyhow::Result;
 use std::path::Path;
@@ -8,6 +8,37 @@ use std::path::Path;
 use crate::bootstrap;
 use crate::cli::{ConfigArgs, ConfigCommands, InitArgs};
 use crate::config;
+
+// ── Executor resolution ───────────────────────────────────────────────────────
+
+/// Resolve the executor adapter from environment.
+///
+/// Tries adapters in priority order:
+/// 1. `ClaudeAgentAdapter` when `ANTHROPIC_API_KEY` is set.
+/// 2. `CodexAdapter` when `CODEX_ENDPOINT` is set.
+/// Falls back to `SoloExecutor` only when compiled with the `noop-fallback` feature.
+pub fn resolve_executor() -> anyhow::Result<std::sync::Arc<dyn urace_executor::Executor>> {
+    // Try Claude adapter — from_env() succeeds whenever ANTHROPIC_API_KEY is set.
+    let claude = urace_executor::ClaudeAgentAdapter::from_env();
+    if std::env::var("ANTHROPIC_API_KEY").map(|k| !k.trim().is_empty()).unwrap_or(false) {
+        return Ok(std::sync::Arc::new(claude));
+    }
+    // Try Codex adapter — from_env() returns None when CODEX_ENDPOINT is not set.
+    if let Some(adapter) = urace_executor::CodexAdapter::from_env() {
+        return Ok(std::sync::Arc::new(adapter));
+    }
+    // Noop fallback for tests only.
+    #[cfg(feature = "noop-fallback")]
+    {
+        tracing::warn!("no LLM adapter configured; using SoloExecutor noop fallback");
+        return Ok(std::sync::Arc::new(urace_executor::SoloExecutor::default()));
+    }
+    #[cfg(not(feature = "noop-fallback"))]
+    anyhow::bail!(
+        "no executor adapter configured; set ANTHROPIC_API_KEY or CODEX_ENDPOINT, \
+         or enable the noop-fallback feature for tests"
+    )
+}
 
 // ── config ────────────────────────────────────────────────────────────────────
 
@@ -346,14 +377,46 @@ async fn handle_init_solo(root: &Path, args: &InitArgs) -> Result<()> {
         println!("Already initialized at {}", config_dir.display());
     }
 
-    // 3. Print getting-started summary.
+    // 3. Apply language scaffold if requested.
+    if let Some(lang) = args.lang.as_deref() {
+        match crate::scaffolds::for_lang(lang) {
+            Some(scaffold) => {
+                let files = scaffold.apply(&config_dir)?;
+                if files.is_empty() {
+                    println!("scaffold: all {} starter files already exist", lang);
+                } else {
+                    for f in &files {
+                        println!("Created {}", f.display());
+                    }
+                }
+            }
+            None => {
+                println!("warning: unknown --lang {lang:?} (supported: python, node, go, rust)");
+            }
+        }
+    }
+
+    // 4. Print getting-started summary.
     println!();
     println!("URACE is ready.");
     println!("  Mode: {}", if args.solo { "Solo (no P2P)" } else { "Network" });
     println!("  Config: {}", config_path.display());
+    if let Some(lang) = args.lang.as_deref() {
+        println!("  Language: {lang}  →  agents/starter.{}", lang_ext(lang));
+    }
     println!();
     println!("Next: urace run --solo");
     Ok(())
+}
+
+fn lang_ext(lang: &str) -> &'static str {
+    match lang {
+        "python" | "py" => "py",
+        "node" | "nodejs" | "js" => "js",
+        "go" | "golang" => "go",
+        "rust" | "rs" => "rs",
+        _ => "txt",
+    }
 }
 
 fn build_config_from_flags(args: &InitArgs) -> config::RuntimeConfig {

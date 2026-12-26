@@ -101,6 +101,8 @@ pub struct AuthorizationRequest {
 pub enum AuthorizationDecision {
     /// Request is fully authorized — caller may proceed.
     Allow,
+    /// Time-bounded allow variant for unattended-loop decisions.
+    AllowBounded { issued_at_epoch: u64, expires_at_epoch: u64 },
     /// Request is denied with the given reason string.
     Deny(String),
     /// Request requires human / operator review before proceeding.
@@ -111,6 +113,16 @@ impl AuthorizationDecision {
     /// Returns `true` when the decision is `Allow`.
     pub fn is_allow(&self) -> bool {
         matches!(self, Self::Allow)
+    }
+
+    /// Returns true if this decision is `Allow` or `AllowBounded` and has not expired.
+    /// `Deny`/`Escalate` always return false.
+    pub fn is_allow_fresh(&self, now_epoch: u64) -> bool {
+        match self {
+            Self::Allow => true,
+            Self::AllowBounded { expires_at_epoch, .. } => now_epoch <= *expires_at_epoch,
+            _ => false,
+        }
     }
 }
 
@@ -1007,6 +1019,25 @@ mod tests {
             grant_epoch: None,
         };
         assert_eq!(pipeline.evaluate(&req), AuthorizationDecision::Allow);
+    }
+}
+
+#[cfg(test)]
+mod freshness_tests {
+    use super::*;
+    #[test]
+    fn allow_bounded_rejects_past_expiry() {
+        let d = AuthorizationDecision::AllowBounded { issued_at_epoch: 10, expires_at_epoch: 20 };
+        assert!(d.is_allow_fresh(15));
+        assert!(!d.is_allow_fresh(25));
+    }
+    #[test]
+    fn plain_allow_always_fresh() {
+        assert!(AuthorizationDecision::Allow.is_allow_fresh(999));
+    }
+    #[test]
+    fn deny_never_fresh() {
+        assert!(!AuthorizationDecision::Deny("no".into()).is_allow_fresh(0));
     }
 }
 

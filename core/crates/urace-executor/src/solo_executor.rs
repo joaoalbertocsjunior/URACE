@@ -13,9 +13,13 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use urace_settlement::payment_proof::PaymentProof;
 
+#[cfg(feature = "noop-fallback")]
 use crate::claude_agent_adapter::ClaudeAgentAdapter;
+#[cfg(feature = "noop-fallback")]
 use crate::executor_class::{ExecutorClass, TaskSpec};
+#[cfg(feature = "noop-fallback")]
 use crate::executor_trait::{BoxFuture, Executor, ExecutorOutput, ExecutorResult};
+#[cfg(feature = "noop-fallback")]
 use urace_authority::AuthorizationDecision;
 
 /// Identity peg rate for solo mode — 1 UCR base unit = 1 sat = 1 stablecoin unit.
@@ -26,15 +30,30 @@ pub const SOLO_PEG_RATE: u64 = 1;
 /// Monotonically incrementing counter for solo-mode borrow proof nonces.
 static SOLO_PROOF_COUNTER: AtomicU64 = AtomicU64::new(1);
 
+/// Generate a `PaymentProof::Solo` for a borrow in solo mode.
+///
+/// Uses an atomic counter as a nonce so each proof is unique within the process lifetime.
+/// The proof is a bypass variant — it satisfies the PR-A gate without a real payment rail.
+pub fn generate_solo_borrow_proof() -> PaymentProof {
+    let nonce = SOLO_PROOF_COUNTER.fetch_add(1, Ordering::Relaxed);
+    PaymentProof::Solo { nonce: format!("solo-{nonce}") }
+}
+
 /// Solo-mode executor — dispatches work locally without P2P network calls.
+///
+/// Only compiled when the `noop-fallback` feature is enabled. This prevents
+/// the no-op executor from being available in production builds where a real
+/// adapter must be configured.
 ///
 /// Construction:
 /// - `SoloExecutor::new()` — no-op fallback (always succeeds, empty output).
 /// - `SoloExecutor::with_claude(adapter)` — delegates to `ClaudeAgentAdapter`.
+#[cfg(feature = "noop-fallback")]
 pub struct SoloExecutor {
     inner: Option<ClaudeAgentAdapter>,
 }
 
+#[cfg(feature = "noop-fallback")]
 impl SoloExecutor {
     /// Create a SoloExecutor with no inner adapter.
     /// All executions return a successful no-op result.
@@ -46,25 +65,21 @@ impl SoloExecutor {
     pub fn with_claude(adapter: ClaudeAgentAdapter) -> Self {
         Self { inner: Some(adapter) }
     }
+
+    /// Generate a `PaymentProof::Solo` for a borrow in solo mode.
+    pub fn generate_borrow_proof() -> PaymentProof {
+        generate_solo_borrow_proof()
+    }
 }
 
+#[cfg(feature = "noop-fallback")]
 impl Default for SoloExecutor {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl SoloExecutor {
-    /// Generate a `PaymentProof::Solo` for a borrow in solo mode.
-    ///
-    /// Uses an atomic counter as a nonce so each proof is unique within the process lifetime.
-    /// The proof is a bypass variant — it satisfies the PR-A gate without a real payment rail.
-    pub fn generate_borrow_proof() -> PaymentProof {
-        let nonce = SOLO_PROOF_COUNTER.fetch_add(1, Ordering::Relaxed);
-        PaymentProof::Solo { nonce: format!("solo-{nonce}") }
-    }
-}
-
+#[cfg(feature = "noop-fallback")]
 impl Executor for SoloExecutor {
     fn class(&self) -> ExecutorClass {
         ExecutorClass::AIAgent
@@ -95,36 +110,8 @@ impl Executor for SoloExecutor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::executor_class::TaskSpec;
+    #[cfg(feature = "noop-fallback")]
     use urace_authority::AuthorizationDecision;
-
-    /// 25-A: SoloExecutor accepts a work item and returns a result without network calls.
-    #[tokio::test]
-    async fn test_solo_executor_dispatches_work() {
-        let executor = SoloExecutor::new();
-        let spec = TaskSpec::new("goal-1", "compute_hash");
-        let decision = AuthorizationDecision::Allow;
-        let result = executor.execute(&spec, &decision).await;
-        assert!(result.success, "SoloExecutor no-op must succeed");
-        assert_eq!(result.class, ExecutorClass::AIAgent);
-        match result.output {
-            ExecutorOutput::Text(t) => assert!(t.contains("compute_hash")),
-            other => panic!("expected Text output, got {:?}", other),
-        }
-    }
-
-    /// SoloExecutor with ClaudeAgentAdapter falls back gracefully when no API key set.
-    #[tokio::test]
-    async fn test_solo_executor_with_claude_no_key() {
-        let adapter = ClaudeAgentAdapter::new(None);
-        let executor = SoloExecutor::with_claude(adapter);
-        let spec = TaskSpec::new("goal-2", "planning");
-        let decision = AuthorizationDecision::Allow;
-        let result = executor.execute(&spec, &decision).await;
-        // No API key → ClaudeAgentAdapter returns failure (graceful degradation).
-        assert!(!result.success);
-        assert!(result.error_message.as_deref().unwrap_or("").contains("ANTHROPIC_API_KEY"));
-    }
 
     /// Solo peg identity: SOLO_PEG_RATE is 1 so UCR accounting works without a real rail.
     #[test]
@@ -133,16 +120,66 @@ mod tests {
     }
 
     #[test]
-    fn generate_borrow_proof_is_bypass() {
-        let proof = SoloExecutor::generate_borrow_proof();
+    fn generate_solo_borrow_proof_is_bypass() {
+        let proof = generate_solo_borrow_proof();
         assert!(proof.is_bypass(), "solo borrow proof must be a bypass variant");
         assert!(proof.proof_id().starts_with("solo:"), "proof_id must have solo: prefix");
     }
 
     #[test]
-    fn generate_borrow_proof_nonces_are_unique() {
-        let p1 = SoloExecutor::generate_borrow_proof();
-        let p2 = SoloExecutor::generate_borrow_proof();
+    fn generate_solo_borrow_proof_nonces_are_unique() {
+        let p1 = generate_solo_borrow_proof();
+        let p2 = generate_solo_borrow_proof();
         assert_ne!(p1.proof_id(), p2.proof_id(), "consecutive solo proofs must have distinct nonces");
+    }
+
+    #[cfg(feature = "noop-fallback")]
+    mod noop_tests {
+        use super::*;
+        use crate::executor_class::TaskSpec;
+        use crate::executor_trait::ExecutorOutput;
+
+        /// 25-A: SoloExecutor accepts a work item and returns a result without network calls.
+        #[tokio::test]
+        async fn test_solo_executor_dispatches_work() {
+            let executor = SoloExecutor::new();
+            let spec = TaskSpec::new("goal-1", "compute_hash");
+            let decision = AuthorizationDecision::Allow;
+            let result = executor.execute(&spec, &decision).await;
+            assert!(result.success, "SoloExecutor no-op must succeed");
+            assert_eq!(result.class, ExecutorClass::AIAgent);
+            match result.output {
+                ExecutorOutput::Text(t) => assert!(t.contains("compute_hash")),
+                other => panic!("expected Text output, got {:?}", other),
+            }
+        }
+
+        /// SoloExecutor with ClaudeAgentAdapter falls back gracefully when no API key set.
+        #[tokio::test]
+        async fn test_solo_executor_with_claude_no_key() {
+            use crate::claude_agent_adapter::ClaudeAgentAdapter;
+            let adapter = ClaudeAgentAdapter::new(None);
+            let executor = SoloExecutor::with_claude(adapter);
+            let spec = TaskSpec::new("goal-2", "planning");
+            let decision = AuthorizationDecision::Allow;
+            let result = executor.execute(&spec, &decision).await;
+            // No API key → ClaudeAgentAdapter returns failure (graceful degradation).
+            assert!(!result.success);
+            assert!(result.error_message.as_deref().unwrap_or("").contains("ANTHROPIC_API_KEY"));
+        }
+
+        #[test]
+        fn generate_borrow_proof_is_bypass() {
+            let proof = SoloExecutor::generate_borrow_proof();
+            assert!(proof.is_bypass(), "solo borrow proof must be a bypass variant");
+            assert!(proof.proof_id().starts_with("solo:"), "proof_id must have solo: prefix");
+        }
+
+        #[test]
+        fn generate_borrow_proof_nonces_are_unique() {
+            let p1 = SoloExecutor::generate_borrow_proof();
+            let p2 = SoloExecutor::generate_borrow_proof();
+            assert_ne!(p1.proof_id(), p2.proof_id(), "consecutive solo proofs must have distinct nonces");
+        }
     }
 }

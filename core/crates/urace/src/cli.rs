@@ -265,6 +265,24 @@ pub enum Commands {
 
     /// Show OTel-style trace spans recorded in state/traces.jsonl
     Traces(TracesArgs),
+
+    // ── Spec-driven synthesis ─────────────────────────────────────────────────
+    /// Synthesise a feature from a natural-language spec file (A11)
+    #[command(long_about = "Run a natural-language feature spec through the synthesis pipeline.\n\nPipeline: NL spec → TaskSpec(refine_enabled) → authority gate → RefineLoop → ClaimId.\n\n[authority-gated: requires implementation delegation]")]
+    Synthesise(SynthesiseArgs),
+
+    // ── Solo loop (O4, W1, W2) ───────────────────────────────────────────────
+    /// Synthesize + accept one claim (no unattended loop needed)
+    Improve(ImproveArgs),
+
+    /// Full provenance + optional deterministic replay for one claim
+    Explain(ExplainArgs),
+
+    /// Replay a captured tape offline
+    Replay(ReplayArgs),
+
+    /// Review pending HITL claims; prompt accept/reject
+    ClaimReview(ClaimReviewArgs),
 }
 
 // ── withdraw ──────────────────────────────────────────────────────────────────
@@ -359,6 +377,9 @@ pub struct InitArgs {
     /// Directory to initialise (default: ~/.urace).
     #[arg(long)]
     pub project_dir: Option<std::path::PathBuf>,
+    /// Generate language-specific starter agent scaffold (python | node | go | rust).
+    #[arg(long)]
+    pub lang: Option<String>,
 }
 
 // ── run ───────────────────────────────────────────────────────────────────────
@@ -716,6 +737,60 @@ pub struct WebArgs {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+// ── synthesise ────────────────────────────────────────────────────────────────
+
+#[derive(Args, Debug)]
+pub struct SynthesiseArgs {
+    /// Path to natural-language specification file.
+    #[arg(long)]
+    pub spec: std::path::PathBuf,
+}
+
+// ── O4/W1/W2 arg types ────────────────────────────────────────────────────────
+
+#[derive(Args)]
+pub struct ImproveArgs {
+    /// Natural language spec text.
+    pub spec: String,
+    /// Do not mint UCR even on passing gate (dry run).
+    #[arg(long)]
+    pub dry_run: bool,
+    /// Sandbox directory (default: .urace/sandbox-manual).
+    #[arg(long)]
+    pub sandbox: Option<std::path::PathBuf>,
+    /// Disable benchmark gate for this run.
+    #[arg(long)]
+    pub no_benchmark_gate: bool,
+    /// Write signed provenance to this path after acceptance.
+    #[arg(long)]
+    pub emit_provenance: Option<std::path::PathBuf>,
+}
+
+#[derive(Args)]
+pub struct ExplainArgs {
+    /// Claim ID to explain.
+    pub claim_id: String,
+    /// Run the replay tape and print PASS/FAIL.
+    #[arg(long)]
+    pub replay: bool,
+}
+
+#[derive(Args)]
+pub struct ReplayArgs {
+    /// Path to a captured replay tape file.
+    pub tape_path: std::path::PathBuf,
+}
+
+#[derive(Args)]
+pub struct ClaimReviewArgs {
+    /// Specific claim ID to review. Omit to list pending claims.
+    #[arg(long)]
+    pub claim_id: Option<String>,
+    /// Approve all pending claims without prompting.
+    #[arg(long)]
+    pub approve_all: bool,
+}
+
 /// Parse a `key=value` string into a tuple.
 fn parse_kv(s: &str) -> Result<(String, String), String> {
     s.split_once('=')
@@ -884,6 +959,36 @@ mod tests {
             assert!(!args.solo, "--solo=false must set solo to false");
         } else {
             panic!("expected init");
+        }
+    }
+
+    #[test]
+    fn synthesise_parses() {
+        let cli = Cli::try_parse_from(["urace", "synthesise", "--spec", "/tmp/feature.txt"]).unwrap();
+        if let Commands::Synthesise(args) = cli.command {
+            assert_eq!(args.spec, std::path::PathBuf::from("/tmp/feature.txt"));
+        } else {
+            panic!("expected Synthesise");
+        }
+    }
+
+    #[test]
+    fn init_lang_flag_parses() {
+        let cli = Cli::try_parse_from(["urace", "init", "--lang", "python"]).unwrap();
+        if let Commands::Init(args) = cli.command {
+            assert_eq!(args.lang.as_deref(), Some("python"));
+        } else {
+            panic!("expected Init");
+        }
+    }
+
+    #[test]
+    fn init_lang_absent_is_none() {
+        let cli = Cli::try_parse_from(["urace", "init"]).unwrap();
+        if let Commands::Init(args) = cli.command {
+            assert!(args.lang.is_none());
+        } else {
+            panic!("expected Init");
         }
     }
 }

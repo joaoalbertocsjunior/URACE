@@ -288,9 +288,11 @@ pub trait RailHandler: Send + Sync {
     fn rail_name(&self) -> &'static str;
 }
 
+pub mod bulk_router;
 pub mod chain_anchor;
 pub mod config_guard;
 pub mod custody_reconciliation;
+pub use bulk_router::{BulkSettlementRouter, DEFAULT_BULK_THRESHOLD_UNITS};
 pub use custody_reconciliation::{
     CustodyReconciler, HotMultisigClient, RebalanceAction, ReconError, ReconciliationReport,
     compute_rebalance_action, compute_reserve_ratio,

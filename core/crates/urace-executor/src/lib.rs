@@ -96,7 +96,23 @@ pub use claude_agent_adapter::ClaudeAgentAdapter;
 pub use codex_adapter::CodexAdapter;
 pub use capability_profile::{AgentCapabilityProfile, CapabilityDimension, ProfileRegistry};
 pub use hybrid_router::HybridAIAgentRouter;
+#[cfg(feature = "noop-fallback")]
 pub use solo_executor::SoloExecutor;
+pub mod resource_budget;
+pub use resource_budget::{budgeted, BudgetBreach, BudgetedExecutor, RuntimeBudget};
+pub mod worktree_sandbox;
+pub use worktree_sandbox::{SandboxError, WorktreeSandbox};
+pub mod refine_loop;
+pub use refine_loop::{AcceptanceGate, AlwaysFailGate, AlwaysPassGate, GateOutcome, RefineBudget, RefineLoop};
+pub mod ensemble;
+pub use ensemble::{route_ensemble, run_adversarial, score_result as ensemble_score_result, AdversarialResult};
+pub mod rag_injector;
+pub use rag_injector::RagInjector;
+pub mod evidence_cache;
+pub use evidence_cache::{EvidenceCache, EvidenceKey};
+pub mod warm_start;
+pub use warm_start::{NoopSession, SessionHandle, SessionKey, SessionPool, SessionState};
+pub mod tool_surface;
 // Wave 5 — Wasmtime executor isolation + universal execution contract
 pub mod wasm_executor;
 pub mod execution_contract;
@@ -1159,3 +1175,30 @@ mod tests {
         assert!(ExecutorGate::authorize_request(&r).is_ok());
     }
 }
+
+pub mod coverage_gate;
+pub use coverage_gate::{CoverageGate, CoverageGateParams, CoverageReport};
+
+pub mod benchmark_gate;
+pub use benchmark_gate::{BenchmarkGate, BenchmarkGateParams, BenchmarkReport, BenchStats, welch_t};
+
+pub mod semver_gate;
+pub use semver_gate::{SemverGate, SemverGateParams};
+
+pub mod security_gate;
+pub use security_gate::{SecurityGate, SecurityGateParams, Severity};
+
+pub mod doc_gate;
+pub use doc_gate::{DocGate, DocGateParams};
+
+pub mod soundness_gate;
+pub use soundness_gate::{SoundnessGate, SoundnessGateParams};
+
+pub mod consensus;
+pub use consensus::{ConsensusScorer, ConsensusParams, EnsembleVerdict, MemberScore};
+
+pub mod replay;
+pub use replay::{ReplayHarness, ReplayRecorder, ReplayResult, ReplayTape, TapeEntry, hash_task_spec, hash_authority};
+
+pub mod clippy_gate;
+pub use clippy_gate::{ClippyGate, ClippyGateParams, GateDecision as ClippyGateDecision};
