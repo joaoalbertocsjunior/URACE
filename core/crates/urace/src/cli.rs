@@ -283,6 +283,9 @@ pub enum Commands {
 
     /// Review pending HITL claims; prompt accept/reject
     ClaimReview(ClaimReviewArgs),
+
+    /// Install optional-but-recommended helper tools (serena, ast-grep, caveman)
+    Install(InstallArgs),
 }
 
 // ── withdraw ──────────────────────────────────────────────────────────────────
@@ -789,6 +792,17 @@ pub struct ClaimReviewArgs {
     /// Approve all pending claims without prompting.
     #[arg(long)]
     pub approve_all: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct InstallArgs {
+    /// Install the full recommended set (serena, ast-grep, caveman).
+    #[arg(long)]
+    pub recommended: bool,
+
+    /// Install a specific tool. Repeatable: `--with serena --with ast-grep`.
+    #[arg(long, value_name = "TOOL")]
+    pub with: Vec<String>,
 }
 
 /// Parse a `key=value` string into a tuple.

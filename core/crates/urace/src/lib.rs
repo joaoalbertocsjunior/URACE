@@ -316,6 +316,9 @@ pub async fn run() -> anyhow::Result<()> {
         Commands::ClaimReview(args) => {
             crate::commands::review::run(args, cli_args.config).await?;
         }
+        Commands::Install(args) => {
+            crate::commands::install::run(args, cli_args.config).await?;
+        }
 
         Commands::Configure { cmd } => {
             use crate::cli::ConfigureCommands;

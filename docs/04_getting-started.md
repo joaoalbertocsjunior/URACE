@@ -18,6 +18,55 @@ You do NOT need:
 
 ---
 
+## Optional: Install recommended helper tools
+
+URACE runs standalone. Three helper tools make day-to-day work faster and
+are fully optional:
+
+- **serena** — symbol-first code navigation (installed via `uvx`)
+- **ast-grep** — bulk pattern refactor (installed via `cargo`)
+- **caveman** — terse-voice helper (installed via `uvx`)
+
+Pick whichever path fits your shell. Each is best-effort: a failure in the
+batch run never blocks URACE.
+
+### Linux / macOS / WSL
+
+```bash
+# Full recommended set
+./scripts/install-recommended.sh
+
+# Or just one tool
+./scripts/install-recommended.sh --serena-only
+./scripts/install-recommended.sh --ast-grep-only
+./scripts/install-recommended.sh --caveman-only
+```
+
+### Windows (PowerShell)
+
+```powershell
+# Full recommended set
+.\scripts\install-recommended.ps1
+
+# Or just one tool
+.\scripts\install-recommended.ps1 -SerenaOnly
+.\scripts\install-recommended.ps1 -AstGrepOnly
+.\scripts\install-recommended.ps1 -CavemanOnly
+```
+
+### Via the `urace` binary (any OS, after Step 1)
+
+```bash
+./target/debug/urace install --recommended
+./target/debug/urace install --with serena --with ast-grep
+```
+
+Prerequisites: `uv` (for serena/caveman) and `cargo` (for ast-grep). The
+scripts print the install URL if a prerequisite is missing and continue
+with the remaining tools.
+
+---
+
 ## Step 1: Build the project
 
 ```bash

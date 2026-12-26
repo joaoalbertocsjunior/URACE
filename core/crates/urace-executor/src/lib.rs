@@ -41,6 +41,7 @@ pub mod seccomp;
 pub mod executor_trait;
 pub mod claude_agent_adapter;
 pub mod codex_adapter;
+pub mod openai_adapter;
 pub mod capability_profile;
 pub mod hybrid_router;
 pub mod solo_executor;
@@ -94,6 +95,7 @@ pub use model_fingerprint::{FingerprintChange, FingerprintRegistry, ModelFingerp
 pub use executor_trait::{BoxFuture, Executor, ExecutorOutput, ExecutorResult};
 pub use claude_agent_adapter::ClaudeAgentAdapter;
 pub use codex_adapter::CodexAdapter;
+pub use openai_adapter::OpenAiAdapter;
 pub use capability_profile::{AgentCapabilityProfile, CapabilityDimension, ProfileRegistry};
 pub use hybrid_router::HybridAIAgentRouter;
 #[cfg(feature = "noop-fallback")]

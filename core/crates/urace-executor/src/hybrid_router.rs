@@ -23,9 +23,55 @@ impl HybridAIAgentRouter {
         }
     }
 
+    /// Build a router with the default adapters wired from environment variables,
+    /// subject to per-adapter cargo features.
+    ///
+    /// Registration policy — "soft" presence:
+    /// * `executor-claude` (default on): always register `ClaudeAgentAdapter::from_env()`.
+    ///   When `ANTHROPIC_API_KEY` is absent, the adapter returns a failure result
+    ///   at `execute` time and the router falls through to the next-ranked executor.
+    /// * `executor-codex` (default on): register `CodexAdapter::from_env()` only
+    ///   when `CODEX_ENDPOINT` is set (no endpoint, no registration).
+    /// * `executor-openai` (default off): register `OpenAiAdapter::from_env()` only
+    ///   when `OPENAI_API_KEY` is set.
+    ///
+    /// The router never fails hard on a missing API key — it just advances to the
+    /// next adapter in rank order (see `route`).
+    pub fn with_default_adapters() -> Self {
+        let mut router = Self::new(ProfileRegistry::default_registry());
+
+        #[cfg(feature = "executor-claude")]
+        {
+            let adapter = crate::claude_agent_adapter::ClaudeAgentAdapter::from_env();
+            router.register("claude", Arc::new(adapter));
+        }
+
+        #[cfg(feature = "executor-codex")]
+        {
+            if let Some(adapter) = crate::codex_adapter::CodexAdapter::from_env() {
+                router.register("codex", Arc::new(adapter));
+            }
+        }
+
+        #[cfg(feature = "executor-openai")]
+        {
+            if std::env::var("OPENAI_API_KEY").is_ok() {
+                let adapter = crate::openai_adapter::OpenAiAdapter::from_env();
+                router.register("openai", Arc::new(adapter));
+            }
+        }
+
+        router
+    }
+
     /// Register an executor under a logical agent ID.
     pub fn register(&mut self, agent_id: impl Into<String>, executor: Arc<dyn Executor>) {
         self.executors.insert(agent_id.into(), executor);
+    }
+
+    /// Number of registered executors.
+    pub fn executor_count(&self) -> usize {
+        self.executors.len()
     }
 
     /// Infer the most relevant capability dimension from a task spec's tag.

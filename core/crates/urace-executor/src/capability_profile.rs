@@ -39,7 +39,7 @@ pub struct ProfileRegistry {
 }
 
 impl ProfileRegistry {
-    /// Build the default static registry with OpenHands, Claude, and Codex profiles.
+    /// Build the default static registry with OpenHands, Claude, Codex, and OpenAI profiles.
     pub fn default_registry() -> Self {
         let mut profiles = Vec::new();
 
@@ -88,6 +88,21 @@ impl ProfileRegistry {
             .into(),
         });
 
+        // OpenAI — balanced general-purpose chat/completions (gpt-4o family)
+        profiles.push(AgentCapabilityProfile {
+            agent_id: "openai".into(),
+            class: ExecutorClass::LLMApi,
+            scores: [
+                (CapabilityDimension::CodeGeneration, 0.88),
+                (CapabilityDimension::Reasoning, 0.85),
+                (CapabilityDimension::Planning, 0.78),
+                (CapabilityDimension::Documentation, 0.82),
+                (CapabilityDimension::Review, 0.78),
+                (CapabilityDimension::QuickFix, 0.85),
+            ]
+            .into(),
+        });
+
         Self { profiles }
     }
 
@@ -114,9 +129,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn profile_registry_default_has_three_entries() {
+    fn profile_registry_default_has_four_entries() {
         let reg = ProfileRegistry::default_registry();
-        assert_eq!(reg.all().len(), 3);
+        assert_eq!(reg.all().len(), 4);
+    }
+
+    #[test]
+    fn registry_includes_openai_profile() {
+        let reg = ProfileRegistry::default_registry();
+        assert!(reg.get("openai").is_some());
     }
 
     #[test]
