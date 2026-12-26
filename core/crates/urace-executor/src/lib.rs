@@ -1182,6 +1182,9 @@ pub use coverage_gate::{CoverageGate, CoverageGateParams, CoverageReport};
 pub mod benchmark_gate;
 pub use benchmark_gate::{BenchmarkGate, BenchmarkGateParams, BenchmarkReport, BenchStats, welch_t};
 
+pub mod test_growth_gate;
+pub use test_growth_gate::{TestGrowthGate, TestGrowthGateParams, TestSuiteMeasurement};
+
 pub mod semver_gate;
 pub use semver_gate::{SemverGate, SemverGateParams};
 
