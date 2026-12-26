@@ -1,0 +1,158 @@
+{
+  "name": "composition",
+  "format_version": 1,
+  "vectors": [
+    {
+      "id": "composition.authority.subset_allowed",
+      "category": "composition.authority",
+      "description": "Composite authority ⊆ union of fragment authorities — accepted.",
+      "expected": "pass",
+      "payload": {
+        "kind": "authority_amplification",
+        "fragment_contracts": [["read"], ["write"]],
+        "composite_authority_tags": ["read", "write"],
+        "expected_accepted": true
+      }
+    },
+    {
+      "id": "composition.authority.amplification_rejected",
+      "category": "composition.authority",
+      "description": "Composite claims 'admin' absent from every fragment — rejected.",
+      "expected": "pass",
+      "payload": {
+        "kind": "authority_amplification",
+        "fragment_contracts": [["read"], ["write"]],
+        "composite_authority_tags": ["read", "write", "admin"],
+        "expected_accepted": false
+      }
+    },
+    {
+      "id": "composition.authority.empty_tags_bypass",
+      "category": "composition.authority",
+      "description": "Composite with empty scope tags is a no-op, always accepted.",
+      "expected": "pass",
+      "payload": {
+        "kind": "authority_amplification",
+        "fragment_contracts": [["read"]],
+        "composite_authority_tags": [],
+        "expected_accepted": true
+      }
+    },
+    {
+      "id": "composition.cycle.self_dependency_rejected",
+      "category": "composition.cycle",
+      "description": "Fragment depending on itself creates a cycle — compose rejected.",
+      "expected": "pass",
+      "payload": {
+        "kind": "cycle",
+        "edges": [["fa", "fa"]],
+        "compose_fragments": ["fa"],
+        "expected_accepted": false
+      }
+    },
+    {
+      "id": "composition.cycle.mutual_dependency_rejected",
+      "category": "composition.cycle",
+      "description": "Two fragments depending on each other create a cycle — rejected.",
+      "expected": "pass",
+      "payload": {
+        "kind": "cycle",
+        "edges": [["fa", "fb"], ["fb", "fa"]],
+        "compose_fragments": ["fa", "fb"],
+        "expected_accepted": false
+      }
+    },
+    {
+      "id": "composition.cycle.acyclic_allowed",
+      "category": "composition.cycle",
+      "description": "DAG with no cycles composes successfully.",
+      "expected": "pass",
+      "payload": {
+        "kind": "cycle",
+        "edges": [["fa", "fb"], ["fb", "fc"]],
+        "compose_fragments": ["fa", "fb", "fc"],
+        "expected_accepted": true
+      }
+    },
+    {
+      "id": "composition.unknown_fragment_rejected",
+      "category": "composition.fragment_lookup",
+      "description": "Composing an unregistered fragment id — rejected.",
+      "expected": "pass",
+      "payload": {
+        "kind": "unknown_fragment",
+        "registered": ["fa", "fb"],
+        "compose_fragments": ["fa", "ghost"],
+        "expected_accepted": false
+      }
+    },
+    {
+      "id": "composition.unsatisfied_contract_rejected",
+      "category": "composition.contract",
+      "description": "Dependency edge requires contract 'typed-io' that the source fragment does not satisfy — rejected.",
+      "expected": "pass",
+      "payload": {
+        "kind": "contract",
+        "fragment_contracts": {"fa": ["serde"], "fb": ["typed-io"]},
+        "required_edges": [{"from": "fa", "to": "fb", "requires": ["typed-io"]}],
+        "compose_fragments": ["fa", "fb"],
+        "expected_accepted": false
+      }
+    },
+    {
+      "id": "composition.scope_taint.all_meta_only",
+      "category": "composition.scope_taint",
+      "description": "All MetaOnly fragments → composite scope MetaOnly.",
+      "expected": "pass",
+      "payload": {
+        "kind": "scope_taint",
+        "fragment_scopes": ["MetaOnly", "MetaOnly"],
+        "expected_composite_scope": "MetaOnly"
+      }
+    },
+    {
+      "id": "composition.scope_taint.all_required",
+      "category": "composition.scope_taint",
+      "description": "All Required fragments → composite scope Required.",
+      "expected": "pass",
+      "payload": {
+        "kind": "scope_taint",
+        "fragment_scopes": ["Required", "Required"],
+        "expected_composite_scope": "Required"
+      }
+    },
+    {
+      "id": "composition.scope_taint.mixed_taints_to_required",
+      "category": "composition.scope_taint",
+      "description": "Single Required fragment taints the entire composite to Required.",
+      "expected": "pass",
+      "payload": {
+        "kind": "scope_taint",
+        "fragment_scopes": ["MetaOnly", "MetaOnly", "Required"],
+        "expected_composite_scope": "Required"
+      }
+    },
+    {
+      "id": "composition.scope_provenance.records_each_fragment",
+      "category": "composition.scope_provenance",
+      "description": "B3: provenance list has one entry per constituent fragment, in input order.",
+      "expected": "pass",
+      "payload": {
+        "kind": "scope_provenance",
+        "fragment_scopes": ["MetaOnly", "Required", "MetaOnly"],
+        "expected_provenance": ["MetaOnly", "Required", "MetaOnly"]
+      }
+    },
+    {
+      "id": "composition.scope_provenance.identifies_forcer",
+      "category": "composition.scope_provenance",
+      "description": "B3: exactly one fragment forced Required; auditors can identify it from provenance.",
+      "expected": "pass",
+      "payload": {
+        "kind": "scope_provenance_forcer",
+        "fragment_scopes": ["MetaOnly", "MetaOnly", "Required"],
+        "expected_forcer_index": 2
+      }
+    }
+  ]
+}

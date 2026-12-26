@@ -1,0 +1,194 @@
+{
+  "name": "economy_scope",
+  "format_version": 1,
+  "vectors": [
+    {
+      "id": "economy_scope.default_is_meta_only",
+      "category": "economy_scope.enum",
+      "description": "EconomyScope::default() is MetaOnly — fail-open to the free rail.",
+      "expected": "pass",
+      "payload": {
+        "kind": "default_value",
+        "expected_default": "MetaOnly"
+      }
+    },
+    {
+      "id": "economy_scope.max.required_wins",
+      "category": "economy_scope.enum",
+      "description": "max(MetaOnly, Required) == Required.",
+      "expected": "pass",
+      "payload": {
+        "kind": "max",
+        "a": "MetaOnly",
+        "b": "Required",
+        "expected": "Required"
+      }
+    },
+    {
+      "id": "economy_scope.max.same_scope",
+      "category": "economy_scope.enum",
+      "description": "max(X, X) == X for every variant.",
+      "expected": "pass",
+      "payload": {
+        "kind": "max_same",
+        "cases": [
+          {"a": "MetaOnly", "b": "MetaOnly", "expected": "MetaOnly"},
+          {"a": "Required", "b": "Required", "expected": "Required"}
+        ]
+      }
+    },
+    {
+      "id": "economy_scope.pep.mint_blocked_on_meta_only",
+      "category": "economy_scope.pep",
+      "description": "A3: mint path is blocked when the capability is MetaOnly.",
+      "expected": "pass",
+      "payload": {
+        "kind": "pep_gate",
+        "operation": "mint",
+        "capability_scope": "MetaOnly",
+        "expected_decision": "Deny"
+      }
+    },
+    {
+      "id": "economy_scope.pep.mint_allowed_on_required",
+      "category": "economy_scope.pep",
+      "description": "Mint path allowed when capability is Required and all other gates pass.",
+      "expected": "pass",
+      "payload": {
+        "kind": "pep_gate",
+        "operation": "mint",
+        "capability_scope": "Required",
+        "expected_decision": "Allow"
+      }
+    },
+    {
+      "id": "economy_scope.pep.borrow_free_on_meta_only",
+      "category": "economy_scope.pep",
+      "description": "A3: borrow on a MetaOnly capability is permitted but charges 0 UCR.",
+      "expected": "pass",
+      "payload": {
+        "kind": "pep_gate_price",
+        "operation": "borrow",
+        "capability_scope": "MetaOnly",
+        "expected_decision": "Allow",
+        "expected_price_ucr": 0
+      }
+    },
+    {
+      "id": "economy_scope.relay.required_hop_pays_fee",
+      "category": "economy_scope.relay",
+      "description": "A8: Required scope → 3%/N relay fee per hop.",
+      "expected": "pass",
+      "payload": {
+        "kind": "relay_fee",
+        "scope": "Required",
+        "hops": 3,
+        "total_relay_fee_ucr": 90,
+        "expected_hop_payouts": [30, 30, 30]
+      }
+    },
+    {
+      "id": "economy_scope.relay.meta_only_no_fee",
+      "category": "economy_scope.relay",
+      "description": "A8: MetaOnly scope → every hop receives 0 UCR.",
+      "expected": "pass",
+      "payload": {
+        "kind": "relay_fee",
+        "scope": "MetaOnly",
+        "hops": 3,
+        "total_relay_fee_ucr": 90,
+        "expected_hop_payouts": [0, 0, 0]
+      }
+    },
+    {
+      "id": "economy_scope.pricing.pure_meta_only_zero",
+      "category": "economy_scope.pricing",
+      "description": "B4: pure MetaOnly composition → 0 UCR borrow price regardless of base.",
+      "expected": "pass",
+      "payload": {
+        "kind": "partial_meta_only_pricing",
+        "base_price_ucr": 1000000000,
+        "cumulative_borrows": 0,
+        "prev_epoch_rate": 5.0,
+        "provenance": ["MetaOnly", "MetaOnly", "MetaOnly"],
+        "expected_price_ucr": 0
+      }
+    },
+    {
+      "id": "economy_scope.pricing.partial_scales_linearly",
+      "category": "economy_scope.pricing",
+      "description": "B4: mixed 1 Required / 9 MetaOnly ⇒ curve × 0.1, floored at MIN_EPOCH_PRICE_UCR.",
+      "expected": "pass",
+      "payload": {
+        "kind": "partial_meta_only_pricing_proportional",
+        "required_share": 0.1,
+        "must_be_lte_curve": true,
+        "must_be_gte_min_floor": true
+      }
+    },
+    {
+      "id": "economy_scope.pricing.pure_required_matches_curve",
+      "category": "economy_scope.pricing",
+      "description": "B4: pure Required composition → identical to unscoped curve price.",
+      "expected": "pass",
+      "payload": {
+        "kind": "partial_meta_only_pricing_pure_required",
+        "provenance": ["Required", "Required"],
+        "expected_equal_to_curve": true
+      }
+    },
+    {
+      "id": "economy_scope.pricing.zero_base_is_free",
+      "category": "economy_scope.pricing",
+      "description": "B4: base price 0 ⇒ 0 regardless of share (free features stay free).",
+      "expected": "pass",
+      "payload": {
+        "kind": "partial_meta_only_pricing",
+        "base_price_ucr": 0,
+        "cumulative_borrows": 0,
+        "prev_epoch_rate": 0.0,
+        "provenance": ["Required", "Required"],
+        "expected_price_ucr": 0
+      }
+    },
+    {
+      "id": "economy_scope.governance_lane.economy_uses_main_escrow",
+      "category": "economy_scope.governance_lane",
+      "description": "A9: Economy lane voting power reads from the main escrow only.",
+      "expected": "pass",
+      "payload": {
+        "kind": "gov_lane_power",
+        "lane": "Economy",
+        "main_power": 100.0,
+        "meta_power": 50.0,
+        "expected_power": 100.0
+      }
+    },
+    {
+      "id": "economy_scope.governance_lane.meta_uses_meta_escrow",
+      "category": "economy_scope.governance_lane",
+      "description": "A9: Meta lane voting power reads from the meta escrow only.",
+      "expected": "pass",
+      "payload": {
+        "kind": "gov_lane_power",
+        "lane": "Meta",
+        "main_power": 100.0,
+        "meta_power": 50.0,
+        "expected_power": 50.0
+      }
+    },
+    {
+      "id": "economy_scope.governance_lane.constitutional_sums_both",
+      "category": "economy_scope.governance_lane",
+      "description": "A9: Constitutional lane sums main + meta voting power.",
+      "expected": "pass",
+      "payload": {
+        "kind": "gov_lane_power",
+        "lane": "Constitutional",
+        "main_power": 100.0,
+        "meta_power": 50.0,
+        "expected_power": 150.0
+      }
+    }
+  ]
+}

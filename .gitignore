@@ -73,6 +73,7 @@
 !/core/crates/urace-proptest-gate/
 !/core/crates/urace-semdiff-gate/
 !/core/crates/urace-spec-dsl/
+!/core/crates/urace-conformance/
 
 # contracts (Foundry) — whitelist source, block build output
 /contracts/out/

@@ -1,0 +1,183 @@
+{
+  "name": "delegation",
+  "format_version": 1,
+  "vectors": [
+    {
+      "id": "delegation.attenuation.child_subset_allowed",
+      "category": "delegation.attenuation",
+      "description": "Child scope set is a strict subset of parent — delegation accepted.",
+      "expected": "pass",
+      "payload": {
+        "kind": "attenuation",
+        "parent_scopes": ["read", "write"],
+        "child_scopes": ["read"],
+        "expected_accepted": true
+      }
+    },
+    {
+      "id": "delegation.attenuation.child_equal_allowed",
+      "category": "delegation.attenuation",
+      "description": "Child scope set equals parent — delegation accepted.",
+      "expected": "pass",
+      "payload": {
+        "kind": "attenuation",
+        "parent_scopes": ["read", "write"],
+        "child_scopes": ["read", "write"],
+        "expected_accepted": true
+      }
+    },
+    {
+      "id": "delegation.attenuation.child_amplification_rejected",
+      "category": "delegation.attenuation",
+      "description": "Child adds a scope absent from parent — rejected.",
+      "expected": "pass",
+      "payload": {
+        "kind": "attenuation",
+        "parent_scopes": ["read"],
+        "child_scopes": ["read", "write"],
+        "expected_accepted": false
+      }
+    },
+    {
+      "id": "delegation.attenuation.child_disjoint_rejected",
+      "category": "delegation.attenuation",
+      "description": "Child scope set is disjoint from parent — rejected.",
+      "expected": "pass",
+      "payload": {
+        "kind": "attenuation",
+        "parent_scopes": ["read"],
+        "child_scopes": ["admin"],
+        "expected_accepted": false
+      }
+    },
+    {
+      "id": "delegation.attenuation.empty_child_allowed",
+      "category": "delegation.attenuation",
+      "description": "Empty child scope set is a trivial subset — accepted.",
+      "expected": "pass",
+      "payload": {
+        "kind": "attenuation",
+        "parent_scopes": ["read", "write"],
+        "child_scopes": [],
+        "expected_accepted": true
+      }
+    },
+    {
+      "id": "delegation.attenuation.empty_parent_rejects_nonempty_child",
+      "category": "delegation.attenuation",
+      "description": "Parent grants nothing; any non-empty child is amplification — rejected.",
+      "expected": "pass",
+      "payload": {
+        "kind": "attenuation",
+        "parent_scopes": [],
+        "child_scopes": ["read"],
+        "expected_accepted": false
+      }
+    },
+    {
+      "id": "delegation.chain.transitive_subset_allowed",
+      "category": "delegation.chain",
+      "description": "Grandparent → parent → child remains valid when every step attenuates.",
+      "expected": "pass",
+      "payload": {
+        "kind": "chain",
+        "chain_scopes": [["read", "write", "admin"], ["read", "write"], ["read"]],
+        "expected_accepted": true
+      }
+    },
+    {
+      "id": "delegation.chain.mid_step_amplification_rejected",
+      "category": "delegation.chain",
+      "description": "Middle link amplifies — whole chain rejected.",
+      "expected": "pass",
+      "payload": {
+        "kind": "chain",
+        "chain_scopes": [["read"], ["read", "write"], ["read"]],
+        "expected_accepted": false
+      }
+    },
+    {
+      "id": "delegation.chain.tail_amplification_rejected",
+      "category": "delegation.chain",
+      "description": "Final link amplifies — chain rejected.",
+      "expected": "pass",
+      "payload": {
+        "kind": "chain",
+        "chain_scopes": [["read", "write"], ["read"], ["read", "write"]],
+        "expected_accepted": false
+      }
+    },
+    {
+      "id": "delegation.revocation.revoked_credential_denies",
+      "category": "delegation.revocation",
+      "description": "A revoked credential must deny on resolve.",
+      "expected": "pass",
+      "payload": {
+        "kind": "revocation",
+        "credential_id": "cred-1",
+        "revoked": true,
+        "expected_decision": "Deny"
+      }
+    },
+    {
+      "id": "delegation.revocation.live_credential_allows",
+      "category": "delegation.revocation",
+      "description": "An unrevoked credential within its valid window allows.",
+      "expected": "pass",
+      "payload": {
+        "kind": "revocation",
+        "credential_id": "cred-2",
+        "revoked": false,
+        "expected_decision": "Allow"
+      }
+    },
+    {
+      "id": "delegation.revocation.rewind_rejected",
+      "category": "delegation.revocation",
+      "description": "Revocation registry is monotonic; attempting to un-revoke is rejected.",
+      "expected": "pass",
+      "payload": {
+        "kind": "revocation_rewind",
+        "credential_id": "cred-3",
+        "events": ["revoke", "un-revoke"],
+        "expected_final_state": "revoked"
+      }
+    },
+    {
+      "id": "delegation.expiry.past_token_denies",
+      "category": "delegation.expiry",
+      "description": "A credential whose expires_at < now is denied.",
+      "expected": "pass",
+      "payload": {
+        "kind": "expiry",
+        "now_secs": 2000,
+        "expires_at_secs": 1000,
+        "expected_decision": "Deny"
+      }
+    },
+    {
+      "id": "delegation.expiry.future_token_allows",
+      "category": "delegation.expiry",
+      "description": "A credential whose expires_at > now is allowed.",
+      "expected": "pass",
+      "payload": {
+        "kind": "expiry",
+        "now_secs": 1000,
+        "expires_at_secs": 2000,
+        "expected_decision": "Allow"
+      }
+    },
+    {
+      "id": "delegation.expiry.exact_boundary_denies",
+      "category": "delegation.expiry",
+      "description": "expires_at == now is treated as expired (fail-closed on boundary).",
+      "expected": "pass",
+      "payload": {
+        "kind": "expiry",
+        "now_secs": 1500,
+        "expires_at_secs": 1500,
+        "expected_decision": "Deny"
+      }
+    }
+  ]
+}

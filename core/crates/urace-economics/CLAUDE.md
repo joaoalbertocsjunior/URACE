@@ -23,9 +23,12 @@ cd core && cargo test --lib -p urace-economics -j1
 - Anti-gaming rate limit: ≤ 3 contributor subsidy claims per epoch in `BootstrapSubsidyLedger::claim_contributor_subsidy()`; min `score_delta` 0.1.
 - Funder market-value redemption: `PoolShareRegistry::redeem()` returns `max(invested_units, shares × current_share_price) + paid_yield`.
 - Mint-side vesting invariant: UCR via acceptance-reward paths vests linearly over `MintVestingConfig::vest_epochs` for redemption only; borrows ungated.
+- D5 vesting scope invariant: `mint_vesting::check_vesting_scope` + `record_mint_scoped` reject `EconomyScope::MetaOnly` — MetaOnly claims never create a vesting position.
 - Redemption tranche invariant: all redemption flows through `RedemptionQueue::advance_epoch`; per-epoch ≤ `RedemptionQueueConfig::max_units_per_epoch`.
 - Subsidy backing invariant: bootstrap subsidies refused when `FundingRegistry::check_backing_invariant` fails.
+- D4 subsidy scope invariant: `bootstrap_subsidy::check_subsidy_scope` + `claim_contributor_subsidy_scoped` reject `EconomyScope::MetaOnly` before any backing or pool check — genesis pool subsidises Required claims only.
 - Treasury breaker invariant: `TreasuryBreaker::record_epoch` runs once per epoch at cycle tail; `true` emits `EmergencyProposal::FreezeMinting`.
+- D7 treasury breaker scope invariant: `TreasuryBreaker::record_epoch_scoped` no-ops on `EconomyScope::MetaOnly` — free-rail flow never enters the breaker.
 - Sub-pool separation invariant: `SubPoolRegistry` splits reserve per `SubPoolConfig`; yield draws from Yield then Insurance; Operations is never touched by yield flow.
 
 ## Pitfalls

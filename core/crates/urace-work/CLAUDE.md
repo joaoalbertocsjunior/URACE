@@ -17,7 +17,8 @@ cd core && cargo build -p urace-work -j1
 cd core && cargo test --lib -p urace-work -j1
 
 ## Owned invariants
-None owned at root-CLAUDE.md invariant level.
+- D6 work-market bid scope invariant: `WorkMarket::submit_bid` returns `WorkError::ScopeMismatch` when `bid.economy_scope != task.economy_scope` — cross-scope bids are auto-declined before rate-limit / dedup checks.
+- D1 scope-escrow invariant: `scope_escrow::ScopeEscrowGate` denies `MetaOnly → anything` escrow openings and refunds `Required → MetaOnly` asset-scope flips.
 
 ## Pitfalls
 - Commit-reveal path (`commit_reveal.rs` + `escrow_guard.rs`) must not be shortcut by "trusted" peers.

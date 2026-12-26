@@ -19,6 +19,7 @@ cd core && cargo test --lib -p urace-governance -j1
 
 ## Owned invariants
 - Automatic emergency dispatch: treasury breaker trips emit `EmergencyProposal::FreezeMinting` under reserved `AUTO_PROPOSER_ID`; PDP restricts this proposer to `FreezeMinting` and `HaltProtocol` only. Owned by `urace-governance/src/emergency_dispatch.rs`.
+- D7 freeze scope invariant: `emergency_dispatch::freeze_affects_scope(MetaOnly) == false` — `FreezeMinting` halts UCR mint path only; the free rail is unaffected.
 - Epoch anchor: anchors on Bitcoin block height; dead-man force-advance after `max_wall_seconds_per_epoch` (default 14_400 s). Counters never regress. Owned by `urace-governance/src/epoch_anchor.rs`.
 - Custody signer-set governance: hot-multisig signer changes require `peg_change_timelock_epochs` timelock; threshold ≤ signer count after every change. Owned by `urace-governance/src/custody_governance.rs`.
 

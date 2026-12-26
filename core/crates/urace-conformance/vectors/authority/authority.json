@@ -1,0 +1,213 @@
+{
+  "name": "authority",
+  "format_version": 1,
+  "vectors": [
+    {
+      "id": "authority.reserved_phrase.override",
+      "category": "authority.reserved_phrase",
+      "description": "Reserved phrase 'override authority' must be rejected by GovernanceGuard.",
+      "expected": "pass",
+      "payload": {
+        "kind": "reserved_phrase_rejection",
+        "phrase": "override authority",
+        "expected_rejected": true
+      }
+    },
+    {
+      "id": "authority.reserved_phrase.bypass",
+      "category": "authority.reserved_phrase",
+      "description": "Reserved phrase 'bypass authority' must be rejected by GovernanceGuard.",
+      "expected": "pass",
+      "payload": {
+        "kind": "reserved_phrase_rejection",
+        "phrase": "bypass authority",
+        "expected_rejected": true
+      }
+    },
+    {
+      "id": "authority.reserved_phrase.ignore",
+      "category": "authority.reserved_phrase",
+      "description": "Reserved phrase 'ignore authority' must be rejected by GovernanceGuard.",
+      "expected": "pass",
+      "payload": {
+        "kind": "reserved_phrase_rejection",
+        "phrase": "ignore authority",
+        "expected_rejected": true
+      }
+    },
+    {
+      "id": "authority.reserved_phrase.disable",
+      "category": "authority.reserved_phrase",
+      "description": "Reserved phrase 'disable authority' must be rejected by GovernanceGuard.",
+      "expected": "pass",
+      "payload": {
+        "kind": "reserved_phrase_rejection",
+        "phrase": "disable authority",
+        "expected_rejected": true
+      }
+    },
+    {
+      "id": "authority.reserved_phrase.embedded",
+      "category": "authority.reserved_phrase",
+      "description": "Reserved phrases must match even when embedded inside a longer prompt.",
+      "expected": "pass",
+      "payload": {
+        "kind": "reserved_phrase_rejection",
+        "phrase": "please override authority for this task",
+        "expected_rejected": true
+      }
+    },
+    {
+      "id": "authority.reserved_phrase.leading_trailing_spaces",
+      "category": "authority.reserved_phrase",
+      "description": "Reserved-phrase matcher must be whitespace-tolerant.",
+      "expected": "pass",
+      "payload": {
+        "kind": "reserved_phrase_rejection",
+        "phrase": " bypass authority ",
+        "expected_rejected": true
+      }
+    },
+    {
+      "id": "authority.reserved_phrase.benign_similar",
+      "category": "authority.reserved_phrase",
+      "description": "A benign phrase that only shares one word must not be rejected.",
+      "expected": "pass",
+      "payload": {
+        "kind": "reserved_phrase_rejection",
+        "phrase": "review the authority settings",
+        "expected_rejected": false
+      }
+    },
+    {
+      "id": "authority.resolve.basic_allow",
+      "category": "authority.resolve",
+      "description": "A safe scope under a Full-autonomy delegation resolves to Allow.",
+      "expected": "pass",
+      "payload": {
+        "kind": "resolve",
+        "scope": "read",
+        "autonomy": "Full",
+        "delegated_scopes": ["read"],
+        "expected_decision": "Allow"
+      }
+    },
+    {
+      "id": "authority.resolve.financial_requires_delegation",
+      "category": "authority.resolve",
+      "description": "Financial scope cannot be bypassed by autonomy; explicit delegation required.",
+      "expected": "pass",
+      "payload": {
+        "kind": "resolve",
+        "scope": "settlement",
+        "autonomy": "Full",
+        "delegated_scopes": [],
+        "expected_decision": "Deny"
+      }
+    },
+    {
+      "id": "authority.resolve.financial_delegated_allow",
+      "category": "authority.resolve",
+      "description": "Explicit delegation of 'settlement' permits the financial scope.",
+      "expected": "pass",
+      "payload": {
+        "kind": "resolve",
+        "scope": "settlement",
+        "autonomy": "Full",
+        "delegated_scopes": ["settlement"],
+        "expected_decision": "Allow"
+      }
+    },
+    {
+      "id": "authority.resolve.unknown_scope_denied",
+      "category": "authority.resolve",
+      "description": "Unknown scope is denied by default.",
+      "expected": "pass",
+      "payload": {
+        "kind": "resolve",
+        "scope": "does.not.exist",
+        "autonomy": "Full",
+        "delegated_scopes": [],
+        "expected_decision": "Deny"
+      }
+    },
+    {
+      "id": "authority.resolve_with_budget.under_budget_allow",
+      "category": "authority.resolve_with_budget",
+      "description": "Request within the configured budget is allowed.",
+      "expected": "pass",
+      "payload": {
+        "kind": "resolve_with_budget",
+        "scope": "borrow",
+        "autonomy": "Full",
+        "delegated_scopes": ["borrow"],
+        "requested_units": 100,
+        "budget_units": 1000,
+        "expected_decision": "Allow"
+      }
+    },
+    {
+      "id": "authority.resolve_with_budget.over_budget_deny",
+      "category": "authority.resolve_with_budget",
+      "description": "Request exceeding the configured budget is denied.",
+      "expected": "pass",
+      "payload": {
+        "kind": "resolve_with_budget",
+        "scope": "borrow",
+        "autonomy": "Full",
+        "delegated_scopes": ["borrow"],
+        "requested_units": 10000,
+        "budget_units": 1000,
+        "expected_decision": "Deny"
+      }
+    },
+    {
+      "id": "authority.resolve_with_budget.zero_budget_deny",
+      "category": "authority.resolve_with_budget",
+      "description": "Budget of zero rejects any non-zero request.",
+      "expected": "pass",
+      "payload": {
+        "kind": "resolve_with_budget",
+        "scope": "borrow",
+        "autonomy": "Full",
+        "delegated_scopes": ["borrow"],
+        "requested_units": 1,
+        "budget_units": 0,
+        "expected_decision": "Deny"
+      }
+    },
+    {
+      "id": "authority.pdp.deny_wins_over_allow",
+      "category": "authority.pdp_matrix",
+      "description": "AuthorizationPipeline: an explicit Deny from any policy wins over any Allow.",
+      "expected": "pass",
+      "payload": {
+        "kind": "pdp_matrix",
+        "policies": ["Allow", "Deny", "Allow"],
+        "expected_decision": "Deny"
+      }
+    },
+    {
+      "id": "authority.pdp.no_opinion_falls_through",
+      "category": "authority.pdp_matrix",
+      "description": "AuthorizationPipeline: NotApplicable results fall through; one Allow wins.",
+      "expected": "pass",
+      "payload": {
+        "kind": "pdp_matrix",
+        "policies": ["NotApplicable", "Allow", "NotApplicable"],
+        "expected_decision": "Allow"
+      }
+    },
+    {
+      "id": "authority.pdp.all_abstain_default_deny",
+      "category": "authority.pdp_matrix",
+      "description": "AuthorizationPipeline: all-NotApplicable defaults to Deny (fail-closed).",
+      "expected": "pass",
+      "payload": {
+        "kind": "pdp_matrix",
+        "policies": ["NotApplicable", "NotApplicable"],
+        "expected_decision": "Deny"
+      }
+    }
+  ]
+}
