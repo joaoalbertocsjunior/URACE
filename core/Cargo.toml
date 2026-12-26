@@ -69,9 +69,6 @@ authors     = ["URACE Contributors"]
 repository  = "https://github.com/urace/urace"
 
 [workspace.dependencies]
-# Sources
-sources        = { git = "https://github.com/joaoalbertocsjunior/sources", version = "0.1" }
-
 # Internal
 urace-chaos    = { path = "crates/urace-chaos", version = "0.1.0" }
 
