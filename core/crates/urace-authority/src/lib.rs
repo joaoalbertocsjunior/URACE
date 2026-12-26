@@ -14,6 +14,7 @@ pub mod pdp;
 pub mod pep;
 pub mod policy_store;
 pub mod revocation;
+pub mod roles;
 
 pub use authority::{
     check_mtime_changed, classify_operation, resolve, resolve_with_budget, resolve_with_class,
