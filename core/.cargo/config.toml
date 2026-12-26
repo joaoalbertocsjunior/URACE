@@ -1,0 +1,6 @@
+# The 34-crate URACE workspace OOMs when built with -j > 1 on hosts with
+# less than ~16 GiB free. Pin to 1 here so every tool (cargo build, cargo
+# test, rust-analyzer save-run, CI) honors the same floor without needing
+# every contributor to read CLAUDE.md first.
+[build]
+jobs = 1

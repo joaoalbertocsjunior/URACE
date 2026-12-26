@@ -24,6 +24,7 @@
 
 # core (Rust workspace) — whitelist source, block build artifacts
 /core/*
+!/core/.cargo/
 !/core/Cargo.toml
 !/core/Cargo.lock
 !/core/deny.toml
