@@ -79,7 +79,29 @@ No green CI = no merge.
 - [ ] Implementation and docs ship together (§62z)
 - [ ] No protocol constant duplicated — always import from its authoritative crate (see [docs/urace_crate_deps.md](docs/urace_crate_deps.md))
 - [ ] New behavior has at least one test
+- [ ] New tests obey the runtime-hygiene rule (see below)
 - [ ] `cargo test --workspace -j1` passes locally
+
+---
+
+## 6a. Test runtime hygiene
+
+**New tests must grow test-suite runtime sub-linearly in lines of code added — linear only when sub-linear is impossible, never super-linear.**
+
+Concretely, for the diff in a single PR:
+
+```
+runtime_growth_ratio = Δsuite_runtime_ms / baseline_suite_runtime_ms
+loc_growth_ratio     = Δtest_loc         / baseline_test_loc
+
+growth_slope = runtime_growth_ratio / loc_growth_ratio
+```
+
+- `growth_slope ≤ 1.0` — Pass (sub-linear or linear).
+- `1.0 < growth_slope ≤ 1.2` — Pass (noise tolerance).
+- `growth_slope > 1.2` — Fail. Split the test, replace loops with property shrinking, mock the slow dep, or motivate the exception in the PR body.
+
+Existing tests are grandfathered — the gate measures deltas, not absolute values. Shrinking LOC or runtime always passes. Enforcement is implemented in `urace-executor/src/test_growth_gate.rs` (`TestGrowthGate`) — a sibling of the existing `BenchmarkGate`.
 
 ---
 
