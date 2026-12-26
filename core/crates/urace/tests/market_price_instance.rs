@@ -15,24 +15,20 @@ fn open_policy() -> WorkPolicy {
 }
 
 fn make_task(id: &str, capability: &str) -> WorkTask {
-    WorkTask {
-        task_id: id.to_owned(),
-        required_capabilities: vec![capability.to_owned()],
-        budget_ucr: 1_000_000,
-        posted_at: "2026-01-01T00:00:00Z".to_owned(),
-        poster_peer_id: "poster-peer".to_owned(),
-    }
+    WorkTask { task_id: id.to_owned(),
+    required_capabilities: vec![capability.to_owned()],
+    budget_ucr: 1_000_000,
+    posted_at: "2026-01-01T00:00:00Z".to_owned(),
+    poster_peer_id: "poster-peer".to_owned(), economy_scope: urace_types::EconomyScope::default() }
 }
 
 fn make_bid(bid_id: &str, task_id: &str, capability: &str, price: i64) -> WorkBid {
-    WorkBid {
-        bid_id: bid_id.to_owned(),
-        executor_peer_id: format!("peer-{bid_id}"),
-        task_id: task_id.to_owned(),
-        bid_price_ucr: price,
-        capabilities: vec![capability.to_owned()],
-        submitted_at: "2026-01-01T00:01:00Z".to_owned(),
-    }
+    WorkBid { bid_id: bid_id.to_owned(),
+    executor_peer_id: format!("peer-{bid_id}"),
+    task_id: task_id.to_owned(),
+    bid_price_ucr: price,
+    capabilities: vec![capability.to_owned()],
+    submitted_at: "2026-01-01T00:01:00Z".to_owned(), economy_scope: urace_types::EconomyScope::default() }
 }
 
 #[test]

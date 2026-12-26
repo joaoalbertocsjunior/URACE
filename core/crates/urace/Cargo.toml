@@ -34,6 +34,7 @@ tokio.workspace       = true
 clap.workspace        = true
 anyhow.workspace      = true
 urace-runtime         = { path = "../urace-runtime", version = "0.1.0" }
+urace-config          = { path = "../urace-config", version = "0.1.0" }
 urace-crypto          = { path = "../urace-crypto", version = "0.1.0" }
 urace-types           = { path = "../urace-types", version = "0.1.0" }
 urace-ledger          = { path = "../urace-ledger", version = "0.1.0" }
@@ -50,6 +51,7 @@ urace-audit           = { path = "../urace-audit", version = "0.1.0" }
 urace-qualification   = { path = "../urace-qualification", version = "0.1.0" }
 urace-tui             = { path = "../urace-tui", version = "0.1.0" }
 urace-mcp             = { path = "../urace-mcp", version = "0.1.0" }
+urace-conformance     = { path = "../urace-conformance", version = "0.1.0" }
 sha2.workspace        = true
 uuid.workspace        = true
 time.workspace        = true

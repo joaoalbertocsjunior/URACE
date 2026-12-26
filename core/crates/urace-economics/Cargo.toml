@@ -11,6 +11,7 @@ categories           = ["algorithms", "data-structures"]
 
 [dependencies]
 urace-config = { path = "../urace-config" }
+urace-types  = { path = "../urace-types" }
 thiserror.workspace    = true
 serde.workspace        = true
 serde_json.workspace   = true

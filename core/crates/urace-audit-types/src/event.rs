@@ -7,6 +7,7 @@
 use crate::kinds::AuditKind;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use urace_types::EconomyScope;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuditEvent {
@@ -16,6 +17,11 @@ pub struct AuditEvent {
     pub target: Option<String>,
     pub details: Value,
     pub timestamp_ms: u64,
+    /// D8 — `EconomyScope` tag for the event. `None` when the record
+    /// predates D8 (e.g. replayed from an older journal); new emitters
+    /// SHOULD populate this via [`AuditEvent::with_scope`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub economy_scope: Option<EconomyScope>,
 }
 
 impl AuditEvent {
@@ -30,11 +36,18 @@ impl AuditEvent {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_millis() as u64)
                 .unwrap_or(0),
+            economy_scope: None,
         }
     }
 
     pub fn with_target(mut self, target: impl Into<String>) -> Self {
         self.target = Some(target.into());
+        self
+    }
+
+    /// D8 — Tag this event with its `EconomyScope`.
+    pub fn with_scope(mut self, scope: EconomyScope) -> Self {
+        self.economy_scope = Some(scope);
         self
     }
 }

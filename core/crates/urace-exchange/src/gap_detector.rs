@@ -98,6 +98,7 @@ mod tests {
             },
             content_hash: [0u8; 32],
             evidence: vec![],
+            economy_scope: urace_types::EconomyScope::default(),
         }
     }
 

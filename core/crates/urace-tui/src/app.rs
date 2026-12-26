@@ -201,12 +201,10 @@ impl App {
                 if self.work_queue.len() >= 100 {
                     self.work_queue.remove(0);
                 }
-                self.work_queue.push(WorkTask {
-                    id: task_id.clone(),
-                    description: capability.clone(),
-                    status: "dispatched".into(),
-                    started_at: None,
-                });
+                self.work_queue.push(WorkTask { id: task_id.clone(),
+                description: capability.clone(),
+                status: "dispatched".into(),
+                started_at: None });
             }
             TuiEvent::TaskCompleted { task_id } => {
                 if let Some(t) = self.work_queue.iter_mut().find(|t| &t.id == task_id) {

@@ -286,6 +286,37 @@ pub enum Commands {
 
     /// Install optional-but-recommended helper tools (serena, ast-grep, caveman)
     Install(InstallArgs),
+
+    /// Run URACE conformance vector sets (C6)
+    Conformance {
+        #[command(subcommand)]
+        cmd: ConformanceCommands,
+    },
+}
+
+// ── conformance ───────────────────────────────────────────────────────────────
+
+/// Subcommands under `urace conformance`.
+#[derive(Subcommand)]
+pub enum ConformanceCommands {
+    /// Run a conformance vector set (file or directory of files).
+    Run(ConformanceRunArgs),
+}
+
+/// Arguments for `urace conformance run`.
+#[derive(Debug, clap::Args)]
+pub struct ConformanceRunArgs {
+    /// Path to a vectors file or directory. If omitted, runs all bundled sets.
+    #[arg(long, value_name = "PATH")]
+    pub vectors: Option<std::path::PathBuf>,
+
+    /// Write the JSON report to this path (prints a table to stdout either way).
+    #[arg(long, value_name = "PATH")]
+    pub out: Option<std::path::PathBuf>,
+
+    /// Treat skipped vectors as failures (fails the run if any vector is Skip).
+    #[arg(long, default_value_t = false)]
+    pub strict: bool,
 }
 
 // ── withdraw ──────────────────────────────────────────────────────────────────
@@ -430,6 +461,11 @@ pub struct RunArgs {
     /// Run in solo mode: single-node operation without P2P quorum (1 self-attestation suffices).
     #[arg(long, default_value_t = false)]
     pub solo: bool,
+
+    /// Dual-rail economy mode: `on` | `off` | `hybrid`. Default = hybrid.
+    /// Overrides `economy.mode` from the config file when set.
+    #[arg(long, value_name = "MODE")]
+    pub economy: Option<String>,
 }
 
 // ── telemetry ────────────────────────────────────────────────────────────────

@@ -1,6 +1,7 @@
 //! Capability entity model — formal semantic identity and lifecycle types (COMP-1).
 
 use serde::{Deserialize, Serialize};
+use urace_types::EconomyScope;
 
 // ── Newtypes ──────────────────────────────────────────────────────────────────
 
@@ -62,6 +63,9 @@ pub struct Fragment {
     pub content_hash: [u8; 32],
     /// Evidence strings supporting this fragment (attestation hashes, peer IDs, etc.).
     pub evidence: Vec<String>,
+    /// Dual-rail scope tag. Composition taints to `max()` of constituent scopes.
+    #[serde(default)]
+    pub economy_scope: EconomyScope,
 }
 
 // ── CapabilityLifecycle ───────────────────────────────────────────────────────
@@ -153,6 +157,7 @@ mod tests {
             },
             content_hash: [0u8; 32],
             evidence: vec!["peer-123".to_owned()],
+            economy_scope: EconomyScope::default(),
         };
         assert_eq!(frag.descriptor.name, "tokenize");
         assert_eq!(frag.evidence.len(), 1);

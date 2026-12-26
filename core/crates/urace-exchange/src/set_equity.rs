@@ -332,21 +332,17 @@ mod tests {
     fn seed_market_bids(market: &WorkMarket, capability: &str, prices: &[i64]) {
         for (i, &price) in prices.iter().enumerate() {
             let tid = format!("task-{capability}-{i}");
-            market.post_task(WorkTask {
-                task_id: tid.clone(),
-                required_capabilities: vec![capability.to_owned()],
-                budget_ucr: 1_000_000,
-                posted_at: "2026-01-01T00:00:00Z".to_owned(),
-                poster_peer_id: "poster".to_owned(),
-            }, false).unwrap();
-            market.submit_bid(WorkBid {
-                bid_id: format!("bid-{capability}-{i}"),
-                executor_peer_id: format!("peer-{i}"),
-                task_id: tid,
-                bid_price_ucr: price,
-                capabilities: vec![capability.to_owned()],
-                submitted_at: "2026-01-01T00:01:00Z".to_owned(),
-            }).unwrap();
+            market.post_task(WorkTask { task_id: tid.clone(),
+            required_capabilities: vec![capability.to_owned()],
+            budget_ucr: 1_000_000,
+            posted_at: "2026-01-01T00:00:00Z".to_owned(),
+            poster_peer_id: "poster".to_owned(), economy_scope: urace_types::EconomyScope::default() }, false).unwrap();
+            market.submit_bid(WorkBid { bid_id: format!("bid-{capability}-{i}"),
+            executor_peer_id: format!("peer-{i}"),
+            task_id: tid,
+            bid_price_ucr: price,
+            capabilities: vec![capability.to_owned()],
+            submitted_at: "2026-01-01T00:01:00Z".to_owned(), economy_scope: urace_types::EconomyScope::default() }).unwrap();
         }
     }
 

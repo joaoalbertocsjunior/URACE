@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use urace_types::EconomyScope;
 
 /// Lifecycle states for a capability.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,6 +28,9 @@ pub struct Capability {
     /// Constituent Fragment IDs.
     pub fragment_ids: Vec<String>,
     pub implementation_ids: Vec<String>,
+    /// B1: dual-rail scope tag. Composed capabilities inherit `max()` across fragments.
+    #[serde(default)]
+    pub economy_scope: EconomyScope,
 }
 
 impl Capability {
@@ -41,6 +45,7 @@ impl Capability {
             state: CapabilityState::Proposed,
             fragment_ids: vec![],
             implementation_ids: vec![],
+            economy_scope: EconomyScope::default(),
         }
     }
 
@@ -66,6 +71,10 @@ pub struct Fragment {
     pub contract: CapabilityContract,
     /// True when further decomposition would lose semantic meaning.
     pub is_minimal: bool,
+    /// B1: dual-rail scope tag. Fragments retain their scope through composition;
+    /// composed parents taint to `max()` of constituent fragments (see A4).
+    #[serde(default)]
+    pub economy_scope: EconomyScope,
 }
 
 impl Fragment {
@@ -77,6 +86,7 @@ impl Fragment {
             semantic_descriptor: SemanticDescriptor::default(),
             contract: CapabilityContract::default(),
             is_minimal: false,
+            economy_scope: EconomyScope::default(),
         }
     }
 

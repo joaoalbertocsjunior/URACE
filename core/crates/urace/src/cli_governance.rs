@@ -1403,16 +1403,14 @@ fn pdp_gate_signer_action(action: &SignerSetAction) -> Result<()> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let req = AuthorizationRequest {
-        principal_id: PrincipalId(SIGNER_ID.to_owned()),
-        operation: Operation(action.pdp_operation().to_owned()),
-        resource: Resource("custody.signer_set".to_owned()),
-        authority_ref: AuthorityRef("signer_onboarding".to_owned()),
-        nonce: [0u8; 16],
-        timestamp: now,
-        delegation_ref: None,
-        grant_epoch: None,
-    };
+    let req = AuthorizationRequest { principal_id: PrincipalId(SIGNER_ID.to_owned()),
+    operation: Operation(action.pdp_operation().to_owned()),
+    resource: Resource("custody.signer_set".to_owned()),
+    authority_ref: AuthorityRef("signer_onboarding".to_owned()),
+    nonce: [0u8; 16],
+    timestamp: now,
+    delegation_ref: None,
+    grant_epoch: None, economy_scope: None };
     match pipeline.evaluate(&req) {
         urace_authority::pdp::AuthorizationDecision::Allow => Ok(()),
         urace_authority::pdp::AuthorizationDecision::AllowBounded { .. } => Ok(()),

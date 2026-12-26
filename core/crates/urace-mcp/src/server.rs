@@ -114,6 +114,7 @@ fn dispatch_work_request(handle: &RuntimeHandle, req: DaemonRequest) -> DaemonRe
                             .duration_since(std::time::UNIX_EPOCH)
                             .unwrap_or_default()
                             .as_secs()),
+                        economy_scope: urace_types::EconomyScope::default(),
                     };
                     match market.submit_bid(bid) {
                         Ok(()) => DaemonResponse::Ok {
@@ -734,16 +735,14 @@ async fn dispatch_tool(name: &str, args: Value, state: &AppState) -> Value {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let auth_req = AuthorizationRequest {
-        principal_id: PrincipalId("mcp-caller".to_owned()),
-        operation: AuthOperation(name.to_owned()),
-        resource: Resource(name.to_owned()),
-        authority_ref: AuthorityRef("mcp-chain".to_owned()),
-        nonce: [0u8; 16],
-        timestamp: now_secs,
-        delegation_ref: None,
-        grant_epoch: None,
-    };
+    let auth_req = AuthorizationRequest { principal_id: PrincipalId("mcp-caller".to_owned()),
+    operation: AuthOperation(name.to_owned()),
+    resource: Resource(name.to_owned()),
+    authority_ref: AuthorityRef("mcp-chain".to_owned()),
+    nonce: [0u8; 16],
+    timestamp: now_secs,
+    delegation_ref: None,
+    grant_epoch: None, economy_scope: None };
     match state.pipeline.evaluate(&auth_req) {
         AuthorizationDecision::Allow => {}
         AuthorizationDecision::AllowBounded { .. } => {}

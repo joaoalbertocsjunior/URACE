@@ -57,13 +57,11 @@ async fn concurrent_100_cycles_p99_under_2s() {
 
                 // Simulate one cycle: post a task, then immediately expire it.
                 let task_id = format!("task-load-{i}");
-                let task = WorkTask {
-                    task_id: task_id.clone(),
-                    required_capabilities: vec!["code".to_owned()],
-                    budget_ucr: 0,
-                    posted_at: "2026-01-01T00:00:00Z".to_owned(),
-                    poster_peer_id: "daemon".to_owned(),
-                };
+                let task = WorkTask { task_id: task_id.clone(),
+                required_capabilities: vec!["code".to_owned()],
+                budget_ucr: 0,
+                posted_at: "2026-01-01T00:00:00Z".to_owned(),
+                poster_peer_id: "daemon".to_owned(), economy_scope: urace_types::EconomyScope::default() };
                 let _ = market.post_task(task, true);
                 market.expire_task(&task_id);
 

@@ -91,13 +91,11 @@ fn stability_1000_cycles() {
 
         // Post a task then expire it (simulates dispatch: post → process → remove).
         let task_id = format!("task-stab-{cycle}");
-        let task = WorkTask {
-            task_id: task_id.clone(),
-            required_capabilities: vec!["code".to_owned()],
-            budget_ucr: 0,
-            posted_at: "2026-01-01T00:00:00Z".to_owned(),
-            poster_peer_id: "daemon".to_owned(),
-        };
+        let task = WorkTask { task_id: task_id.clone(),
+        required_capabilities: vec!["code".to_owned()],
+        budget_ucr: 0,
+        posted_at: "2026-01-01T00:00:00Z".to_owned(),
+        poster_peer_id: "daemon".to_owned(), economy_scope: urace_types::EconomyScope::default() };
         let _ = work_market.post_task(task, true);
         work_market.expire_task(&task_id);
 

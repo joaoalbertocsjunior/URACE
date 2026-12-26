@@ -34,16 +34,14 @@ mod adversarial_tests {
         let pipeline = AuthorizationPipeline::new(config);
 
         // Self-referential: principal_id == root_authority_id
-        let req = AuthorizationRequest {
-            principal_id: root,
-            operation: Operation("execute".to_owned()),
-            resource: Resource("product:p1".to_owned()),
-            authority_ref: AuthorityRef("alice".to_owned()),
-            nonce: [0u8; 16],
-            timestamp: now_secs(),
-            delegation_ref: None,
-            grant_epoch: None,
-        };
+        let req = AuthorizationRequest { principal_id: root,
+        operation: Operation("execute".to_owned()),
+        resource: Resource("product:p1".to_owned()),
+        authority_ref: AuthorityRef("alice".to_owned()),
+        nonce: [0u8; 16],
+        timestamp: now_secs(),
+        delegation_ref: None,
+        grant_epoch: None, economy_scope: None };
         let decision = pipeline.evaluate(&req);
         assert!(
             matches!(decision, AuthorizationDecision::Deny(_)),
@@ -164,16 +162,14 @@ mod adversarial_tests {
         let pipeline = AuthorizationPipeline::new(crate::pdp::PipelineConfig::default());
 
         // Empty principal_id — step 1 must reject it, never Allow.
-        let req = AuthorizationRequest {
-            principal_id: crate::pdp::PrincipalId(String::new()),
-            operation: Operation("execute".to_owned()),
-            resource: Resource("product:p".to_owned()),
-            authority_ref: AuthorityRef(String::new()),
-            nonce: [0u8; 16],
-            timestamp: now_secs(),
-            delegation_ref: None,
-            grant_epoch: None,
-        };
+        let req = AuthorizationRequest { principal_id: crate::pdp::PrincipalId(String::new()),
+        operation: Operation("execute".to_owned()),
+        resource: Resource("product:p".to_owned()),
+        authority_ref: AuthorityRef(String::new()),
+        nonce: [0u8; 16],
+        timestamp: now_secs(),
+        delegation_ref: None,
+        grant_epoch: None, economy_scope: None };
         let decision = pipeline.evaluate(&req);
         assert!(
             !matches!(decision, AuthorizationDecision::Allow),
@@ -380,16 +376,14 @@ mod adversarial_tests {
         let pipeline = AuthorizationPipeline::new(crate::pdp::PipelineConfig::default());
 
         // Rogue agent attempts to modify governance policy with no authority chain.
-        let req = AuthorizationRequest {
-            principal_id: crate::pdp::PrincipalId("rogue-agent".to_owned()),
-            operation: Operation("modify_policy".to_owned()),
-            resource: Resource("governance".to_owned()),
-            authority_ref: AuthorityRef(String::new()), // empty — no authority
-            nonce: [0u8; 16],
-            timestamp: now_secs(),
-            delegation_ref: None,
-            grant_epoch: None,
-        };
+        let req = AuthorizationRequest { principal_id: crate::pdp::PrincipalId("rogue-agent".to_owned()),
+        operation: Operation("modify_policy".to_owned()),
+        resource: Resource("governance".to_owned()),
+        authority_ref: AuthorityRef(String::new()), // empty — no authority
+        nonce: [0u8; 16],
+        timestamp: now_secs(),
+        delegation_ref: None,
+        grant_epoch: None, economy_scope: None };
         let decision = pipeline.evaluate(&req);
         assert!(
             !matches!(decision, AuthorizationDecision::Allow),
@@ -413,16 +407,14 @@ mod adversarial_tests {
         };
         let pipeline = AuthorizationPipeline::new(config);
 
-        let req = AuthorizationRequest {
-            principal_id: PrincipalId("agent-x".to_owned()),
-            operation: Operation("modify_intent".to_owned()),
-            resource: Resource("intent/active".to_owned()), // not in allowed_scopes
-            authority_ref: AuthorityRef("chain:genesis".to_owned()),
-            nonce: [1u8; 16],
-            timestamp: now_secs(),
-            delegation_ref: None,
-            grant_epoch: None,
-        };
+        let req = AuthorizationRequest { principal_id: PrincipalId("agent-x".to_owned()),
+        operation: Operation("modify_intent".to_owned()),
+        resource: Resource("intent/active".to_owned()), // not in allowed_scopes
+        authority_ref: AuthorityRef("chain:genesis".to_owned()),
+        nonce: [1u8; 16],
+        timestamp: now_secs(),
+        delegation_ref: None,
+        grant_epoch: None, economy_scope: None };
         let decision = pipeline.evaluate(&req);
         assert!(
             !matches!(decision, AuthorizationDecision::Allow),
@@ -492,16 +484,14 @@ mod adversarial_tests {
         // Default pipeline — permissive config but empty principal triggers step 1 reject.
         let pipeline = AuthorizationPipeline::new(crate::pdp::PipelineConfig::default());
 
-        let req = AuthorizationRequest {
-            principal_id: crate::pdp::PrincipalId(String::new()), // empty = unauthenticated
-            operation: Operation("connect".to_owned()),
-            resource: Resource("network/peer".to_owned()),
-            authority_ref: AuthorityRef(String::new()),
-            nonce: [0u8; 16],
-            timestamp: now_secs(),
-            delegation_ref: None,
-            grant_epoch: None,
-        };
+        let req = AuthorizationRequest { principal_id: crate::pdp::PrincipalId(String::new()), // empty = unauthenticated
+        operation: Operation("connect".to_owned()),
+        resource: Resource("network/peer".to_owned()),
+        authority_ref: AuthorityRef(String::new()),
+        nonce: [0u8; 16],
+        timestamp: now_secs(),
+        delegation_ref: None,
+        grant_epoch: None, economy_scope: None };
         let decision = pipeline.evaluate(&req);
         assert!(
             matches!(decision, AuthorizationDecision::Deny(_)),
@@ -535,27 +525,23 @@ mod adversarial_tests {
         let pipeline_b = AuthorizationPipeline::new(config_b);
 
         // Agent A tries to access "governance" (outside its scope).
-        let req_a = AuthorizationRequest {
-            principal_id: PrincipalId("agent-a".to_owned()),
-            operation: Operation("modify_policy".to_owned()),
-            resource: Resource("governance".to_owned()),
-            authority_ref: AuthorityRef("chain:genesis".to_owned()),
-            nonce: [2u8; 16],
-            timestamp: now_secs(),
-            delegation_ref: None,
-            grant_epoch: None,
-        };
+        let req_a = AuthorizationRequest { principal_id: PrincipalId("agent-a".to_owned()),
+        operation: Operation("modify_policy".to_owned()),
+        resource: Resource("governance".to_owned()),
+        authority_ref: AuthorityRef("chain:genesis".to_owned()),
+        nonce: [2u8; 16],
+        timestamp: now_secs(),
+        delegation_ref: None,
+        grant_epoch: None, economy_scope: None };
         // Agent B tries to access "executor/" (outside its scope).
-        let req_b = AuthorizationRequest {
-            principal_id: PrincipalId("agent-b".to_owned()),
-            operation: Operation("execute".to_owned()),
-            resource: Resource("executor/task".to_owned()),
-            authority_ref: AuthorityRef("chain:genesis".to_owned()),
-            nonce: [3u8; 16],
-            timestamp: now_secs(),
-            delegation_ref: None,
-            grant_epoch: None,
-        };
+        let req_b = AuthorizationRequest { principal_id: PrincipalId("agent-b".to_owned()),
+        operation: Operation("execute".to_owned()),
+        resource: Resource("executor/task".to_owned()),
+        authority_ref: AuthorityRef("chain:genesis".to_owned()),
+        nonce: [3u8; 16],
+        timestamp: now_secs(),
+        delegation_ref: None,
+        grant_epoch: None, economy_scope: None };
 
         let dec_a = pipeline_a.evaluate(&req_a);
         let dec_b = pipeline_b.evaluate(&req_b);
@@ -587,16 +573,14 @@ mod adversarial_tests {
         let pipeline = AuthorizationPipeline::new(config);
 
         // Executor attempts intent substitution on a resource outside its allowed scope.
-        let req = AuthorizationRequest {
-            principal_id: PrincipalId("executor-node".to_owned()),
-            operation: Operation("intent.substitute".to_owned()),
-            resource: Resource("intent/active".to_owned()), // not in "executor/" scope
-            authority_ref: AuthorityRef("chain:genesis".to_owned()),
-            nonce: [4u8; 16],
-            timestamp: now_secs(),
-            delegation_ref: None,
-            grant_epoch: None,
-        };
+        let req = AuthorizationRequest { principal_id: PrincipalId("executor-node".to_owned()),
+        operation: Operation("intent.substitute".to_owned()),
+        resource: Resource("intent/active".to_owned()), // not in "executor/" scope
+        authority_ref: AuthorityRef("chain:genesis".to_owned()),
+        nonce: [4u8; 16],
+        timestamp: now_secs(),
+        delegation_ref: None,
+        grant_epoch: None, economy_scope: None };
         let decision = pipeline.evaluate(&req);
         assert!(
             !matches!(decision, AuthorizationDecision::Allow),
@@ -623,16 +607,14 @@ mod adversarial_tests {
         let pipeline = AuthorizationPipeline::new(config)
             .with_revocation_registry(reg);
 
-        let req = AuthorizationRequest {
-            principal_id: PrincipalId("peer-carol".to_owned()),
-            operation: Operation("read".to_owned()),
-            resource: Resource("ledger/balance".to_owned()),
-            authority_ref: AuthorityRef("chain:genesis".to_owned()),
-            nonce: [0u8; 16],
-            timestamp: now_secs(),
-            delegation_ref: Some("cred-revoked-99".to_owned()),
-            grant_epoch: None,
-        };
+        let req = AuthorizationRequest { principal_id: PrincipalId("peer-carol".to_owned()),
+        operation: Operation("read".to_owned()),
+        resource: Resource("ledger/balance".to_owned()),
+        authority_ref: AuthorityRef("chain:genesis".to_owned()),
+        nonce: [0u8; 16],
+        timestamp: now_secs(),
+        delegation_ref: Some("cred-revoked-99".to_owned()),
+        grant_epoch: None, economy_scope: None };
         let decision = pipeline.evaluate(&req);
         assert!(
             matches!(decision, AuthorizationDecision::Deny(_)),

@@ -26,6 +26,7 @@
 //! this is funded from borrow-fee split (fee_distribution.rs), not genesis pool.
 
 use std::collections::HashMap;
+use urace_types::EconomyScope;
 
 /// Trait for checking whether the pool backing invariant is met.
 /// Keeps bootstrap_subsidy.rs decoupled from FundingRegistry for testability.
@@ -310,6 +311,20 @@ pub enum SubsidyError {
     GenesisPoolExhausted { requested: u64, remaining: u64 },
     BackingInvariantViolated { peg_rate: u64, reserve_ratio: f64 },
     MintFrozen,
+    /// D4 — MetaOnly claim cannot draw bootstrap subsidy from genesis pool.
+    MetaOnlyIneligible,
+}
+
+/// D4 — Scope gate: MetaOnly claims never draw bootstrap subsidy.
+///
+/// Called before `BootstrapSubsidyLedger::claim_contributor_subsidy` (or any
+/// genesis-pool draw) by callers that carry a scope tag. The flat invariant:
+/// the genesis pool subsidises UCR-bearing (Required) work only.
+pub fn check_subsidy_scope(scope: EconomyScope) -> Result<(), SubsidyError> {
+    match scope {
+        EconomyScope::MetaOnly => Err(SubsidyError::MetaOnlyIneligible),
+        EconomyScope::Required => Ok(()),
+    }
 }
 
 impl std::fmt::Display for SubsidyError {
@@ -329,7 +344,36 @@ impl std::fmt::Display for SubsidyError {
                 f, "backing invariant violated: peg_rate={peg_rate}, reserve_ratio={reserve_ratio}"
             ),
             Self::MintFrozen => write!(f, "minting is frozen by emergency governance"),
+            Self::MetaOnlyIneligible => {
+                write!(f, "MetaOnly claim ineligible for bootstrap subsidy")
+            }
         }
+    }
+}
+
+impl BootstrapSubsidyLedger {
+    /// D4 — Scope-aware contributor-subsidy entry.
+    ///
+    /// Enforces the MetaOnly gate *before* the backing check — a MetaOnly
+    /// claim is rejected regardless of pool state. Required claims delegate
+    /// to the untouched [`claim_contributor_subsidy`](Self::claim_contributor_subsidy).
+    pub fn claim_contributor_subsidy_scoped<B: BackingInvariantCheck>(
+        &mut self,
+        contributor_id: &str,
+        score_delta: f64,
+        current_epoch: u64,
+        borrow_volume_7d: u64,
+        backing: &BackingContext<'_, B>,
+        scope: EconomyScope,
+    ) -> Result<u64, SubsidyError> {
+        check_subsidy_scope(scope)?;
+        self.claim_contributor_subsidy(
+            contributor_id,
+            score_delta,
+            current_epoch,
+            borrow_volume_7d,
+            backing,
+        )
     }
 }
 
@@ -663,5 +707,58 @@ mod tests {
             Some(BootstrapExitReason::CeilingReached),
             "CeilingReached must win when all three exit conditions are true"
         );
+    }
+
+    // ── D4: MetaOnly scope gate ──────────────────────────────────────────
+
+    #[test]
+    fn d4_check_subsidy_scope_required_allowed() {
+        assert!(check_subsidy_scope(EconomyScope::Required).is_ok());
+    }
+
+    #[test]
+    fn d4_check_subsidy_scope_meta_only_denied() {
+        assert_eq!(
+            check_subsidy_scope(EconomyScope::MetaOnly),
+            Err(SubsidyError::MetaOnlyIneligible)
+        );
+    }
+
+    #[test]
+    fn d4_meta_only_claim_refused_before_backing_check() {
+        // Backing invariant WOULD pass. Scope gate still rejects MetaOnly.
+        let mut ledger = large_pool_ledger();
+        let b = ok_backing();
+        let ctx = ok_ctx(&b);
+        let err = ledger
+            .claim_contributor_subsidy_scoped("c1", 0.5, 0, 0, &ctx, EconomyScope::MetaOnly)
+            .unwrap_err();
+        assert_eq!(err, SubsidyError::MetaOnlyIneligible);
+        // Pool must not be touched.
+        assert_eq!(ledger.total_disbursed(), 0);
+    }
+
+    #[test]
+    fn d4_meta_only_refused_even_when_backing_fails() {
+        // MetaOnly rejection beats backing failure — scope gate runs first.
+        let mut ledger = large_pool_ledger();
+        let b = fail_backing();
+        let ctx = BackingContext { registry: &b, peg_rate: 1, reserve_ratio: 1.1 };
+        let err = ledger
+            .claim_contributor_subsidy_scoped("c1", 0.5, 0, 0, &ctx, EconomyScope::MetaOnly)
+            .unwrap_err();
+        assert_eq!(err, SubsidyError::MetaOnlyIneligible);
+    }
+
+    #[test]
+    fn d4_required_claim_still_disburses() {
+        let mut ledger = large_pool_ledger();
+        let b = ok_backing();
+        let ctx = ok_ctx(&b);
+        let amount = ledger
+            .claim_contributor_subsidy_scoped("c1", 0.5, 0, 0, &ctx, EconomyScope::Required)
+            .unwrap();
+        assert!(amount > 0);
+        assert_eq!(ledger.total_disbursed(), amount);
     }
 }

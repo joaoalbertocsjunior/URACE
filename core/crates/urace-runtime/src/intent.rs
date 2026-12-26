@@ -218,23 +218,19 @@ mod tests {
     use std::collections::HashMap;
 
     fn task(scope: &str) -> WorkTask {
-        WorkTask {
-            task_id: format!("goal-{scope}-test"),
-            required_capabilities: vec![scope.to_string()],
-            budget_ucr: 0,
-            posted_at: "0".to_string(),
-            poster_peer_id: "daemon".to_string(),
-        }
+        WorkTask { task_id: format!("goal-{scope}-test"),
+        required_capabilities: vec![scope.to_string()],
+        budget_ucr: 0,
+        posted_at: "0".to_string(),
+        poster_peer_id: "daemon".to_string(), economy_scope: urace_types::EconomyScope::default() }
     }
 
     fn task_with_title(scope: &str, title: &str) -> WorkTask {
-        WorkTask {
-            task_id: title.to_string(),
-            required_capabilities: vec![scope.to_string()],
-            budget_ucr: 0,
-            posted_at: "0".to_string(),
-            poster_peer_id: "daemon".to_string(),
-        }
+        WorkTask { task_id: title.to_string(),
+        required_capabilities: vec![scope.to_string()],
+        budget_ucr: 0,
+        posted_at: "0".to_string(),
+        poster_peer_id: "daemon".to_string(), economy_scope: urace_types::EconomyScope::default() }
     }
 
     #[test]
@@ -358,13 +354,11 @@ mod tests {
         use std::collections::HashMap;
 
         fn task_for(scope: &str, title: &str) -> WorkTask {
-            WorkTask {
-                task_id: title.to_string(),
-                required_capabilities: vec![scope.to_string()],
-                budget_ucr: 0,
-                posted_at: "0".to_string(),
-                poster_peer_id: "daemon".to_string(),
-            }
+            WorkTask { task_id: title.to_string(),
+            required_capabilities: vec![scope.to_string()],
+            budget_ucr: 0,
+            posted_at: "0".to_string(),
+            poster_peer_id: "daemon".to_string(), economy_scope: urace_types::EconomyScope::default() }
         }
 
         /// Randomly upper/lowercase a string.

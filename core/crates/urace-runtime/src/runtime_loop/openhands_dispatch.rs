@@ -35,6 +35,7 @@ pub(super) async fn dispatch_via_openhands(
         bid_price_ucr: 0,
         capabilities: task.required_capabilities.clone(),
         submitted_at: utc_now(),
+        economy_scope: task.economy_scope,
     };
     if ctx.work_market.submit_bid(oh_bid).is_err() {
         ctx.work_market.complete_job();

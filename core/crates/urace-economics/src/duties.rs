@@ -4,6 +4,8 @@
 //! Wave 9 (ECO-SPEC-3) adds the `ContributionClaim` state machine so the
 //! submit → verify → attribute flow is traceable and auditable.
 
+use urace_types::EconomyScope;
+
 #[derive(Debug, PartialEq)]
 pub enum DutiesError {
     SelfVerification { contributor: String },
@@ -75,6 +77,10 @@ pub struct ContributionClaim {
     pub submitted_at_ms: u64,
     pub verifier_id: Option<String>,
     pub attributed_amount: Option<u64>,
+    /// Dual-rail scope tag. Fixed at mint time (irreversible per asset ID).
+    /// Backward compat: records without this field deserialize as `Required`.
+    #[serde(default)]
+    pub economy_scope: EconomyScope,
 }
 
 impl ContributionClaim {
@@ -105,7 +111,16 @@ impl ContributionClaim {
             submitted_at_ms: now,
             verifier_id: None,
             attributed_amount: None,
+            economy_scope: EconomyScope::default(),
         })
+    }
+
+    /// Fix the scope at mint time. Irreversible per asset ID — a scope upgrade
+    /// requires a new claim/asset ID. Default is `EconomyScope::Required`.
+    #[must_use]
+    pub fn with_scope(mut self, scope: EconomyScope) -> Self {
+        self.economy_scope = scope;
+        self
     }
 
     /// Record the verifier, enforcing `verifier_id != contributor_id`.
@@ -252,5 +267,38 @@ mod tests {
     #[test]
     fn different_funder_and_authorizer_returns_ok() {
         assert!(check_funder_not_authorizer("treasury", "governance").is_ok());
+    }
+
+    // ── EconomyScope on ContributionClaim (A1) ───────────────────────────────
+
+    #[test]
+    fn claim_default_scope_is_required() {
+        let claim = ContributionClaim::submit("alice", "w", "sha256:x", None).unwrap();
+        assert_eq!(claim.economy_scope, EconomyScope::Required);
+    }
+
+    #[test]
+    fn claim_with_scope_meta_only() {
+        let claim = ContributionClaim::submit("alice", "w", "sha256:x", None)
+            .unwrap()
+            .with_scope(EconomyScope::MetaOnly);
+        assert_eq!(claim.economy_scope, EconomyScope::MetaOnly);
+    }
+
+    #[test]
+    fn claim_serde_backward_compat_without_scope() {
+        // Legacy wire shape with no `economy_scope` field must deserialize to Required.
+        let legacy = r#"{
+            "claim_id":"00000000-0000-7000-8000-000000000000",
+            "contributor_id":"alice",
+            "work_ref":"w",
+            "artifact_digest":"sha256:x",
+            "status":"Submitted",
+            "submitted_at_ms":0,
+            "verifier_id":null,
+            "attributed_amount":null
+        }"#;
+        let claim: ContributionClaim = serde_json::from_str(legacy).unwrap();
+        assert_eq!(claim.economy_scope, EconomyScope::Required);
     }
 }

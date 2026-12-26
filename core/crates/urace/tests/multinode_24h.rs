@@ -100,13 +100,11 @@ fn run_cycles(node: &mut NodeState, checkpoint: u32) {
     for c in 0..CYCLES_PER_CHECKPOINT {
         let cycle = base + c;
         let task_id = format!("task-n{}-{}", node.id, cycle);
-        let task = WorkTask {
-            task_id: task_id.clone(),
-            required_capabilities: vec!["code".to_owned()],
-            budget_ucr: 0,
-            posted_at: "2026-01-01T00:00:00Z".to_owned(),
-            poster_peer_id: format!("node-{}", node.id),
-        };
+        let task = WorkTask { task_id: task_id.clone(),
+        required_capabilities: vec!["code".to_owned()],
+        budget_ucr: 0,
+        posted_at: "2026-01-01T00:00:00Z".to_owned(),
+        poster_peer_id: format!("node-{}", node.id), economy_scope: urace_types::EconomyScope::default() };
         let _ = node.market.post_task(task, true);
         node.market.expire_task(&task_id);
 

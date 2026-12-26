@@ -15,6 +15,7 @@ use crate::settlement_instruction::{
     SettlementInstruction, SettlementRail, SettlementStatus,
 };
 use crate::{EconomicEntitlement, EntitlementReason};
+use urace_types::EconomyScope;
 
 /// Point-in-time snapshot of a settlement rail's pool balance.
 ///
@@ -65,7 +66,8 @@ impl EconomicStore {
                     status            TEXT NOT NULL,
                     submitted_at_ms   INTEGER NOT NULL,
                     verifier_id       TEXT,
-                    attributed_amount INTEGER
+                    attributed_amount INTEGER,
+                    economy_scope     TEXT NOT NULL DEFAULT 'required'
                 );
                 CREATE TABLE IF NOT EXISTS settlement_instructions (
                     instruction_id    TEXT PRIMARY KEY,
@@ -87,6 +89,12 @@ impl EconomicStore {
                 "#,
             )
             .map_err(|e| StoreError::Query(e.to_string()))?;
+            // Idempotent column migration: tolerate "duplicate column" on
+            // already-migrated DBs. SQLite has no ADD COLUMN IF NOT EXISTS.
+            let _ = c.execute(
+                "ALTER TABLE contribution_claims ADD COLUMN economy_scope TEXT NOT NULL DEFAULT 'required'",
+                [],
+            );
             Ok(c)
         })
         .await
@@ -193,14 +201,15 @@ impl EconomicStore {
         let submitted = c.submitted_at_ms as i64;
         let verifier_id = c.verifier_id.clone();
         let attributed = c.attributed_amount.map(|v| v as i64);
+        let scope = c.economy_scope.tag().to_owned();
 
         tokio::task::spawn_blocking(move || -> Result<(), StoreError> {
             let c = conn.lock().expect("store connection lock poisoned");
             c.execute(
                 "INSERT OR REPLACE INTO contribution_claims
-                 (claim_id, contributor_id, work_ref, artifact_digest, status, submitted_at_ms, verifier_id, attributed_amount)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![claim_id, contributor_id, work_ref, artifact_digest, status, submitted, verifier_id, attributed],
+                 (claim_id, contributor_id, work_ref, artifact_digest, status, submitted_at_ms, verifier_id, attributed_amount, economy_scope)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![claim_id, contributor_id, work_ref, artifact_digest, status, submitted, verifier_id, attributed, scope],
             )
             .map_err(|e| StoreError::Query(e.to_string()))?;
             Ok(())
@@ -219,11 +228,12 @@ impl EconomicStore {
         tokio::task::spawn_blocking(move || -> Result<Option<ContributionClaim>, StoreError> {
             let c = conn.lock().expect("store connection lock poisoned");
             c.query_row(
-                "SELECT claim_id, contributor_id, work_ref, artifact_digest, status, submitted_at_ms, verifier_id, attributed_amount
+                "SELECT claim_id, contributor_id, work_ref, artifact_digest, status, submitted_at_ms, verifier_id, attributed_amount, economy_scope
                  FROM contribution_claims WHERE claim_id = ?1",
                 params![claim_id_owned],
                 |r| {
                     let status_s: String = r.get(4)?;
+                    let scope_s: String = r.get(8)?;
                     Ok(ContributionClaim {
                         claim_id: r.get(0)?,
                         contributor_id: r.get(1)?,
@@ -233,6 +243,7 @@ impl EconomicStore {
                         submitted_at_ms: r.get::<_, i64>(5)? as u64,
                         verifier_id: r.get(6)?,
                         attributed_amount: r.get::<_, Option<i64>>(7)?.map(|v| v as u64),
+                        economy_scope: parse_economy_scope(&scope_s),
                     })
                 },
             )
@@ -310,6 +321,15 @@ fn parse_claim_status(s: &str) -> ClaimStatus {
         "Rejected" => ClaimStatus::Rejected,
         "Attributed" => ClaimStatus::Attributed,
         _ => ClaimStatus::Submitted,
+    }
+}
+
+/// Parse SQLite-persisted `economy_scope` tag. Unknown or legacy NULL rows
+/// default to `Required` (matches column default and serde default).
+fn parse_economy_scope(s: &str) -> EconomyScope {
+    match s {
+        "meta_only" => EconomyScope::MetaOnly,
+        _ => EconomyScope::Required,
     }
 }
 

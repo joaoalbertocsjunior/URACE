@@ -19,6 +19,7 @@ type CompGraph<N, E> = pg::Graph<N, E, pg::Directed>;
 type GraphNodeIndex = pg::graph::NodeIndex;
 
 use thiserror::Error;
+use urace_types::EconomyScope;
 
 use crate::capability_model::{
     CapabilityId, DependencyEdge, Fragment, FragmentId,
@@ -71,6 +72,13 @@ pub struct Composer {
     composite_authority: HashMap<CapabilityId, String>,
     /// Constituent fragment lists per composite.
     composite_fragments: HashMap<CapabilityId, Vec<FragmentId>>,
+    /// Composition scope taint: `max()` of constituent fragment scopes.
+    /// One `Required` fragment taints the whole composition to `Required`.
+    composite_scope: HashMap<CapabilityId, EconomyScope>,
+    /// B3 — per-fragment scope provenance for each composite.
+    /// Lets auditors answer "which fragment forced this composite to Required".
+    /// Order mirrors the `fragments` slice passed to `compose()`.
+    composite_provenance: HashMap<CapabilityId, Vec<(FragmentId, EconomyScope)>>,
 }
 
 impl Composer {
@@ -82,6 +90,8 @@ impl Composer {
             fragments: HashMap::new(),
             composite_authority: HashMap::new(),
             composite_fragments: HashMap::new(),
+            composite_scope: HashMap::new(),
+            composite_provenance: HashMap::new(),
         }
     }
 
@@ -213,12 +223,32 @@ impl Composer {
         self.composite_authority.insert(cap_id.clone(), authority_ref.to_owned());
         self.composite_fragments.insert(cap_id.clone(), fragments.to_vec());
 
+        // A4 — scope taint: composite scope = max() of constituent fragment scopes.
+        // One Required fragment taints the whole composition.
+        // B3 — record per-fragment scope provenance so auditors can identify
+        // which fragment(s) forced the composite to its final scope.
+        let scope_provenance: Vec<(FragmentId, EconomyScope)> = fragments
+            .iter()
+            .filter_map(|fid| {
+                self.fragments.get(fid).map(|f| (fid.clone(), f.economy_scope))
+            })
+            .collect();
+        let scope_taint = scope_provenance
+            .iter()
+            .map(|(_, s)| *s)
+            .fold(EconomyScope::MetaOnly, EconomyScope::max);
+        self.composite_scope.insert(cap_id.clone(), scope_taint);
+        self.composite_provenance
+            .insert(cap_id.clone(), scope_provenance.clone());
+
         // COMP-2 — enforce composition authority invariant inline.
         if let Err(e) = self.check_authority_amplification(&cap_id) {
             self.graph.remove_node(cap_idx);
             self.capability_index.remove(&cap_id);
             self.composite_authority.remove(&cap_id);
             self.composite_fragments.remove(&cap_id);
+            self.composite_scope.remove(&cap_id);
+            self.composite_provenance.remove(&cap_id);
             return Err(e);
         }
 
@@ -227,9 +257,38 @@ impl Composer {
             constituent_fragments: fragments.to_vec(),
             timestamp_ms,
             authority_ref: authority_ref.to_owned(),
+            economy_scope: scope_taint,
+            scope_provenance,
         };
 
         Ok((cap_id, attestation))
+    }
+
+    // ── A4: Composition scope-taint accessor ───────────────────────────────
+
+    /// Return the dual-rail scope taint of a composite capability.
+    ///
+    /// Equals `max()` of constituent fragment scopes. One `Required` fragment
+    /// taints the whole composition to `Required`. Returns `None` for unknown
+    /// capability ids.
+    pub fn composite_scope(&self, composite: &CapabilityId) -> Option<EconomyScope> {
+        self.composite_scope.get(composite).copied()
+    }
+
+    // ── B3: Scope provenance accessor ─────────────────────────────────────
+
+    /// Return the per-fragment scope-provenance list recorded at compose time.
+    ///
+    /// The list has one entry per constituent fragment, in the order supplied
+    /// to `compose()`. Auditors use it to identify which fragment(s) forced
+    /// the composite scope: when the composite is `Required`, every fragment
+    /// in the list with `EconomyScope::Required` is a "forcer". Returns `None`
+    /// for unknown composite ids.
+    pub fn composite_provenance(
+        &self,
+        composite: &CapabilityId,
+    ) -> Option<&Vec<(FragmentId, EconomyScope)>> {
+        self.composite_provenance.get(composite)
     }
 
     // ── COMP-2: Authority amplification guard ─────────────────────────────
@@ -373,6 +432,13 @@ pub struct CompositionAttestationRecord {
     pub constituent_fragments: Vec<FragmentId>,
     pub timestamp_ms: u64,
     pub authority_ref: String,
+    /// Dual-rail scope taint: `max()` of constituent fragment scopes.
+    #[serde(default)]
+    pub economy_scope: EconomyScope,
+    /// B3 — per-fragment scope provenance in the order fragments were composed.
+    /// Auditors use this to identify which fragment(s) forced the composite scope.
+    #[serde(default)]
+    pub scope_provenance: Vec<(FragmentId, EconomyScope)>,
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -408,7 +474,18 @@ mod tests {
             },
             content_hash: [0u8; 32],
             evidence: vec![],
+            economy_scope: urace_types::EconomyScope::default(),
         }
+    }
+
+    fn make_fragment_scoped(
+        id: &str,
+        contracts: &[&str],
+        scope: urace_types::EconomyScope,
+    ) -> Fragment {
+        let mut f = make_fragment(id, contracts);
+        f.economy_scope = scope;
+        f
     }
 
     #[test]
@@ -525,6 +602,99 @@ mod tests {
         assert_eq!(rec.timestamp_ms, 9999);
         assert_eq!(rec.authority_ref, "auth-provenance");
         assert_eq!(rec.constituent_fragments, vec![fid]);
+    }
+
+    #[test]
+    fn a4_all_meta_only_composes_to_meta_only() {
+        let mut c = Composer::new();
+        let fa = make_fragment_scoped("fa-mo", &[], EconomyScope::MetaOnly);
+        let fb = make_fragment_scoped("fb-mo", &[], EconomyScope::MetaOnly);
+        let fa_id = c.add_fragment(fa);
+        let fb_id = c.add_fragment(fb);
+        let (cap_id, rec) = c.compose(&[fa_id, fb_id], "auth", 0).unwrap();
+        assert_eq!(rec.economy_scope, EconomyScope::MetaOnly);
+        assert_eq!(c.composite_scope(&cap_id), Some(EconomyScope::MetaOnly));
+    }
+
+    #[test]
+    fn a4_all_required_composes_to_required() {
+        let mut c = Composer::new();
+        let fa = make_fragment_scoped("fa-r", &[], EconomyScope::Required);
+        let fb = make_fragment_scoped("fb-r", &[], EconomyScope::Required);
+        let fa_id = c.add_fragment(fa);
+        let fb_id = c.add_fragment(fb);
+        let (cap_id, rec) = c.compose(&[fa_id, fb_id], "auth", 0).unwrap();
+        assert_eq!(rec.economy_scope, EconomyScope::Required);
+        assert_eq!(c.composite_scope(&cap_id), Some(EconomyScope::Required));
+    }
+
+    #[test]
+    fn a4_mixed_scope_taints_to_required() {
+        let mut c = Composer::new();
+        let fa = make_fragment_scoped("fa-mix", &[], EconomyScope::MetaOnly);
+        let fb = make_fragment_scoped("fb-mix", &[], EconomyScope::Required);
+        let fa_id = c.add_fragment(fa);
+        let fb_id = c.add_fragment(fb);
+        let (cap_id, rec) = c.compose(&[fa_id, fb_id], "auth", 0).unwrap();
+        assert_eq!(rec.economy_scope, EconomyScope::Required);
+        assert_eq!(c.composite_scope(&cap_id), Some(EconomyScope::Required));
+    }
+
+    #[test]
+    fn a4_composite_scope_none_for_unknown_capability() {
+        let c = Composer::new();
+        let ghost = CapabilityId::new("ghost-cap");
+        assert_eq!(c.composite_scope(&ghost), None);
+    }
+
+    // ── B3: Scope provenance tests ───────────────────────────────────────
+    #[test]
+    fn b3_provenance_records_each_fragment_scope() {
+        let mut c = Composer::new();
+        let fa = make_fragment_scoped("fa-prov", &[], EconomyScope::MetaOnly);
+        let fb = make_fragment_scoped("fb-prov", &[], EconomyScope::MetaOnly);
+        let fa_id = c.add_fragment(fa);
+        let fb_id = c.add_fragment(fb);
+        let (cap_id, rec) = c
+            .compose(&[fa_id.clone(), fb_id.clone()], "auth", 0)
+            .unwrap();
+        // One provenance entry per constituent, in input order.
+        assert_eq!(rec.scope_provenance.len(), 2);
+        assert_eq!(rec.scope_provenance[0], (fa_id.clone(), EconomyScope::MetaOnly));
+        assert_eq!(rec.scope_provenance[1], (fb_id.clone(), EconomyScope::MetaOnly));
+        // Composer getter mirrors the attestation.
+        let stored = c.composite_provenance(&cap_id).unwrap();
+        assert_eq!(stored, &rec.scope_provenance);
+    }
+
+    #[test]
+    fn b3_provenance_identifies_required_forcer() {
+        let mut c = Composer::new();
+        let fa = make_fragment_scoped("fa-forcer", &[], EconomyScope::MetaOnly);
+        let fb = make_fragment_scoped("fb-forcer", &[], EconomyScope::Required);
+        let fc = make_fragment_scoped("fc-forcer", &[], EconomyScope::MetaOnly);
+        let fa_id = c.add_fragment(fa);
+        let fb_id = c.add_fragment(fb);
+        let fc_id = c.add_fragment(fc);
+        let (_, rec) = c
+            .compose(&[fa_id.clone(), fb_id.clone(), fc_id.clone()], "auth", 0)
+            .unwrap();
+        assert_eq!(rec.economy_scope, EconomyScope::Required);
+        // Exactly one entry forced Required.
+        let forcers: Vec<&FragmentId> = rec
+            .scope_provenance
+            .iter()
+            .filter(|(_, s)| *s == EconomyScope::Required)
+            .map(|(fid, _)| fid)
+            .collect();
+        assert_eq!(forcers, vec![&fb_id]);
+    }
+
+    #[test]
+    fn b3_provenance_absent_for_unknown_composite() {
+        let c = Composer::new();
+        let ghost = CapabilityId::new("ghost-prov");
+        assert!(c.composite_provenance(&ghost).is_none());
     }
 
     #[test]

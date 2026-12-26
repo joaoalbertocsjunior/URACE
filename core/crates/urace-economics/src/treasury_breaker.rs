@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeSet, VecDeque};
 use urace_config::TreasuryBreakerConfig;
+use urace_types::EconomyScope;
 
 /// Net flow for one epoch across all treasury pools.
 #[derive(Debug, Clone)]
@@ -146,6 +147,22 @@ impl TreasuryBreaker {
 
     pub fn latest_sample(&self) -> Option<&EpochFlowSample> { self.history.back() }
     pub fn opened_at_epoch(&self) -> Option<u64> { self.opened_at_epoch }
+
+    /// D7 — Scope-aware `record_epoch`. `MetaOnly` flow is a no-op: the
+    /// free rail carries no UCR consideration, so it cannot be a sample
+    /// in the treasury breaker. `Required` delegates to
+    /// [`record_epoch`](Self::record_epoch).
+    pub fn record_epoch_scoped(
+        &mut self,
+        sample: EpochFlowSample,
+        current_reserve_ratio: f64,
+        scope: EconomyScope,
+    ) -> bool {
+        match scope {
+            EconomyScope::MetaOnly => false,
+            EconomyScope::Required => self.record_epoch(sample, current_reserve_ratio),
+        }
+    }
 
     // ── internals ────────────────────────────────────────────────────────────
 
@@ -335,6 +352,39 @@ mod tests {
         // Replaying epoch 2 must not re-trip (breaker is already Open).
         let second = b.record_epoch(sample(2, -1), healthy_ratio());
         assert!(!second, "replay of a tripping epoch must be a no-op");
+        assert_eq!(b.state(), TreasuryBreakerState::Open);
+    }
+
+    // ── D7: MetaOnly flow unaffected ─────────────────────────────────────
+
+    #[test]
+    fn d7_meta_only_samples_do_not_trip_breaker() {
+        let mut b = TreasuryBreaker::new(config());
+        // 5 consecutive "negative" samples routed as MetaOnly must be no-ops.
+        for e in 0..5 {
+            let tripped = b.record_epoch_scoped(
+                sample(e, -1),
+                healthy_ratio(),
+                EconomyScope::MetaOnly,
+            );
+            assert!(!tripped, "MetaOnly scope must never trip the treasury breaker");
+        }
+        assert_eq!(b.state(), TreasuryBreakerState::Closed);
+        // No history recorded for MetaOnly.
+        assert!(b.latest_sample().is_none());
+    }
+
+    #[test]
+    fn d7_required_samples_still_trip_breaker() {
+        let mut b = TreasuryBreaker::new(config());
+        b.record_epoch_scoped(sample(0, -1), healthy_ratio(), EconomyScope::Required);
+        b.record_epoch_scoped(sample(1, -1), healthy_ratio(), EconomyScope::Required);
+        let tripped = b.record_epoch_scoped(
+            sample(2, -1),
+            healthy_ratio(),
+            EconomyScope::Required,
+        );
+        assert!(tripped, "Required scope preserves the normal trip path");
         assert_eq!(b.state(), TreasuryBreakerState::Open);
     }
 }

@@ -25,6 +25,7 @@ pub mod any_planner;
 pub mod codex_planner;
 pub mod commit_reveal;
 pub mod escrow_guard;
+pub mod scope_escrow;
 pub mod exchange_endpoint;
 pub mod implementation_sequence;
 pub mod matching;

@@ -14,6 +14,7 @@
 //! `record_mint` returns the full amount immediately; no position is stored.
 
 use urace_config::MintVestingConfig;
+use urace_types::EconomyScope;
 
 /// A single vesting position for one holder.
 #[derive(Debug, Clone)]
@@ -55,6 +56,9 @@ pub enum VestingError {
     InsufficientVested { requested: u64, available: u64 },
     HolderNotFound(String),
     ZeroAmount,
+    /// D5 — MetaOnly claims never produce redeemable UCR, so vesting
+    /// records are rejected at the gate.
+    MetaOnlyIneligible,
 }
 
 impl std::fmt::Display for VestingError {
@@ -65,10 +69,21 @@ impl std::fmt::Display for VestingError {
             ),
             Self::HolderNotFound(id) => write!(f, "holder not found: {id}"),
             Self::ZeroAmount => write!(f, "amount must be > 0"),
+            Self::MetaOnlyIneligible => write!(
+                f, "MetaOnly claim cannot produce a mint-vesting position"
+            ),
         }
     }
 }
 impl std::error::Error for VestingError {}
+
+/// D5 — Scope gate: MetaOnly claims never enter the mint-vesting ledger.
+pub fn check_vesting_scope(scope: EconomyScope) -> Result<(), VestingError> {
+    match scope {
+        EconomyScope::MetaOnly => Err(VestingError::MetaOnlyIneligible),
+        EconomyScope::Required => Ok(()),
+    }
+}
 
 impl MintVestingLedger {
     pub fn new(config: MintVestingConfig) -> Self {
@@ -167,6 +182,19 @@ impl MintVestingLedger {
     /// Total open vesting positions (across all holders).
     pub fn position_count(&self) -> usize {
         self.positions.len()
+    }
+
+    /// D5 — Scope-aware `record_mint`. Rejects MetaOnly claims outright;
+    /// Required claims delegate to [`record_mint`](Self::record_mint).
+    pub fn record_mint_scoped(
+        &mut self,
+        holder_id: &str,
+        amount_units: u64,
+        current_epoch: u64,
+        scope: EconomyScope,
+    ) -> Result<u64, VestingError> {
+        check_vesting_scope(scope)?;
+        Ok(self.record_mint(holder_id, amount_units, current_epoch))
     }
 }
 
@@ -296,5 +324,40 @@ mod tests {
         assert_eq!(result, 0);
         // No position stored — vested balance is also 0
         assert_eq!(ledger.vested_units("peer-1", 100), 0);
+    }
+
+    // ── D5: MetaOnly scope gate ──────────────────────────────────────────
+
+    #[test]
+    fn d5_check_vesting_scope_required_allowed() {
+        assert!(check_vesting_scope(EconomyScope::Required).is_ok());
+    }
+
+    #[test]
+    fn d5_check_vesting_scope_meta_only_denied() {
+        assert_eq!(
+            check_vesting_scope(EconomyScope::MetaOnly),
+            Err(VestingError::MetaOnlyIneligible)
+        );
+    }
+
+    #[test]
+    fn d5_record_mint_scoped_meta_only_refused_no_position() {
+        let mut ledger = default_ledger();
+        let err = ledger
+            .record_mint_scoped("alice", 100, 0, EconomyScope::MetaOnly)
+            .unwrap_err();
+        assert_eq!(err, VestingError::MetaOnlyIneligible);
+        assert_eq!(ledger.position_count(), 0);
+    }
+
+    #[test]
+    fn d5_record_mint_scoped_required_records_position() {
+        let mut ledger = default_ledger();
+        let immediate = ledger
+            .record_mint_scoped("alice", 100, 0, EconomyScope::Required)
+            .unwrap();
+        assert_eq!(immediate, 0);
+        assert_eq!(ledger.position_count(), 1);
     }
 }

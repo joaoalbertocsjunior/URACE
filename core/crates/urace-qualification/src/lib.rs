@@ -7,6 +7,7 @@
 //! - Mint triggers only on qualified acceptance — never on zero or negative score_delta.
 
 pub mod accounting;
+pub mod composition_rep;
 pub mod consensus_math;
 pub mod distributed_evaluator;
 pub mod fast_path;
@@ -27,6 +28,7 @@ pub mod trial_common;
 pub mod trial_receipt;
 
 pub use accounting::{within_budget, ResourceAccount, ResourceBudget};
+pub use composition_rep::{composed_rep, ComposedRep, ComposedRepInput, BOOST_THRESHOLD, MAX_BOOST_MULTIPLIER};
 pub use outcome_verification::{
     verify as verify_outcome, verify_with_evaluators, EvidenceKind, MetricDirection,
     MultiEvaluatorOutcome, OutcomeContract, OutcomeObservation, OutcomeStatus,

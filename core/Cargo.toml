@@ -40,6 +40,7 @@ members = [
     "crates/urace-semdiff-gate",
     "crates/urace-spec-dsl",
     "crates/urace-chaos",
+    "crates/urace-conformance",
     "xtask",
 ]
 exclude = [

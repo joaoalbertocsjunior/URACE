@@ -904,6 +904,20 @@ pub async fn handle_run(
         cfg.solo_mode = true;
         tracing::info!("solo mode enabled: single-node operation, P2P quorum bypassed");
     }
+    if let Some(ref raw) = args.economy {
+        let mode = match raw.to_ascii_lowercase().as_str() {
+            "on" => urace_config::EconomyMode::On,
+            "off" => urace_config::EconomyMode::Off,
+            "hybrid" => urace_config::EconomyMode::Hybrid,
+            other => anyhow::bail!(
+                "--economy must be one of: on | off | hybrid (got `{}`)",
+                other
+            ),
+        };
+        cfg.economy.mode = mode;
+        cfg.economy.policy = urace_config::ParticipationPolicy::for_mode(mode);
+        tracing::info!(target: "urace::economy", %raw, "economy mode override applied");
+    }
 
     let state_dir = root.join(&args.state_dir);
     let runtime_state = RuntimeState::load(&state_dir)?;

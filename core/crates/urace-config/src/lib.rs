@@ -349,6 +349,30 @@ impl Default for BootstrapGovernanceConfig {
     }
 }
 
+/// A10 — Mode-flip (opt-in to paid rail) JoinBond parameters.
+///
+/// `bond_usd = min(max_bond_usd, avg_monthly_required_borrow_volume_usd * avg_borrow_volume_fraction)`.
+///
+/// Governance-adjustable via standard proposal path. Defaults follow the roadmap:
+/// `10 USDC` cap and `0.5` of the average monthly Required-rail borrow volume.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct JoinBondConfig {
+    /// Hard upper bound on the JoinBond, in USD (e.g. 10.0).
+    pub max_bond_usd: f64,
+    /// Fraction of the user's avg monthly Required-rail borrow volume to pledge. 0.0 ≤ x ≤ 1.0.
+    pub avg_borrow_volume_fraction: f64,
+}
+
+impl Default for JoinBondConfig {
+    fn default() -> Self {
+        Self {
+            max_bond_usd: 10.0,
+            avg_borrow_volume_fraction: 0.5,
+        }
+    }
+}
+
 /// Network reward rates — all rewards are derived from borrow_price × volume.
 ///
 /// All four rates must satisfy:
@@ -1185,5 +1209,301 @@ mod tests {
         assert_eq!(c2.gas_limit, 80_000);
         assert!(!c2.dry_run);
         assert_eq!(c2.rpc_url.as_deref(), Some("https://polygon-rpc.com"));
+    }
+}
+
+// ── Dual-rail economy configuration (A2 / A2b / A2c) ─────────────────────────
+//
+// `EconomyMode` is the operator-visible tri-state. `ParticipationPolicy` is
+// the authoritative PDP input — the mode is a convenience preset over the
+// matrix. `EconomyConfig` composes both plus auto-scoping rules.
+
+use urace_types::EconomyScope;
+
+/// Tri-state node mode. Hybrid is the recommended default for new nodes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum EconomyMode {
+    /// Full economy participation across every axis.
+    On,
+    /// Commons-only. Hard-floored out of every UCR path.
+    Off,
+    /// Participates in both rails under a per-axis `ParticipationPolicy`.
+    #[default]
+    Hybrid,
+}
+
+/// Per-axis participation matrix. PEP consumes this, not the raw mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ParticipationPolicy {
+    pub mint_required: bool,
+    pub mint_meta_only: bool,
+    pub borrow_required: bool,
+    pub borrow_meta_only: bool,
+    pub attest_required: bool,
+    pub attest_meta_only: bool,
+    /// Fund-pool (UCR lockup for pool shares). Opt-in — never on by default.
+    pub fund_pool: bool,
+}
+
+impl Default for ParticipationPolicy {
+    /// Recommended Hybrid defaults — see `project_economy_split_design.md`.
+    fn default() -> Self {
+        Self {
+            mint_required: true,
+            mint_meta_only: true,
+            borrow_required: true,
+            borrow_meta_only: true,
+            attest_required: true,
+            attest_meta_only: true,
+            fund_pool: false,
+        }
+    }
+}
+
+impl ParticipationPolicy {
+    /// Preset for `EconomyMode::On` — every axis enabled, fund_pool off (still opt-in).
+    #[must_use]
+    pub const fn preset_on() -> Self {
+        Self {
+            mint_required: true,
+            mint_meta_only: true,
+            borrow_required: true,
+            borrow_meta_only: true,
+            attest_required: true,
+            attest_meta_only: true,
+            fund_pool: false,
+        }
+    }
+
+    /// Preset for `EconomyMode::Off` — commons-only. Every Required axis off.
+    #[must_use]
+    pub const fn preset_off() -> Self {
+        Self {
+            mint_required: false,
+            mint_meta_only: true,
+            borrow_required: false,
+            borrow_meta_only: true,
+            attest_required: false,
+            attest_meta_only: true,
+            fund_pool: false,
+        }
+    }
+
+    /// Preset for `EconomyMode::Hybrid` — recommended defaults (same as `Default`).
+    #[must_use]
+    pub const fn preset_hybrid() -> Self {
+        Self {
+            mint_required: true,
+            mint_meta_only: true,
+            borrow_required: true,
+            borrow_meta_only: true,
+            attest_required: true,
+            attest_meta_only: true,
+            fund_pool: false,
+        }
+    }
+
+    /// Derive a policy from a mode. Starting point before per-field overrides.
+    #[must_use]
+    pub const fn for_mode(mode: EconomyMode) -> Self {
+        match mode {
+            EconomyMode::On => Self::preset_on(),
+            EconomyMode::Off => Self::preset_off(),
+            EconomyMode::Hybrid => Self::preset_hybrid(),
+        }
+    }
+
+    /// PEP primitive: can the node mint an asset of this scope?
+    #[must_use]
+    pub const fn can_mint(&self, scope: EconomyScope) -> bool {
+        match scope {
+            EconomyScope::Required => self.mint_required,
+            EconomyScope::MetaOnly => self.mint_meta_only,
+        }
+    }
+
+    /// PEP primitive: can the node borrow (consume) an asset of this scope?
+    #[must_use]
+    pub const fn can_borrow(&self, scope: EconomyScope) -> bool {
+        match scope {
+            EconomyScope::Required => self.borrow_required,
+            EconomyScope::MetaOnly => self.borrow_meta_only,
+        }
+    }
+
+    /// PEP primitive: can the node attest an asset of this scope?
+    #[must_use]
+    pub const fn can_attest(&self, scope: EconomyScope) -> bool {
+        match scope {
+            EconomyScope::Required => self.attest_required,
+            EconomyScope::MetaOnly => self.attest_meta_only,
+        }
+    }
+}
+
+/// Predicate over feature metadata used by auto-scope selection.
+/// Kept intentionally small — heavier predicates are added in A2c.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind", content = "value")]
+pub enum AutoRulePredicate {
+    /// Always matches — useful as the last rule to fix a scope.
+    Always,
+    /// Matches when the source language equals the given tag.
+    LanguageIs(String),
+    /// Matches when the lines-of-code is ≤ this bound.
+    LocAtMost(u32),
+    /// Matches when the SPDX licence tag equals this string.
+    LicenceIs(String),
+}
+
+impl AutoRulePredicate {
+    /// Evaluate the predicate against a minimal feature-metadata facet.
+    #[must_use]
+    pub fn matches(&self, facet: &AutoRuleFacet) -> bool {
+        match self {
+            Self::Always => true,
+            Self::LanguageIs(s) => facet.language.as_deref() == Some(s.as_str()),
+            Self::LocAtMost(n) => facet.loc.map_or(false, |x| x <= *n),
+            Self::LicenceIs(s) => facet.licence.as_deref() == Some(s.as_str()),
+        }
+    }
+}
+
+/// Minimal feature-metadata facet passed to the AutoRule engine at mint time.
+/// Extend with new fields as predicates grow — all optional for backward compat.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AutoRuleFacet {
+    pub language: Option<String>,
+    pub loc: Option<u32>,
+    pub licence: Option<String>,
+}
+
+/// Single auto-scoping rule: `when <predicate> then scope=<...>`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutoRule {
+    pub when: AutoRulePredicate,
+    pub then: EconomyScope,
+}
+
+/// Dual-rail economy configuration. Operator-visible root for the A-series.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EconomyConfig {
+    pub mode: EconomyMode,
+    pub policy: ParticipationPolicy,
+    /// Scope used when no AutoRule matches at mint time. Safer default = MetaOnly.
+    pub auto_mint_default: EconomyScope,
+    /// Ordered auto-scoping rules. Last match wins (deterministic, replay-safe).
+    pub auto_rules: Vec<AutoRule>,
+}
+
+impl Default for EconomyConfig {
+    fn default() -> Self {
+        Self {
+            mode: EconomyMode::Hybrid,
+            policy: ParticipationPolicy::preset_hybrid(),
+            auto_mint_default: EconomyScope::MetaOnly,
+            auto_rules: Vec::new(),
+        }
+    }
+}
+
+impl EconomyConfig {
+    /// Resolve the effective scope for a new mint given a feature facet.
+    /// Last matching rule wins; falls through to `auto_mint_default`.
+    #[must_use]
+    pub fn resolve_mint_scope(&self, facet: &AutoRuleFacet) -> EconomyScope {
+        let mut chosen = self.auto_mint_default;
+        for r in &self.auto_rules {
+            if r.when.matches(facet) {
+                chosen = r.then;
+            }
+        }
+        chosen
+    }
+}
+
+#[cfg(test)]
+mod economy_config_tests {
+    use super::*;
+
+    #[test]
+    fn default_mode_is_hybrid() {
+        assert_eq!(EconomyConfig::default().mode, EconomyMode::Hybrid);
+    }
+
+    #[test]
+    fn hybrid_policy_recommended_defaults() {
+        let p = ParticipationPolicy::preset_hybrid();
+        assert!(p.mint_required && p.mint_meta_only);
+        assert!(p.borrow_required && p.borrow_meta_only);
+        assert!(p.attest_required && p.attest_meta_only);
+        assert!(!p.fund_pool, "fund_pool must be opt-in");
+    }
+
+    #[test]
+    fn off_preset_blocks_every_required_axis() {
+        let p = ParticipationPolicy::preset_off();
+        assert!(!p.can_mint(EconomyScope::Required));
+        assert!(!p.can_borrow(EconomyScope::Required));
+        assert!(!p.can_attest(EconomyScope::Required));
+        assert!(p.can_borrow(EconomyScope::MetaOnly));
+    }
+
+    #[test]
+    fn auto_mint_default_meta_only() {
+        let cfg = EconomyConfig::default();
+        let facet = AutoRuleFacet::default();
+        assert_eq!(cfg.resolve_mint_scope(&facet), EconomyScope::MetaOnly);
+    }
+
+    #[test]
+    fn auto_rule_last_match_wins() {
+        let cfg = EconomyConfig {
+            auto_rules: vec![
+                AutoRule { when: AutoRulePredicate::Always, then: EconomyScope::MetaOnly },
+                AutoRule {
+                    when: AutoRulePredicate::LanguageIs("rust".into()),
+                    then: EconomyScope::Required,
+                },
+            ],
+            ..EconomyConfig::default()
+        };
+        let facet = AutoRuleFacet { language: Some("rust".into()), ..AutoRuleFacet::default() };
+        assert_eq!(cfg.resolve_mint_scope(&facet), EconomyScope::Required);
+    }
+
+    #[test]
+    fn auto_rule_no_match_uses_default() {
+        let cfg = EconomyConfig {
+            auto_mint_default: EconomyScope::Required,
+            auto_rules: vec![AutoRule {
+                when: AutoRulePredicate::LanguageIs("go".into()),
+                then: EconomyScope::MetaOnly,
+            }],
+            ..EconomyConfig::default()
+        };
+        let facet = AutoRuleFacet { language: Some("rust".into()), ..AutoRuleFacet::default() };
+        assert_eq!(cfg.resolve_mint_scope(&facet), EconomyScope::Required);
+    }
+
+    #[test]
+    fn serde_roundtrip_default() {
+        let cfg = EconomyConfig::default();
+        let json = serde_json::to_string(&cfg).unwrap();
+        let back: EconomyConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(cfg, back);
+    }
+
+    #[test]
+    fn predicate_loc_bound() {
+        let pred = AutoRulePredicate::LocAtMost(100);
+        assert!(pred.matches(&AutoRuleFacet { loc: Some(50), ..Default::default() }));
+        assert!(pred.matches(&AutoRuleFacet { loc: Some(100), ..Default::default() }));
+        assert!(!pred.matches(&AutoRuleFacet { loc: Some(101), ..Default::default() }));
+        assert!(!pred.matches(&AutoRuleFacet { loc: None, ..Default::default() }));
     }
 }

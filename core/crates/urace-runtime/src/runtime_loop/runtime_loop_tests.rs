@@ -421,13 +421,11 @@ async fn stale_tasks_are_expired() {
     cfg.runtime_workflow.interval_seconds = 60;
     let ctx = Arc::new(make_ctx_with_config(dir.path(), cfg));
     // Post a task with a posted_at at unix epoch — always stale.
-    let old_task = WorkTask {
-        task_id: "stale-task-1".into(),
-        required_capabilities: vec!["planning".into()],
-        budget_ucr: 0,
-        posted_at: "1".into(),
-        poster_peer_id: "daemon".into(),
-    };
+    let old_task = WorkTask { task_id: "stale-task-1".into(),
+    required_capabilities: vec!["planning".into()],
+    budget_ucr: 0,
+    posted_at: "1".into(),
+    poster_peer_id: "daemon".into(), economy_scope: urace_types::EconomyScope::default() };
     ctx.work_market.post_task(old_task, true).unwrap();
     assert_eq!(ctx.work_market.pending_task_count(), 1);
     run_one_cycle(&ctx).await.unwrap();
@@ -968,13 +966,11 @@ async fn dispatch_reaches_executor_with_authority_fix() {
     }
 
     // Post a task directly — bypasses source-to-task derivation.
-    ctx.work_market.post_task(WorkTask {
-        task_id: "test-dispatch-task".into(),
-        required_capabilities: vec!["general".into()],
-        budget_ucr: 0,
-        posted_at: utc_now(),
-        poster_peer_id: "daemon".into(),
-    }, true).unwrap();
+    ctx.work_market.post_task(WorkTask { task_id: "test-dispatch-task".into(),
+    required_capabilities: vec!["general".into()],
+    budget_ucr: 0,
+    posted_at: utc_now(),
+    poster_peer_id: "daemon".into(), economy_scope: urace_types::EconomyScope::default() }, true).unwrap();
 
     assert_eq!(ctx.work_market.pending_task_count(), 1);
 
@@ -1549,6 +1545,7 @@ async fn openhands_dispatch_goal_advances() {
                 budget_ucr: 0,
                 posted_at: utc_now(),
                 poster_peer_id: "daemon".into(),
+                economy_scope: urace_types::EconomyScope::default(),
             }, true).unwrap();
 
             dispatch_work(&ctx).await.unwrap();
@@ -1737,6 +1734,7 @@ fn tier1_e2e_smoke() {
                 budget_ucr: 0,
                 posted_at: utc_now(),
                 poster_peer_id: "daemon".into(),
+                economy_scope: urace_types::EconomyScope::default(),
             }, true).unwrap();
 
             dispatch_work(&ctx).await.unwrap();
@@ -1817,6 +1815,7 @@ fn asset_registry_register_on_completion() {
                 budget_ucr: 0,
                 posted_at: utc_now(),
                 poster_peer_id: "daemon".into(),
+                economy_scope: urace_types::EconomyScope::default(),
             }, true).unwrap();
 
             dispatch_work(&ctx).await.unwrap();
@@ -1890,6 +1889,7 @@ fn asset_cache_hit_skips_executor() {
                 budget_ucr: 0,
                 posted_at: utc_now(),
                 poster_peer_id: "daemon".into(),
+                economy_scope: urace_types::EconomyScope::default(),
             }, true).unwrap();
 
             let pending_before = ctx.work_market.pending_task_count();
@@ -2009,6 +2009,7 @@ fn remote_asset_cache_lookup_skips_executor() {
                 budget_ucr: 0,
                 posted_at: utc_now(),
                 poster_peer_id: "daemon".into(),
+                economy_scope: urace_types::EconomyScope::default(),
             }, true).unwrap();
 
             let pending_before = ctx.work_market.pending_task_count();
@@ -2108,6 +2109,7 @@ fn full_value_chain_smoke() {
                 budget_ucr: 0,
                 posted_at: utc_now(),
                 poster_peer_id: "daemon".into(),
+                economy_scope: urace_types::EconomyScope::default(),
             }, true).unwrap();
 
             dispatch_work(&ctx).await.unwrap();
@@ -2127,6 +2129,7 @@ fn full_value_chain_smoke() {
                 budget_ucr: 0,
                 posted_at: utc_now(),
                 poster_peer_id: "daemon".into(),
+                economy_scope: urace_types::EconomyScope::default(),
             }, true).unwrap();
 
             dispatch_work(&ctx).await.unwrap();
@@ -2163,6 +2166,7 @@ fn full_value_chain_smoke() {
                 budget_ucr: 0,
                 posted_at: utc_now(),
                 poster_peer_id: "daemon".into(),
+                economy_scope: urace_types::EconomyScope::default(),
             }, true).unwrap();
 
             // Subscribe to broadcast before dispatch so we don't miss CacheHit.
@@ -2366,6 +2370,7 @@ fn two_node_gossip_borrow_cycle() {
                 budget_ucr: 0,
                 posted_at: utc_now(),
                 poster_peer_id: "daemon".into(),
+                economy_scope: urace_types::EconomyScope::default(),
             }, true).unwrap();
 
             dispatch_work(&ctx_b).await.unwrap();

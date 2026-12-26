@@ -74,4 +74,51 @@ mod tests {
         assert_eq!(restored.target, Some("peer-99".to_string()));
         assert_eq!(restored.timestamp_ms, original.timestamp_ms);
     }
+
+    // ── D8: EconomyScope tag on audit records ────────────────────────────
+
+    #[test]
+    fn d8_audit_event_scope_defaults_none() {
+        let event = AuditEvent::new(AuditKind::LedgerEntry, "actor", json!({}));
+        assert!(event.economy_scope.is_none());
+    }
+
+    #[test]
+    fn d8_with_scope_sets_field() {
+        let event = AuditEvent::new(AuditKind::LedgerEntry, "actor", json!({}))
+            .with_scope(urace_types::EconomyScope::MetaOnly);
+        assert_eq!(event.economy_scope, Some(urace_types::EconomyScope::MetaOnly));
+    }
+
+    #[test]
+    fn d8_scope_roundtrips_via_json() {
+        let original = AuditEvent::new(AuditKind::LedgerEntry, "actor", json!({}))
+            .with_scope(urace_types::EconomyScope::Required);
+        let serialised = serde_json::to_string(&original).unwrap();
+        let restored: AuditEvent = serde_json::from_str(&serialised).unwrap();
+        assert_eq!(restored.economy_scope, Some(urace_types::EconomyScope::Required));
+    }
+
+    #[test]
+    fn d8_legacy_record_without_scope_deserialises() {
+        // Pre-D8 journal entries have no `economy_scope` key; serde(default)
+        // keeps them deserialisable.
+        let legacy = r#"{
+            "event_id": "evt-legacy",
+            "kind": "ledger_entry",
+            "actor": "actor",
+            "target": null,
+            "details": {},
+            "timestamp_ms": 1
+        }"#;
+        let restored: AuditEvent = serde_json::from_str(legacy).unwrap();
+        assert!(restored.economy_scope.is_none());
+    }
+
+    #[test]
+    fn d8_scope_omitted_on_serialisation_when_none() {
+        let event = AuditEvent::new(AuditKind::LedgerEntry, "actor", json!({}));
+        let serialised = serde_json::to_string(&event).unwrap();
+        assert!(!serialised.contains("economy_scope"));
+    }
 }

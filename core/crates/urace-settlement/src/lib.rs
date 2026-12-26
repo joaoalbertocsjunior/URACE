@@ -309,6 +309,7 @@ pub mod managed_lightning;
 pub mod mesh_llm_passthrough;
 pub mod payment_proof;
 pub mod rail_adapters;
+pub mod scope_gate;
 pub mod settlement_manager;
 
 pub use instruction::{

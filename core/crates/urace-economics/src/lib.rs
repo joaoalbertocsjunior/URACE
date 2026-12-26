@@ -10,6 +10,7 @@
 //! are stubs for future 18-decimal EVM settlement.
 
 pub mod bootstrap_subsidy;
+pub mod consumption_rep;
 pub mod contribution;
 pub mod deprecation_trigger;
 pub mod double_entry;
@@ -19,6 +20,7 @@ pub mod economic_store;
 pub mod fee_distribution;
 pub mod funding;
 pub mod mint_vesting;
+pub mod pool_scope_gate;
 pub mod pool_shares;
 pub mod quality_dimensions;
 pub mod redemption_queue;
@@ -44,6 +46,9 @@ pub use duties::{
     check_contributor_not_verifier, check_funder_not_authorizer,
     check_verifier_not_attributing_own, ClaimStatus, ContributionClaim, ContributionError,
     DutiesError,
+};
+pub use consumption_rep::{
+    ConsumptionRepError, ConsumptionRepLedger, CONSUMPTION_REP_BASE,
 };
 pub use bootstrap_subsidy::{
     BackingContext, BackingInvariantCheck,

@@ -8,6 +8,13 @@
 //! Fake borrows (n increases artificially) drive the curve lower. The attacker pays
 //! real UCR for each fake borrow while depressing future revenue. The marginal cost
 //! of price suppression increases with the number of fake borrows needed.
+//!
+//! # B4 — Partial-MetaOnly pricing
+//! Compositions mix MetaOnly and Required fragments. The borrow fee scales linearly
+//! with the Required share. Pure MetaOnly composition → 0 UCR. Any Required fragment
+//! still enforces scope taint (handled in urace-exchange); pricing is orthogonal.
+
+use urace_types::EconomyScope;
 
 /// Minimum curve exponent — cold/niche features decay very slowly.
 pub const ALPHA_MIN: f64 = 0.15;
@@ -69,6 +76,51 @@ pub fn epoch_price_ucr(base_price_ucr: u64, cumulative_borrows: u64, prev_epoch_
     let n = (cumulative_borrows + 1) as f64; // +1 so n=0 → price = base_price
     let raw = (base_price_ucr as f64) / n.powf(alpha);
     (raw.round() as u64).max(MIN_EPOCH_PRICE_UCR)
+}
+
+/// B4 — fraction of a composition's fragments tagged `Required`.
+///
+/// Empty composition is treated as pure MetaOnly (share = 0.0) by convention —
+/// callers that require a fragment set should validate non-empty upstream.
+pub fn required_share(provenance: &[EconomyScope]) -> f64 {
+    if provenance.is_empty() {
+        return 0.0;
+    }
+    let required = provenance
+        .iter()
+        .filter(|s| **s == EconomyScope::Required)
+        .count() as f64;
+    required / provenance.len() as f64
+}
+
+/// B4 — scope-weighted epoch price.
+///
+/// Scales the standard curve output by the Required share of the composition.
+/// - Pure MetaOnly (share = 0): returns **0** — bypasses the `MIN_EPOCH_PRICE_UCR`
+///   floor because MetaOnly borrows must never charge UCR.
+/// - Pure Required (share = 1): identical to `epoch_price_ucr`.
+/// - Mixed: linear scale. Share 0.1 ⇒ 10% of the curve price (floored at
+///   `MIN_EPOCH_PRICE_UCR` so a Required fragment is never free).
+///
+/// Scope taint (one Required fragment ⇒ composite is Required) is enforced
+/// upstream in `urace-exchange::composition`; this helper assumes the caller
+/// has already decided a price is owed.
+pub fn scoped_epoch_price_ucr(
+    base_price_ucr: u64,
+    cumulative_borrows: u64,
+    prev_epoch_rate: f64,
+    provenance: &[EconomyScope],
+) -> u64 {
+    if base_price_ucr == 0 {
+        return 0;
+    }
+    let share = required_share(provenance);
+    if share == 0.0 {
+        return 0;
+    }
+    let curve = epoch_price_ucr(base_price_ucr, cumulative_borrows, prev_epoch_rate);
+    let scaled = (curve as f64 * share).round() as u64;
+    scaled.max(MIN_EPOCH_PRICE_UCR)
 }
 
 #[cfg(test)]
@@ -226,6 +278,77 @@ mod tests {
                  ceiling={ceiling}, impl={impl_overhead}"
             );
         }
+    }
+
+    // ── B4: Partial-MetaOnly borrow pricing ──────────────────────────────────
+    #[test]
+    fn b4_required_share_pure_metaonly_is_zero() {
+        let prov = vec![EconomyScope::MetaOnly; 4];
+        assert_eq!(required_share(&prov), 0.0);
+    }
+
+    #[test]
+    fn b4_required_share_pure_required_is_one() {
+        let prov = vec![EconomyScope::Required; 3];
+        assert_eq!(required_share(&prov), 1.0);
+    }
+
+    #[test]
+    fn b4_required_share_mixed_is_proportional() {
+        // 1 Required out of 10 total → 0.1
+        let mut prov = vec![EconomyScope::MetaOnly; 9];
+        prov.push(EconomyScope::Required);
+        assert!((required_share(&prov) - 0.1).abs() < 1e-9);
+    }
+
+    #[test]
+    fn b4_required_share_empty_is_zero() {
+        assert_eq!(required_share(&[]), 0.0);
+    }
+
+    #[test]
+    fn b4_scoped_price_pure_metaonly_is_zero() {
+        let base = 1_000_000_000_u64; // 10 UCR
+        let prov = vec![EconomyScope::MetaOnly; 3];
+        assert_eq!(scoped_epoch_price_ucr(base, 0, 5.0, &prov), 0);
+    }
+
+    #[test]
+    fn b4_scoped_price_pure_required_matches_curve() {
+        let base = 1_000_000_000_u64;
+        let prov = vec![EconomyScope::Required; 2];
+        let curve = epoch_price_ucr(base, 5, 3.0);
+        let scoped = scoped_epoch_price_ucr(base, 5, 3.0, &prov);
+        assert_eq!(scoped, curve);
+    }
+
+    #[test]
+    fn b4_scoped_price_mixed_scales_linearly() {
+        // 1 Required / 10 fragments → curve × 0.1, floored at MIN_EPOCH_PRICE_UCR.
+        let base = 1_000_000_000_u64;
+        let mut prov = vec![EconomyScope::MetaOnly; 9];
+        prov.push(EconomyScope::Required);
+        let curve = epoch_price_ucr(base, 5, 3.0);
+        let scoped = scoped_epoch_price_ucr(base, 5, 3.0, &prov);
+        let expected = ((curve as f64) * 0.1).round() as u64;
+        assert_eq!(scoped, expected.max(MIN_EPOCH_PRICE_UCR));
+    }
+
+    #[test]
+    fn b4_scoped_price_floors_at_min_when_required_share_nonzero() {
+        // Tiny base + tiny share — must still floor at MIN_EPOCH_PRICE_UCR
+        // so a Required fragment is never free.
+        let base = 1_u64;
+        let mut prov = vec![EconomyScope::MetaOnly; 999];
+        prov.push(EconomyScope::Required);
+        let scoped = scoped_epoch_price_ucr(base, 0, 0.0, &prov);
+        assert_eq!(scoped, MIN_EPOCH_PRICE_UCR);
+    }
+
+    #[test]
+    fn b4_scoped_price_zero_base_is_zero_regardless_of_share() {
+        let prov = vec![EconomyScope::Required; 2];
+        assert_eq!(scoped_epoch_price_ucr(0, 0, 0.0, &prov), 0);
     }
 
     #[test]

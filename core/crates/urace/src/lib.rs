@@ -18,6 +18,7 @@ pub mod source_adapter;
 pub mod source_boundary;
 pub mod cli;
 pub mod cli_audit;
+pub mod cli_conformance;
 pub mod cli_exchange;
 pub mod cli_governance;
 pub mod cli_integration;
@@ -318,6 +319,15 @@ pub async fn run() -> anyhow::Result<()> {
         }
         Commands::Install(args) => {
             crate::commands::install::run(args, cli_args.config).await?;
+        }
+
+        Commands::Conformance { cmd } => {
+            use crate::cli::ConformanceCommands;
+            match cmd {
+                ConformanceCommands::Run(args) => {
+                    cli_conformance::handle_run(args, cli_args.json).await?;
+                }
+            }
         }
 
         Commands::Configure { cmd } => {

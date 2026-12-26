@@ -1,4 +1,5 @@
 use thiserror::Error;
+use urace_types::EconomyScope;
 use uuid::Uuid;
 
 #[derive(Debug, Clone)]
@@ -14,6 +15,18 @@ pub struct BurnEntry {
 pub enum BurnError {
     #[error("burn amount must be non-zero")]
     ZeroAmount,
+    /// D5 — MetaOnly claims never reach the burn ledger: they produce no
+    /// redeemable UCR, so there is nothing to burn on redemption.
+    #[error("MetaOnly claim cannot be recorded as a burn-on-redemption")]
+    MetaOnlyIneligible,
+}
+
+/// D5 — Scope gate: MetaOnly claims never enter the burn-on-redemption ledger.
+pub fn check_burn_scope(scope: EconomyScope) -> Result<(), BurnError> {
+    match scope {
+        EconomyScope::MetaOnly => Err(BurnError::MetaOnlyIneligible),
+        EconomyScope::Required => Ok(()),
+    }
 }
 
 pub struct BurnOnRedemptionLedger {
@@ -64,6 +77,20 @@ impl BurnOnRedemptionLedger {
     pub fn entries(&self) -> &[BurnEntry] {
         &self.entries
     }
+
+    /// D5 — Scope-aware `burn`. Rejects MetaOnly outright; Required
+    /// claims delegate to [`burn`](Self::burn).
+    pub fn burn_scoped(
+        &mut self,
+        holder_id: &str,
+        amount_units: u64,
+        current_epoch: u64,
+        triggering_request_id: &str,
+        scope: EconomyScope,
+    ) -> Result<String, BurnError> {
+        check_burn_scope(scope)?;
+        self.burn(holder_id, amount_units, current_epoch, triggering_request_id)
+    }
 }
 
 #[cfg(test)]
@@ -93,6 +120,42 @@ mod tests {
         assert_eq!(ledger.entries().len(), 2);
         assert_eq!(ledger.entries()[0].amount_units, 100);
         assert_eq!(ledger.entries()[1].amount_units, 200);
+    }
+
+    // ── D5: MetaOnly scope gate ──────────────────────────────────────────
+
+    #[test]
+    fn d5_check_burn_scope_required_allowed() {
+        assert!(check_burn_scope(EconomyScope::Required).is_ok());
+    }
+
+    #[test]
+    fn d5_check_burn_scope_meta_only_denied() {
+        assert_eq!(
+            check_burn_scope(EconomyScope::MetaOnly),
+            Err(BurnError::MetaOnlyIneligible)
+        );
+    }
+
+    #[test]
+    fn d5_burn_scoped_meta_only_refused_no_entry() {
+        let mut ledger = BurnOnRedemptionLedger::new();
+        let err = ledger
+            .burn_scoped("peer-1", 60, 5, "req-1", EconomyScope::MetaOnly)
+            .unwrap_err();
+        assert_eq!(err, BurnError::MetaOnlyIneligible);
+        assert_eq!(ledger.cumulative_burned(), 0);
+        assert!(ledger.entries().is_empty());
+    }
+
+    #[test]
+    fn d5_burn_scoped_required_records_entry() {
+        let mut ledger = BurnOnRedemptionLedger::new();
+        let entry_id = ledger
+            .burn_scoped("peer-1", 60, 5, "req-1", EconomyScope::Required)
+            .unwrap();
+        assert!(!entry_id.is_empty());
+        assert_eq!(ledger.cumulative_burned(), 60);
     }
 
     #[test]

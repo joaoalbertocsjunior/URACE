@@ -85,13 +85,11 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
         let agents_md = fetch_agents_md(source_id, &sources_url).await;
         let context_prefix = if agents_md.is_empty() { None } else { Some(agents_md) };
 
-        let task = WorkTask {
-            task_id: format!("sync-{source_id}"),
-            required_capabilities: vec![kind.to_string()],
-            budget_ucr: 0,
-            posted_at: utc_now(),
-            poster_peer_id: "daemon".into(),
-        };
+        let task = WorkTask { task_id: format!("sync-{source_id}"),
+        required_capabilities: vec![kind.to_string()],
+        budget_ucr: 0,
+        posted_at: utc_now(),
+        poster_peer_id: "daemon".into(), economy_scope: urace_types::EconomyScope::default() };
         // Ignore errors — task may already be posted from a prior cycle
         if ctx.work_market.post_task(task, true).is_ok() {
             posted += 1;
@@ -300,14 +298,12 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
         }
 
         // Local execution path (self-bid).
-        let bid = WorkBid {
-            bid_id: uuid::Uuid::new_v4().to_string(),
-            executor_peer_id: "daemon".into(),
-            task_id: task.task_id.clone(),
-            bid_price_ucr: 0,
-            capabilities: task.required_capabilities.clone(),
-            submitted_at: utc_now(),
-        };
+        let bid = WorkBid { bid_id: uuid::Uuid::new_v4().to_string(),
+        executor_peer_id: "daemon".into(),
+        task_id: task.task_id.clone(),
+        bid_price_ucr: 0,
+        capabilities: task.required_capabilities.clone(),
+        submitted_at: utc_now(), economy_scope: urace_types::EconomyScope::default() };
         if ctx.work_market.submit_bid(bid).is_err() {
             continue;
         }

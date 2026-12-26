@@ -542,10 +542,11 @@ pub(crate) async fn try_p2p_route(
                         if let Some((relay_peer, _legacy_amount)) =
                             ctx.relay_ledger.lock().on_task_accepted(&work_id)
                         {
-                            let relay_amount = urace_p2p::relay_incentive::relay_reward(
+                            let relay_amount = urace_p2p::relay_incentive::relay_reward_scoped(
                                 borrow_price_ucr,
                                 1,
                                 ctx.config.reward_rates.relay_rate,
+                                task.economy_scope,
                             );
                             if relay_amount > 0 {
                                 let _ = ctx.credit_ledger.credit(

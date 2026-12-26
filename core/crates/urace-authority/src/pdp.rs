@@ -85,6 +85,12 @@ pub struct AuthorizationRequest {
     pub delegation_ref: Option<String>,
     /// Epoch at which the delegation credential was issued; used by step 9 epoch check.
     pub grant_epoch: Option<u64>,
+    /// Dual-rail economy scope of the request. `None` means the operation is
+    /// scope-neutral and bypasses `step_participation_policy`. Mint / borrow /
+    /// attest operations MUST carry a scope; omitting it denies by default in
+    /// the policy step.
+    #[serde(default)]
+    pub economy_scope: Option<urace_types::EconomyScope>,
 }
 
 // ── AuthorizationDecision ─────────────────────────────────────────────────────
@@ -117,6 +123,17 @@ impl AuthorizationDecision {
             _ => false,
         }
     }
+}
+
+// ── Participation axes (A2b) ──────────────────────────────────────────────────
+
+/// Discriminator used by `step_participation_policy` to select the axis checked
+/// against `ParticipationPolicy`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ParticipationAxis {
+    Mint,
+    Borrow,
+    Attest,
 }
 
 // ── Delegation mode ───────────────────────────────────────────────────────────
@@ -154,6 +171,10 @@ pub struct PipelineConfig {
     /// Cedar policy strings evaluated at step 8 when the `cedar-policy` feature is active.
     /// Each string must be valid Cedar policy syntax. An empty slice skips Cedar evaluation.
     pub cedar_policies: Vec<String>,
+    /// Per-axis dual-rail participation matrix. Consumed by `step_participation_policy`
+    /// (new step after scope + budget) to gate mint / borrow / attest actions against
+    /// the node's economy configuration.
+    pub participation_policy: urace_config::ParticipationPolicy,
 }
 
 impl Default for PipelineConfig {
@@ -167,6 +188,7 @@ impl Default for PipelineConfig {
             budget_limit: u64::MAX,
             budget_used: 0,
             cedar_policies: vec![],
+            participation_policy: urace_config::ParticipationPolicy::default(),
         }
     }
 }
@@ -253,6 +275,13 @@ impl AuthorizationPipeline {
         // Step 6 — Scope validation.
         if let Err(reason) = self.step_scope(req) {
             return AuthorizationDecision::Deny(format!("step6 scope: {reason}"));
+        }
+
+        // Step 6b — Participation-policy validation (dual-rail, A2b).
+        if let Err(reason) = self.step_participation_policy(req) {
+            return AuthorizationDecision::Deny(format!(
+                "step6b participation policy: {reason}"
+            ));
         }
 
         // Step 7 — Budget validation.
@@ -366,6 +395,45 @@ impl AuthorizationPipeline {
         let in_scope = self.config.allowed_scopes.iter().any(|s| resource_str.starts_with(s.as_str()));
         if !in_scope {
             return Err(format!("resource {:?} is not in allowed scope", resource_str));
+        }
+        Ok(())
+    }
+
+    /// Step 6b: Participation-policy validation (A2b — dual-rail economy).
+    ///
+    /// Gates mint / borrow / attest operations against the node's per-axis
+    /// `ParticipationPolicy`. The operation prefix `economy.mint.`,
+    /// `economy.borrow.`, or `economy.attest.` selects the axis; `economy_scope`
+    /// on the request selects the rail.
+    ///
+    /// Scope-neutral operations (no `economy.*` prefix) bypass the check so
+    /// non-economic flows are unaffected.
+    ///
+    /// A mint/borrow/attest op that carries no `economy_scope` is denied —
+    /// fail-closed: the caller MUST declare which rail the op targets.
+    fn step_participation_policy(&self, req: &AuthorizationRequest) -> Result<(), String> {
+        let op = req.operation.0.as_str();
+        let (axis, axis_label) = if op.starts_with("economy.mint.") {
+            (ParticipationAxis::Mint, "mint")
+        } else if op.starts_with("economy.borrow.") {
+            (ParticipationAxis::Borrow, "borrow")
+        } else if op.starts_with("economy.attest.") {
+            (ParticipationAxis::Attest, "attest")
+        } else {
+            return Ok(());
+        };
+        let scope = req.economy_scope.ok_or_else(|| {
+            format!("operation {op:?} is {axis_label} but missing economy_scope")
+        })?;
+        let allowed = match axis {
+            ParticipationAxis::Mint => self.config.participation_policy.can_mint(scope),
+            ParticipationAxis::Borrow => self.config.participation_policy.can_borrow(scope),
+            ParticipationAxis::Attest => self.config.participation_policy.can_attest(scope),
+        };
+        if !allowed {
+            return Err(format!(
+                "participation policy denies {axis_label}/{scope:?} on this node"
+            ));
         }
         Ok(())
     }
@@ -516,19 +584,17 @@ mod tests {
     use crate::roles::AUTO_PROPOSER_ALLOWED_OPS;
 
     fn fresh_req() -> AuthorizationRequest {
-        AuthorizationRequest {
-            principal_id: PrincipalId("peer-alice".to_owned()),
-            operation: Operation("read".to_owned()),
-            resource: Resource("ledger/balance".to_owned()),
-            authority_ref: AuthorityRef("chain:genesis".to_owned()),
-            nonce: [0u8; 16],
-            timestamp: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_secs())
-                .unwrap_or(0),
-            delegation_ref: None,
-            grant_epoch: None,
-        }
+        AuthorizationRequest { principal_id: PrincipalId("peer-alice".to_owned()),
+        operation: Operation("read".to_owned()),
+        resource: Resource("ledger/balance".to_owned()),
+        authority_ref: AuthorityRef("chain:genesis".to_owned()),
+        nonce: [0u8; 16],
+        timestamp: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0),
+        delegation_ref: None,
+        grant_epoch: None, economy_scope: None }
     }
 
     #[test]
@@ -675,16 +741,14 @@ mod tests {
         use std::time::{SystemTime, UNIX_EPOCH};
         let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
         let pipeline = AuthorizationPipeline::permissive();
-        let req = AuthorizationRequest {
-            principal_id: PrincipalId("auto-proposer-treasury".to_owned()),
-            operation: Operation("governance.emergency.QuarantinePeerList".to_owned()),
-            resource: Resource("peers".to_owned()),
-            authority_ref: AuthorityRef("some-anchor".to_owned()),
-            nonce: [0u8; 16],
-            timestamp: now_secs,
-            delegation_ref: None,
-            grant_epoch: None,
-        };
+        let req = AuthorizationRequest { principal_id: PrincipalId("auto-proposer-treasury".to_owned()),
+        operation: Operation("governance.emergency.QuarantinePeerList".to_owned()),
+        resource: Resource("peers".to_owned()),
+        authority_ref: AuthorityRef("some-anchor".to_owned()),
+        nonce: [0u8; 16],
+        timestamp: now_secs,
+        delegation_ref: None,
+        grant_epoch: None, economy_scope: None };
         let decision = pipeline.evaluate(&req);
         assert!(
             matches!(decision, AuthorizationDecision::Deny(ref r) if r.contains("AUTO_PROPOSER_ID")),
@@ -697,16 +761,14 @@ mod tests {
         use std::time::{SystemTime, UNIX_EPOCH};
         let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
         let pipeline = AuthorizationPipeline::permissive();
-        let req = AuthorizationRequest {
-            principal_id: PrincipalId(AUTO_PROPOSER_ID.to_owned()),
-            operation: Operation("governance.emergency.CustodyMigration".to_owned()),
-            resource: Resource("custody".to_owned()),
-            authority_ref: AuthorityRef("some-anchor".to_owned()),
-            nonce: [0u8; 16],
-            timestamp: now_secs,
-            delegation_ref: None,
-            grant_epoch: None,
-        };
+        let req = AuthorizationRequest { principal_id: PrincipalId(AUTO_PROPOSER_ID.to_owned()),
+        operation: Operation("governance.emergency.CustodyMigration".to_owned()),
+        resource: Resource("custody".to_owned()),
+        authority_ref: AuthorityRef("some-anchor".to_owned()),
+        nonce: [0u8; 16],
+        timestamp: now_secs,
+        delegation_ref: None,
+        grant_epoch: None, economy_scope: None };
         let decision = pipeline.evaluate(&req);
         assert!(
             matches!(decision, AuthorizationDecision::Deny(ref r) if r.contains("AUTO_PROPOSER_ID")),
@@ -719,16 +781,14 @@ mod tests {
         use std::time::{SystemTime, UNIX_EPOCH};
         let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
         let pipeline = AuthorizationPipeline::permissive();
-        let req = AuthorizationRequest {
-            principal_id: PrincipalId(OPERATOR_ID.to_owned()),
-            operation: Operation("governance.emergency.CustodyMigration".to_owned()),
-            resource: Resource("custody".to_owned()),
-            authority_ref: AuthorityRef("some-anchor".to_owned()),
-            nonce: [0u8; 16],
-            timestamp: now_secs,
-            delegation_ref: None,
-            grant_epoch: None,
-        };
+        let req = AuthorizationRequest { principal_id: PrincipalId(OPERATOR_ID.to_owned()),
+        operation: Operation("governance.emergency.CustodyMigration".to_owned()),
+        resource: Resource("custody".to_owned()),
+        authority_ref: AuthorityRef("some-anchor".to_owned()),
+        nonce: [0u8; 16],
+        timestamp: now_secs,
+        delegation_ref: None,
+        grant_epoch: None, economy_scope: None };
         let decision = pipeline.evaluate(&req);
         // Operator is allow-listed; may still deny for other steps but not for OPERATOR_ID check.
         if let AuthorizationDecision::Deny(reason) = &decision {
@@ -744,16 +804,14 @@ mod tests {
         use std::time::{SystemTime, UNIX_EPOCH};
         let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
         let pipeline = AuthorizationPipeline::permissive();
-        let req = AuthorizationRequest {
-            principal_id: PrincipalId(OPERATOR_ID.to_owned()),
-            operation: Operation("governance.emergency.FreezeMinting".to_owned()),
-            resource: Resource("minting".to_owned()),
-            authority_ref: AuthorityRef("some-anchor".to_owned()),
-            nonce: [0u8; 16],
-            timestamp: now_secs,
-            delegation_ref: None,
-            grant_epoch: None,
-        };
+        let req = AuthorizationRequest { principal_id: PrincipalId(OPERATOR_ID.to_owned()),
+        operation: Operation("governance.emergency.FreezeMinting".to_owned()),
+        resource: Resource("minting".to_owned()),
+        authority_ref: AuthorityRef("some-anchor".to_owned()),
+        nonce: [0u8; 16],
+        timestamp: now_secs,
+        delegation_ref: None,
+        grant_epoch: None, economy_scope: None };
         let decision = pipeline.evaluate(&req);
         assert!(
             matches!(decision, AuthorizationDecision::Deny(ref r) if r.contains("OPERATOR_ID")),
@@ -775,16 +833,14 @@ mod tests {
         use std::time::{SystemTime, UNIX_EPOCH};
         let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
         let pipeline = AuthorizationPipeline::permissive();
-        let req = AuthorizationRequest {
-            principal_id: PrincipalId(SIGNER_ID.to_owned()),
-            operation: Operation("governance.signer_set.AddSigner".to_owned()),
-            resource: Resource("custody/signers".to_owned()),
-            authority_ref: AuthorityRef("some-anchor".to_owned()),
-            nonce: [0u8; 16],
-            timestamp: now_secs,
-            delegation_ref: None,
-            grant_epoch: None,
-        };
+        let req = AuthorizationRequest { principal_id: PrincipalId(SIGNER_ID.to_owned()),
+        operation: Operation("governance.signer_set.AddSigner".to_owned()),
+        resource: Resource("custody/signers".to_owned()),
+        authority_ref: AuthorityRef("some-anchor".to_owned()),
+        nonce: [0u8; 16],
+        timestamp: now_secs,
+        delegation_ref: None,
+        grant_epoch: None, economy_scope: None };
         assert_eq!(pipeline.evaluate(&req), AuthorizationDecision::Allow);
     }
 
@@ -793,16 +849,14 @@ mod tests {
         use std::time::{SystemTime, UNIX_EPOCH};
         let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
         let pipeline = AuthorizationPipeline::permissive();
-        let req = AuthorizationRequest {
-            principal_id: PrincipalId(SIGNER_ID.to_owned()),
-            operation: Operation("governance.emergency.FreezeMinting".to_owned()),
-            resource: Resource("minting".to_owned()),
-            authority_ref: AuthorityRef("some-anchor".to_owned()),
-            nonce: [0u8; 16],
-            timestamp: now_secs,
-            delegation_ref: None,
-            grant_epoch: None,
-        };
+        let req = AuthorizationRequest { principal_id: PrincipalId(SIGNER_ID.to_owned()),
+        operation: Operation("governance.emergency.FreezeMinting".to_owned()),
+        resource: Resource("minting".to_owned()),
+        authority_ref: AuthorityRef("some-anchor".to_owned()),
+        nonce: [0u8; 16],
+        timestamp: now_secs,
+        delegation_ref: None,
+        grant_epoch: None, economy_scope: None };
         let decision = pipeline.evaluate(&req);
         assert!(
             matches!(decision, AuthorizationDecision::Deny(ref r) if r.contains("SIGNER_ID")),
@@ -815,16 +869,14 @@ mod tests {
         use std::time::{SystemTime, UNIX_EPOCH};
         let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
         let pipeline = AuthorizationPipeline::permissive();
-        let req = AuthorizationRequest {
-            principal_id: PrincipalId(OPERATOR_ID.to_owned()),
-            operation: Operation("governance.signer_set.AddSigner".to_owned()),
-            resource: Resource("custody/signers".to_owned()),
-            authority_ref: AuthorityRef("some-anchor".to_owned()),
-            nonce: [0u8; 16],
-            timestamp: now_secs,
-            delegation_ref: None,
-            grant_epoch: None,
-        };
+        let req = AuthorizationRequest { principal_id: PrincipalId(OPERATOR_ID.to_owned()),
+        operation: Operation("governance.signer_set.AddSigner".to_owned()),
+        resource: Resource("custody/signers".to_owned()),
+        authority_ref: AuthorityRef("some-anchor".to_owned()),
+        nonce: [0u8; 16],
+        timestamp: now_secs,
+        delegation_ref: None,
+        grant_epoch: None, economy_scope: None };
         let decision = pipeline.evaluate(&req);
         assert!(
             matches!(decision, AuthorizationDecision::Deny(ref r) if r.contains("OPERATOR_ID")),
@@ -837,16 +889,14 @@ mod tests {
         use std::time::{SystemTime, UNIX_EPOCH};
         let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
         let pipeline = AuthorizationPipeline::permissive();
-        let req = AuthorizationRequest {
-            principal_id: PrincipalId(AUTO_PROPOSER_ID.to_owned()),
-            operation: Operation("governance.signer_set.AddSigner".to_owned()),
-            resource: Resource("custody/signers".to_owned()),
-            authority_ref: AuthorityRef("some-anchor".to_owned()),
-            nonce: [0u8; 16],
-            timestamp: now_secs,
-            delegation_ref: None,
-            grant_epoch: None,
-        };
+        let req = AuthorizationRequest { principal_id: PrincipalId(AUTO_PROPOSER_ID.to_owned()),
+        operation: Operation("governance.signer_set.AddSigner".to_owned()),
+        resource: Resource("custody/signers".to_owned()),
+        authority_ref: AuthorityRef("some-anchor".to_owned()),
+        nonce: [0u8; 16],
+        timestamp: now_secs,
+        delegation_ref: None,
+        grant_epoch: None, economy_scope: None };
         let decision = pipeline.evaluate(&req);
         assert!(
             matches!(decision, AuthorizationDecision::Deny(ref r) if r.contains("AUTO_PROPOSER_ID")),
@@ -876,16 +926,14 @@ mod tests {
         use std::time::{SystemTime, UNIX_EPOCH};
         let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
         let pipeline = AuthorizationPipeline::permissive();
-        let req = AuthorizationRequest {
-            principal_id: PrincipalId("auto-proposer-treasury".to_owned()),
-            operation: Operation("governance.emergency.FreezeMinting".to_owned()),
-            resource: Resource("minting".to_owned()),
-            authority_ref: AuthorityRef("some-anchor".to_owned()),
-            nonce: [0u8; 16],
-            timestamp: now_secs,
-            delegation_ref: None,
-            grant_epoch: None,
-        };
+        let req = AuthorizationRequest { principal_id: PrincipalId("auto-proposer-treasury".to_owned()),
+        operation: Operation("governance.emergency.FreezeMinting".to_owned()),
+        resource: Resource("minting".to_owned()),
+        authority_ref: AuthorityRef("some-anchor".to_owned()),
+        nonce: [0u8; 16],
+        timestamp: now_secs,
+        delegation_ref: None,
+        grant_epoch: None, economy_scope: None };
         let decision = pipeline.evaluate(&req);
         // Should NOT be denied for the AUTO_PROPOSER_ID check (may be denied by other steps, that's ok)
         if let AuthorizationDecision::Deny(reason) = &decision {
@@ -951,16 +999,14 @@ mod tests {
             ..PipelineConfig::default()
         };
         let pipeline = AuthorizationPipeline::new(config);
-        let req = AuthorizationRequest {
-            principal_id: PrincipalId("peer-alice".to_owned()),
-            operation: Operation("read".to_owned()),
-            resource: Resource("ledger/balance".to_owned()),
-            authority_ref: AuthorityRef("chain:genesis".to_owned()),
-            nonce: [0u8; 16],
-            timestamp: now_secs,
-            delegation_ref: None,
-            grant_epoch: None,
-        };
+        let req = AuthorizationRequest { principal_id: PrincipalId("peer-alice".to_owned()),
+        operation: Operation("read".to_owned()),
+        resource: Resource("ledger/balance".to_owned()),
+        authority_ref: AuthorityRef("chain:genesis".to_owned()),
+        nonce: [0u8; 16],
+        timestamp: now_secs,
+        delegation_ref: None,
+        grant_epoch: None, economy_scope: None };
         let decision = pipeline.evaluate(&req);
         assert!(
             matches!(decision, AuthorizationDecision::Deny(ref r) if r.contains("step4")),
@@ -978,16 +1024,69 @@ mod tests {
             ..PipelineConfig::default()
         };
         let pipeline = AuthorizationPipeline::new(config);
-        let req = AuthorizationRequest {
-            principal_id: PrincipalId("peer-alice".to_owned()),
-            operation: Operation("read".to_owned()),
-            resource: Resource("ledger/balance".to_owned()),
-            authority_ref: AuthorityRef("chain:genesis".to_owned()),
-            nonce: [0u8; 16],
-            timestamp: now_secs,
-            delegation_ref: None,
-            grant_epoch: None,
-        };
+        let req = AuthorizationRequest { principal_id: PrincipalId("peer-alice".to_owned()),
+        operation: Operation("read".to_owned()),
+        resource: Resource("ledger/balance".to_owned()),
+        authority_ref: AuthorityRef("chain:genesis".to_owned()),
+        nonce: [0u8; 16],
+        timestamp: now_secs,
+        delegation_ref: None,
+        grant_epoch: None, economy_scope: None };
+        assert_eq!(pipeline.evaluate(&req), AuthorizationDecision::Allow);
+    }
+
+    // ── A2b — step_participation_policy tests ────────────────────────────────
+
+    fn econ_req(op: &str, scope: Option<urace_types::EconomyScope>) -> AuthorizationRequest {
+        let mut r = fresh_req();
+        r.operation = Operation(op.to_owned());
+        r.economy_scope = scope;
+        r
+    }
+
+    #[test]
+    fn participation_policy_allows_when_axis_enabled() {
+        let pipeline = AuthorizationPipeline::permissive();
+        let req = econ_req("economy.mint.feature", Some(urace_types::EconomyScope::Required));
+        assert_eq!(pipeline.evaluate(&req), AuthorizationDecision::Allow);
+    }
+
+    #[test]
+    fn participation_policy_denies_when_axis_disabled() {
+        let mut config = PipelineConfig::default();
+        config.allowed_scopes.push("*".to_owned());
+        config.participation_policy.mint_required = false;
+        let pipeline = AuthorizationPipeline::new(config);
+        let req = econ_req("economy.mint.feature", Some(urace_types::EconomyScope::Required));
+        match pipeline.evaluate(&req) {
+            AuthorizationDecision::Deny(reason) => {
+                assert!(reason.contains("participation policy"), "{reason}");
+                assert!(reason.contains("mint"), "{reason}");
+            }
+            other => panic!("expected Deny, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn participation_policy_denies_mint_without_scope() {
+        let pipeline = AuthorizationPipeline::permissive();
+        let req = econ_req("economy.mint.feature", None);
+        match pipeline.evaluate(&req) {
+            AuthorizationDecision::Deny(reason) => {
+                assert!(reason.contains("missing economy_scope"), "{reason}");
+            }
+            other => panic!("expected Deny, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn participation_policy_bypasses_non_economy_ops() {
+        let mut config = PipelineConfig::default();
+        config.allowed_scopes.push("*".to_owned());
+        config.participation_policy.mint_required = false;
+        config.participation_policy.mint_meta_only = false;
+        let pipeline = AuthorizationPipeline::new(config);
+        let req = econ_req("read", None);
         assert_eq!(pipeline.evaluate(&req), AuthorizationDecision::Allow);
     }
 }
@@ -1027,16 +1126,14 @@ mod cedar_tests {
     }
 
     fn cedar_req(principal: &str, action: &str, resource: &str) -> AuthorizationRequest {
-        AuthorizationRequest {
-            principal_id: PrincipalId(principal.to_owned()),
-            operation: Operation(action.to_owned()),
-            resource: Resource(resource.to_owned()),
-            authority_ref: AuthorityRef("chain:genesis".to_owned()),
-            nonce: [0u8; 16],
-            timestamp: now_secs(),
-            delegation_ref: None,
-            grant_epoch: None,
-        }
+        AuthorizationRequest { principal_id: PrincipalId(principal.to_owned()),
+        operation: Operation(action.to_owned()),
+        resource: Resource(resource.to_owned()),
+        authority_ref: AuthorityRef("chain:genesis".to_owned()),
+        nonce: [0u8; 16],
+        timestamp: now_secs(),
+        delegation_ref: None,
+        grant_epoch: None, economy_scope: None }
     }
 
     /// A Cedar `permit` policy for a specific principal+action+resource should Allow.

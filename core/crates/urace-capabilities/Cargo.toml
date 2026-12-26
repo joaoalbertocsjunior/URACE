@@ -15,3 +15,4 @@ sha2       = { workspace = true }
 hex        = { workspace = true }
 uuid       = { workspace = true }
 petgraph   = { workspace = true }
+urace-types = { path = "../urace-types" }

@@ -188,6 +188,13 @@ pub struct RuntimeConfig {
     /// PR-F: peg configuration — fixed UCR↔Lightning/EVM rate. `None` defers to `PegConfig::default()`.
     #[serde(default)]
     pub peg: Option<urace_config::PegConfig>,
+
+    /// A2: dual-rail economy configuration. Tri-state mode + per-axis
+    /// `ParticipationPolicy` + mint-time `AutoRule` engine.
+    /// Default = Hybrid with recommended defaults (see
+    /// `urace_config::EconomyConfig::default`).
+    #[serde(default)]
+    pub economy: urace_config::EconomyConfig,
 }
 
 fn default_attestation_threshold() -> u8 { 2 }
@@ -358,6 +365,7 @@ impl Default for RuntimeConfig {
             borrow_payment_timeout_secs: 300,
             reward_rates: RewardRatesConfig::default(),
             peg: None,
+            economy: urace_config::EconomyConfig::default(),
         }
     }
 }
@@ -486,6 +494,7 @@ impl RuntimeConfig {
             borrow_payment_timeout_secs: 300,
             reward_rates: RewardRatesConfig::default(),
             peg: None,
+            economy: urace_config::EconomyConfig::default(),
         }
     }
 

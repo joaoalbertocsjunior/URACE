@@ -1,4 +1,5 @@
 pub mod authority;
+pub mod economy_scope;
 pub mod executor_contract;
 pub mod language_detector;
 pub mod ledger;
@@ -10,6 +11,7 @@ pub mod stopwords;
 pub mod work;
 
 pub use authority::{AuthorityOutcome, AuthorityResolution};
+pub use economy_scope::EconomyScope;
 pub use executor_contract::{
     authority_tokens_equal, BoundedWorkRequest, BoundedWorkRequestBuilder, CancellationReceipt,
     Capability, ExecutionHandle, ExecutionResult, ExecutionStatus, ExecutorAdapter,

@@ -408,13 +408,11 @@ async fn run_auto_plan(ctx: &Arc<LoopContext>) {
         };
 
         for task_id in ready {
-            let task = WorkTask {
-                task_id: format!("goal-{task_id}"),
-                required_capabilities: vec!["planning".into()],
-                budget_ucr: 0,
-                posted_at: utc_now(),
-                poster_peer_id: "daemon".into(),
-            };
+            let task = WorkTask { task_id: format!("goal-{task_id}"),
+            required_capabilities: vec!["planning".into()],
+            budget_ucr: 0,
+            posted_at: utc_now(),
+            poster_peer_id: "daemon".into(), economy_scope: urace_types::EconomyScope::default() };
 
             // Intent gate: validate before posting; violations are audited and skipped.
             match ctx.intent.validate_task(&task, &active_scope_counts) {
@@ -541,13 +539,11 @@ async fn derive_work_from_goals(ctx: &Arc<LoopContext>) {
         if ctx.work_market.has_pending_task(&task_id) {
             continue;
         }
-        let task = WorkTask {
-            task_id: task_id.clone(),
-            required_capabilities: vec!["planning".into()],
-            budget_ucr: 0,
-            posted_at: utc_now(),
-            poster_peer_id: "daemon".into(),
-        };
+        let task = WorkTask { task_id: task_id.clone(),
+        required_capabilities: vec!["planning".into()],
+        budget_ucr: 0,
+        posted_at: utc_now(),
+        poster_peer_id: "daemon".into(), economy_scope: urace_types::EconomyScope::default() };
         if ctx.work_market.post_task(task, true).is_ok() {
             let _ = ctx.goal_store.mark_active(&goal.goal_id);
             debug!(goal_id = %goal.goal_id, "derived work item from goal (fallback path)");

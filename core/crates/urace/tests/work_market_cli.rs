@@ -30,13 +30,11 @@ fn work_list_returns_live_queue() {
     let market = open_market();
 
     // Insert a task into the market.
-    market.post_task(WorkTask {
-        task_id: "task-wl-1".to_owned(),
-        required_capabilities: vec!["rust".to_owned()],
-        budget_ucr: 5_000,
-        posted_at: "2026-01-01T00:00:00Z".to_owned(),
-        poster_peer_id: "poster-1".to_owned(),
-    }, false).unwrap();
+    market.post_task(WorkTask { task_id: "task-wl-1".to_owned(),
+    required_capabilities: vec!["rust".to_owned()],
+    budget_ucr: 5_000,
+    posted_at: "2026-01-01T00:00:00Z".to_owned(),
+    poster_peer_id: "poster-1".to_owned(), economy_scope: urace_types::EconomyScope::default() }, false).unwrap();
 
     let handle = make_handle(Arc::clone(&market));
     let resp = handle_daemon_request(&handle, DaemonRequest::WorkList { capability: None });
@@ -59,20 +57,16 @@ fn work_list_returns_live_queue() {
 fn work_list_capability_filter() {
     let market = open_market();
 
-    market.post_task(WorkTask {
-        task_id: "task-rust".to_owned(),
-        required_capabilities: vec!["rust".to_owned()],
-        budget_ucr: 1_000,
-        posted_at: "2026-01-01T00:00:00Z".to_owned(),
-        poster_peer_id: "poster".to_owned(),
-    }, false).unwrap();
-    market.post_task(WorkTask {
-        task_id: "task-python".to_owned(),
-        required_capabilities: vec!["python".to_owned()],
-        budget_ucr: 1_000,
-        posted_at: "2026-01-01T00:00:00Z".to_owned(),
-        poster_peer_id: "poster".to_owned(),
-    }, false).unwrap();
+    market.post_task(WorkTask { task_id: "task-rust".to_owned(),
+    required_capabilities: vec!["rust".to_owned()],
+    budget_ucr: 1_000,
+    posted_at: "2026-01-01T00:00:00Z".to_owned(),
+    poster_peer_id: "poster".to_owned(), economy_scope: urace_types::EconomyScope::default() }, false).unwrap();
+    market.post_task(WorkTask { task_id: "task-python".to_owned(),
+    required_capabilities: vec!["python".to_owned()],
+    budget_ucr: 1_000,
+    posted_at: "2026-01-01T00:00:00Z".to_owned(),
+    poster_peer_id: "poster".to_owned(), economy_scope: urace_types::EconomyScope::default() }, false).unwrap();
 
     let handle = make_handle(Arc::clone(&market));
     let resp = handle_daemon_request(&handle, DaemonRequest::WorkList { capability: Some("rust".to_owned()) });

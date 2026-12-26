@@ -7,6 +7,7 @@
 //! This mirrors the ECO-01 invariant: `score_delta > 0` required before mint.
 
 use serde::{Deserialize, Serialize};
+use urace_types::EconomyScope;
 
 /// Fraction of the task reward paid to relay peers (3 % total, split N ways for N hops).
 /// Stored as an integer: `relay_credit = task_reward * RELAY_FEE_FRACTION / 100`.
@@ -69,6 +70,26 @@ impl RelayPath {
             })
             .collect()
     }
+
+    /// Scope-gated hop payouts.
+    ///
+    /// `EconomyScope::Required` → same as [`hop_payouts`].
+    /// `EconomyScope::MetaOnly` → UCR fee is zero on every hop (no relay fee on free rail).
+    /// Peer IDs are still returned so callers can credit rep_meta via [`G4`] separately.
+    pub fn hop_payouts_scoped(
+        &self,
+        total_relay_fee: u64,
+        scope: EconomyScope,
+    ) -> Vec<(String, u64)> {
+        match scope {
+            EconomyScope::Required => self.hop_payouts(total_relay_fee),
+            EconomyScope::MetaOnly => self
+                .hops
+                .iter()
+                .map(|h| (h.peer_id.clone(), 0u64))
+                .collect(),
+        }
+    }
 }
 
 /// Volume-based relay reward for peers that relay borrow requests.
@@ -76,6 +97,19 @@ impl RelayPath {
 /// `borrow_price_ucr` × `borrows_relayed` × `rate`.
 pub fn relay_reward(borrow_price_ucr: u64, borrows_relayed: u64, rate: f64) -> u64 {
     (borrow_price_ucr as f64 * borrows_relayed as f64 * rate).round() as u64
+}
+
+/// Scope-gated volume reward. MetaOnly returns 0; Required computes as before.
+pub fn relay_reward_scoped(
+    borrow_price_ucr: u64,
+    borrows_relayed: u64,
+    rate: f64,
+    scope: EconomyScope,
+) -> u64 {
+    match scope {
+        EconomyScope::Required => relay_reward(borrow_price_ucr, borrows_relayed, rate),
+        EconomyScope::MetaOnly => 0,
+    }
 }
 
 /// Record of a relayed task and its credit state.
@@ -88,22 +122,43 @@ pub struct RelayRecord {
     /// Total task reward (in UCR base units).
     pub task_reward: u64,
     /// Relay credit amount = `task_reward * RELAY_FEE_FRACTION / 100`.
+    /// Always 0 when `scope == MetaOnly` (A8 scope-gated relay fee).
     pub relay_credit: u64,
     /// True once the credit has been issued to `relay_peer`.
     pub credited: bool,
+    /// Dual-rail scope. MetaOnly skips UCR credit issuance entirely.
+    #[serde(default)]
+    pub scope: EconomyScope,
 }
 
 impl RelayRecord {
     /// Create a new relay record. `relay_credit` is computed automatically.
+    ///
+    /// Equivalent to `new_scoped(.., EconomyScope::Required)` for back-compat.
     #[allow(deprecated)]
     pub fn new(task_id: impl Into<String>, relay_peer: impl Into<String>, task_reward: u64) -> Self {
-        let relay_credit = task_reward * RELAY_FEE_FRACTION / 100;
+        Self::new_scoped(task_id, relay_peer, task_reward, EconomyScope::Required)
+    }
+
+    /// Scope-aware constructor. MetaOnly zeroes `relay_credit`.
+    #[allow(deprecated)]
+    pub fn new_scoped(
+        task_id: impl Into<String>,
+        relay_peer: impl Into<String>,
+        task_reward: u64,
+        scope: EconomyScope,
+    ) -> Self {
+        let relay_credit = match scope {
+            EconomyScope::Required => task_reward * RELAY_FEE_FRACTION / 100,
+            EconomyScope::MetaOnly => 0,
+        };
         Self {
             task_id: task_id.into(),
             relay_peer: relay_peer.into(),
             task_reward,
             relay_credit,
             credited: false,
+            scope,
         }
     }
 
@@ -134,8 +189,22 @@ impl RelayLedger {
     }
 
     /// Register a relay record for `task_id` relayed by `relay_peer`.
+    ///
+    /// Defaults to `EconomyScope::Required`; use [`record_relay_scoped`] for free-rail.
     pub fn record_relay(&mut self, task_id: impl Into<String>, relay_peer: impl Into<String>, task_reward: u64) {
         self.records.push(RelayRecord::new(task_id, relay_peer, task_reward));
+    }
+
+    /// Scope-aware relay record registration. MetaOnly gets zero UCR credit.
+    pub fn record_relay_scoped(
+        &mut self,
+        task_id: impl Into<String>,
+        relay_peer: impl Into<String>,
+        task_reward: u64,
+        scope: EconomyScope,
+    ) {
+        self.records
+            .push(RelayRecord::new_scoped(task_id, relay_peer, task_reward, scope));
     }
 
     /// Called after APS acceptance for `task_id`.
@@ -297,6 +366,72 @@ mod tests {
         let path = RelayPath::default();
         assert_eq!(path.fee_per_hop(300), 0);
         assert!(path.hop_payouts(300).is_empty());
+    }
+
+    // ── A8: scope-gated relay fee ─────────────────────────────────────────────
+    #[test]
+    fn a8_required_scope_pays_full_fee() {
+        let path = RelayPath::new(vec![
+            RelayHop { peer_id: "p1".into(), signature_stub: "".into() },
+            RelayHop { peer_id: "p2".into(), signature_stub: "".into() },
+        ]);
+        let payouts = path.hop_payouts_scoped(300, EconomyScope::Required);
+        let total: u64 = payouts.iter().map(|(_, a)| a).sum();
+        assert_eq!(total, 300);
+    }
+
+    #[test]
+    fn a8_metaonly_scope_zeroes_fee_per_hop() {
+        let path = RelayPath::new(vec![
+            RelayHop { peer_id: "p1".into(), signature_stub: "".into() },
+            RelayHop { peer_id: "p2".into(), signature_stub: "".into() },
+        ]);
+        let payouts = path.hop_payouts_scoped(300, EconomyScope::MetaOnly);
+        // Peer IDs preserved for off-chain rep crediting; UCR amount is 0.
+        assert_eq!(payouts.len(), 2);
+        assert_eq!(payouts[0].0, "p1");
+        assert_eq!(payouts[1].0, "p2");
+        assert_eq!(payouts[0].1, 0);
+        assert_eq!(payouts[1].1, 0);
+    }
+
+    #[test]
+    fn a8_relay_record_metaonly_zero_credit() {
+        let rec = RelayRecord::new_scoped("t1", "peer-A", 10_000_000, EconomyScope::MetaOnly);
+        assert_eq!(rec.relay_credit, 0);
+        assert_eq!(rec.scope, EconomyScope::MetaOnly);
+    }
+
+    #[test]
+    fn a8_relay_record_required_scope_credits_three_percent() {
+        let rec = RelayRecord::new_scoped("t1", "peer-A", 10_000_000, EconomyScope::Required);
+        assert_eq!(rec.relay_credit, 300_000);
+        assert_eq!(rec.scope, EconomyScope::Required);
+    }
+
+    #[test]
+    fn a8_ledger_metaonly_relay_records_but_issues_zero() {
+        let mut ledger = RelayLedger::new();
+        ledger.record_relay_scoped("meta-task", "peer-X", 5_000_000, EconomyScope::MetaOnly);
+        let result = ledger.on_task_accepted("meta-task");
+        // Record exists and acceptance still fires, but the amount is 0.
+        assert!(result.is_some());
+        let (peer, amount) = result.unwrap();
+        assert_eq!(peer, "peer-X");
+        assert_eq!(amount, 0);
+    }
+
+    #[test]
+    fn a8_relay_reward_scoped_metaonly_is_zero() {
+        assert_eq!(relay_reward_scoped(1000, 10, 0.05, EconomyScope::MetaOnly), 0);
+        assert_eq!(relay_reward_scoped(1000, 10, 0.05, EconomyScope::Required), 500);
+    }
+
+    #[test]
+    fn a8_backcompat_record_defaults_to_required_scope() {
+        let rec = RelayRecord::new("t1", "peer", 1_000_000);
+        assert_eq!(rec.scope, EconomyScope::Required);
+        assert_eq!(rec.relay_credit, 30_000);
     }
 
     #[test]

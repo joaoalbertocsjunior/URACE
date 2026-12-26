@@ -32,7 +32,12 @@ pub mod feature_matcher;
 pub mod feature_policy;
 pub mod local_feature_sources;
 pub mod runtime_features;
+pub mod selection;
 pub mod semantic_dedup;
+pub use selection::{
+    select_preferred, SelectionCandidate, SelectionError, SelectionPreference,
+    DEFAULT_QUALITY_FLOOR_META,
+};
 
 // Pure computation helpers and types: unconditionally re-exported.
 pub use equity_auto_trade::{

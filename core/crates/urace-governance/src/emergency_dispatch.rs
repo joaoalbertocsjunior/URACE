@@ -5,7 +5,21 @@ use urace_schema::emergency_vote::{
     validate_activation_timelock, AUTO_PROPOSER_ID, EmergencyAction, EmergencyProposal,
     EmergencyProposalKind, TimelockError,
 };
+use urace_types::EconomyScope;
 use uuid::Uuid;
+
+/// D7 — Scope predicate: does `FreezeMinting` affect a flow of `scope`?
+///
+/// `FreezeMinting` halts the UCR mint path only. MetaOnly flow is
+/// free-rail and carries no UCR consideration, so the freeze does not
+/// propagate to it. The runtime uses this helper to decide whether a
+/// MetaOnly path should be degraded on a FreezeMinting trip (it should not).
+pub fn freeze_affects_scope(scope: EconomyScope) -> bool {
+    match scope {
+        EconomyScope::MetaOnly => false,
+        EconomyScope::Required => true,
+    }
+}
 
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum PauseError {
@@ -305,5 +319,13 @@ mod tests {
         // CustodyMigration must not mutate mint_frozen or pause state.
         assert!(!d.is_mint_frozen());
         assert!(!d.pause_hook().is_paused());
+    }
+
+    // ── D7: FreezeMinting does not affect MetaOnly ───────────────────────
+
+    #[test]
+    fn d7_freeze_affects_required_only() {
+        assert!(freeze_affects_scope(EconomyScope::Required));
+        assert!(!freeze_affects_scope(EconomyScope::MetaOnly));
     }
 }

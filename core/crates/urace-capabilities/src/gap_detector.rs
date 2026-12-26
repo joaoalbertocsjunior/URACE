@@ -1,8 +1,52 @@
 //! Gap detection: finds missing bridge capabilities in a composition chain
 //! and models the bridge fragments that executors can produce to fill them.
 
+use urace_types::EconomyScope;
+
 use crate::capability::{Capability, Fragment, SemanticDescriptor};
 use crate::composition::CompositionEngine;
+
+/// B2 — signal emitted when a cross-scope bridge is on the table.
+///
+/// Composition rules for the cheaper/safer filler pick:
+/// - A **Required** composition may accept a **MetaOnly** filler with no taint
+///   change (`max(Required, MetaOnly) == Required`). The planner prefers this
+///   because it is free and taint-safe → [`TaintSafeDowngrade`].
+/// - A **MetaOnly** composition fed a **Required** filler would taint the
+///   composite upward to `Required`. The planner must **never** do this
+///   silently; instead it emits [`PaidUpgradeAvailable`] so the caller decides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CrossScopeSignal {
+    /// Same-scope bridge (no cross-scope decision needed).
+    SameScope,
+    /// Required composition + MetaOnly filler → free. Prefer this.
+    TaintSafeDowngrade,
+    /// MetaOnly composition + Required filler → taint upward. Must surface.
+    PaidUpgradeAvailable,
+}
+
+impl CrossScopeSignal {
+    /// Classify a filler option for a composition at `composite_scope`.
+    pub fn classify(composite_scope: EconomyScope, filler_scope: EconomyScope) -> Self {
+        if composite_scope == filler_scope {
+            return Self::SameScope;
+        }
+        match (composite_scope, filler_scope) {
+            (EconomyScope::Required, EconomyScope::MetaOnly) => Self::TaintSafeDowngrade,
+            (EconomyScope::MetaOnly, EconomyScope::Required) => Self::PaidUpgradeAvailable,
+            _ => unreachable!("equal cases handled above"),
+        }
+    }
+}
+
+/// B2 — planner's filler-scope preference for `composite_scope`.
+///
+/// Both compositions prefer a MetaOnly filler when one exists:
+/// - `Required` composition + MetaOnly filler → free + taint-safe.
+/// - `MetaOnly`  composition + MetaOnly filler → stays MetaOnly.
+pub fn preferred_filler_scope(_composite_scope: EconomyScope) -> EconomyScope {
+    EconomyScope::MetaOnly
+}
 
 /// A detected capability gap: A and C exist but no B bridges A's outputs to C's inputs.
 #[derive(Debug, Clone)]
@@ -14,6 +58,9 @@ pub struct CapabilityGap {
     /// Human-readable description of what the missing bridge should do.
     pub missing_function: String,
     pub gap_id: String,
+    /// B2 — scope of the composition this gap sits inside (`max(A.scope, C.scope)`).
+    /// Planners pair this with [`CrossScopeSignal::classify`] on each filler.
+    pub composite_scope: EconomyScope,
 }
 
 pub struct GapDetector;
@@ -83,6 +130,7 @@ impl GapDetector {
                             a_out_sorted, c_in_sorted
                         ),
                         gap_id: uuid::Uuid::now_v7().to_string(),
+                        composite_scope: a.economy_scope.max(c.economy_scope),
                     });
                 }
             }
@@ -177,6 +225,55 @@ mod tests {
             .iter()
             .find(|g| g.from_capability_id == a.id && g.to_capability_id == c.id);
         assert!(a_to_c_gap.is_none());
+    }
+
+    // ── B2 cross-scope gap signalling ────────────────────────────────────────
+    #[test]
+    fn b2_signal_same_scope() {
+        assert_eq!(
+            CrossScopeSignal::classify(EconomyScope::Required, EconomyScope::Required),
+            CrossScopeSignal::SameScope
+        );
+        assert_eq!(
+            CrossScopeSignal::classify(EconomyScope::MetaOnly, EconomyScope::MetaOnly),
+            CrossScopeSignal::SameScope
+        );
+    }
+
+    #[test]
+    fn b2_signal_required_with_metaonly_filler_is_taint_safe() {
+        assert_eq!(
+            CrossScopeSignal::classify(EconomyScope::Required, EconomyScope::MetaOnly),
+            CrossScopeSignal::TaintSafeDowngrade
+        );
+    }
+
+    #[test]
+    fn b2_signal_metaonly_with_required_filler_is_paid_upgrade() {
+        // Must NEVER silently taint upward — caller receives this signal.
+        assert_eq!(
+            CrossScopeSignal::classify(EconomyScope::MetaOnly, EconomyScope::Required),
+            CrossScopeSignal::PaidUpgradeAvailable
+        );
+    }
+
+    #[test]
+    fn b2_preferred_filler_scope_is_always_metaonly() {
+        // Free + taint-safe for Required composites; neutral for MetaOnly.
+        assert_eq!(preferred_filler_scope(EconomyScope::Required), EconomyScope::MetaOnly);
+        assert_eq!(preferred_filler_scope(EconomyScope::MetaOnly), EconomyScope::MetaOnly);
+    }
+
+    #[test]
+    fn b2_detected_gap_carries_composite_scope_max_rule() {
+        let engine = CompositionEngine::new();
+        let mut a = cap_with_io("A", &[], &["token"]);
+        a.economy_scope = EconomyScope::Required;
+        let mut c = cap_with_io("C", &["embedding"], &["label"]);
+        c.economy_scope = EconomyScope::MetaOnly;
+        let caps: Vec<&Capability> = vec![&a, &c];
+        let gaps = GapDetector::detect_gaps(&engine, &caps);
+        assert!(gaps.iter().any(|g| g.composite_scope == EconomyScope::Required));
     }
 
     #[test]

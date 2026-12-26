@@ -15,6 +15,8 @@
 pub mod commit_reveal_vote;
 pub mod constitutional;
 pub mod voting_escrow;
+pub mod meta_voting_escrow;
+pub mod mode_flip;
 // Step 4 (Phase 2) — reconciliation engine
 pub mod reconciliation;
 // Phase 3 — remote peer result type
@@ -29,6 +31,13 @@ pub mod custody_governance;
 pub use voting_escrow::{
     CheckpointRecord, EscrowError, EscrowRegistry, VotingEscrow, CHECKPOINT_INTERVAL_EPOCHS,
     MAX_LOCK_EPOCHS, MIN_LOCK_EPOCHS,
+};
+pub use meta_voting_escrow::{
+    eligible_voting_power, GovLane, MetaEscrowError, MetaEscrowRegistry, MetaVotingEscrow,
+};
+pub use mode_flip::{
+    compute_join_bond, rep_carry_amount, FrozenRights, ModeFlipDirection, ModeFlipError,
+    ModeFlipLedger, ModeFlipRecord,
 };
 pub use reconciliation::{
     ReconciliationEngine, ReconciliationError, ReconciliationInput, ReconciliationStage,
@@ -45,8 +54,15 @@ pub use custody_governance::{
     SignerSetAction, SignerSetChangeProposal,
 };
 pub mod accountability;
+pub mod conformance_registry;
 pub mod emergency_dispatch;
 pub mod governance_dry_run;
+
+pub use conformance_registry::{
+    ConformanceCertificate, ConformanceRegistry, ForkId, ForkStanding, RegistryError,
+    RegistryEvent, RegressionReport, ReportDigest, CERTIFICATION_REP_BONUS,
+    REGRESSION_BOUNTY_UCR,
+};
 pub use emergency_dispatch::{
     DispatchError, EmergencyDispatcher, PauseError, StubTreasuryPauseHook, TreasuryPauseHook,
 };
