@@ -14,6 +14,8 @@ pub enum AnchorError {
     RpcFailure(String),
     #[error("anchor regression: last={last}, current={current}")]
     Regression { last: u64, current: u64 },
+    #[error("cross-source drift: primary={primary}, secondary={secondary}, tolerance={tolerance}")]
+    CrossSourceDrift { primary: u64, secondary: u64, tolerance: u64 },
 }
 
 /// Source of epoch advancement signals.
@@ -69,6 +71,46 @@ impl WallClockAnchor {
 
 impl AnchorSource for WallClockAnchor {
     fn current(&self) -> Result<u64, AnchorError> { Ok(self.wall_secs) }
+}
+
+/// Dual-source anchor: primary A + secondary B, cross-validated for adversarial drift.
+///
+/// `current()` returns the primary's value only when the secondary's value projects
+/// to the same anchor-unit range within `tolerance`. A disagreement beyond tolerance
+/// returns `CrossSourceDrift`, so an RPC spoof of the primary cannot advance epochs
+/// faster than the secondary clock allows.
+///
+/// `project` converts a secondary reading into the primary's unit so the two values
+/// can be compared (e.g. wall-seconds → expected BTC block count).
+pub struct DualAnchor<A: AnchorSource, B: AnchorSource> {
+    pub primary: A,
+    pub secondary: B,
+    pub tolerance: u64,
+    pub project: fn(u64) -> u64,
+}
+
+impl<A: AnchorSource, B: AnchorSource> DualAnchor<A, B> {
+    pub fn new(primary: A, secondary: B, tolerance: u64, project: fn(u64) -> u64) -> Self {
+        Self { primary, secondary, tolerance, project }
+    }
+}
+
+impl<A: AnchorSource, B: AnchorSource> AnchorSource for DualAnchor<A, B> {
+    fn current(&self) -> Result<u64, AnchorError> {
+        let p = self.primary.current()?;
+        // Secondary RPC failure: trust primary alone (dead-man covers true silence).
+        let Ok(s) = self.secondary.current() else { return Ok(p); };
+        let projected = (self.project)(s);
+        let diff = p.abs_diff(projected);
+        if diff > self.tolerance {
+            return Err(AnchorError::CrossSourceDrift {
+                primary: p,
+                secondary: projected,
+                tolerance: self.tolerance,
+            });
+        }
+        Ok(p)
+    }
 }
 
 /// Reorg cooldown: dead-man force-advance is suppressed for this many epochs after a detected
@@ -346,6 +388,56 @@ mod tests {
         let mut adv = btc_advancer(1000, 5, 0);
         adv.source.current_height = Some(998);
         assert!(adv.blocks_since_last_advance().is_err());
+    }
+
+    // BTC mean block time ≈ 600 s. Secondary wall-seconds → expected blocks.
+    fn btc_blocks_from_secs(secs: u64) -> u64 { secs / 600 }
+
+    #[test]
+    fn dual_anchor_agrees_returns_primary() {
+        let dual = DualAnchor::new(
+            BitcoinBlockAnchor::new(1000),
+            WallClockAnchor::new(600_000), // projects to 1000 blocks
+            2, // 2 blocks tolerance
+            btc_blocks_from_secs,
+        );
+        assert_eq!(dual.current().unwrap(), 1000);
+    }
+
+    #[test]
+    fn dual_anchor_drift_errors() {
+        let dual = DualAnchor::new(
+            BitcoinBlockAnchor::new(2000), // primary claims 2000 blocks
+            WallClockAnchor::new(600_000), // secondary projects to 1000
+            2,
+            btc_blocks_from_secs,
+        );
+        assert!(matches!(
+            dual.current(),
+            Err(AnchorError::CrossSourceDrift { .. })
+        ));
+    }
+
+    #[test]
+    fn dual_anchor_secondary_rpc_fail_trusts_primary() {
+        let dual = DualAnchor::new(
+            BitcoinBlockAnchor::new(1000),
+            BitcoinBlockAnchor::unavailable(),
+            2,
+            |x| x,
+        );
+        assert_eq!(dual.current().unwrap(), 1000);
+    }
+
+    #[test]
+    fn dual_anchor_primary_rpc_fail_propagates() {
+        let dual = DualAnchor::new(
+            BitcoinBlockAnchor::unavailable(),
+            WallClockAnchor::new(600_000),
+            2,
+            btc_blocks_from_secs,
+        );
+        assert!(matches!(dual.current(), Err(AnchorError::RpcFailure(_))));
     }
 
     #[test]
