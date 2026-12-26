@@ -22,6 +22,8 @@ Always use `-j1` to prevent OOM. Always delegate `cargo build`/`cargo test` to t
 
 **§62z** — Never document a feature without implementing it in the same PR. Never add a doc section for a flag, command, or behavior that does not exist in the code.
 
+**Test hygiene — sub-linear ALWAYS** — Every new test must have sub-linear runtime and sub-linear growth relative to code; linear is only acceptable when sub-linear is provably impossible for the behavior under test. Enforced by `urace-executor::TestGrowthGate` (tolerance 1.2, min_loc_delta 10). Existing tests are grandfathered; the rule binds all NEW tests.
+
 **Authority boundary** — All execution paths go through `urace-authority`. The reserved phrases `override authority`, `bypass authority`, `ignore authority` trigger rejection at the `GovernanceGuard`. Never route around `resolve()` / `resolve_with_budget()`.
 
 **Mint gate** — `score_delta > 0` is enforced before any UCR token mint. Never call the mint path without a passing APS score.

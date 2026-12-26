@@ -1,0 +1,34 @@
+# urace-economics
+
+## Role
+Token economics engine: bootstrap subsidy, mint vesting, treasury breaker, pool shares, redemption queue, sub-pools, duties separation, reserve oracle.
+
+## Entry points
+- src/lib.rs — module surface, UCR arithmetic helpers (no ledger-engine deps)
+- src/bootstrap_subsidy.rs — dynamic bootstrap subsidy + anti-gaming + backing check
+- src/mint_vesting.rs — mint-side linear vesting (`MintVestingLedger`)
+- src/treasury_breaker.rs — circuit breaker, emits `EmergencyProposal::FreezeMinting`
+- src/pool_shares.rs — `PoolShareRegistry::redeem()` market-value redemption
+- src/redemption_queue.rs — tranche order: `GenesisFloor → StandardFloor → Contributor`
+- src/sub_pools.rs — Operations / Insurance / Yield split
+- src/duties.rs — separation of duties; src/reconciliation.rs, src/reserve_oracle.rs — reserve
+
+## Local commands
+cd core && cargo build -p urace-economics -j1
+cd core && cargo test --lib -p urace-economics -j1
+
+## Owned invariants
+- Economic separation of duties: `duties.rs::check_contributor_not_verifier` forbids self-verification (Wave 9).
+- Bootstrap subsidy invariant: dynamic rate × `score_delta` × multiplier; three-condition exit (`NaturalDeath | AdoptionReached | CeilingReached`); max 2000-epoch ceiling; max 3 claims/contributor/epoch; min `score_delta` 0.1 (Wave 4).
+- Anti-gaming rate limit: ≤ 3 contributor subsidy claims per epoch in `BootstrapSubsidyLedger::claim_contributor_subsidy()`; min `score_delta` 0.1.
+- Funder market-value redemption: `PoolShareRegistry::redeem()` returns `max(invested_units, shares × current_share_price) + paid_yield`.
+- Mint-side vesting invariant: UCR via acceptance-reward paths vests linearly over `MintVestingConfig::vest_epochs` for redemption only; borrows ungated.
+- Redemption tranche invariant: all redemption flows through `RedemptionQueue::advance_epoch`; per-epoch ≤ `RedemptionQueueConfig::max_units_per_epoch`.
+- Subsidy backing invariant: bootstrap subsidies refused when `FundingRegistry::check_backing_invariant` fails.
+- Treasury breaker invariant: `TreasuryBreaker::record_epoch` runs once per epoch at cycle tail; `true` emits `EmergencyProposal::FreezeMinting`.
+- Sub-pool separation invariant: `SubPoolRegistry` splits reserve per `SubPoolConfig`; yield draws from Yield then Insurance; Operations is never touched by yield flow.
+
+## Pitfalls
+- No dependency on `urace-ledger` engine — keep it that way; this crate owns constants and arithmetic only.
+- Flat 0.1 UCR bootstrap subsidy is obsolete — use the dynamic path.
+- `treasury_breaker.record_epoch` is once per epoch at cycle tail; do not call mid-cycle.
