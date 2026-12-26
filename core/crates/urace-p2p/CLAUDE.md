@@ -1,0 +1,24 @@
+# urace-p2p
+
+## Role
+P2P network layer: BEP-5 Kademlia DHT, libp2p transport, gossip, peer admission, sybil collateral, cartel guard, delegation verification, relay incentives.
+
+## Entry points
+- src/lib.rs — module surface
+- src/kademlia.rs, src/libp2p_transport.rs, src/mdns.rs, src/nat_traversal.rs — transport + discovery
+- src/p2p_service.rs — top-level service wiring
+- src/cartel_guard.rs, src/sybil_collateral*.rs (if present), src/peer_admission.rs — admission + abuse control
+- src/relay_incentive.rs — relay-fee pathing (`RelayPath::hop_payouts()`)
+- src/delegation_verifier.rs — FROST / delegation credential verification
+
+## Local commands
+cd core && cargo build -p urace-p2p -j1
+cd core && cargo test --lib -p urace-p2p -j1
+
+## Owned invariants
+- Multi-hop relay invariant: relay fee = 3%/N per hop; enforced via `RelayPath::hop_payouts()` in `relay_incentive.rs`. Single-hop node earns 3%; never allocate the full 3% to any one node in a multi-hop path.
+
+## Pitfalls
+- DelegationCredential and FROST APIs are versioned — breaking changes propagate to tests under `tests/`; keep adapter signatures stable.
+- Gossip and DHT operations are async over tokio; do not block in message handlers.
+- Transport choice (libp2p vs mdns) is feature-gated in some paths; check `Cargo.toml` features before conditional-compiling.
