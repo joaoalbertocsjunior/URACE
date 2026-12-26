@@ -37,7 +37,6 @@ urace-runtime         = { path = "../urace-runtime", version = "0.1.0" }
 urace-crypto          = { path = "../urace-crypto", version = "0.1.0" }
 urace-types           = { path = "../urace-types", version = "0.1.0" }
 urace-ledger          = { path = "../urace-ledger", version = "0.1.0" }
-sources.workspace     = true
 urace-authority       = { path = "../urace-authority", version = "0.1.0" }
 urace-p2p             = { path = "../urace-p2p", version = "0.1.0" }
 urace-net             = { path = "../urace-net", version = "0.1.0" }
