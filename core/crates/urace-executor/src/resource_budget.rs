@@ -156,7 +156,7 @@ mod tests {
     #[tokio::test]
     async fn budgeted_is_idempotent() {
         let budget = RuntimeBudget::default();
-        let once = Arc::new(BudgetedExecutor::new(Arc::new(Dummy), budget.clone()));
+        let once: Arc<dyn Executor> = Arc::new(BudgetedExecutor::new(Arc::new(Dummy), budget.clone()));
         // is_budgeted must be true for a BudgetedExecutor.
         assert!(once.is_budgeted());
         // Calling budgeted() again should return the same Arc (no double-wrap).

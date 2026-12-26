@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 use urace_authority::AuthorizationDecision;
-use urace_executor::{BoxFuture, ExecutorClass, ExecutorOutput, ExecutorResult, TaskSpec};
+use urace_executor::{BoxFuture, Executor, ExecutorClass, ExecutorOutput, ExecutorResult, TaskSpec};
 
 // A fixture executor that always returns success.
 struct FixtureExecutor;

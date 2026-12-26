@@ -11,7 +11,7 @@ use urace_executor::{
     AcceptanceGate, BoxFuture, ExecutorClass, ExecutorOutput, ExecutorResult, GateOutcome,
     RefineBudget, RefineLoop, TaskSpec,
 };
-use urace_ledger::{HashEmbedder, RagEntry, RagIndex, RegressionSuite};
+use urace_ledger::{Embedder, HashEmbedder, RagEntry, RagIndex, RegressionSuite};
 use urace::spec_synthesis::{ClaimId, SynthError};
 
 // ── Mock executor ─────────────────────────────────────────────────────────────

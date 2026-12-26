@@ -122,7 +122,7 @@ mod tests {
         }
     }
 
-    fn spec() -> TaskSpec { TaskSpec::new("t1".into(), "test".into()) }
+    fn spec() -> TaskSpec { TaskSpec::new(String::from("t1"), String::from("test")) }
 
     #[tokio::test]
     async fn unanimous_pass_passes() {

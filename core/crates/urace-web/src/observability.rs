@@ -94,25 +94,23 @@ impl Metrics {
 pub fn init_otel(endpoint: &str, service_name: &str) -> anyhow::Result<()> {
     use opentelemetry::global;
     use opentelemetry_otlp::WithExportConfig;
-    use opentelemetry_sdk::runtime;
 
-    let tracer = opentelemetry_otlp::new_pipeline()
-        .tracing()
-        .with_exporter(
-            opentelemetry_otlp::new_exporter()
-                .tonic()
-                .with_endpoint(endpoint),
-        )
-        .with_trace_config(
-            opentelemetry_sdk::trace::Config::default()
-                .with_resource(opentelemetry_sdk::Resource::new(vec![
-                    opentelemetry::KeyValue::new("service.name", service_name.to_string()),
-                ])),
-        )
-        .install_batch(runtime::Tokio)
-        .map_err(|e| anyhow::anyhow!("OTel init: {e}"))?;
+    let span_exporter = opentelemetry_otlp::SpanExporter::builder()
+        .with_tonic()
+        .with_endpoint(endpoint)
+        .build()
+        .map_err(|e| anyhow::anyhow!("OTel exporter build: {e}"))?;
 
-    global::set_tracer_provider(tracer.provider().expect("tracer provider set"));
+    let resource = opentelemetry_sdk::Resource::new(vec![
+        opentelemetry::KeyValue::new("service.name", service_name.to_string()),
+    ]);
+
+    let tracer_provider = opentelemetry_sdk::trace::TracerProvider::builder()
+        .with_resource(resource)
+        .with_batch_exporter(span_exporter, opentelemetry_sdk::runtime::Tokio)
+        .build();
+
+    global::set_tracer_provider(tracer_provider);
     Ok(())
 }
 

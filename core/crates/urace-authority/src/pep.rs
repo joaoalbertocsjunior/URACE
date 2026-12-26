@@ -38,6 +38,10 @@ pub trait EnforcementPoint {
 fn decision_to_result(decision: AuthorizationDecision) -> Result<(), AuthorizationError> {
     match decision {
         AuthorizationDecision::Allow => Ok(()),
+        // H1 freshness is enforced by the pipeline before this point via
+        // is_allow_fresh(now_epoch); by the time PEP sees AllowBounded the
+        // epoch window has already been checked, so it maps to Ok(()).
+        AuthorizationDecision::AllowBounded { .. } => Ok(()),
         AuthorizationDecision::Deny(reason) => Err(AuthorizationError::Denied(reason)),
         AuthorizationDecision::Escalate(reason) => Err(AuthorizationError::EscalationRequired(reason)),
     }

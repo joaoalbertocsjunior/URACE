@@ -169,6 +169,7 @@ mod tests {
             // Record the decision variant so tests can assert propagation.
             let variant = match decision {
                 AuthorizationDecision::Allow => "Allow",
+                AuthorizationDecision::AllowBounded { .. } => "AllowBounded",
                 AuthorizationDecision::Deny(_) => "Deny",
                 AuthorizationDecision::Escalate(_) => "Escalate",
             }
@@ -254,10 +255,10 @@ mod tests {
 
         // Register primary (fails) at a score that places it first for "planning".
         // We use agent IDs that match the default ProfileRegistry entries so scores apply.
-        let primary = Arc::new(MockExecutor::new("openhands", false));
-        let fallback = Arc::new(MockExecutor::new("claude", true));
-        router.register("openhands", Arc::clone(&primary));
-        router.register("claude", Arc::clone(&fallback));
+        let primary: Arc<MockExecutor> = Arc::new(MockExecutor::new("openhands", false));
+        let fallback: Arc<MockExecutor> = Arc::new(MockExecutor::new("claude", true));
+        router.register("openhands", Arc::clone(&primary) as Arc<dyn Executor>);
+        router.register("claude", Arc::clone(&fallback) as Arc<dyn Executor>);
 
         let spec = TaskSpec::new("g1", "planning");
         let decision = AuthorizationDecision::Allow;

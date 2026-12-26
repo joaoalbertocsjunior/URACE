@@ -89,9 +89,10 @@ mod tests {
                 can: vec!["read".to_owned()],
                 caveats: vec![],
             }],
-            vec![],
+            None,
             ttl,
         )
+        .expect("issue credential")
     }
 
     #[test]

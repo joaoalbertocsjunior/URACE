@@ -746,6 +746,7 @@ async fn dispatch_tool(name: &str, args: Value, state: &AppState) -> Value {
     };
     match state.pipeline.evaluate(&auth_req) {
         AuthorizationDecision::Allow => {}
+        AuthorizationDecision::AllowBounded { .. } => {}
         AuthorizationDecision::Deny(reason) => {
             warn!(tool = %name, reason = %reason, "AuthorizationPipeline denied tool dispatch");
             return json!({

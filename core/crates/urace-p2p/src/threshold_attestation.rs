@@ -41,10 +41,7 @@ impl SignedAttestation {
             return Ok(false);
         }
         let payload = self.signing_payload();
-        let sig = frost::Signature::from_bytes(
-            self.signature_bytes.as_slice().try_into()
-                .map_err(|_| anyhow::anyhow!("invalid signature length"))?,
-        )?;
+        let sig = frost::Signature::deserialize(self.signature_bytes.as_slice())?;
         Ok(policy.public_key.verifying_key().verify(&payload, &sig).is_ok())
     }
 
@@ -138,7 +135,7 @@ pub fn test_sign(
     }
 
     let sig = frost::aggregate(&signing_package, &shares_map, &policy.public_key)?;
-    Ok(sig.serialize().to_vec())
+    Ok(sig.serialize()?)
 }
 
 #[cfg(test)]
@@ -207,7 +204,7 @@ mod tests {
         let att = SignedAttestation {
             claim_id: "claim-1".into(),
             verdict: Verdict::Reject { reason: "tampered".into() },  // tampered
-            signature_bytes: sig.serialize().to_vec(),
+            signature_bytes: sig.serialize().expect("serialize FROST signature"),
             signer_indices: vec![0, 1],
         };
         let result = att.verify(&policy).unwrap();

@@ -5,6 +5,8 @@
 //! - denial path: no delegation → not AutonomouslyAuthorized
 //! - SettlementManager builds with Lightning rail set when rail = "lightning"
 
+use std::sync::atomic::AtomicU64;
+use std::sync::Arc;
 use urace_authority::authority::{resolve_with_config, AuthorityConfig, Autonomy, Objective};
 use urace_types::AuthorityOutcome;
 
@@ -27,6 +29,7 @@ fn settlement_payment_requires_financial_operations_delegation() {
         autonomy: Autonomy::Full,
         delegated: vec!["financial_operations".into()],
         reserved: vec![],
+        policy_version: Arc::new(AtomicU64::new(0)),
     };
     let budget = urace_authority::BudgetWindow::from_autonomy(&with_delegation.autonomy);
     let auth_ok = resolve_with_config(&settlement_obj, &with_delegation, None, &[], &budget);
@@ -41,6 +44,7 @@ fn settlement_payment_requires_financial_operations_delegation() {
         autonomy: Autonomy::Full,
         delegated: vec![], // financial_operations absent
         reserved: vec![],
+        policy_version: Arc::new(AtomicU64::new(0)),
     };
     let budget2 = urace_authority::BudgetWindow::from_autonomy(&without_delegation.autonomy);
     let auth_denied = resolve_with_config(&settlement_obj, &without_delegation, None, &[], &budget2);

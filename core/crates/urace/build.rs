@@ -15,8 +15,8 @@ fn main() {
 
     // Write per-subcommand man pages
     for sub in cmd.get_subcommands() {
-        let name = format!("urace-{}", sub.get_name());
-        let sub_man = clap_mangen::Man::new(sub.clone().name(&name));
+        let name: &'static str = Box::leak(format!("urace-{}", sub.get_name()).into_boxed_str());
+        let sub_man = clap_mangen::Man::new(sub.clone().name(name));
         let mut sub_buf = Vec::new();
         sub_man.render(&mut sub_buf).unwrap();
         std::fs::write(man_dir.join(format!("{name}.1")), &sub_buf).unwrap();

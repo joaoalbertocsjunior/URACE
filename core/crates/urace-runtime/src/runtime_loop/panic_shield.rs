@@ -65,9 +65,12 @@ mod tests {
     #[tokio::test]
     async fn shield_catches_panic_and_increments_counter() {
         let s = PanicShield::new(5);
-        let r: Result<(), ShieldError> = s
-            .run(async { -> Result<(), anyhow::Error> { panic!("test panic") } })
-            .await;
+        let fut = async {
+            panic!("test panic");
+            #[allow(unreachable_code)]
+            Ok::<(), anyhow::Error>(())
+        };
+        let r: Result<(), ShieldError> = s.run(fut).await;
         assert!(matches!(r, Err(ShieldError::Panicked(1))));
     }
 
@@ -75,9 +78,12 @@ mod tests {
     async fn shield_resets_counter_on_success() {
         let s = PanicShield::new(5);
         // Simulate a panic to increment the counter.
-        let _ = s
-            .run(async { -> Result<(), anyhow::Error> { panic!("oops") } })
-            .await;
+        let fut = async {
+            panic!("oops");
+            #[allow(unreachable_code)]
+            Ok::<(), anyhow::Error>(())
+        };
+        let _ = s.run(fut).await;
         // Then a successful run should reset the counter.
         let r: Result<i32, ShieldError> = s
             .run(async { Ok::<i32, anyhow::Error>(42) })
@@ -90,14 +96,20 @@ mod tests {
     async fn shield_errors_after_max_consecutive_panics() {
         let s = PanicShield::new(2);
         // First panic — counter becomes 1, limit is 2 so not yet TooMany.
-        let r1: Result<(), ShieldError> = s
-            .run(async { -> Result<(), anyhow::Error> { panic!("x") } })
-            .await;
+        let fut1 = async {
+            panic!("x");
+            #[allow(unreachable_code)]
+            Ok::<(), anyhow::Error>(())
+        };
+        let r1: Result<(), ShieldError> = s.run(fut1).await;
         assert!(matches!(r1, Err(ShieldError::Panicked(1))));
         // Second panic — counter becomes 2, equals limit → TooManyPanics.
-        let r2: Result<(), ShieldError> = s
-            .run(async { -> Result<(), anyhow::Error> { panic!("x") } })
-            .await;
+        let fut2 = async {
+            panic!("x");
+            #[allow(unreachable_code)]
+            Ok::<(), anyhow::Error>(())
+        };
+        let r2: Result<(), ShieldError> = s.run(fut2).await;
         assert!(matches!(r2, Err(ShieldError::TooManyPanics)));
     }
 

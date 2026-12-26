@@ -1415,6 +1415,7 @@ fn pdp_gate_signer_action(action: &SignerSetAction) -> Result<()> {
     };
     match pipeline.evaluate(&req) {
         urace_authority::pdp::AuthorizationDecision::Allow => Ok(()),
+        urace_authority::pdp::AuthorizationDecision::AllowBounded { .. } => Ok(()),
         urace_authority::pdp::AuthorizationDecision::Deny(reason) => {
             Err(anyhow::anyhow!("PDP denied signer-set action: {reason}"))
         }

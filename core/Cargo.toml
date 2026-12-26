@@ -39,9 +39,15 @@ members = [
     "crates/urace-fuzz-gate",
     "crates/urace-semdiff-gate",
     "crates/urace-spec-dsl",
-    "crates/urace-lints",
     "crates/urace-chaos",
     "xtask",
+]
+exclude = [
+    # urace-lints pulls dylint_internal which requires git2 ^0.18, but the
+    # workspace is locked to git2 0.19 via the `sources` git dep. Keep the
+    # crate on disk so Q4 wiring isn't lost, but exclude it from workspace
+    # resolution until the RPC reframe (task #6) removes `sources`.
+    "crates/urace-lints",
 ]
 
 [workspace.metadata.dist]

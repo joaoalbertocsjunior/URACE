@@ -17,6 +17,7 @@ fn collateral_record(peer_id: &str, ucr: u128) -> CollateralRecord {
         collateral_ucr: ucr,
         registered_at: 0,
         subnet: None,
+        master_pubkey: None,
     }
 }
 

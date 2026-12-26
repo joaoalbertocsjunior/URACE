@@ -24,7 +24,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use urace_economics::{DoubleEntryLedger, LedgerEntry, LedgerError};
+use urace_economics::{AccountType, DoubleEntryLedger, LedgerEntry, LedgerError};
 
 /// A collateral record for a single peer.
 #[derive(Debug, Clone)]
