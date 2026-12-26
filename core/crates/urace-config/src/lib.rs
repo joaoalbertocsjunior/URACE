@@ -751,6 +751,30 @@ impl Default for CodexAdapterParams {
     }
 }
 
+/// Configuration params for the OpenAI adapter (chat/completions API).
+#[derive(Debug, Clone)]
+pub struct OpenAiAdapterParams {
+    /// Environment variable name holding the API key. Default: `"OPENAI_API_KEY"`.
+    pub api_key_env: String,
+    /// Optional base URL override; defaults to `https://api.openai.com/v1`.
+    pub base_url: Option<String>,
+    /// Model identifier. Default: `"gpt-4o-mini"`.
+    pub model: String,
+    /// Request timeout in seconds. Default: 120.
+    pub timeout_secs: u64,
+}
+
+impl Default for OpenAiAdapterParams {
+    fn default() -> Self {
+        Self {
+            api_key_env: "OPENAI_API_KEY".into(),
+            base_url: None,
+            model: "gpt-4o-mini".into(),
+            timeout_secs: 120,
+        }
+    }
+}
+
 /// EVM RPC connectivity parameters — shared single source of truth for all crates
 /// that need an EVM JSON-RPC endpoint (settlement, chain anchor, cold reserve).
 ///

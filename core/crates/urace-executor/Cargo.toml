@@ -8,10 +8,15 @@ authors.workspace    = true
 repository.workspace = true
 
 [features]
-default = []
+default = ["executor-claude", "executor-codex"]
 openhands = []
 test-utils = ["dep:axum"]
 noop-fallback = []
+# Default executors — Claude and Codex are on by default; OpenAI stays off
+# until its API-cost pattern is validated in production.
+executor-claude = []
+executor-codex = []
+executor-openai = []
 
 [dependencies]
 serde.workspace       = true
