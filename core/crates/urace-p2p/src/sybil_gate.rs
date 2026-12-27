@@ -84,6 +84,21 @@ impl SybilGate {
 
     /// Sliding-window gate: allow up to MAX_NEW_PEERS_PER_SUBNET_PER_HOUR per subnet per hour.
     pub fn check_and_record(&mut self, peer_addr: &str, now_unix: u64) -> SybilAdmissionResult {
+        self.check_and_record_with_cap(peer_addr, now_unix, MAX_NEW_PEERS_PER_SUBNET_PER_HOUR)
+    }
+
+    /// H14 — Sliding-window gate with a caller-supplied `cap`.
+    ///
+    /// Callers that know the rail's `EconomyScope` pass
+    /// `urace-economics::scope_policy::subnet_admission_window_cap(scope)` so
+    /// Required (default 3) is stricter than MetaOnly (default 10) without
+    /// each crate duplicating the scope matrix.
+    pub fn check_and_record_with_cap(
+        &mut self,
+        peer_addr: &str,
+        now_unix: u64,
+        cap: usize,
+    ) -> SybilAdmissionResult {
         let subnet = net_utils::subnet_prefix_str(peer_addr).unwrap_or_default();
         let window = self.admissions.entry(subnet.clone()).or_default();
 
@@ -97,7 +112,7 @@ impl SybilGate {
             }
         }
 
-        if window.len() >= MAX_NEW_PEERS_PER_SUBNET_PER_HOUR {
+        if window.len() >= cap {
             return SybilAdmissionResult::Blocked {
                 subnet,
                 admitted_in_window: window.len(),
@@ -235,6 +250,20 @@ mod tests {
             Some("192.168.1".into())
         );
         assert_eq!(subnet_prefix_str("10.0.0.1:0"), Some("10.0.0".into()));
+    }
+
+    #[test]
+    fn h14_scoped_cap_stricter_blocks_sooner() {
+        let mut gate = SybilGate::new();
+        let now = 1_000u64;
+        // Required-rail cap = 3: first three admitted, fourth blocked.
+        assert_eq!(gate.check_and_record_with_cap("5.5.5.1:1", now, 3), SybilAdmissionResult::Allowed);
+        assert_eq!(gate.check_and_record_with_cap("5.5.5.2:1", now, 3), SybilAdmissionResult::Allowed);
+        assert_eq!(gate.check_and_record_with_cap("5.5.5.3:1", now, 3), SybilAdmissionResult::Allowed);
+        assert!(matches!(
+            gate.check_and_record_with_cap("5.5.5.4:1", now, 3),
+            SybilAdmissionResult::Blocked { .. }
+        ));
     }
 
     #[test]
