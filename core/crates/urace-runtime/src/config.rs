@@ -235,6 +235,13 @@ pub struct RuntimeConfig {
     /// `urace_config::EconomyConfig::default`).
     #[serde(default)]
     pub economy: urace_config::EconomyConfig,
+
+    /// E2/E4: cheaper-of resolve selector configuration. Off by default
+    /// for back-compat; flip `cheaper_of_enabled` to route the auto
+    /// product-improve lifecycle through `resolve_freeform_prompt`
+    /// before each executor dispatch.
+    #[serde(default)]
+    pub resolve_selector: urace_config::ResolveSelectorConfig,
 }
 
 fn default_attestation_threshold() -> u8 {
@@ -431,6 +438,7 @@ impl Default for RuntimeConfig {
             reward_rates: RewardRatesConfig::default(),
             peg: None,
             economy: urace_config::EconomyConfig::default(),
+            resolve_selector: urace_config::ResolveSelectorConfig::default(),
         }
     }
 }
@@ -560,6 +568,7 @@ impl RuntimeConfig {
             reward_rates: RewardRatesConfig::default(),
             peg: None,
             economy: urace_config::EconomyConfig::default(),
+            resolve_selector: urace_config::ResolveSelectorConfig::default(),
         }
     }
 

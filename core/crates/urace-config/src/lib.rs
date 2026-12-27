@@ -15,6 +15,47 @@ pub use drift_guard::{
 };
 pub use lexical_gate::LexicalGateConfig;
 
+pub mod executor_roster;
+pub use executor_roster::{
+    ExecutorEntry, ExecutorKind, ExecutorRosterConfig, ExecutorRosterError,
+};
+
+pub mod executor_routing;
+pub use executor_routing::{
+    plan_route, plan_route_default, RoutingDecision, RoutingPreferences,
+    DEFAULT_FALLBACK_TAG, DEFAULT_MAIN_TAG,
+};
+
+pub mod executor_kind_params;
+pub use executor_kind_params::{
+    validate_kind_params, AggregatorStrategy, KindParams, KindParamsError,
+};
+
+pub mod executor_aggregator_brands;
+pub use executor_aggregator_brands::{
+    brand_spec, build_aggregator_entry, AggregatorBrand, AggregatorBrandSpec,
+    AggregatorBuildError, KNOWN_BRANDS,
+};
+
+pub mod executor_chain;
+pub use executor_chain::{
+    ChainError, ChainNode, ChainSpec, DispatchGroup, DispatchPlan, LifecycleStage,
+};
+
+pub mod executor_presets;
+pub use executor_presets::RosterPreset;
+
+pub mod executor_onboarding;
+pub use executor_onboarding::{
+    recommend_onboarding, OnboardingError, OnboardingPlan, ProjectProfile, RepoKind,
+};
+
+pub mod setup_wizard;
+pub use setup_wizard::{
+    canonical_manifest, check_wizard_coverage, CoverageReport, Rail, WizardError,
+    WizardManifest, WizardStep,
+};
+
 use serde::{Deserialize, Serialize};
 
 /// Token scale constant — mirrors `urace_economics::UNIT`. Do NOT change this value.
@@ -1339,23 +1380,29 @@ mod tests {
 
 // ── Dual-rail economy configuration (A2 / A2b / A2c) ─────────────────────────
 //
-// `EconomyMode` is the operator-visible tri-state. `ParticipationPolicy` is
+// `EconomyMode` is the operator-visible bi-state. `ParticipationPolicy` is
 // the authoritative PDP input — the mode is a convenience preset over the
 // matrix. `EconomyConfig` composes both plus auto-scoping rules.
+//
+// A2e collapsed the former tri-state (`On|Off|Hybrid`) to `{Paid, Off}`:
+// `On` was indistinguishable from `Hybrid` in the policy matrix, and the
+// word gave no hint that both rails participate. `Paid` names the only
+// non-off mode — "this node participates in the paid rail" — and the
+// `HybridSubPolicy` enum carries the per-axis variants inside `Paid`.
 
 use urace_types::EconomyScope;
 
-/// Tri-state node mode. Hybrid is the recommended default for new nodes.
+/// Operator-visible node mode. `Paid` is the recommended default (participates
+/// in the paid rail with the `HybridSubPolicy::Balanced` sub-policy); `Off`
+/// is commons-only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum EconomyMode {
-    /// Full economy participation across every axis.
-    On,
-    /// Commons-only. Hard-floored out of every UCR path.
-    Off,
     /// Participates in both rails under a per-axis `ParticipationPolicy`.
     #[default]
-    Hybrid,
+    Paid,
+    /// Commons-only. Hard-floored out of every UCR path.
+    Off,
 }
 
 /// Per-axis participation matrix. PEP consumes this, not the raw mode.
@@ -1373,7 +1420,7 @@ pub struct ParticipationPolicy {
 }
 
 impl Default for ParticipationPolicy {
-    /// Recommended Hybrid defaults — see `project_economy_split_design.md`.
+    /// Recommended `Paid` defaults — see `project_economy_split_design.md`.
     fn default() -> Self {
         Self {
             mint_required: true,
@@ -1388,9 +1435,11 @@ impl Default for ParticipationPolicy {
 }
 
 impl ParticipationPolicy {
-    /// Preset for `EconomyMode::On` — every axis enabled, fund_pool off (still opt-in).
+    /// Preset for `EconomyMode::Paid` — every axis enabled on both rails,
+    /// `fund_pool` opt-in. This is the same matrix the old `On` preset
+    /// produced; the pre-A2e `Hybrid` / `On` duplicate has been collapsed.
     #[must_use]
-    pub const fn preset_on() -> Self {
+    pub const fn preset_paid() -> Self {
         Self {
             mint_required: true,
             mint_meta_only: true,
@@ -1416,27 +1465,12 @@ impl ParticipationPolicy {
         }
     }
 
-    /// Preset for `EconomyMode::Hybrid` — recommended defaults (same as `Default`).
-    #[must_use]
-    pub const fn preset_hybrid() -> Self {
-        Self {
-            mint_required: true,
-            mint_meta_only: true,
-            borrow_required: true,
-            borrow_meta_only: true,
-            attest_required: true,
-            attest_meta_only: true,
-            fund_pool: false,
-        }
-    }
-
     /// Derive a policy from a mode. Starting point before per-field overrides.
     #[must_use]
     pub const fn for_mode(mode: EconomyMode) -> Self {
         match mode {
-            EconomyMode::On => Self::preset_on(),
+            EconomyMode::Paid => Self::preset_paid(),
             EconomyMode::Off => Self::preset_off(),
-            EconomyMode::Hybrid => Self::preset_hybrid(),
         }
     }
 
@@ -1464,6 +1498,77 @@ impl ParticipationPolicy {
         match scope {
             EconomyScope::Required => self.attest_required,
             EconomyScope::MetaOnly => self.attest_meta_only,
+        }
+    }
+}
+
+/// A2d — Named sub-policies inside `EconomyMode::Paid`.
+///
+/// `preset_paid()` returns the `Balanced` baseline. A node can override
+/// at init time with one of the named sub-policies to express an intent
+/// like "I want to consume the market but never mint anything paid" without
+/// filling every per-axis bool by hand. The sub-policies are "hybrid" in
+/// the sense that each one mixes paid-rail and MetaOnly-rail participation
+/// per axis — the enum keeps that name even though the operator-visible
+/// `EconomyMode` is now bi-state (A2e).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum HybridSubPolicy {
+    /// Current default — every axis on both rails enabled, fund_pool off.
+    #[default]
+    Balanced,
+    /// Consume-only. Borrow on both rails, no mint, no attest.
+    BorrowFirst,
+    /// Produce-only. Mint + attest, no borrow (prevents free-riding on others).
+    ContributeFirst,
+    /// Required-only mint/attest; MetaOnly reduced to borrow.
+    RequiredFocused,
+    /// MetaOnly-only mint/attest; Required reduced to borrow.
+    MetaFocused,
+}
+
+impl HybridSubPolicy {
+    /// Project the sub-policy onto a full `ParticipationPolicy` matrix.
+    #[must_use]
+    pub const fn policy(self) -> ParticipationPolicy {
+        match self {
+            Self::Balanced => ParticipationPolicy::preset_paid(),
+            Self::BorrowFirst => ParticipationPolicy {
+                mint_required: false,
+                mint_meta_only: false,
+                borrow_required: true,
+                borrow_meta_only: true,
+                attest_required: false,
+                attest_meta_only: false,
+                fund_pool: false,
+            },
+            Self::ContributeFirst => ParticipationPolicy {
+                mint_required: true,
+                mint_meta_only: true,
+                borrow_required: false,
+                borrow_meta_only: false,
+                attest_required: true,
+                attest_meta_only: true,
+                fund_pool: false,
+            },
+            Self::RequiredFocused => ParticipationPolicy {
+                mint_required: true,
+                mint_meta_only: false,
+                borrow_required: true,
+                borrow_meta_only: true,
+                attest_required: true,
+                attest_meta_only: false,
+                fund_pool: false,
+            },
+            Self::MetaFocused => ParticipationPolicy {
+                mint_required: false,
+                mint_meta_only: true,
+                borrow_required: true,
+                borrow_meta_only: true,
+                attest_required: false,
+                attest_meta_only: true,
+                fund_pool: false,
+            },
         }
     }
 }
@@ -1513,8 +1618,71 @@ pub struct AutoRule {
     pub then: EconomyScope,
 }
 
+/// E9 — Collusion-graph edge weights + cartel threshold.
+///
+/// Each signal observed between a user-pair contributes its weight to that
+/// edge. The graph flags a connected component as a cartel when any
+/// pairwise edge in that component meets or exceeds `cartel_threshold`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CollusionWeights {
+    /// Shared custody root (same FROST signer set, cold reserve, or hot-multisig).
+    pub shared_custody: f64,
+    /// Payee-overlap in Required-rail borrows (both users paid the same seller).
+    pub payee_overlap: f64,
+    /// Co-funding cluster (both users funded the same pool share).
+    pub co_funding: f64,
+    /// Rep drift correlation above the `drift_corr` significance floor.
+    pub rep_drift: f64,
+    /// Same-IP cohort observed at mint/borrow time.
+    pub ip_cohort: f64,
+    /// Shared SPIFFE trust-domain issuer.
+    pub spiffe_issuer: f64,
+    /// Confirm-cartel threshold on any pairwise edge weight in the component.
+    pub cartel_threshold: f64,
+    /// False-positive tolerance used by the appeal window when flagging.
+    pub cartel_fp_tolerance: f64,
+}
+
+impl Default for CollusionWeights {
+    fn default() -> Self {
+        Self {
+            shared_custody: 1.00,
+            payee_overlap: 0.30,
+            co_funding: 0.25,
+            rep_drift: 0.20,
+            ip_cohort: 0.15,
+            spiffe_issuer: 0.40,
+            cartel_threshold: 0.75,
+            cartel_fp_tolerance: 0.05,
+        }
+    }
+}
+
+/// E8 — Compose-on-top novelty gate thresholds.
+///
+/// Applied when a derived artifact's inputs include a `BorrowedRequired`
+/// source: the derivative must clear ALL three deltas or the mint is
+/// refused as laundering (thin wrapper on paid work).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NoveltyGateConfig {
+    /// Minimum LOC delta over the input baseline. Default: 40 lines.
+    pub novelty_min_loc: u32,
+    /// Minimum API-surface delta (new exports, params, types). Default: 2.
+    pub novelty_min_api: u32,
+    /// Minimum APS (aggregate product score) delta. Default: 0.10.
+    pub novelty_min_aps: f64,
+}
+
+impl Default for NoveltyGateConfig {
+    fn default() -> Self {
+        Self { novelty_min_loc: 40, novelty_min_api: 2, novelty_min_aps: 0.10 }
+    }
+}
+
 /// Dual-rail economy configuration. Operator-visible root for the A-series.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EconomyConfig {
     pub mode: EconomyMode,
@@ -1523,15 +1691,21 @@ pub struct EconomyConfig {
     pub auto_mint_default: EconomyScope,
     /// Ordered auto-scoping rules. Last match wins (deterministic, replay-safe).
     pub auto_rules: Vec<AutoRule>,
+    /// E8 — novelty-gate thresholds for compose-on-top mints.
+    pub novelty_gate: NoveltyGateConfig,
+    /// E9 — collusion-graph edge weights + cartel threshold.
+    pub collusion_weights: CollusionWeights,
 }
 
 impl Default for EconomyConfig {
     fn default() -> Self {
         Self {
-            mode: EconomyMode::Hybrid,
-            policy: ParticipationPolicy::preset_hybrid(),
+            mode: EconomyMode::Paid,
+            policy: ParticipationPolicy::preset_paid(),
             auto_mint_default: EconomyScope::MetaOnly,
             auto_rules: Vec::new(),
+            novelty_gate: NoveltyGateConfig::default(),
+            collusion_weights: CollusionWeights::default(),
         }
     }
 }
@@ -1556,13 +1730,13 @@ mod economy_config_tests {
     use super::*;
 
     #[test]
-    fn default_mode_is_hybrid() {
-        assert_eq!(EconomyConfig::default().mode, EconomyMode::Hybrid);
+    fn default_mode_is_paid() {
+        assert_eq!(EconomyConfig::default().mode, EconomyMode::Paid);
     }
 
     #[test]
-    fn hybrid_policy_recommended_defaults() {
-        let p = ParticipationPolicy::preset_hybrid();
+    fn paid_policy_recommended_defaults() {
+        let p = ParticipationPolicy::preset_paid();
         assert!(p.mint_required && p.mint_meta_only);
         assert!(p.borrow_required && p.borrow_meta_only);
         assert!(p.attest_required && p.attest_meta_only);
@@ -1651,5 +1825,174 @@ mod economy_config_tests {
             loc: None,
             ..Default::default()
         }));
+    }
+
+    // ── A2d HybridSubPolicy ──────────────────────────────────────────────────
+
+    #[test]
+    fn a2d_balanced_equals_preset_paid() {
+        assert_eq!(HybridSubPolicy::Balanced.policy(), ParticipationPolicy::preset_paid());
+    }
+
+    #[test]
+    fn a2d_borrow_first_disables_all_mint_and_attest() {
+        let p = HybridSubPolicy::BorrowFirst.policy();
+        assert!(!p.mint_required && !p.mint_meta_only);
+        assert!(!p.attest_required && !p.attest_meta_only);
+        assert!(p.borrow_required && p.borrow_meta_only);
+    }
+
+    #[test]
+    fn a2d_contribute_first_disables_all_borrow() {
+        let p = HybridSubPolicy::ContributeFirst.policy();
+        assert!(!p.borrow_required && !p.borrow_meta_only);
+        assert!(p.mint_required && p.mint_meta_only);
+        assert!(p.attest_required && p.attest_meta_only);
+    }
+
+    #[test]
+    fn a2d_required_focused_shuts_meta_mint_and_attest() {
+        let p = HybridSubPolicy::RequiredFocused.policy();
+        assert!(p.mint_required && !p.mint_meta_only);
+        assert!(p.attest_required && !p.attest_meta_only);
+        // Both borrows stay on — the "focused" node still consumes freely.
+        assert!(p.borrow_required && p.borrow_meta_only);
+    }
+
+    #[test]
+    fn a2d_meta_focused_shuts_required_mint_and_attest() {
+        let p = HybridSubPolicy::MetaFocused.policy();
+        assert!(!p.mint_required && p.mint_meta_only);
+        assert!(!p.attest_required && p.attest_meta_only);
+        assert!(p.borrow_required && p.borrow_meta_only);
+    }
+
+    #[test]
+    fn a2d_no_variant_enables_fund_pool_by_default() {
+        for v in [
+            HybridSubPolicy::Balanced,
+            HybridSubPolicy::BorrowFirst,
+            HybridSubPolicy::ContributeFirst,
+            HybridSubPolicy::RequiredFocused,
+            HybridSubPolicy::MetaFocused,
+        ] {
+            assert!(!v.policy().fund_pool, "{:?} must not enable fund_pool by default", v);
+        }
+    }
+
+    #[test]
+    fn a2d_default_is_balanced() {
+        assert_eq!(HybridSubPolicy::default(), HybridSubPolicy::Balanced);
+    }
+
+    #[test]
+    fn a2d_serde_roundtrip_snake_case() {
+        let p = HybridSubPolicy::MetaFocused;
+        let s = serde_json::to_string(&p).unwrap();
+        assert_eq!(s, "\"meta_focused\"");
+        let back: HybridSubPolicy = serde_json::from_str(&s).unwrap();
+        assert_eq!(back, p);
+    }
+}
+
+/// E2: ResolveSelector cheaper-of config.
+///
+/// Governs the decision between rebuilding a missing fragment via the
+/// executor, rebuilding via escrow (work market), and borrowing from
+/// the Required rail. Off by default (back-compat); enable per node.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ResolveSelectorConfig {
+    /// Master switch. When `false`, callers bypass the selector.
+    #[serde(default)]
+    pub cheaper_of_enabled: bool,
+    /// Minimum UCR balance (base units) below which borrow candidates are dropped.
+    /// Defaults to 0 (never gate on floor).
+    #[serde(default)]
+    pub credit_floor_ucr: u64,
+    /// Opaque identifier for the registered executor cost estimator.
+    /// The selector passes this to the estimator-registry lookup;
+    /// unknown values fall back to the default estimator.
+    #[serde(default = "default_cost_estimator")]
+    pub executor_cost_estimator: String,
+    /// Maximum ms to wait for an escrow rebuild quote. Over the budget → drop EscrowRebuild.
+    #[serde(default = "default_escrow_timeout_ms")]
+    pub escrow_quote_timeout_ms: u64,
+    /// E6 — fallback behaviour when the cheaper-of candidate set is empty
+    /// (e.g. caller below `credit_floor_ucr`, no escrow quote, and no
+    /// executor cost estimate). Defaults to [`NoFallback`] which surfaces
+    /// an error — callers must decide. Flip to `DegradeToFree` to
+    /// synthesise a zero-cost `UseFree` decision for the degraded mode.
+    #[serde(default)]
+    pub no_credit_fallback: NoCreditFallback,
+}
+
+/// E6 — fallback strategy when the selector has no feasible candidate
+/// (typically because the caller is below the credit floor).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default,
+    serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum NoCreditFallback {
+    /// Surface a `NoFeasibleStrategy` error; the caller decides.
+    #[default]
+    NoFallback,
+    /// Synthesise a zero-cost `UseFree` decision. The caller still
+    /// delivers best-effort free output; no UCR flow occurs.
+    DegradeToFree,
+}
+
+fn default_cost_estimator() -> String {
+    "default".to_owned()
+}
+
+fn default_escrow_timeout_ms() -> u64 {
+    2_000
+}
+
+impl Default for ResolveSelectorConfig {
+    fn default() -> Self {
+        Self {
+            cheaper_of_enabled: false,
+            credit_floor_ucr: 0,
+            executor_cost_estimator: default_cost_estimator(),
+            escrow_quote_timeout_ms: default_escrow_timeout_ms(),
+            no_credit_fallback: NoCreditFallback::default(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod resolve_selector_config_tests {
+    use super::*;
+
+    #[test]
+    fn default_disabled() {
+        let cfg = ResolveSelectorConfig::default();
+        assert!(!cfg.cheaper_of_enabled);
+        assert_eq!(cfg.credit_floor_ucr, 0);
+        assert_eq!(cfg.executor_cost_estimator, "default");
+        assert_eq!(cfg.escrow_quote_timeout_ms, 2_000);
+        assert_eq!(cfg.no_credit_fallback, NoCreditFallback::NoFallback);
+    }
+
+    #[test]
+    fn serde_roundtrip() {
+        let cfg = ResolveSelectorConfig {
+            cheaper_of_enabled: true,
+            credit_floor_ucr: 100_000_000,
+            executor_cost_estimator: "custom".to_owned(),
+            escrow_quote_timeout_ms: 5_000,
+            no_credit_fallback: NoCreditFallback::DegradeToFree,
+        };
+        let json = serde_json::to_string(&cfg).unwrap();
+        let back: ResolveSelectorConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(cfg, back);
+    }
+
+    #[test]
+    fn legacy_record_deserializes_with_defaults() {
+        let back: ResolveSelectorConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(back, ResolveSelectorConfig::default());
     }
 }
