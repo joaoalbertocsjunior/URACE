@@ -64,6 +64,16 @@ Always use `-j1` to prevent OOM. Always delegate `cargo build`/`cargo test` to t
 
 **Treasury breaker invariant** — `TreasuryBreaker::record_epoch` runs once per epoch at cycle tail. A `true` return emits `EmergencyProposal::FreezeMinting`. Owned by `urace-economics/src/treasury_breaker.rs`.
 
+**Composed cartel+sybil invariant** — `composed_vector::composed_cartel_check` denies verifier grades whose joined sybil-count and scope-pinned cartel weight both breach floors. `VerifierRewardLedger::record_grade` enforces at admission; denials emit `AuditKind::VerifierGradeDenied` via `composed_cartel_denial_event`. Owned by `urace-economics/src/{composed_vector,verifier_reward}.rs` (H9/H11/H13).
+
+**Scope-pinned cartel graph invariant** — `ScopedCollusionGraph` carries one `CollusionGraph` per rail; `ScopeCollateralRegistry::deposit` refuses `MetaOnly`; `slash` is a no-op on `MetaOnly`. Cross-rail cartel inheritance is impossible by construction. Owned by `urace-economics/src/scoped_cartel.rs` (H10).
+
+**Per-scope policy invariant** — `scope_policy::{slash_rate_bps, subnet_admission_window_cap, vote_dampening_cluster_cap_bps}` return per-scope tunables; Required is strictly stricter than MetaOnly on all three axes. Owned by `urace-economics/src/scope_policy.rs` (H12).
+
+**Scope-aware subnet admission invariant** — `SybilGate::check_and_record_with_cap(peer_addr, now, cap)` is the scope-aware admission entry point; callers pass `scope_policy::subnet_admission_window_cap(scope)`. Legacy `check_and_record` wraps the default cap. Owned by `urace-p2p/src/sybil_gate.rs` (H14).
+
+**Slash audit emission invariant** — `verifier_slashed_event(verifier_id, seized_units, actual_grade)` returns `AuditEvent{kind=VerifierSlashed, actor=verifier_id, scope=Required}`. Scope pinned to Required (MetaOnly never slashes UCR). Callers append after a successful `slash_wrong_grade`. Owned by `urace-economics/src/verifier_reward.rs` (H17).
+
 **Burn-on-redemption invariant** — Every UCR→USDC redemption is paired with a `BurnOnRedemptionLedger::burn` and a `TokenLedger::total_supply` decrement. Supply and outstanding USDC claims never diverge. Owned by `urace-ledger/src/burn_on_redemption.rs`.
 
 **Automatic emergency dispatch invariant** — Treasury-level breaker trips emit `EmergencyProposal::FreezeMinting` under reserved `AUTO_PROPOSER_ID`. PDP restricts this proposer to `FreezeMinting` and `HaltProtocol` only. Owned by `urace-governance/src/emergency_dispatch.rs`.

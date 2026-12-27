@@ -7,7 +7,12 @@
 //! - Mint triggers only on qualified acceptance — never on zero or negative score_delta.
 
 pub mod accounting;
+pub mod compose_on_top_novelty;
 pub mod composition_rep;
+
+pub use compose_on_top_novelty::{
+    check_compose_on_top_novelty, requires_novelty_gate, NoveltyGateError, NoveltyInput,
+};
 pub mod consensus_math;
 pub mod distributed_evaluator;
 pub mod fast_path;

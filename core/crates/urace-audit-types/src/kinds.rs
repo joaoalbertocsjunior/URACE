@@ -66,6 +66,10 @@ pub enum AuditKind {
     AttestContradicted,
     // Economics
     ProtocolDebtIncreased,
+    /// Verifier grade rejected by composed cartel+sybil check (H13).
+    VerifierGradeDenied,
+    /// Required-rail verifier stake seized under H12 slash_rate_bps (H17).
+    VerifierSlashed,
     // Generic
     #[strum(to_string = "{0}")]
     Custom(String),

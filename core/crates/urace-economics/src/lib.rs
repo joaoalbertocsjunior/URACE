@@ -32,6 +32,96 @@ pub mod sub_pools;
 pub mod settlement_instruction;
 pub mod treasury_breaker;
 pub mod mutation_gate;
+pub mod paid_buyer_registry;
+pub use paid_buyer_registry::{
+    check_paid_buyer_mint_gate, FeatureHash, PaidBuyerError, PaidBuyerRegistry, UserPubkey,
+};
+pub mod collusion_graph;
+pub use collusion_graph::{
+    CartelFinding, CollusionError, CollusionGraph, CollusionSignal,
+};
+pub mod sunset_event;
+pub use sunset_event::{
+    apply_sunset_to_paid_buyers, classify_sunset, FeatureSunsetInput, SunsetConfig, SunsetError,
+    SunsetEvent, SunsetReason,
+};
+pub mod mint_dedup;
+pub use mint_dedup::{check_mint_dedup, DedupDecision, FeatureMintRegistry};
+pub mod rep_conversion_guard;
+pub use rep_conversion_guard::{verify_no_rep_transfer, RepTransferAttempt, RepTransferError};
+pub mod scoped_rep_read;
+pub use scoped_rep_read::ScopePinnedRepReader;
+pub mod rep_isolation;
+pub use rep_isolation::{verify_rep_isolation, RepApplication, RepIsolationError};
+pub mod credit_booster;
+pub use credit_booster::{compute_booster, BoosterConfig};
+pub mod creator_royalty;
+pub use creator_royalty::{
+    compute_royalty_distribution, FragmentCreatorShare, RoyaltyAllocation, RoyaltyConfig,
+    RoyaltyError,
+};
+pub mod dilution_floor;
+pub use dilution_floor::{
+    evaluate_dilution_floor, DilutionFloorConfig, DilutionFloorError, FloorStatus,
+};
+pub mod subsidy_cap;
+pub use subsidy_cap::{evaluate_subsidy_cap, CapStatus, SubsidyCapConfig, SubsidyCapError};
+pub mod relay_attestation;
+pub use relay_attestation::{
+    RelayAttestation, RelayAttestationError, RelayAttestationLedger, RelayCreditConfig,
+};
+pub mod cross_rail_duties;
+pub use cross_rail_duties::{
+    CrossRailDutiesError, CrossRailDutiesLedger, DutyRole, RolePerformance,
+};
+pub mod mode_flip_guard;
+pub use mode_flip_guard::{
+    classify_flip, FlipAttempt, FlipDecision, FlipDenyReason, ModeFlipConfig, ModeFlipError,
+};
+pub mod buyer_refund;
+pub use buyer_refund::{
+    classify_refund, DefectClaim, DefectGrade, RefundConfig, RefundDecision, RefundError,
+};
+pub mod escrow_match;
+pub use escrow_match::{
+    check_scope_match, DeliveredArtifact, EscrowContext, EscrowMatchError, MatchResult,
+    MismatchReason,
+};
+pub mod vote_dampening;
+pub use vote_dampening::{
+    compute_damped_weights, DampedVote, DampeningConfig, DampeningError, VoteSample,
+};
+pub mod queue_slot_scarcity;
+pub use queue_slot_scarcity::{
+    allocate_slots, Allocation, AllocationReason, QueueSlotConfig, QueueSlotError,
+    SlotRequest,
+};
+pub mod executor_attribution;
+pub use executor_attribution::{
+    grade_rank, AttributionError, EvidenceGradeTag, ExecutorAttributionLedger,
+    PriceDeclaration, SelectionDecision,
+};
+pub mod scoped_cartel;
+pub use scoped_cartel::{
+    CollateralError, ScopeCollateralRegistry, ScopedCollusionGraph,
+};
+pub mod composed_vector;
+pub use composed_vector::{
+    composed_cartel_check, ComposedCartelFinding, ComposedPolicy, ComposedVectorConfig,
+    ComposedVectorError,
+};
+pub mod verifier_reward;
+pub use verifier_reward::{
+    DenyReason, GradeStatus, PayoutDecision, VerifierGradeRecord, VerifierRewardConfig,
+    VerifierRewardError, VerifierRewardLedger,
+};
+pub mod scope_policy;
+pub use scope_policy::{
+    apply_slash_rate, slash_rate_bps, subnet_admission_window_cap,
+    vote_dampening_cluster_cap_bps, META_ONLY_CLUSTER_CAP_BPS, META_ONLY_SLASH_BPS,
+    META_ONLY_SUBNET_CAP, REQUIRED_CLUSTER_CAP_BPS, REQUIRED_SLASH_BPS,
+    REQUIRED_SUBNET_CAP,
+};
 pub use mutation_gate::{EvidenceGrade, MutationGate, MutationGateError, MutationReport, uplift_grade};
 
 pub mod cost_accounting;

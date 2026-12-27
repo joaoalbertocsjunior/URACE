@@ -32,8 +32,16 @@ pub mod feature_matcher;
 pub mod feature_policy;
 pub mod local_feature_sources;
 pub mod runtime_features;
+pub mod resolve_selector;
+pub mod freeform_resolve;
 pub mod selection;
 pub mod semantic_dedup;
+pub use resolve_selector::{
+    resolve, resolve_batch, ResolveDecision, ResolveError, ResolveQuery, ResolveStrategy,
+};
+pub use freeform_resolve::{
+    resolve_freeform_prompt, FreeformCostInputs, FreeformResolution, FreeformResolveError,
+};
 pub use selection::{
     select_preferred, SelectionCandidate, SelectionError, SelectionPreference,
     DEFAULT_QUALITY_FLOOR_META,

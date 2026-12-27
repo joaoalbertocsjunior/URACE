@@ -63,6 +63,7 @@ mod tests {
             semantic_descriptor: SemanticDescriptor::default(),
             is_valid: true,
             validation_errors: vec![],
+            source_provenance: Default::default(),
         }
     }
 

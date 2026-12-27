@@ -7,6 +7,7 @@ pub mod net;
 pub mod peer;
 pub mod primitives;
 pub mod source;
+pub mod source_provenance;
 pub mod stopwords;
 pub mod work;
 
@@ -49,5 +50,6 @@ pub use primitives::{
     validate_producer_consumer_contract,
 };
 pub use source::{SourceRecord, SourceStatus, StatusHistoryEntry};
+pub use source_provenance::SourceProvenance;
 pub use stopwords::Stopwords;
 pub use work::{WorkBid, WorkReceipt, WorkTask};

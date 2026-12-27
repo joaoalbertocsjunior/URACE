@@ -23,6 +23,11 @@ use urace_work::work_market::WorkMarket;
 #[derive(Debug, Clone)]
 pub enum ExchangeEvent {
     FeatureBorrowed { tags: Vec<String> },
+    /// E7 — emitted after a Required-rail paid borrow settles (non-bypass proof).
+    /// Downstream listeners (`PaidBuyerRegistry` in `urace-economics`) record
+    /// a per-user ban against each atom so future MetaOnly re-mints of the
+    /// same feature by the same user are refused as laundering.
+    BorrowSettled { borrower_id: String, atom_ids: Vec<String> },
 }
 
 #[derive(Debug, Error)]
@@ -270,6 +275,13 @@ impl SetEquityLedger {
                 self.atom_capabilities.get(id.as_str()).map(|c| c.clone()).unwrap_or_else(|| id.clone())
             }).collect();
             let _ = tx.send(ExchangeEvent::FeatureBorrowed { tags });
+            // E7: paid borrow (non-bypass proof) → record for PaidBuyerRegistry.
+            if !proof.is_bypass() {
+                let _ = tx.send(ExchangeEvent::BorrowSettled {
+                    borrower_id: borrower_id.to_owned(),
+                    atom_ids: set.atom_ids.clone(),
+                });
+            }
         }
 
         Ok(acquired.into_iter().map(|(_, k)| k).collect())
