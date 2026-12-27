@@ -906,11 +906,21 @@ pub async fn handle_run(
     }
     if let Some(ref raw) = args.economy {
         let mode = match raw.to_ascii_lowercase().as_str() {
-            "on" => urace_config::EconomyMode::On,
+            "paid" => urace_config::EconomyMode::Paid,
             "off" => urace_config::EconomyMode::Off,
-            "hybrid" => urace_config::EconomyMode::Hybrid,
+            // A2e collapsed the former `on`/`hybrid` presets into `paid`.
+            // Kept as deprecated aliases so existing scripts don't break.
+            "on" | "hybrid" => {
+                tracing::warn!(
+                    target: "urace::economy",
+                    %raw,
+                    "economy mode `{}` is deprecated; use `paid` (A2e collapsed the tri-state)",
+                    raw,
+                );
+                urace_config::EconomyMode::Paid
+            }
             other => anyhow::bail!(
-                "--economy must be one of: on | off | hybrid (got `{}`)",
+                "--economy must be one of: paid | off (got `{}`)",
                 other
             ),
         };

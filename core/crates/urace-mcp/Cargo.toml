@@ -26,6 +26,8 @@ urace-ledger   = { path = "../urace-ledger" }
 urace-work     = { path = "../urace-work" }
 urace-audit    = { path = "../urace-audit" }
 urace-executor = { path = "../urace-executor" }
+urace-config   = { path = "../urace-config" }
+urace-exchange = { path = "../urace-exchange" }
 uuid           = { workspace = true }
 chrono         = "0.4"
 

@@ -11,3 +11,4 @@ repository.workspace = true
 urace-types          = { path = "../urace-types" }
 serde.workspace      = true
 serde_json.workspace = true
+thiserror            = "1"

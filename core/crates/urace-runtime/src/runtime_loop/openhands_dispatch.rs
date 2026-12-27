@@ -28,6 +28,39 @@ pub(super) async fn dispatch_via_openhands(
         None => return false,
     };
 
+    // E4: Before dispatching to the executor, route the task through the
+    // cheaper-of selector. When the selector prefers a non-executor
+    // strategy, skip the OpenHands submit entirely. Disabled by default
+    // (`ctx.config.resolve_selector.cheaper_of_enabled == false`) → no-op.
+    if ctx.config.resolve_selector.cheaper_of_enabled {
+        let inputs = urace_exchange::FreeformCostInputs {
+            free_available: false,
+            caller_credit_ucr: 0,
+            executor_cost_ucr: Some(input_tokens),
+            escrow_cost_ucr: None,
+            borrow_price_ucr: None,
+        };
+        let prompt = if code.trim().is_empty() { capability } else { code };
+        match urace_exchange::resolve_freeform_prompt(
+            &ctx.config.resolve_selector,
+            &ctx.feature_catalog,
+            prompt,
+            &inputs,
+        ) {
+            Ok(res) if res.decision.strategy != urace_exchange::ResolveStrategy::ExecutorDirect => {
+                debug!(
+                    task_id = %task.task_id,
+                    strategy = ?res.decision.strategy,
+                    matched_atom = ?res.matched_atom_id,
+                    "resolver deferred — skipping OpenHands executor dispatch"
+                );
+                ctx.work_market.complete_job();
+                return true;
+            }
+            Ok(_) | Err(_) => { /* ExecutorDirect or disabled/infeasible → fall through */ }
+        }
+    }
+
     let oh_bid = urace_work::WorkBid {
         bid_id: uuid::Uuid::new_v4().to_string(),
         executor_peer_id: "daemon".into(),

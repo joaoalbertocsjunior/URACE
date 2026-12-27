@@ -940,6 +940,37 @@ async fn dispatch_tool(name: &str, args: Value, state: &AppState) -> Value {
                 .unwrap_or("")
                 .to_owned();
 
+            // E3: no bypass path — when the cheaper-of selector is enabled,
+            // every freeform `execute_task` must pass through
+            // `resolve_freeform_prompt` before hitting the executor pool.
+            // Disabled by default; existing callers unaffected.
+            let resolver_cfg = urace_config::ResolveSelectorConfig::default();
+            if resolver_cfg.cheaper_of_enabled {
+                let catalog = urace_exchange::FeatureCatalog::new();
+                let inputs = urace_exchange::FreeformCostInputs {
+                    executor_cost_ucr: Some(0),
+                    ..Default::default()
+                };
+                match urace_exchange::resolve_freeform_prompt(
+                    &resolver_cfg,
+                    &catalog,
+                    &payload,
+                    &inputs,
+                ) {
+                    Ok(res) if res.decision.strategy != urace_exchange::ResolveStrategy::ExecutorDirect => {
+                        return json!({
+                            "schema_version": "1.0",
+                            "status": "resolver_deferred",
+                            "goal_id": goal_id,
+                            "strategy": format!("{:?}", res.decision.strategy),
+                            "matched_atom": res.matched_atom_id,
+                            "cost_ucr": res.decision.cost_ucr,
+                        });
+                    }
+                    Ok(_) | Err(_) => { /* fall through to executor */ }
+                }
+            }
+
             let pool = match state.runtime.executor_pool.as_ref() {
                 Some(p) => Arc::clone(p),
                 None => return json!({
