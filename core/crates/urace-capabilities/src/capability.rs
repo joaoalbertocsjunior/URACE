@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use urace_types::EconomyScope;
+use urace_types::{EconomyScope, SourceProvenance};
 
 /// Lifecycle states for a capability.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,6 +31,10 @@ pub struct Capability {
     /// B1: dual-rail scope tag. Composed capabilities inherit `max()` across fragments.
     #[serde(default)]
     pub economy_scope: EconomyScope,
+    /// E1: source-provenance taint. Legacy records default to `MintedFree`.
+    /// Composed capabilities inherit `taint_max()` across fragments.
+    #[serde(default)]
+    pub source_provenance: SourceProvenance,
 }
 
 impl Capability {
@@ -46,6 +50,7 @@ impl Capability {
             fragment_ids: vec![],
             implementation_ids: vec![],
             economy_scope: EconomyScope::default(),
+            source_provenance: SourceProvenance::default(),
         }
     }
 
@@ -74,6 +79,10 @@ pub struct Fragment {
     /// composed parents taint to `max()` of constituent fragments (see A4).
     #[serde(default)]
     pub economy_scope: EconomyScope,
+    /// E1: source-provenance taint. Fragments carry their own provenance;
+    /// composed parents inherit `taint_max()` across constituent fragments.
+    #[serde(default)]
+    pub source_provenance: SourceProvenance,
 }
 
 impl Fragment {
@@ -86,6 +95,7 @@ impl Fragment {
             contract: CapabilityContract::default(),
             is_minimal: false,
             economy_scope: EconomyScope::default(),
+            source_provenance: SourceProvenance::default(),
         }
     }
 
@@ -148,6 +158,9 @@ pub struct Composition {
     pub semantic_descriptor: SemanticDescriptor,
     pub is_valid: bool,
     pub validation_errors: Vec<String>,
+    /// E1: derived source-provenance — `taint_max()` of component capabilities.
+    #[serde(default)]
+    pub source_provenance: SourceProvenance,
 }
 
 #[cfg(test)]

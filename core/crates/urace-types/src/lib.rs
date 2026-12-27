@@ -8,6 +8,7 @@ pub mod peer;
 pub mod primitives;
 pub mod size_class;
 pub mod source;
+pub mod source_provenance;
 pub mod stopwords;
 pub mod work;
 
@@ -49,5 +50,6 @@ pub use primitives::{
 };
 pub use size_class::SizeClass;
 pub use source::{SourceRecord, SourceStatus, StatusHistoryEntry};
+pub use source_provenance::SourceProvenance;
 pub use stopwords::Stopwords;
 pub use work::{WorkBid, WorkReceipt, WorkTask};

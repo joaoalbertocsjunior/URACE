@@ -5,8 +5,10 @@
 //! amount; late consumers earn a diminishing fraction. This incentivizes
 //! surfacing novel high-quality features rather than crowding popular ones.
 //!
-//! Scope-partitioned: `(user_id, EconomyScope) → f64`. One ledger holds both
-//! rails; dual-ledger isolation (F1/F4) reads only the matching-scope totals.
+//! F1 — structural rep split: `rep_meta` and `rep_required` live in separate
+//! typed maps inside `LedgerState`. A read targeting one scope cannot
+//! silently fall through to the other; F2 non-transferability and F4
+//! bidirectional isolation ride on this structural guarantee.
 
 use std::collections::{HashMap, HashSet};
 
@@ -28,10 +30,56 @@ pub enum ConsumptionRepError {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct LedgerState {
-    /// user_id → scope_tag → total rep. Nested maps keep JSON keys stringy.
-    totals: HashMap<String, HashMap<String, f64>>,
+    /// user_id → rep earned on the MetaOnly rail (free). Separate from
+    /// `rep_required` so a cross-scope read is a compile-time wrong lookup.
+    #[serde(default)]
+    rep_meta: HashMap<String, f64>,
+    /// user_id → rep earned on the Required rail (paid).
+    #[serde(default)]
+    rep_required: HashMap<String, f64>,
     /// feature_id → set of users who already consumed it (for surprise weight).
+    /// Shared across rails because the surprise weight is a per-feature count,
+    /// not a per-rail count — re-consuming the same feature on the other rail
+    /// still earns 0.
     consumers: HashMap<String, HashSet<String>>,
+    /// Legacy nested map `user → scope_tag → rep`. Kept only to load older
+    /// snapshots; new writes land in `rep_meta` / `rep_required`.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    totals: HashMap<String, HashMap<String, f64>>,
+}
+
+impl LedgerState {
+    /// Fold any legacy nested totals into the typed maps. Call after deserialize.
+    fn migrate_legacy(&mut self) {
+        if self.totals.is_empty() {
+            return;
+        }
+        let legacy = std::mem::take(&mut self.totals);
+        for (user, row) in legacy {
+            for (tag, rep) in row {
+                let bucket = match tag.as_str() {
+                    t if t == EconomyScope::MetaOnly.tag() => &mut self.rep_meta,
+                    t if t == EconomyScope::Required.tag() => &mut self.rep_required,
+                    _ => continue,
+                };
+                *bucket.entry(user.clone()).or_insert(0.0) += rep;
+            }
+        }
+    }
+
+    fn bucket_mut(&mut self, scope: EconomyScope) -> &mut HashMap<String, f64> {
+        match scope {
+            EconomyScope::MetaOnly => &mut self.rep_meta,
+            EconomyScope::Required => &mut self.rep_required,
+        }
+    }
+
+    fn bucket(&self, scope: EconomyScope) -> &HashMap<String, f64> {
+        match scope {
+            EconomyScope::MetaOnly => &self.rep_meta,
+            EconomyScope::Required => &self.rep_required,
+        }
+    }
 }
 
 /// Thread-safe scope-partitioned consumption-rep ledger.
@@ -71,8 +119,8 @@ impl ConsumptionRepLedger {
         let consumers_before = (entry.len() as u64).saturating_sub(1);
         let delta = CONSUMPTION_REP_BASE / (1.0 + consumers_before as f64);
 
-        let user_row = state.totals.entry(user_id.to_owned()).or_default();
-        *user_row.entry(scope.tag().to_owned()).or_insert(0.0) += delta;
+        let bucket = state.bucket_mut(scope);
+        *bucket.entry(user_id.to_owned()).or_insert(0.0) += delta;
         Ok(delta)
     }
 
@@ -80,10 +128,21 @@ impl ConsumptionRepLedger {
     pub fn rep_for(&self, user_id: &str, scope: EconomyScope) -> f64 {
         self.inner
             .read()
-            .totals
+            .bucket(scope)
             .get(user_id)
-            .and_then(|row| row.get(scope.tag()).copied())
+            .copied()
             .unwrap_or(0.0)
+    }
+
+    /// Typed accessor — rep earned on the MetaOnly (free) rail only.
+    /// F2 non-transferability: this view never reflects `rep_required`.
+    pub fn rep_meta(&self, user_id: &str) -> f64 {
+        self.rep_for(user_id, EconomyScope::MetaOnly)
+    }
+
+    /// Typed accessor — rep earned on the Required (paid) rail only.
+    pub fn rep_required(&self, user_id: &str) -> f64 {
+        self.rep_for(user_id, EconomyScope::Required)
     }
 
     /// Serializable snapshot of the full ledger state.
@@ -91,9 +150,11 @@ impl ConsumptionRepLedger {
         self.inner.read().clone()
     }
 
-    /// Restore a ledger from a previously snapshotted state.
+    /// Restore a ledger from a previously snapshotted state. Legacy nested
+    /// `totals` are folded into the typed maps on load.
     pub fn restore(state_json: &str) -> Result<Self, serde_json::Error> {
-        let state: LedgerState = serde_json::from_str(state_json)?;
+        let mut state: LedgerState = serde_json::from_str(state_json)?;
+        state.migrate_legacy();
         Ok(Self {
             inner: RwLock::new(state),
         })
@@ -167,6 +228,48 @@ mod tests {
             l.record_consumption("u", "", EconomyScope::Required),
             Err(ConsumptionRepError::EmptyFeature)
         ));
+    }
+
+    #[test]
+    fn f1_typed_accessors_match_scoped_reads() {
+        let l = ConsumptionRepLedger::new();
+        l.record_consumption("alice", "f-r", EconomyScope::Required).unwrap();
+        l.record_consumption("alice", "f-m", EconomyScope::MetaOnly).unwrap();
+        assert!((l.rep_required("alice") - 1.0).abs() < 1e-9);
+        assert!((l.rep_meta("alice") - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn f1_structural_isolation_meta_does_not_leak_into_required() {
+        let l = ConsumptionRepLedger::new();
+        l.record_consumption("alice", "f", EconomyScope::MetaOnly).unwrap();
+        assert_eq!(l.rep_required("alice"), 0.0);
+    }
+
+    #[test]
+    fn f1_structural_isolation_required_does_not_leak_into_meta() {
+        let l = ConsumptionRepLedger::new();
+        l.record_consumption("alice", "f", EconomyScope::Required).unwrap();
+        assert_eq!(l.rep_meta("alice"), 0.0);
+    }
+
+    #[test]
+    fn f1_legacy_snapshot_migrates_into_typed_maps() {
+        // Hand-craft a legacy nested snapshot (pre-F1 shape) and ensure
+        // `restore` folds it into rep_meta / rep_required.
+        let legacy = r#"{
+            "rep_meta": {},
+            "rep_required": {},
+            "consumers": {},
+            "totals": {
+                "alice": {"meta_only": 0.5, "required": 0.25},
+                "bob": {"required": 1.0}
+            }
+        }"#;
+        let l = ConsumptionRepLedger::restore(legacy).unwrap();
+        assert!((l.rep_meta("alice") - 0.5).abs() < 1e-9);
+        assert!((l.rep_required("alice") - 0.25).abs() < 1e-9);
+        assert!((l.rep_required("bob") - 1.0).abs() < 1e-9);
     }
 
     #[test]

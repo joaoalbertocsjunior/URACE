@@ -4,6 +4,7 @@ use crate::capability::{Capability, Composition, DependencyKind, SemanticDescrip
 use petgraph::algo::toposort;
 use petgraph::graph::DiGraph;
 use std::collections::HashMap;
+use urace_types::SourceProvenance;
 
 /// Directed graph where nodes are capability IDs and edges carry dependency kind.
 pub type CapabilityGraph = DiGraph<String, DependencyKind>;
@@ -91,6 +92,9 @@ impl CompositionEngine {
         merged_tags.extend(b.semantic_descriptor.tags.clone());
         merged_tags.dedup();
 
+        let derived_provenance =
+            SourceProvenance::taint_all([a.source_provenance, b.source_provenance]);
+
         Ok(Composition {
             id: uuid::Uuid::now_v7().to_string(),
             name: name.to_owned(),
@@ -118,6 +122,7 @@ impl CompositionEngine {
             },
             is_valid: errors.is_empty(),
             validation_errors: errors,
+            source_provenance: derived_provenance,
         })
     }
 
@@ -256,6 +261,22 @@ mod tests {
         let comp = engine.compose(&a_id, &b_id, "A->B").unwrap();
         assert!(!comp.is_valid);
         assert!(!comp.validation_errors.is_empty());
+    }
+
+    #[test]
+    fn test_compose_source_provenance_taint_max() {
+        use urace_types::SourceProvenance;
+        let mut engine = CompositionEngine::new();
+        let mut a = cap_with_io("A", &["string"], &["token"]);
+        a.source_provenance = SourceProvenance::MintedFree;
+        let mut b = cap_with_io("B", &["token"], &["label"]);
+        b.source_provenance = SourceProvenance::BorrowedRequired;
+        let a_id = a.id.clone();
+        let b_id = b.id.clone();
+        engine.register(a);
+        engine.register(b);
+        let comp = engine.compose(&a_id, &b_id, "A->B").unwrap();
+        assert_eq!(comp.source_provenance, SourceProvenance::BorrowedRequired);
     }
 
     #[test]

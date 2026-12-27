@@ -8,7 +8,12 @@
 
 pub mod accounting;
 pub mod appeal;
+pub mod compose_on_top_novelty;
 pub mod composition_rep;
+
+pub use compose_on_top_novelty::{
+    check_compose_on_top_novelty, requires_novelty_gate, NoveltyGateError, NoveltyInput,
+};
 pub mod consensus_math;
 pub mod delivery_proof;
 pub mod distributed_evaluator;

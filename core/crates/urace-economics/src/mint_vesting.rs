@@ -14,7 +14,7 @@
 //! `record_mint` returns the full amount immediately; no position is stored.
 
 use urace_config::MintVestingConfig;
-use urace_types::EconomyScope;
+use urace_types::{EconomyScope, SourceProvenance};
 
 /// A single vesting position for one holder.
 #[derive(Debug, Clone)]
@@ -66,6 +66,10 @@ pub enum VestingError {
     /// D5 — MetaOnly claims never produce redeemable UCR, so vesting
     /// records are rejected at the gate.
     MetaOnlyIneligible,
+    /// E5 — Laundering ban: artifacts derived by borrowing from the
+    /// Required rail never qualify for a fresh mint. Minting on top of
+    /// a borrow would convert paid credit into fresh supply.
+    LaunderingBan(SourceProvenance),
 }
 
 impl std::fmt::Display for VestingError {
@@ -83,6 +87,11 @@ impl std::fmt::Display for VestingError {
             Self::MetaOnlyIneligible => {
                 write!(f, "MetaOnly claim cannot produce a mint-vesting position")
             }
+            Self::LaunderingBan(p) => write!(
+                f,
+                "mint refused — provenance {} is laundering-tainted",
+                p.tag()
+            ),
         }
     }
 }
@@ -94,6 +103,17 @@ pub fn check_vesting_scope(scope: EconomyScope) -> Result<(), VestingError> {
         EconomyScope::MetaOnly => Err(VestingError::MetaOnlyIneligible),
         EconomyScope::Required => Ok(()),
     }
+}
+
+/// E5 — Provenance gate: artifacts derived by borrowing from the Required rail
+/// cannot drive a fresh UCR mint. Any strictly laundering-tainted provenance
+/// (currently just `BorrowedRequired`) is refused; rebuilt-via-executor and
+/// rebuilt-via-escrow remain eligible because they re-perform the work.
+pub fn check_mint_provenance(provenance: SourceProvenance) -> Result<(), VestingError> {
+    if provenance.is_tainted_required() {
+        return Err(VestingError::LaunderingBan(provenance));
+    }
+    Ok(())
 }
 
 impl MintVestingLedger {
@@ -222,6 +242,22 @@ impl MintVestingLedger {
         scope: EconomyScope,
     ) -> Result<u64, VestingError> {
         check_vesting_scope(scope)?;
+        Ok(self.record_mint(holder_id, amount_units, current_epoch))
+    }
+
+    /// E5 — Scope- and provenance-aware `record_mint`. Rejects MetaOnly and
+    /// laundering-tainted provenance (currently `BorrowedRequired`) before
+    /// delegating to [`record_mint`](Self::record_mint).
+    pub fn record_mint_scoped_with_provenance(
+        &mut self,
+        holder_id: &str,
+        amount_units: u64,
+        current_epoch: u64,
+        scope: EconomyScope,
+        provenance: SourceProvenance,
+    ) -> Result<u64, VestingError> {
+        check_vesting_scope(scope)?;
+        check_mint_provenance(provenance)?;
         Ok(self.record_mint(holder_id, amount_units, current_epoch))
     }
 }
@@ -411,5 +447,69 @@ mod tests {
             .unwrap();
         assert_eq!(immediate, 0);
         assert_eq!(ledger.position_count(), 1);
+    }
+
+    // ── E5: Provenance laundering ban ────────────────────────────────────
+
+    #[test]
+    fn e5_check_mint_provenance_borrowed_required_denied() {
+        assert_eq!(
+            check_mint_provenance(SourceProvenance::BorrowedRequired),
+            Err(VestingError::LaunderingBan(SourceProvenance::BorrowedRequired))
+        );
+    }
+
+    #[test]
+    fn e5_check_mint_provenance_clean_sources_allowed() {
+        for p in [
+            SourceProvenance::MintedFree,
+            SourceProvenance::MintedPaid,
+            SourceProvenance::RebuiltExecutor,
+            SourceProvenance::RebuiltEscrow,
+        ] {
+            assert!(check_mint_provenance(p).is_ok(), "{:?} must be mint-eligible", p);
+        }
+    }
+
+    #[test]
+    fn e5_record_mint_scoped_with_provenance_borrow_refused_no_position() {
+        let mut ledger = default_ledger();
+        let err = ledger
+            .record_mint_scoped_with_provenance(
+                "alice", 100, 0,
+                EconomyScope::Required,
+                SourceProvenance::BorrowedRequired,
+            )
+            .unwrap_err();
+        assert_eq!(err, VestingError::LaunderingBan(SourceProvenance::BorrowedRequired));
+        assert_eq!(ledger.position_count(), 0);
+    }
+
+    #[test]
+    fn e5_record_mint_scoped_with_provenance_clean_records_position() {
+        let mut ledger = default_ledger();
+        let immediate = ledger
+            .record_mint_scoped_with_provenance(
+                "alice", 100, 0,
+                EconomyScope::Required,
+                SourceProvenance::RebuiltExecutor,
+            )
+            .unwrap();
+        assert_eq!(immediate, 0);
+        assert_eq!(ledger.position_count(), 1);
+    }
+
+    #[test]
+    fn e5_provenance_check_runs_after_scope_check() {
+        // MetaOnly + BorrowedRequired: scope error takes precedence.
+        let mut ledger = default_ledger();
+        let err = ledger
+            .record_mint_scoped_with_provenance(
+                "alice", 100, 0,
+                EconomyScope::MetaOnly,
+                SourceProvenance::BorrowedRequired,
+            )
+            .unwrap_err();
+        assert_eq!(err, VestingError::MetaOnlyIneligible);
     }
 }
