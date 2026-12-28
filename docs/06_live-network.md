@@ -4,11 +4,13 @@
 
 ---
 
-> **Scope note.** This document describes the behavior of operator-run networks
-> that run the URACE reference implementation. It is not a deliverable of any
-> LFDT Lab proposal. Settlement rails, pool mechanics, and custody contracts
-> described here are operated by independent network participants, not by the
-> Linux Foundation or LFDT.
+> **Scope note.** This document describes the behavior of operator-run
+> networks that run the URACE reference implementation. The Solidity
+> contracts referenced here ship as source in the reference implementation;
+> signing, key custody, mainnet deployment, and any resulting on-chain
+> artifacts are operator-run and are not endorsed by the Linux Foundation
+> or LFDT. Settlement rails, pool mechanics, and custody operations are
+> performed by independent network participants.
 
 ---
 

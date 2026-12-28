@@ -4,11 +4,12 @@
 
 ---
 
-> **Scope note.** This document describes the behavior of operator-run networks
-> that run the URACE reference implementation. It is not a deliverable of any
-> LFDT Lab proposal. UCR is an internal accounting unit used by the reference
-> implementation; it is not issued, hosted, or operated by the Linux Foundation
-> or LFDT.
+> **Scope note.** This document describes the UCR internal accounting unit
+> and Paid Mode code shipped in the URACE reference implementation. UCR
+> issuance, contract signing, key custody, mainnet deployment, settlement
+> rails, and pool operation are operator-run and are not a deliverable of
+> any LFDT Lab proposal. UCR is not issued, hosted, operated, or endorsed
+> by the Linux Foundation or LFDT.
 
 ---
 
