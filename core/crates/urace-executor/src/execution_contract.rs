@@ -13,7 +13,10 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use uuid::Uuid;
 
 // ── Cancellation infrastructure ───────────────────────────────────────────────
@@ -321,7 +324,10 @@ mod tests {
         let token = CancellationToken::new();
         let clone = token.clone();
         token.cancel();
-        assert!(clone.is_cancelled(), "clone must observe the same AtomicBool");
+        assert!(
+            clone.is_cancelled(),
+            "clone must observe the same AtomicBool"
+        );
     }
 
     #[test]

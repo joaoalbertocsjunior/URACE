@@ -24,13 +24,19 @@ mod tests {
 
     #[tokio::test]
     async fn explain_prints_provenance_for_known_claim() {
-        let args = ExplainArgs { claim_id: "synth-abc12345".into(), replay: false };
+        let args = ExplainArgs {
+            claim_id: "synth-abc12345".into(),
+            replay: false,
+        };
         run(args, None).await.unwrap();
     }
 
     #[tokio::test]
     async fn explain_replay_flag_prints_result() {
-        let args = ExplainArgs { claim_id: "synth-abc12345".into(), replay: true };
+        let args = ExplainArgs {
+            claim_id: "synth-abc12345".into(),
+            replay: true,
+        };
         run(args, None).await.unwrap();
     }
 }

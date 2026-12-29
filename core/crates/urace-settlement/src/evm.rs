@@ -102,16 +102,17 @@ impl EvmSettlementAdapter {
         deployer_key_hex: &str,
         chain_id: u64,
     ) -> Result<String, SettlementError> {
-        use k256::ecdsa::SigningKey;
         use k256::ecdsa::signature::hazmat::PrehashSigner;
+        use k256::ecdsa::SigningKey;
         use sha3::{Digest as _, Keccak256};
 
         // Minimal ERC-20 stub bytecode — just enough to deploy a contract with a
         // recognisable marker so the receipt contains a contractAddress.
         // 0x6080... is a minimal PUSH1 / RETURN constructor that deploys an empty runtime.
         let bytecode = hex::decode(
-            "6080604052348015600f57600080fd5b50603f80601d6000396000f3fe6080604052600080fd"
-        ).unwrap();
+            "6080604052348015600f57600080fd5b50603f80601d6000396000f3fe6080604052600080fd",
+        )
+        .unwrap();
 
         let key_bytes = hex::decode(deployer_key_hex.trim_start_matches("0x"))
             .map_err(|_| SettlementError::Rpc("invalid deployer key hex".into()))?;
@@ -146,11 +147,10 @@ impl EvmSettlementAdapter {
             .json()
             .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
 
-        let nonce_hex = nonce_resp["result"]
-            .as_str()
-            .ok_or_else(|| SettlementError::RpcError("eth_getTransactionCount: no result".into()))?;
-        let nonce = u64::from_str_radix(nonce_hex.trim_start_matches("0x"), 16)
-            .unwrap_or(0);
+        let nonce_hex = nonce_resp["result"].as_str().ok_or_else(|| {
+            SettlementError::RpcError("eth_getTransactionCount: no result".into())
+        })?;
+        let nonce = u64::from_str_radix(nonce_hex.trim_start_matches("0x"), 16).unwrap_or(0);
 
         // Build RLP-encoded contract-creation tx (EIP-155 legacy)
         // Fields: nonce, gasPrice, gasLimit, to(empty), value, data, v, r, s
@@ -158,20 +158,32 @@ impl EvmSettlementAdapter {
         let gas_limit: u64 = 300_000;
 
         fn rlp_encode_uint(v: u64) -> Vec<u8> {
-            if v == 0 { return vec![0x80]; }
+            if v == 0 {
+                return vec![0x80];
+            }
             let mut b = v.to_be_bytes().to_vec();
-            while b.first() == Some(&0) { b.remove(0); }
-            if b.len() == 1 && b[0] < 0x80 { return b; }
+            while b.first() == Some(&0) {
+                b.remove(0);
+            }
+            if b.len() == 1 && b[0] < 0x80 {
+                return b;
+            }
             let mut out = vec![0x80 | b.len() as u8];
             out.extend_from_slice(&b);
             out
         }
         fn rlp_encode_bytes(v: &[u8]) -> Vec<u8> {
-            if v.is_empty() { return vec![0x80]; }
-            if v.len() == 1 && v[0] < 0x80 { return v.to_vec(); }
+            if v.is_empty() {
+                return vec![0x80];
+            }
+            if v.len() == 1 && v[0] < 0x80 {
+                return v.to_vec();
+            }
             if v.len() <= 55 {
                 let mut out = vec![0xb7 + 1, v.len() as u8];
-                if v.len() <= 55 { out = vec![0x80 | v.len() as u8]; }
+                if v.len() <= 55 {
+                    out = vec![0x80 | v.len() as u8];
+                }
                 out.extend_from_slice(v);
                 return out;
             }
@@ -243,7 +255,9 @@ impl EvmSettlementAdapter {
             .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
 
         if let Some(err) = submit_resp.get("error") {
-            return Err(SettlementError::RpcError(format!("sendRawTransaction: {err}")));
+            return Err(SettlementError::RpcError(format!(
+                "sendRawTransaction: {err}"
+            )));
         }
         let tx_hash_str = submit_resp["result"]
             .as_str()
@@ -270,7 +284,9 @@ impl EvmSettlementAdapter {
             if let Some(receipt) = receipt_resp.get("result").filter(|v| !v.is_null()) {
                 let addr = receipt["contractAddress"]
                     .as_str()
-                    .ok_or_else(|| SettlementError::RpcError("receipt missing contractAddress".into()))?
+                    .ok_or_else(|| {
+                        SettlementError::RpcError("receipt missing contractAddress".into())
+                    })?
                     .to_owned();
                 return Ok(addr);
             }
@@ -335,10 +351,9 @@ impl EvmSettlementAdapter {
             .json()
             .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
 
-        let hex = resp
-            .get("result")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| SettlementError::RpcError("eth_getTransactionCount: no result".into()))?;
+        let hex = resp.get("result").and_then(|v| v.as_str()).ok_or_else(|| {
+            SettlementError::RpcError("eth_getTransactionCount: no result".into())
+        })?;
 
         let nonce = u64::from_str_radix(hex.trim_start_matches("0x"), 16)
             .map_err(|e| SettlementError::RpcError(format!("nonce parse: {e}")))?;
@@ -512,13 +527,17 @@ impl EvmSettlementAdapter {
                 Err(SettlementError::NonceTooLow { .. }) => SettlementResult {
                     status: "nonce_too_low".into(),
                     tx_hash: None,
-                    error: Some(format!("nonce too low for address {to}; refresh nonce with set_nonce()")),
+                    error: Some(format!(
+                        "nonce too low for address {to}; refresh nonce with set_nonce()"
+                    )),
                     rail: SettlementRail::Evm,
                 },
                 Err(SettlementError::GasTooLow { price_gwei }) => SettlementResult {
                     status: "gas_too_low".into(),
                     tx_hash: None,
-                    error: Some(format!("gas price {price_gwei} gwei rejected; use fetch_or_default_gas_price()")),
+                    error: Some(format!(
+                        "gas price {price_gwei} gwei rejected; use fetch_or_default_gas_price()"
+                    )),
                     rail: SettlementRail::Evm,
                 },
                 Err(SettlementError::ContractError(msg)) => SettlementResult {
@@ -555,10 +574,7 @@ impl EvmSettlementAdapter {
     ///
     /// Retries up to 3 times (1s, 2s, 4s back-off) on network errors.
     /// RPC-level errors (e.g. invalid nonce, insufficient gas) are not retried.
-    pub fn submit_live_blocking(
-        &self,
-        raw_tx_hex: &str,
-    ) -> Result<String, SettlementError> {
+    pub fn submit_live_blocking(&self, raw_tx_hex: &str) -> Result<String, SettlementError> {
         let rpc_url = self
             .config
             .rpc_url
@@ -591,14 +607,18 @@ impl EvmSettlementAdapter {
                 let msg = err.to_string().to_lowercase();
                 // Map well-known RPC error strings to typed variants so callers
                 // can handle nonce and gas issues without string parsing.
-                if msg.contains("nonce too low") || msg.contains("replacement transaction underpriced") {
+                if msg.contains("nonce too low")
+                    || msg.contains("replacement transaction underpriced")
+                {
                     return Err(SettlementError::NonceTooLow {
                         address: String::new(),
                         submitted: 0,
                         on_chain: 0,
                     });
                 }
-                if msg.contains("gas price") && (msg.contains("too low") || msg.contains("underpriced")) {
+                if msg.contains("gas price")
+                    && (msg.contains("too low") || msg.contains("underpriced"))
+                {
                     return Err(SettlementError::GasTooLow { price_gwei: 0 });
                 }
                 if msg.contains("revert") || msg.contains("execution reverted") {
@@ -613,7 +633,10 @@ impl EvmSettlementAdapter {
                 .ok_or_else(|| SettlementError::RpcError("no result in response".into()))
         };
 
-        attempt.retry(&evm_retry(1_000)).when(|e| matches!(e, SettlementError::NetworkError(_))).call()
+        attempt
+            .retry(&evm_retry(1_000))
+            .when(|e| matches!(e, SettlementError::NetworkError(_)))
+            .call()
     }
 
     /// Query the receipt for a submitted transaction (blocking).
@@ -749,7 +772,9 @@ impl EvmSettlementAdapter {
         gas_limit: u64,
         gas_price_gwei: u64,
     ) -> Result<(), SettlementError> {
-        let required_wei = gas_limit.saturating_mul(gas_price_gwei).saturating_mul(1_000_000_000);
+        let required_wei = gas_limit
+            .saturating_mul(gas_price_gwei)
+            .saturating_mul(1_000_000_000);
 
         let client = reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(10))
@@ -770,8 +795,7 @@ impl EvmSettlementAdapter {
             .map_err(|e| SettlementError::NetworkError(e.to_string()))?;
 
         if let Some(hex) = resp.get("result").and_then(|v| v.as_str()) {
-            let balance_wei =
-                u64::from_str_radix(hex.trim_start_matches("0x"), 16).unwrap_or(0);
+            let balance_wei = u64::from_str_radix(hex.trim_start_matches("0x"), 16).unwrap_or(0);
             if balance_wei < required_wei {
                 return Err(SettlementError::InsufficientFunds {
                     balance_wei,
@@ -833,7 +857,10 @@ impl EvmSettlementAdapter {
                 .map_err(|e| SettlementError::RpcError(format!("gas parse: {e}")))
         };
 
-        attempt.retry(&evm_retry(1_000)).when(|e| matches!(e, SettlementError::NetworkError(_))).call()
+        attempt
+            .retry(&evm_retry(1_000))
+            .when(|e| matches!(e, SettlementError::NetworkError(_)))
+            .call()
     }
 
     /// Submit a cartel penalty for `peer_id` to the on-chain slash contract.
@@ -850,7 +877,8 @@ impl EvmSettlementAdapter {
                     status: "rpc_error".into(),
                     tx_hash: None,
                     error: Some(
-                        "URACE_EVM_SLASH_ADDR not set; deploy a slash contract and set the env var".into()
+                        "URACE_EVM_SLASH_ADDR not set; deploy a slash contract and set the env var"
+                            .into(),
                     ),
                     rail: SettlementRail::Evm,
                 };
@@ -917,7 +945,11 @@ impl EvmSettlementAdapter {
             })
         };
 
-        match attempt.retry(&evm_retry(1_000)).when(|e| matches!(e, SettlementError::NetworkError(_))).call() {
+        match attempt
+            .retry(&evm_retry(1_000))
+            .when(|e| matches!(e, SettlementError::NetworkError(_)))
+            .call()
+        {
             Ok(r) => r,
             Err(e) => SettlementResult {
                 status: "rpc_error".into(),
@@ -1048,21 +1080,33 @@ impl EvmSettlementAdapter {
             None => return Ok(vec![]),
         };
 
-        let events = logs.iter().filter_map(|log| {
-            let tx_hash = log["transactionHash"].as_str()?.to_owned();
-            let topics = log["topics"].as_array()?;
-            let from = topics.get(1)?.as_str()
-                .and_then(|s| s.trim_start_matches("0x").get(24..))
-                .map(|a| format!("0x{a}"))
-                .unwrap_or_default();
-            let to = topics.get(2)?.as_str()
-                .and_then(|s| s.trim_start_matches("0x").get(24..))
-                .map(|a| format!("0x{a}"))
-                .unwrap_or_default();
-            let data = log["data"].as_str().unwrap_or("0x0");
-            let amount = u128::from_str_radix(data.trim_start_matches("0x"), 16).unwrap_or(0);
-            Some(TransferEvent { tx_hash, from, to, amount })
-        }).collect();
+        let events = logs
+            .iter()
+            .filter_map(|log| {
+                let tx_hash = log["transactionHash"].as_str()?.to_owned();
+                let topics = log["topics"].as_array()?;
+                let from = topics
+                    .get(1)?
+                    .as_str()
+                    .and_then(|s| s.trim_start_matches("0x").get(24..))
+                    .map(|a| format!("0x{a}"))
+                    .unwrap_or_default();
+                let to = topics
+                    .get(2)?
+                    .as_str()
+                    .and_then(|s| s.trim_start_matches("0x").get(24..))
+                    .map(|a| format!("0x{a}"))
+                    .unwrap_or_default();
+                let data = log["data"].as_str().unwrap_or("0x0");
+                let amount = u128::from_str_radix(data.trim_start_matches("0x"), 16).unwrap_or(0);
+                Some(TransferEvent {
+                    tx_hash,
+                    from,
+                    to,
+                    amount,
+                })
+            })
+            .collect();
 
         Ok(events)
     }
@@ -1096,8 +1140,8 @@ pub fn build_signed_erc20_tx(
     nonce: u64,
     gas_price_gwei: u64,
 ) -> Result<String, SettlementError> {
-    use k256::ecdsa::{RecoveryId, SigningKey};
     use k256::ecdsa::signature::hazmat::PrehashSigner;
+    use k256::ecdsa::{RecoveryId, SigningKey};
     use sha3::{Digest, Keccak256};
 
     // ── 1. Validate addresses ─────────────────────────────────────────────────
@@ -1266,8 +1310,8 @@ pub fn build_signed_erc20_tx_raw(
     chain_id: u64,
     gas_price_gwei: u64,
 ) -> Result<String, SettlementError> {
-    use k256::ecdsa::{RecoveryId, SigningKey};
     use k256::ecdsa::signature::hazmat::PrehashSigner;
+    use k256::ecdsa::{RecoveryId, SigningKey};
     use sha3::{Digest, Keccak256};
 
     let clean_contract = contract_address.trim();
@@ -1399,7 +1443,12 @@ impl ContractRegistry {
     /// Build an `EvmConfig` for the named contract.
     ///
     /// Returns `None` if the contract is not registered.
-    pub fn evm_config_for(&self, name: &str, chain_id: u64, rpc_url: Option<String>) -> Option<EvmConfig> {
+    pub fn evm_config_for(
+        &self,
+        name: &str,
+        chain_id: u64,
+        rpc_url: Option<String>,
+    ) -> Option<EvmConfig> {
         let entry = self.get(name, chain_id)?;
         Some(EvmConfig {
             rpc_url,
@@ -1444,10 +1493,13 @@ impl EvmConfig {
         let rpc_url = std::env::var("URACE_EVM_RPC_URL")
             .map_err(|_| SettlementError::NotConfigured("URACE_EVM_RPC_URL not set".into()))?;
         if rpc_url.is_empty() {
-            return Err(SettlementError::NotConfigured("URACE_EVM_RPC_URL is empty".into()));
+            return Err(SettlementError::NotConfigured(
+                "URACE_EVM_RPC_URL is empty".into(),
+            ));
         }
-        let contract_address = std::env::var("URACE_EVM_CONTRACT_ADDR")
-            .map_err(|_| SettlementError::NotConfigured("URACE_EVM_CONTRACT_ADDR not set".into()))?;
+        let contract_address = std::env::var("URACE_EVM_CONTRACT_ADDR").map_err(|_| {
+            SettlementError::NotConfigured("URACE_EVM_CONTRACT_ADDR not set".into())
+        })?;
         if !contract_address.starts_with("0x") || contract_address.len() != 42 {
             return Err(SettlementError::NotConfigured(format!(
                 "URACE_EVM_CONTRACT_ADDR has invalid format (expected 0x + 40 hex chars, got {:?})",
@@ -1526,7 +1578,11 @@ mod tests {
         let result =
             adapter.submit_transfer("0xdAC17F958D2ee523a2206206994597C13D831ec7", 100, None);
         assert_eq!(result.status, "rpc_error");
-        assert!(result.error.as_ref().map(|e| e.contains("pre-signed")).unwrap_or(false));
+        assert!(result
+            .error
+            .as_ref()
+            .map(|e| e.contains("pre-signed"))
+            .unwrap_or(false));
     }
 
     #[test]
@@ -1538,9 +1594,9 @@ mod tests {
             "0xdAC17F958D2ee523a2206206994597C13D831ec7",
             1_000_000_u128,
             "0xdAC17F958D2ee523a2206206994597C13D831ec7",
-            1,    // mainnet
-            0,    // nonce 0
-            20,   // 20 gwei
+            1,  // mainnet
+            0,  // nonce 0
+            20, // 20 gwei
         );
         assert!(result.is_ok(), "build failed: {:?}", result);
         let hex = result.unwrap();
@@ -1593,7 +1649,10 @@ mod tests {
     fn estimate_gas_wei_polygon_usdc() {
         let reg = ContractRegistry::for_polygon_mainnet();
         let gas_wei = reg.estimate_gas_wei("USDC", POLYGON_CHAIN_ID).unwrap();
-        assert_eq!(gas_wei, POLYGON_ERC20_GAS_LIMIT * POLYGON_GAS_PRICE_GWEI * 1_000_000_000);
+        assert_eq!(
+            gas_wei,
+            POLYGON_ERC20_GAS_LIMIT * POLYGON_GAS_PRICE_GWEI * 1_000_000_000
+        );
     }
 
     #[test]
@@ -1641,7 +1700,10 @@ mod tests {
     #[test]
     fn from_env_succeeds_with_valid_vars() {
         std::env::set_var("URACE_EVM_RPC_URL", "http://localhost:8545");
-        std::env::set_var("URACE_EVM_CONTRACT_ADDR", "0xdAC17F958D2ee523a2206206994597C13D831ec7");
+        std::env::set_var(
+            "URACE_EVM_CONTRACT_ADDR",
+            "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+        );
         std::env::set_var("URACE_EVM_CHAIN_ID", "1");
         let cfg = EvmConfig::from_env().unwrap();
         assert_eq!(cfg.rpc_url.as_deref(), Some("http://localhost:8545"));
@@ -1655,7 +1717,10 @@ mod tests {
     #[test]
     fn from_env_defaults_chain_id_to_polygon() {
         std::env::set_var("URACE_EVM_RPC_URL", "http://localhost:8545");
-        std::env::set_var("URACE_EVM_CONTRACT_ADDR", "0xdAC17F958D2ee523a2206206994597C13D831ec7");
+        std::env::set_var(
+            "URACE_EVM_CONTRACT_ADDR",
+            "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+        );
         std::env::remove_var("URACE_EVM_CHAIN_ID");
         let cfg = EvmConfig::from_env().unwrap();
         assert_eq!(cfg.chain_id, POLYGON_CHAIN_ID);

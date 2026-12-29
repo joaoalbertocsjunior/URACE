@@ -3,8 +3,8 @@
 //! The dispatcher owns the hook; mint call-sites consult the same `AtomicBool`
 //! directly so they can short-circuit without holding the dispatcher mutex.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use urace_governance::emergency_dispatch::{PauseError, TreasuryPauseHook};
 
@@ -18,7 +18,9 @@ impl AtomicMintPauseHook {
     pub fn new(mint_frozen: Arc<AtomicBool>) -> Self {
         Self { mint_frozen }
     }
-    pub fn flag(&self) -> Arc<AtomicBool> { Arc::clone(&self.mint_frozen) }
+    pub fn flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.mint_frozen)
+    }
 }
 
 impl TreasuryPauseHook for AtomicMintPauseHook {
@@ -34,7 +36,9 @@ impl TreasuryPauseHook for AtomicMintPauseHook {
         }
         Ok(())
     }
-    fn is_paused(&self) -> bool { self.mint_frozen.load(Ordering::Acquire) }
+    fn is_paused(&self) -> bool {
+        self.mint_frozen.load(Ordering::Acquire)
+    }
 }
 
 #[cfg(test)]

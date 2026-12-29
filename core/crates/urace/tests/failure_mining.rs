@@ -19,7 +19,10 @@ fn consecutive_failures_create_debug_goal() {
 
     // Third failure — threshold reached; suggestion returned.
     let suggestion = detector.record_failure("executor");
-    assert!(suggestion.is_some(), "third failure must return a suggestion");
+    assert!(
+        suggestion.is_some(),
+        "third failure must return a suggestion"
+    );
 
     let s = suggestion.unwrap();
     assert!(
@@ -33,9 +36,9 @@ fn consecutive_failures_create_debug_goal() {
     let pending = store.goals_by_status(GoalStatus::Pending);
     assert!(!pending.is_empty(), "debug goal must be in GoalStore");
 
-    let found = pending.iter().any(|g| {
-        g.title.contains("Investigate") && g.title.contains("executor")
-    });
+    let found = pending
+        .iter()
+        .any(|g| g.title.contains("Investigate") && g.title.contains("executor"));
     assert!(found, "debug goal title must match expected pattern");
 }
 
@@ -48,7 +51,7 @@ fn success_breaks_failure_streak() {
     detector.record_failure("memory");
     detector.record_failure("memory");
     detector.record_success("memory"); // reset
-    // Now need 3 more to escalate
+                                       // Now need 3 more to escalate
     assert!(detector.record_failure("memory").is_none());
     assert!(detector.record_failure("memory").is_none());
     // Still no escalation after only 2 post-reset failures
@@ -71,7 +74,9 @@ fn custom_threshold_works() {
 #[test]
 fn no_duplicate_escalation() {
     let detector = FailurePatternDetector::new();
-    for _ in 0..3 { detector.record_failure("security"); }
+    for _ in 0..3 {
+        detector.record_failure("security");
+    }
     // Count reset; next 2 must not escalate.
     assert!(detector.record_failure("security").is_none());
     assert!(detector.record_failure("security").is_none());

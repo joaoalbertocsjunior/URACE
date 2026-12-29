@@ -6,8 +6,8 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
-use uuid::Uuid;
 pub use urace_ledger::PEER_CAP;
+use uuid::Uuid;
 
 // ---------------------------------------------------------------------------
 // Shared constants (from trial/common.py + qualification_protocol.py)

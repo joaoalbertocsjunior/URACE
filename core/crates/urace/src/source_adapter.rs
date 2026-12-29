@@ -89,10 +89,7 @@ impl UraceFeedAdapter {
 
     /// Fetch records for `feed_name`. Returns `BoundaryViolation` if the
     /// requested action is blocked by `SourceBoundary`.
-    pub fn fetch(
-        &self,
-        feed_name: &str,
-    ) -> Result<Vec<FeedRecord>, SourceAdapterError> {
+    pub fn fetch(&self, feed_name: &str) -> Result<Vec<FeedRecord>, SourceAdapterError> {
         use crate::source_boundary::{ProtectedScope, SourceBoundary};
 
         let feed = UraceFeed::parse_name(feed_name)
@@ -132,7 +129,10 @@ mod tests {
     #[test]
     fn known_feeds_resolve() {
         for name in UraceFeedAdapter::available_feeds() {
-            assert!(UraceFeed::parse_name(name).is_some(), "feed '{name}' should parse");
+            assert!(
+                UraceFeed::parse_name(name).is_some(),
+                "feed '{name}' should parse"
+            );
         }
     }
 

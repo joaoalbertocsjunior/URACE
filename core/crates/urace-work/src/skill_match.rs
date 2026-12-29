@@ -157,11 +157,7 @@ impl SkillRegistry {
     pub(crate) fn verified_peers_for_domain(&self, domain: &str) -> Vec<String> {
         let map = self.claims.read();
         map.iter()
-            .filter(|(_, domains)| {
-                domains
-                    .get(domain)
-                    .is_some_and(|c| c.verified)
-            })
+            .filter(|(_, domains)| domains.get(domain).is_some_and(|c| c.verified))
             .map(|(peer_id, _)| peer_id.clone())
             .collect()
     }
@@ -201,7 +197,9 @@ impl SkillRouter {
         work_domain: &str,
         base_bid_score: f64,
     ) -> (f64, SkillMatchResult) {
-        let matched = self.registry.has_verified_skill(executor_peer_id, work_domain);
+        let matched = self
+            .registry
+            .has_verified_skill(executor_peer_id, work_domain);
         let score_multiplier = if matched { SKILL_MATCH_BONUS } else { 1.0 };
         let adjusted = base_bid_score * score_multiplier;
         (
@@ -240,7 +238,10 @@ pub enum DomainConcentrationStatus {
     /// Domain has healthy peer diversity.
     Healthy { peer_count: usize },
     /// One peer holds >50 % of the verified slots.
-    Concentrated { dominant_peer: String, fraction: f64 },
+    Concentrated {
+        dominant_peer: String,
+        fraction: f64,
+    },
     /// Only one verified peer in the domain.
     Monopoly { peer_id: String },
 }
@@ -324,7 +325,10 @@ mod tests {
         let claim = reg
             .register_claim("peer-2", SKILL_MATH, 0.60, 100)
             .expect("should succeed");
-        assert!(!claim.verified, "score below threshold must not be verified");
+        assert!(
+            !claim.verified,
+            "score below threshold must not be verified"
+        );
         assert!(!reg.has_verified_skill("peer-2", SKILL_MATH));
     }
 
@@ -337,16 +341,17 @@ mod tests {
         let err = reg
             .register_claim("peer-3", SKILL_CODE_REVIEW, 0.95, 200)
             .expect_err("duplicate should fail");
-        assert_eq!(err, SkillClaimError::DuplicateDomain(SKILL_CODE_REVIEW.to_owned()));
+        assert_eq!(
+            err,
+            SkillClaimError::DuplicateDomain(SKILL_CODE_REVIEW.to_owned())
+        );
     }
 
     // 4. MAX_SKILLS_PER_EXECUTOR cap.
     #[test]
     fn test_max_skills_cap() {
         let reg = make_registry();
-        let domains = [
-            "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9", "d10",
-        ];
+        let domains = ["d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9", "d10"];
         for d in &domains {
             reg.register_claim("peer-4", d, 0.9, 0)
                 .expect("should succeed up to cap");
@@ -354,7 +359,10 @@ mod tests {
         let err = reg
             .register_claim("peer-4", "d11", 0.9, 0)
             .expect_err("should be rejected after cap");
-        assert!(matches!(err, SkillClaimError::TooManySkills { count: 10, max: 10 }));
+        assert!(matches!(
+            err,
+            SkillClaimError::TooManySkills { count: 10, max: 10 }
+        ));
     }
 
     // 5. SkillRouter applies bonus for verified skill, not for unverified.
@@ -418,10 +426,7 @@ mod tests {
         reg.register_claim("p3", SKILL_DATA, 0.7, 0).expect("ok");
         let guard = SkillConcentrationGuard::new();
         let status = guard.check_concentration(&reg, SKILL_DATA);
-        assert_eq!(
-            status,
-            DomainConcentrationStatus::Healthy { peer_count: 3 }
-        );
+        assert_eq!(status, DomainConcentrationStatus::Healthy { peer_count: 3 });
     }
 
     // 9. Exploit prevention: unverified claims do not influence routing.

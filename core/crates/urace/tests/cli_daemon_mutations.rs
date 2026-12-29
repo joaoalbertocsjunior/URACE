@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 use urace_goals::GoalStore;
-use urace_mcp::server::{DaemonRequest, DaemonResponse, RuntimeHandle, handle_daemon_request};
+use urace_mcp::server::{handle_daemon_request, DaemonRequest, DaemonResponse, RuntimeHandle};
 
 fn make_handle() -> (Arc<GoalStore>, RuntimeHandle) {
     let store = Arc::new(GoalStore::in_memory());
@@ -35,8 +35,13 @@ fn product_create_via_cli() {
 
     // The goal store must contain a goal with scope "product".
     let product_goals = store.goals_by_status(urace_goals::goal::GoalStatus::Pending);
-    let found = product_goals.iter().any(|g| g.scope == "product" && g.title.contains("my-product"));
-    assert!(found, "goal store must contain a 'product' scope goal after ProductCreate");
+    let found = product_goals
+        .iter()
+        .any(|g| g.scope == "product" && g.title.contains("my-product"));
+    assert!(
+        found,
+        "goal store must contain a 'product' scope goal after ProductCreate"
+    );
 }
 
 #[test]
@@ -52,10 +57,18 @@ fn milestone_add_creates_goal() {
         },
     );
 
-    assert!(matches!(resp, DaemonResponse::Ok { .. }), "MilestoneAdd must return Ok, got {resp:?}");
+    assert!(
+        matches!(resp, DaemonResponse::Ok { .. }),
+        "MilestoneAdd must return Ok, got {resp:?}"
+    );
     let milestones = store.goals_by_status(urace_goals::goal::GoalStatus::Pending);
-    let found = milestones.iter().any(|g| g.scope == "milestone" && g.title == "Release v2");
-    assert!(found, "goal store must contain a milestone goal after MilestoneAdd");
+    let found = milestones
+        .iter()
+        .any(|g| g.scope == "milestone" && g.title == "Release v2");
+    assert!(
+        found,
+        "goal store must contain a milestone goal after MilestoneAdd"
+    );
 }
 
 #[test]

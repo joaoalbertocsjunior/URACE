@@ -42,7 +42,11 @@ impl SignedAttestation {
         }
         let payload = self.signing_payload();
         let sig = frost::Signature::deserialize(self.signature_bytes.as_slice())?;
-        Ok(policy.public_key.verifying_key().verify(&payload, &sig).is_ok())
+        Ok(policy
+            .public_key
+            .verifying_key()
+            .verify(&payload, &sig)
+            .is_ok())
     }
 
     fn signing_payload(&self) -> Vec<u8> {
@@ -63,7 +67,11 @@ pub struct SigningSession {
 
 impl SigningSession {
     pub fn start(policy: ThresholdPolicy, message: Vec<u8>) -> Self {
-        Self { policy, message, commitments: BTreeMap::new() }
+        Self {
+            policy,
+            message,
+            commitments: BTreeMap::new(),
+        }
     }
 
     pub fn add_commitment(
@@ -99,7 +107,8 @@ pub fn test_keygen(
         frost::keys::IdentifierList::Default,
         &mut thread_rng(),
     )?;
-    let packages: Vec<frost::keys::KeyPackage> = shares.into_values()
+    let packages: Vec<frost::keys::KeyPackage> = shares
+        .into_values()
         .map(|s| frost::keys::KeyPackage::try_from(s).map_err(|e| anyhow::anyhow!("{e}")))
         .collect::<anyhow::Result<_>>()?;
     Ok((packages, pubkey))
@@ -152,7 +161,8 @@ mod tests {
         let mut nonces_map = BTreeMap::new();
         let mut commitments_map = BTreeMap::new();
         for pkg in packages.iter().take(policy.threshold as usize) {
-            let (nonces, commitments) = frost::round1::commit(pkg.signing_share(), &mut thread_rng());
+            let (nonces, commitments) =
+                frost::round1::commit(pkg.signing_share(), &mut thread_rng());
             nonces_map.insert(*pkg.identifier(), nonces);
             commitments_map.insert(*pkg.identifier(), commitments);
         }
@@ -174,21 +184,33 @@ mod tests {
     #[test]
     fn t_of_n_signature_verifies() {
         let (packages, pubkey) = test_keygen(2, 3).unwrap();
-        let policy = ThresholdPolicy { threshold: 2, total: 3, public_key: pubkey };
+        let policy = ThresholdPolicy {
+            threshold: 2,
+            total: 3,
+            public_key: pubkey,
+        };
         let message = b"accept:claim-abc";
         let sig = do_sign(&policy, &packages, message).unwrap();
-        assert!(policy.public_key.verifying_key().verify(message, &sig).is_ok());
+        assert!(policy
+            .public_key
+            .verifying_key()
+            .verify(message, &sig)
+            .is_ok());
     }
 
     #[test]
     fn below_threshold_signed_attestation_fails_verify() {
         let (_, pubkey) = test_keygen(2, 3).unwrap();
-        let policy = ThresholdPolicy { threshold: 2, total: 3, public_key: pubkey };
+        let policy = ThresholdPolicy {
+            threshold: 2,
+            total: 3,
+            public_key: pubkey,
+        };
         let att = SignedAttestation {
             claim_id: "claim-1".into(),
             verdict: Verdict::Accept,
             signature_bytes: vec![0u8; 64],
-            signer_indices: vec![0],  // only 1 signer, threshold=2
+            signer_indices: vec![0], // only 1 signer, threshold=2
         };
         let result = att.verify(&policy).unwrap();
         assert!(!result, "below-threshold attestation must not verify");
@@ -197,13 +219,19 @@ mod tests {
     #[test]
     fn tampered_verdict_fails_verify() {
         let (packages, pubkey) = test_keygen(2, 3).unwrap();
-        let policy = ThresholdPolicy { threshold: 2, total: 3, public_key: pubkey.clone() };
+        let policy = ThresholdPolicy {
+            threshold: 2,
+            total: 3,
+            public_key: pubkey.clone(),
+        };
         let message = b"claim-1:accept";
         let sig = do_sign(&policy, &packages, message).unwrap();
         // Now build attestation with tampered verdict (signature still from "accept")
         let att = SignedAttestation {
             claim_id: "claim-1".into(),
-            verdict: Verdict::Reject { reason: "tampered".into() },  // tampered
+            verdict: Verdict::Reject {
+                reason: "tampered".into(),
+            }, // tampered
             signature_bytes: sig.serialize().expect("serialize FROST signature"),
             signer_indices: vec![0, 1],
         };

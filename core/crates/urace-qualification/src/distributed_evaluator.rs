@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::RwLock;
 use urace_p2p::kademlia::{peer_id_to_node_id, KademliaTable};
-use urace_p2p::transport::{new_txid, KademliaMessage, RPC_TIMEOUT_SECS, UdpTransport};
+use urace_p2p::transport::{new_txid, KademliaMessage, UdpTransport, RPC_TIMEOUT_SECS};
 
 // ── Wire types ────────────────────────────────────────────────────────────────
 
@@ -147,9 +147,7 @@ impl DistributedEvaluator {
                         {
                             if transaction_id == txid {
                                 match serde_json::from_value::<PeerEvalResponse>(v) {
-                                    Ok(resp) if resp.work_id == work_id => {
-                                        responses.push(resp)
-                                    }
+                                    Ok(resp) if resp.work_id == work_id => responses.push(resp),
                                     Ok(_) => {}
                                     Err(e) => {
                                         tracing::debug!(

@@ -1,5 +1,5 @@
-use std::fs;
 use serde_json::json;
+use std::fs;
 
 #[test]
 fn crash_recovery_checkpoint_survives_restart() {
@@ -27,7 +27,10 @@ fn crash_recovery_checkpoint_survives_restart() {
 
     // Simulate successful task completion: delete the checkpoint.
     fs::remove_file(&ckpt_path).unwrap();
-    assert!(!ckpt_path.exists(), "checkpoint must be deleted after task completion");
+    assert!(
+        !ckpt_path.exists(),
+        "checkpoint must be deleted after task completion"
+    );
 }
 
 #[test]
@@ -59,9 +62,8 @@ fn crash_recovery_checkpoint_fields() {
     });
     fs::write(&ckpt_path, ckpt.to_string().as_bytes()).unwrap();
 
-    let val: serde_json::Value = serde_json::from_str(
-        &fs::read_to_string(&ckpt_path).unwrap()
-    ).unwrap();
+    let val: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&ckpt_path).unwrap()).unwrap();
 
     assert!(val.get("work_id").is_some());
     assert!(val.get("capability").is_some());

@@ -15,9 +15,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use urace_qualification::evidence_admissibility::{
-    EvidenceAdmissibilityPipeline, EvidenceRecord,
-};
+use urace_qualification::evidence_admissibility::{EvidenceAdmissibilityPipeline, EvidenceRecord};
 
 // ── Domain types ──────────────────────────────────────────────────────────────
 
@@ -93,8 +91,8 @@ impl AcceptedStateResolver {
         intent_revision: String,
     ) -> Result<Self, AcceptedStateError> {
         if path.exists() {
-            let raw = std::fs::read_to_string(path)
-                .map_err(|e| AcceptedStateError::Io(e.to_string()))?;
+            let raw =
+                std::fs::read_to_string(path).map_err(|e| AcceptedStateError::Io(e.to_string()))?;
             let state: AcceptedProductState = serde_json::from_str(&raw)
                 .map_err(|e| AcceptedStateError::Serialization(e.to_string()))?;
             Ok(Self::new(state))
@@ -197,9 +195,9 @@ impl AcceptedStateResolver {
             .as_secs();
         let mut state = self.state.lock();
         let before = state.pending_candidates.len();
-        state.pending_candidates.retain(|c| {
-            now.saturating_sub(c.submitted_at_secs) < max_age_secs
-        });
+        state
+            .pending_candidates
+            .retain(|c| now.saturating_sub(c.submitted_at_secs) < max_age_secs);
         before.saturating_sub(state.pending_candidates.len())
     }
 
@@ -279,7 +277,11 @@ mod tests {
         // Confirm state was not mutated.
         let snap = resolver.snapshot();
         assert_eq!(snap.seq, 0, "seq must remain 0 after gate rejection");
-        assert_eq!(snap.pending_candidates.len(), 1, "candidate must remain pending");
+        assert_eq!(
+            snap.pending_candidates.len(),
+            1,
+            "candidate must remain pending"
+        );
     }
 
     #[test]
@@ -302,7 +304,11 @@ mod tests {
         // State must not have advanced.
         let snap = resolver.snapshot();
         assert_eq!(snap.seq, 0, "seq must remain 0 after evidence rejection");
-        assert_eq!(snap.pending_candidates.len(), 1, "candidate must remain pending");
+        assert_eq!(
+            snap.pending_candidates.len(),
+            1,
+            "candidate must remain pending"
+        );
     }
 
     #[test]
@@ -329,8 +335,15 @@ mod tests {
             .accept_candidate(&candidate_id, true, &evidence, 0.95)
             .expect("happy path must succeed");
 
-        assert!(snap.pending_candidates.is_empty(), "pending must be empty after accept");
-        assert_eq!(snap.accepted_contributions.len(), 1, "one contribution expected");
+        assert!(
+            snap.pending_candidates.is_empty(),
+            "pending must be empty after accept"
+        );
+        assert_eq!(
+            snap.accepted_contributions.len(),
+            1,
+            "one contribution expected"
+        );
         assert_eq!(snap.accepted_contributions[0].work_id, "work-4");
         assert!(
             (snap.accepted_contributions[0].quality_gate_score - 0.95).abs() < f64::EPSILON,
@@ -355,8 +368,14 @@ mod tests {
     #[test]
     fn is_valid_baseline_rejects_stale_hash() {
         let resolver = fresh_resolver();
-        assert!(resolver.is_valid_baseline("abc123"), "correct hash must pass");
-        assert!(!resolver.is_valid_baseline("stale-hash"), "stale hash must fail");
+        assert!(
+            resolver.is_valid_baseline("abc123"),
+            "correct hash must pass"
+        );
+        assert!(
+            !resolver.is_valid_baseline("stale-hash"),
+            "stale hash must fail"
+        );
     }
 
     #[test]
@@ -376,20 +395,23 @@ mod tests {
 
         resolver.persist(&path).expect("persist must succeed");
 
-        let loaded = AcceptedStateResolver::load_or_create(
-            &path,
-            "abc123".to_string(),
-            "rev-1".to_string(),
-        )
-        .expect("load_or_create must succeed for existing file");
+        let loaded =
+            AcceptedStateResolver::load_or_create(&path, "abc123".to_string(), "rev-1".to_string())
+                .expect("load_or_create must succeed for existing file");
 
         let orig = resolver.snapshot();
         let restored = loaded.snapshot();
 
         assert_eq!(orig.product_state_id, restored.product_state_id);
         assert_eq!(orig.seq, restored.seq);
-        assert_eq!(orig.accepted_contributions.len(), restored.accepted_contributions.len());
-        assert_eq!(orig.pending_candidates.len(), restored.pending_candidates.len());
+        assert_eq!(
+            orig.accepted_contributions.len(),
+            restored.accepted_contributions.len()
+        );
+        assert_eq!(
+            orig.pending_candidates.len(),
+            restored.pending_candidates.len()
+        );
         assert_eq!(orig.baseline_commit_hash, restored.baseline_commit_hash);
     }
 }

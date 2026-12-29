@@ -4,26 +4,28 @@
 //! admission gate, and peer state. No business logic lives here — this is a
 //! seam, not an implementation, exactly mirroring the Python module.
 
-use crate::kademlia::{peer_id_to_node_id, KademliaTable, BucketRefreshScheduler, MIN_COLLATERAL_UCR, NodeInfo, ALPHA};
-use crate::peer_address_book::PeerAddressBook;
-use crate::sybil_registry::{CollateralRecord, SybilRegistry};
+use crate::delegation_verifier::DelegationVerifier;
+use crate::kademlia::{
+    peer_id_to_node_id, BucketRefreshScheduler, KademliaTable, NodeInfo, ALPHA, MIN_COLLATERAL_UCR,
+};
 use crate::net_rate_limit::{NetRateLimiter, NetRateResult, NET_RATE_MESSAGES_PER_SEC};
+use crate::peer_address_book::PeerAddressBook;
 use crate::peer_discovery::AdmissionGate;
 use crate::peer_task_router::PeerTaskRouter;
+use crate::sybil_registry::{CollateralRecord, SybilRegistry};
 use crate::transport::{new_txid, InboundMessage, KademliaMessage, NodeContact, UdpTransport};
-pub use urace_net::nat::{NatCheckResult, NatType};
 use dashmap::DashMap;
+use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use parking_lot::{Mutex, RwLock};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
-use urace_authority::{AuthorityConfig, BudgetWindow, Objective, RevocationRegistry};
 use urace_authority::resolve_with_config;
+use urace_authority::{AuthorityConfig, BudgetWindow, Objective, RevocationRegistry};
+pub use urace_net::nat::{NatCheckResult, NatType};
 use urace_types::{AuthorityOutcome, ExecutorAdapter};
-use crate::delegation_verifier::DelegationVerifier;
 
 // ── Gossip payload ─────────────────────────────────────────────────────────────
 
@@ -200,7 +202,8 @@ pub struct P2PService {
     pub peer_last_seen: Arc<DashMap<String, std::time::Instant>>,
     /// Receiver for asset registration events from the runtime loop.
     /// When set, `start_async` spawns a gossip task that fans announcements to peers.
-    asset_announce_rx: Option<tokio::sync::Mutex<tokio::sync::mpsc::Receiver<AssetAnnouncementMsg>>>,
+    asset_announce_rx:
+        Option<tokio::sync::Mutex<tokio::sync::mpsc::Receiver<AssetAnnouncementMsg>>>,
     /// Optional state directory for routing table and address book persistence.
     pub state_dir: Option<std::path::PathBuf>,
     /// Peer address book — maps peer_id → socket addresses.
@@ -235,9 +238,10 @@ pub trait PeerCreditSink: Send + Sync {
 impl P2PService {
     /// Create a new (stopped) service from `config`.
     pub fn new(config: P2PServiceConfig) -> Self {
-        let routing_table = Arc::new(RwLock::new(
-            KademliaTable::with_min_collateral(&config.peer_id, MIN_COLLATERAL_UCR),
-        ));
+        let routing_table = Arc::new(RwLock::new(KademliaTable::with_min_collateral(
+            &config.peer_id,
+            MIN_COLLATERAL_UCR,
+        )));
         P2PService {
             config,
             running: Arc::new(AtomicBool::new(false)),
@@ -250,12 +254,8 @@ impl P2PService {
             async_routing_table: None,
             _recv_handle: None,
             executor: None,
-            rate_limiter: Arc::new(Mutex::new(
-                NetRateLimiter::new(NET_RATE_MESSAGES_PER_SEC),
-            )),
-            sybil_registry: Arc::new(Mutex::new(
-                SybilRegistry::new(MIN_COLLATERAL_UCR),
-            )),
+            rate_limiter: Arc::new(Mutex::new(NetRateLimiter::new(NET_RATE_MESSAGES_PER_SEC))),
+            sybil_registry: Arc::new(Mutex::new(SybilRegistry::new(MIN_COLLATERAL_UCR))),
             asset_registry: None,
             credit_sink: None,
             external_addr: None,
@@ -290,7 +290,10 @@ impl P2PService {
     }
 
     /// Attach a receiver for asset announcement events from the runtime loop.
-    pub fn with_asset_announcer(mut self, rx: tokio::sync::mpsc::Receiver<AssetAnnouncementMsg>) -> Self {
+    pub fn with_asset_announcer(
+        mut self,
+        rx: tokio::sync::mpsc::Receiver<AssetAnnouncementMsg>,
+    ) -> Self {
         self.asset_announce_rx = Some(tokio::sync::Mutex::new(rx));
         self
     }
@@ -311,8 +314,12 @@ impl P2PService {
     /// Reads all `feature:*` entries from the local DHT store and sends each as an
     /// `AssetAnnouncement` message directly to `peer_addr`.
     pub async fn reannounce_to_peer(&self, peer_addr: &str) {
-        let Some(ref transport) = self.transport else { return };
-        let Some(ref table) = self.async_routing_table else { return };
+        let Some(ref transport) = self.transport else {
+            return;
+        };
+        let Some(ref table) = self.async_routing_table else {
+            return;
+        };
         let entries = table.read().await.entries_with_prefix("feature:");
         for (key, value_json) in entries {
             let capability_tag = key.trim_start_matches("feature:").to_string();
@@ -458,7 +465,8 @@ impl P2PService {
             let stun_result = tokio::task::spawn_blocking({
                 let server = self.config.stun_server.clone();
                 move || urace_net::probe_external_addr(&server)
-            }).await;
+            })
+            .await;
             let external = match stun_result {
                 Ok(Ok(addr)) => {
                     tracing::info!(external_addr = %addr, "STUN: external address discovered");
@@ -485,7 +493,11 @@ impl P2PService {
             if let Some(relay_entry) = relay_peer {
                 let relay_addr = relay_entry.split_once('@').map(|(_, a)| a.to_string());
                 if let Some(relay_addr) = relay_addr {
-                    match attempt_hole_punch(&self.config.peer_id, &relay_addr, &self.config.peer_id) {
+                    match attempt_hole_punch(
+                        &self.config.peer_id,
+                        &relay_addr,
+                        &self.config.peer_id,
+                    ) {
                         Ok(direct) => {
                             tracing::info!(peer = %relay_addr, addr = %direct, "Hole punch succeeded with {}", relay_addr);
                         }
@@ -519,7 +531,9 @@ impl P2PService {
                 if let Ok(raw) = std::fs::read_to_string(&rt_path) {
                     if let Ok(peers) = serde_json::from_str::<Vec<serde_json::Value>>(&raw) {
                         let n = peers.len();
-                        self.routing_table.write().import_routing_table(peers.clone());
+                        self.routing_table
+                            .write()
+                            .import_routing_table(peers.clone());
                         tracing::info!(count = n, "Loaded N peers from routing table cache.");
                     }
                 }
@@ -553,8 +567,11 @@ impl P2PService {
                 let seed_clone = seed.clone();
                 let result = tokio::task::spawn_blocking(move || {
                     use std::net::ToSocketAddrs;
-                    seed_clone.to_socket_addrs().map(|iter| iter.collect::<Vec<_>>())
-                }).await;
+                    seed_clone
+                        .to_socket_addrs()
+                        .map(|iter| iter.collect::<Vec<_>>())
+                })
+                .await;
                 match result {
                     Ok(Ok(addrs)) if !addrs.is_empty() => {
                         let n = addrs.len();
@@ -615,7 +632,11 @@ impl P2PService {
             for peer_addr in &self.config.bootstrap_peers {
                 if let Some((peer_id, addr)) = parse_peer_addr(peer_addr) {
                     // Bootstrap peers are operator-trusted; grant min collateral implicitly.
-                    t.add(NodeInfo::with_collateral(&peer_id, &addr, MIN_COLLATERAL_UCR));
+                    t.add(NodeInfo::with_collateral(
+                        &peer_id,
+                        &addr,
+                        MIN_COLLATERAL_UCR,
+                    ));
                 }
             }
             Arc::new(tokio::sync::RwLock::new(t))
@@ -639,7 +660,21 @@ impl P2PService {
         let delegation_verifier2 = self.delegation_verifier.clone();
         tokio::spawn(async move {
             while let Some(msg) = rx.recv().await {
-                handle_inbound(msg, &table2, &transport2, &local_id, executor2.clone(), asset_registry2.clone(), credit_sink2.clone(), Arc::clone(&rate_limiter2), Arc::clone(&authority_config2), Arc::clone(&remote_cache2), Arc::clone(&peer_last_seen2), delegation_verifier2.clone()).await;
+                handle_inbound(
+                    msg,
+                    &table2,
+                    &transport2,
+                    &local_id,
+                    executor2.clone(),
+                    asset_registry2.clone(),
+                    credit_sink2.clone(),
+                    Arc::clone(&rate_limiter2),
+                    Arc::clone(&authority_config2),
+                    Arc::clone(&remote_cache2),
+                    Arc::clone(&peer_last_seen2),
+                    delegation_verifier2.clone(),
+                )
+                .await;
             }
         });
 
@@ -681,7 +716,10 @@ impl P2PService {
                         tracing::debug!(addr = %addr, error = %e, "DHT self-lookup: send failed");
                     }
                 }
-                tracing::info!(peers = bootstrap_addrs_sl.len(), "DHT self-lookup: FindNode sent to bootstrap peers");
+                tracing::info!(
+                    peers = bootstrap_addrs_sl.len(),
+                    "DHT self-lookup: FindNode sent to bootstrap peers"
+                );
             });
         }
 
@@ -692,9 +730,8 @@ impl P2PService {
             let local_id_br = self.config.peer_id.clone();
             tokio::spawn(async move {
                 const REFRESH_INTERVAL_SECS: u64 = 600;
-                let mut ticker = tokio::time::interval(
-                    tokio::time::Duration::from_secs(REFRESH_INTERVAL_SECS)
-                );
+                let mut ticker =
+                    tokio::time::interval(tokio::time::Duration::from_secs(REFRESH_INTERVAL_SECS));
                 // Skip first tick (fires immediately).
                 ticker.tick().await;
                 let own_id = peer_id_to_node_id(&local_id_br);
@@ -713,7 +750,10 @@ impl P2PService {
                         let target = target_id_for_bucket(&own_id, bucket_idx);
                         let endpoints: Vec<String> = {
                             let t = table_br.read().await;
-                            t.closest(&target, ALPHA).into_iter().map(|n| n.endpoint.clone()).collect()
+                            t.closest(&target, ALPHA)
+                                .into_iter()
+                                .map(|n| n.endpoint.clone())
+                                .collect()
                         };
                         if endpoints.is_empty() {
                             continue;
@@ -745,7 +785,10 @@ impl P2PService {
                     let endpoints: Vec<String> = {
                         let t = gossip_table.read().await;
                         // Use a large k to retrieve all known peers.
-                        t.closest(&[0u8; 32], usize::MAX).into_iter().map(|n| n.endpoint.clone()).collect()
+                        t.closest(&[0u8; 32], usize::MAX)
+                            .into_iter()
+                            .map(|n| n.endpoint.clone())
+                            .collect()
                     };
                     let announce = KademliaMessage::AssetAnnouncement {
                         node_id: gossip_local_id.clone(),
@@ -789,9 +832,8 @@ impl P2PService {
             tokio::spawn(async move {
                 const HEALTH_TICK_SECS: u64 = 30;
                 const STALE_THRESHOLD_SECS: u64 = 120;
-                let mut ticker = tokio::time::interval(
-                    tokio::time::Duration::from_secs(HEALTH_TICK_SECS)
-                );
+                let mut ticker =
+                    tokio::time::interval(tokio::time::Duration::from_secs(HEALTH_TICK_SECS));
                 ticker.tick().await; // skip first immediate tick
                 loop {
                     ticker.tick().await;
@@ -827,13 +869,17 @@ impl P2PService {
             let mdns_port = self.config.port;
             let mdns_peer_id = self.config.peer_id.clone();
             let mdns_table = Arc::clone(&async_table);
-            match crate::mdns::MdnsDiscovery::start(mdns_port, mdns_peer_id.clone(), move |addr, _name| {
-                let peer_id = format!("mdns-{}", addr);
-                let node = NodeInfo::new(&peer_id, &addr.to_string());
-                if let Ok(mut table) = mdns_table.try_write() {
-                    table.add(node);
-                }
-            }) {
+            match crate::mdns::MdnsDiscovery::start(
+                mdns_port,
+                mdns_peer_id.clone(),
+                move |addr, _name| {
+                    let peer_id = format!("mdns-{}", addr);
+                    let node = NodeInfo::new(&peer_id, &addr.to_string());
+                    if let Ok(mut table) = mdns_table.try_write() {
+                        table.add(node);
+                    }
+                },
+            ) {
                 Ok(discovery) => {
                     self.mdns_discovery = Some(discovery);
                 }
@@ -895,11 +941,17 @@ impl P2PService {
         self.admission.admit(peer_id, 1);
         // Check sybil registry: admitted peers get min-collateral credit in the routing table.
         let collateral = {
-            if self.sybil_registry.lock().is_admitted(peer_id) { MIN_COLLATERAL_UCR } else { 0 }
+            if self.sybil_registry.lock().is_admitted(peer_id) {
+                MIN_COLLATERAL_UCR
+            } else {
+                0
+            }
         };
         let node = NodeInfo::with_collateral(peer_id, addr, collateral);
         self.routing_table.write().add(node);
-        self.peers.write().insert(peer_id.to_string(), addr.to_string());
+        self.peers
+            .write()
+            .insert(peer_id.to_string(), addr.to_string());
     }
 
     /// Register a peer in the sybil registry with a collateral record.
@@ -991,14 +1043,15 @@ fn target_id_for_bucket(own_id: &[u8; 32], bucket_idx: usize) -> [u8; 32] {
 pub fn config_from_value(config: &serde_json::Value) -> P2PServiceConfig {
     let p2p = config.get("p2p").cloned().unwrap_or(serde_json::json!({}));
     P2PServiceConfig {
-        port: p2p
-            .get("port")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(4001) as u16,
+        port: p2p.get("port").and_then(|v| v.as_u64()).unwrap_or(4001) as u16,
         bootstrap_peers: p2p
             .get("bootstrap_peers")
             .and_then(|v| v.as_array())
-            .map(|arr| arr.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
             .unwrap_or_default(),
         relay_only: p2p
             .get("relay_only")
@@ -1009,10 +1062,7 @@ pub fn config_from_value(config: &serde_json::Value) -> P2PServiceConfig {
             .and_then(|v| v.as_str())
             .unwrap_or("local")
             .to_string(),
-        max_peers: p2p
-            .get("max_peers")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(50) as usize,
+        max_peers: p2p.get("max_peers").and_then(|v| v.as_u64()).unwrap_or(50) as usize,
         advertise: p2p
             .get("advertise")
             .and_then(|v| v.as_bool())
@@ -1025,7 +1075,11 @@ pub fn config_from_value(config: &serde_json::Value) -> P2PServiceConfig {
         dns_seeds: p2p
             .get("dns_seeds")
             .and_then(|v| v.as_array())
-            .map(|arr| arr.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
             .unwrap_or_default(),
         mdns_disabled: p2p
             .get("mdns_disabled")
@@ -1101,7 +1155,11 @@ pub fn attempt_hole_punch(
                         return Ok(src);
                     }
                     if let Ok(resp) = serde_json::from_slice::<KademliaMessage>(msg) {
-                        if let KademliaMessage::HolePunchResponse { success: true, direct_addr: Some(ref addr) } = resp {
+                        if let KademliaMessage::HolePunchResponse {
+                            success: true,
+                            direct_addr: Some(ref addr),
+                        } = resp
+                        {
                             if let Ok(mut addrs) = addr.to_socket_addrs() {
                                 if let Some(direct) = addrs.next() {
                                     return Ok(direct);
@@ -1113,7 +1171,11 @@ pub fn attempt_hole_punch(
                 Err(_) => break,
             }
         }
-        tracing::debug!(attempt = attempt + 1, "hole punch attempt {} failed", attempt + 1);
+        tracing::debug!(
+            attempt = attempt + 1,
+            "hole punch attempt {} failed",
+            attempt + 1
+        );
     }
 
     Err("hole punch failed".to_string())
@@ -1148,7 +1210,10 @@ async fn handle_inbound(
         }
     }
     match msg.message {
-        KademliaMessage::Ping { node_id, transaction_id } => {
+        KademliaMessage::Ping {
+            node_id,
+            transaction_id,
+        } => {
             peer_last_seen.insert(node_id.clone(), std::time::Instant::now());
             table.write().await.add(NodeInfo::new(&node_id, &from_addr));
             let _ = transport
@@ -1165,7 +1230,11 @@ async fn handle_inbound(
             peer_last_seen.insert(node_id.clone(), std::time::Instant::now());
             table.write().await.add(NodeInfo::new(&node_id, &from_addr));
         }
-        KademliaMessage::FindNode { node_id, target_id, transaction_id } => {
+        KademliaMessage::FindNode {
+            node_id,
+            target_id,
+            transaction_id,
+        } => {
             peer_last_seen.insert(node_id.clone(), std::time::Instant::now());
             table.write().await.add(NodeInfo::new(&node_id, &from_addr));
             let target_bytes = peer_id_to_node_id(&target_id);
@@ -1199,12 +1268,13 @@ async fn handle_inbound(
             }
         }
         // Phase C: inbound task-execution request from a remote requester.
-        KademliaMessage::StoreValue { node_id, key, value, transaction_id: _ }
-            if key.starts_with(crate::task_execution_rpc::TASK_EXEC_KEY_PREFIX) =>
-        {
-            if let Some(req) =
-                crate::task_execution_rpc::parse_task_exec_message(&key, &value)
-            {
+        KademliaMessage::StoreValue {
+            node_id,
+            key,
+            value,
+            transaction_id: _,
+        } if key.starts_with(crate::task_execution_rpc::TASK_EXEC_KEY_PREFIX) => {
+            if let Some(req) = crate::task_execution_rpc::parse_task_exec_message(&key, &value) {
                 // §62z: reject tasks whose scope contains reserved phrases.
                 {
                     let bw = BudgetWindow::unlimited();
@@ -1239,7 +1309,9 @@ async fn handle_inbound(
                         .and_then(|arr: [u8; 32]| VerifyingKey::from_bytes(&arr).ok());
                     match issuer_key_result {
                         Some(issuer_key) => {
-                            if let Err(e) = delegation_verifier.verify_inbound_credential(credential, &issuer_key) {
+                            if let Err(e) = delegation_verifier
+                                .verify_inbound_credential(credential, &issuer_key)
+                            {
                                 tracing::warn!(
                                     task_id = %req.task_id,
                                     "P2P task rejected: delegation verification failed: {:?}", e
@@ -1258,8 +1330,9 @@ async fn handle_inbound(
                     }
                 }
                 // Serve via capability cache or executor (Sprint 75).
-                let executor_ref: Option<&dyn ExecutorAdapter> =
-                    executor.as_ref().map(|a| a.as_ref() as &dyn ExecutorAdapter);
+                let executor_ref: Option<&dyn ExecutorAdapter> = executor
+                    .as_ref()
+                    .map(|a| a.as_ref() as &dyn ExecutorAdapter);
                 let cache_ref: Option<&dyn crate::task_execution_rpc::CapabilityCache> =
                     asset_registry.as_deref();
                 let remote_result = crate::task_execution_rpc::serve_request(
@@ -1267,16 +1340,19 @@ async fn handle_inbound(
                     cache_ref,
                     executor_ref,
                 );
-                let reply = crate::task_execution_rpc::build_task_result_response(
-                    local_id,
-                    &remote_result,
-                );
+                let reply =
+                    crate::task_execution_rpc::build_task_result_response(local_id, &remote_result);
                 let _ = transport.send(&from_addr, &reply).await;
                 peer_last_seen.insert(node_id.clone(), std::time::Instant::now());
                 table.write().await.add(NodeInfo::new(&node_id, &from_addr));
             }
         }
-        KademliaMessage::TaskBidRequest { node_id, task_id, value: _, transaction_id } => {
+        KademliaMessage::TaskBidRequest {
+            node_id,
+            task_id,
+            value: _,
+            transaction_id,
+        } => {
             peer_last_seen.insert(node_id.clone(), std::time::Instant::now());
             table.write().await.add(NodeInfo::new(&node_id, &from_addr));
             // Respond with a low-cost bid so the requester can evaluate P2P routing.
@@ -1298,7 +1374,13 @@ async fn handle_inbound(
                 let _ = transport.send(&from_addr, &reply).await;
             }
         }
-        KademliaMessage::LedgerCredit { from_peer_id, amount_ucr, work_ref, task_id, signature } => {
+        KademliaMessage::LedgerCredit {
+            from_peer_id,
+            amount_ucr,
+            work_ref,
+            task_id,
+            signature,
+        } => {
             // SEC-4 (ECO-02): reject transfers with absent or zero-byte signatures.
             if signature.is_empty() || signature.bytes().all(|b| b == b'0') {
                 tracing::warn!(
@@ -1314,10 +1396,18 @@ async fn handle_inbound(
             }
             tracing::debug!(from = %from_peer_id, amount = %amount_ucr, task = %task_id, "LedgerCredit received");
         }
-        KademliaMessage::AssetAnnouncement { node_id, feature_id, capability_tag, owner_peer_id } => {
+        KademliaMessage::AssetAnnouncement {
+            node_id,
+            feature_id,
+            capability_tag,
+            owner_peer_id,
+        } => {
             peer_last_seen.insert(node_id.clone(), std::time::Instant::now());
             table.write().await.add(NodeInfo::new(&node_id, &from_addr));
-            remote_asset_cache.insert(capability_tag.clone(), (feature_id.clone(), owner_peer_id.clone()));
+            remote_asset_cache.insert(
+                capability_tag.clone(),
+                (feature_id.clone(), owner_peer_id.clone()),
+            );
             tracing::debug!(
                 from = %node_id,
                 capability = %capability_tag,
@@ -1390,7 +1480,10 @@ mod tests {
     fn dns_seeds_config_roundtrip() {
         let cfg = P2PServiceConfig {
             peer_id: "aabbccdd".to_string(),
-            dns_seeds: vec!["seed.example.com:4001".to_string(), "seed2.example.com:4001".to_string()],
+            dns_seeds: vec![
+                "seed.example.com:4001".to_string(),
+                "seed2.example.com:4001".to_string(),
+            ],
             ..Default::default()
         };
         let json = serde_json::to_string(&cfg).unwrap();
@@ -1410,7 +1503,10 @@ mod tests {
     fn hole_punch_fails_after_three_attempts() {
         // Port 1 is reserved; no listener — probes will be dropped.
         let result = attempt_hole_punch("test-peer", "127.0.0.1:1", "target-peer");
-        assert!(result.is_err(), "expected Err after 3 failed hole-punch attempts");
+        assert!(
+            result.is_err(),
+            "expected Err after 3 failed hole-punch attempts"
+        );
         assert_eq!(result.unwrap_err(), "hole punch failed");
     }
 
@@ -1420,7 +1516,9 @@ mod tests {
         let listener = UdpSocket::bind("127.0.0.1:0").unwrap();
         let listen_addr = listener.local_addr().unwrap();
         // Short timeout so the echo loop can spin without blocking forever.
-        listener.set_read_timeout(Some(std::time::Duration::from_millis(200))).unwrap();
+        listener
+            .set_read_timeout(Some(std::time::Duration::from_millis(200)))
+            .unwrap();
         let echo_addr = listen_addr.to_string();
         // Loop: echo every received packet for up to 5 s so probe bytes always get a reply.
         std::thread::spawn(move || {
@@ -1434,7 +1532,11 @@ mod tests {
         });
         std::thread::sleep(std::time::Duration::from_millis(10));
         let result = attempt_hole_punch("test-peer", &echo_addr, "target-peer");
-        assert!(result.is_ok(), "expected Ok from echo listener, got: {:?}", result);
+        assert!(
+            result.is_ok(),
+            "expected Ok from echo listener, got: {:?}",
+            result
+        );
     }
 
     #[test]
@@ -1459,7 +1561,13 @@ mod tests {
 
         struct TrackingSink(StdArc<AtomicBool>);
         impl PeerCreditSink for TrackingSink {
-            fn credit_peer(&self, _peer_id: &str, _amount: i64, _work_ref: &str, _task_id: Option<&str>) {
+            fn credit_peer(
+                &self,
+                _peer_id: &str,
+                _amount: i64,
+                _work_ref: &str,
+                _task_id: Option<&str>,
+            ) {
                 self.0.store(true, Ordering::SeqCst);
             }
         }
@@ -1483,7 +1591,11 @@ mod tests {
                 }
                 _ => false,
             };
-            assert!(is_empty_sig, "sig={:?} should be detected as empty/zero", sig);
+            assert!(
+                is_empty_sig,
+                "sig={:?} should be detected as empty/zero",
+                sig
+            );
             // Ensure sink would NOT be called (guard fires before sink).
             if is_empty_sig {
                 // Simulate the guard: do NOT call the sink.
@@ -1516,10 +1628,10 @@ mod tests {
     /// must be rejected before any application logic runs.
     #[test]
     fn test_revoked_delegation_credential_rejected_in_dispatch() {
-        use crate::delegation_verifier::{DelegationVerifier, DelegationVerificationError};
-        use urace_authority::{CapabilityAttenuation, DelegationCredential, RevocationRegistry};
+        use crate::delegation_verifier::{DelegationVerificationError, DelegationVerifier};
         use ed25519_dalek::SigningKey;
         use rand::rngs::OsRng;
+        use urace_authority::{CapabilityAttenuation, DelegationCredential, RevocationRegistry};
 
         let issuer = SigningKey::generate(&mut OsRng);
         let subject = SigningKey::generate(&mut OsRng);
@@ -1562,10 +1674,8 @@ mod tests {
             .and_then(|arr: [u8; 32]| ed25519_dalek::VerifyingKey::from_bytes(&arr).ok());
         let issuer_key = issuer_key_result.expect("valid issuer key");
 
-        let result = verifier.verify_inbound_credential(
-            req.delegation_credential.as_ref().unwrap(),
-            &issuer_key,
-        );
+        let result = verifier
+            .verify_inbound_credential(req.delegation_credential.as_ref().unwrap(), &issuer_key);
         assert_eq!(
             result,
             Err(DelegationVerificationError::Revoked),
@@ -1585,8 +1695,14 @@ mod tests {
         let mut svc = P2PService::new(cfg);
         svc.start_async().await.unwrap();
         assert!(svc.is_running());
-        assert!(svc.transport.is_none(), "solo mode must not bind a UDP transport");
-        assert!(svc.task_router.is_none(), "solo mode must not create a task router");
+        assert!(
+            svc.transport.is_none(),
+            "solo mode must not bind a UDP transport"
+        );
+        assert!(
+            svc.task_router.is_none(),
+            "solo mode must not create a task router"
+        );
     }
 
     /// Two peers start_async on loopback, exchange a Ping, and each populates
@@ -1595,7 +1711,7 @@ mod tests {
     async fn two_peers_discover_via_udp() {
         // Peer A starts on a random port, peer B bootstraps pointing at A.
         let cfg_a = P2PServiceConfig {
-            port: 0,  // OS-assigned
+            port: 0, // OS-assigned
             bootstrap_peers: vec![],
             peer_id: "aaaa".to_string(),
             ..Default::default()
@@ -1622,17 +1738,28 @@ mod tests {
         let target_b = peer_id_to_node_id("bbbb");
 
         let b_knows_a = if let Some(t) = svc_b.async_routing_table.as_ref() {
-            t.read().await.closest(&target_a, 5).iter().any(|n| n.peer_id == "aaaa")
+            t.read()
+                .await
+                .closest(&target_a, 5)
+                .iter()
+                .any(|n| n.peer_id == "aaaa")
         } else {
             false
         };
         let a_knows_b = if let Some(t) = svc_a.async_routing_table.as_ref() {
-            t.read().await.closest(&target_b, 5).iter().any(|n| n.peer_id == "bbbb")
+            t.read()
+                .await
+                .closest(&target_b, 5)
+                .iter()
+                .any(|n| n.peer_id == "bbbb")
         } else {
             false
         };
 
-        assert!(b_knows_a, "B should know A from start_async bootstrap population");
+        assert!(
+            b_knows_a,
+            "B should know A from start_async bootstrap population"
+        );
         assert!(a_knows_b, "A should know B after receiving B's Ping");
     }
 }

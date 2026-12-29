@@ -37,7 +37,8 @@ pub trait BackingInvariantCheck {
 /// Blanket impl for FundingRegistry — no extra import needed in callers.
 impl BackingInvariantCheck for crate::funding::FundingRegistry {
     fn is_backed(&self, peg_rate: u64, reserve_ratio: f64) -> bool {
-        self.check_backing_invariant(peg_rate, reserve_ratio).is_ok()
+        self.check_backing_invariant(peg_rate, reserve_ratio)
+            .is_ok()
     }
 }
 
@@ -118,7 +119,13 @@ impl BootstrapSubsidyLedger {
     }
 
     pub fn with_config(genesis_pool_units: u64, config: BootstrapConfig) -> Self {
-        Self { config, genesis_pool_units, disbursed_units: 0, epoch_contributions: HashMap::new(), mint_frozen: false }
+        Self {
+            config,
+            genesis_pool_units,
+            disbursed_units: 0,
+            epoch_contributions: HashMap::new(),
+            mint_frozen: false,
+        }
     }
 
     pub fn set_frozen(&mut self, frozen: bool) {
@@ -218,7 +225,10 @@ impl BootstrapSubsidyLedger {
         if self.mint_frozen {
             return Err(SubsidyError::MintFrozen);
         }
-        if !backing.registry.is_backed(backing.peg_rate, backing.reserve_ratio) {
+        if !backing
+            .registry
+            .is_backed(backing.peg_rate, backing.reserve_ratio)
+        {
             return Err(SubsidyError::BackingInvariantViolated {
                 peg_rate: backing.peg_rate,
                 reserve_ratio: backing.reserve_ratio,
@@ -248,7 +258,10 @@ impl BootstrapSubsidyLedger {
 
         let remaining = self.remaining_genesis_pool();
         if amount > remaining {
-            return Err(SubsidyError::GenesisPoolExhausted { requested: amount, remaining });
+            return Err(SubsidyError::GenesisPoolExhausted {
+                requested: amount,
+                remaining,
+            });
         }
         self.disbursed_units = self.disbursed_units.saturating_add(amount);
         Ok(amount)
@@ -271,7 +284,10 @@ impl BootstrapSubsidyLedger {
         if self.mint_frozen {
             return Err(SubsidyError::MintFrozen);
         }
-        if !backing.registry.is_backed(backing.peg_rate, backing.reserve_ratio) {
+        if !backing
+            .registry
+            .is_backed(backing.peg_rate, backing.reserve_ratio)
+        {
             return Err(SubsidyError::BackingInvariantViolated {
                 peg_rate: backing.peg_rate,
                 reserve_ratio: backing.reserve_ratio,
@@ -280,11 +296,15 @@ impl BootstrapSubsidyLedger {
         // Absolute conditions only — rate not relevant for flat relay amount.
         if let Some(ceiling) = self.config.absolute_safety_ceiling {
             if current_epoch >= ceiling {
-                return Err(SubsidyError::BootstrapEnded { reason: BootstrapExitReason::CeilingReached });
+                return Err(SubsidyError::BootstrapEnded {
+                    reason: BootstrapExitReason::CeilingReached,
+                });
             }
         }
         if borrow_volume_7d >= self.config.adoption_exit_threshold {
-            return Err(SubsidyError::BootstrapEnded { reason: BootstrapExitReason::AdoptionReached });
+            return Err(SubsidyError::BootstrapEnded {
+                reason: BootstrapExitReason::AdoptionReached,
+            });
         }
         let key = (current_epoch, format!("relay:{relay_id}"));
         let count = self.epoch_contributions.entry(key).or_insert(0);
@@ -296,7 +316,10 @@ impl BootstrapSubsidyLedger {
         let amount = RELAY_EPOCH_SUBSIDY_UNITS;
         let remaining = self.remaining_genesis_pool();
         if amount > remaining {
-            return Err(SubsidyError::GenesisPoolExhausted { requested: amount, remaining });
+            return Err(SubsidyError::GenesisPoolExhausted {
+                requested: amount,
+                remaining,
+            });
         }
         self.disbursed_units = self.disbursed_units.saturating_add(amount);
         Ok(amount)
@@ -305,11 +328,24 @@ impl BootstrapSubsidyLedger {
 
 #[derive(Debug, PartialEq)]
 pub enum SubsidyError {
-    BootstrapEnded { reason: BootstrapExitReason },
-    QualityBelowThreshold { score_delta: f64, threshold: f64 },
-    EpochContributionLimitReached { limit: u64 },
-    GenesisPoolExhausted { requested: u64, remaining: u64 },
-    BackingInvariantViolated { peg_rate: u64, reserve_ratio: f64 },
+    BootstrapEnded {
+        reason: BootstrapExitReason,
+    },
+    QualityBelowThreshold {
+        score_delta: f64,
+        threshold: f64,
+    },
+    EpochContributionLimitReached {
+        limit: u64,
+    },
+    GenesisPoolExhausted {
+        requested: u64,
+        remaining: u64,
+    },
+    BackingInvariantViolated {
+        peg_rate: u64,
+        reserve_ratio: f64,
+    },
     MintFrozen,
     /// D4 — MetaOnly claim cannot draw bootstrap subsidy from genesis pool.
     MetaOnlyIneligible,
@@ -331,17 +367,33 @@ impl std::fmt::Display for SubsidyError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::BootstrapEnded { reason } => write!(f, "bootstrap ended: {reason:?}"),
-            Self::QualityBelowThreshold { score_delta, threshold } => {
-                write!(f, "quality below threshold: score_delta={score_delta}, threshold={threshold}")
+            Self::QualityBelowThreshold {
+                score_delta,
+                threshold,
+            } => {
+                write!(
+                    f,
+                    "quality below threshold: score_delta={score_delta}, threshold={threshold}"
+                )
             }
             Self::EpochContributionLimitReached { limit } => {
                 write!(f, "epoch contribution limit reached: limit={limit}")
             }
-            Self::GenesisPoolExhausted { requested, remaining } => {
-                write!(f, "genesis pool exhausted: requested={requested}, remaining={remaining}")
+            Self::GenesisPoolExhausted {
+                requested,
+                remaining,
+            } => {
+                write!(
+                    f,
+                    "genesis pool exhausted: requested={requested}, remaining={remaining}"
+                )
             }
-            Self::BackingInvariantViolated { peg_rate, reserve_ratio } => write!(
-                f, "backing invariant violated: peg_rate={peg_rate}, reserve_ratio={reserve_ratio}"
+            Self::BackingInvariantViolated {
+                peg_rate,
+                reserve_ratio,
+            } => write!(
+                f,
+                "backing invariant violated: peg_rate={peg_rate}, reserve_ratio={reserve_ratio}"
             ),
             Self::MintFrozen => write!(f, "minting is frozen by emergency governance"),
             Self::MetaOnlyIneligible => {
@@ -381,16 +433,28 @@ impl BootstrapSubsidyLedger {
 mod tests {
     use super::*;
 
-    struct MockBacking { ok: bool }
+    struct MockBacking {
+        ok: bool,
+    }
     impl BackingInvariantCheck for MockBacking {
-        fn is_backed(&self, _peg_rate: u64, _reserve_ratio: f64) -> bool { self.ok }
+        fn is_backed(&self, _peg_rate: u64, _reserve_ratio: f64) -> bool {
+            self.ok
+        }
     }
 
-    fn ok_backing() -> MockBacking { MockBacking { ok: true } }
-    fn fail_backing() -> MockBacking { MockBacking { ok: false } }
+    fn ok_backing() -> MockBacking {
+        MockBacking { ok: true }
+    }
+    fn fail_backing() -> MockBacking {
+        MockBacking { ok: false }
+    }
 
     fn ok_ctx(b: &MockBacking) -> BackingContext<'_, MockBacking> {
-        BackingContext { registry: b, peg_rate: 1, reserve_ratio: 1.1 }
+        BackingContext {
+            registry: b,
+            peg_rate: 1,
+            reserve_ratio: 1.1,
+        }
     }
 
     fn large_pool_ledger() -> BootstrapSubsidyLedger {
@@ -442,11 +506,15 @@ mod tests {
         let multiplier = ledger.bootstrap_multiplier();
         let b = ok_backing();
         let ctx = ok_ctx(&b);
-        let high = ledger.claim_contributor_subsidy("c1", 1.0, 0, 0, &ctx).unwrap();
+        let high = ledger
+            .claim_contributor_subsidy("c1", 1.0, 0, 0, &ctx)
+            .unwrap();
         let mut ledger2 = large_pool_ledger();
         let b2 = ok_backing();
         let ctx2 = ok_ctx(&b2);
-        let low = ledger2.claim_contributor_subsidy("c1", 0.5, 0, 0, &ctx2).unwrap();
+        let low = ledger2
+            .claim_contributor_subsidy("c1", 0.5, 0, 0, &ctx2)
+            .unwrap();
         // high should be ~2× low
         assert!(high > low, "higher quality should yield more subsidy");
         let _ = (rate, multiplier);
@@ -457,7 +525,9 @@ mod tests {
         let mut ledger = large_pool_ledger();
         let b = ok_backing();
         let ctx = ok_ctx(&b);
-        let err = ledger.claim_contributor_subsidy("c1", 0.05, 0, 0, &ctx).unwrap_err();
+        let err = ledger
+            .claim_contributor_subsidy("c1", 0.05, 0, 0, &ctx)
+            .unwrap_err();
         assert!(matches!(err, SubsidyError::QualityBelowThreshold { .. }));
     }
 
@@ -466,11 +536,22 @@ mod tests {
         let mut ledger = large_pool_ledger();
         let b = ok_backing();
         let ctx = ok_ctx(&b);
-        ledger.claim_contributor_subsidy("c1", 0.5, 0, 0, &ctx).unwrap();
-        ledger.claim_contributor_subsidy("c1", 0.5, 0, 0, &ctx).unwrap();
-        ledger.claim_contributor_subsidy("c1", 0.5, 0, 0, &ctx).unwrap();
-        let err = ledger.claim_contributor_subsidy("c1", 0.5, 0, 0, &ctx).unwrap_err();
-        assert!(matches!(err, SubsidyError::EpochContributionLimitReached { limit: 3 }));
+        ledger
+            .claim_contributor_subsidy("c1", 0.5, 0, 0, &ctx)
+            .unwrap();
+        ledger
+            .claim_contributor_subsidy("c1", 0.5, 0, 0, &ctx)
+            .unwrap();
+        ledger
+            .claim_contributor_subsidy("c1", 0.5, 0, 0, &ctx)
+            .unwrap();
+        let err = ledger
+            .claim_contributor_subsidy("c1", 0.5, 0, 0, &ctx)
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            SubsidyError::EpochContributionLimitReached { limit: 3 }
+        ));
     }
 
     #[test]
@@ -479,12 +560,16 @@ mod tests {
         for _ in 0..MAX_CONTRIBUTIONS_PER_EPOCH {
             let b = ok_backing();
             let ctx = ok_ctx(&b);
-            ledger.claim_contributor_subsidy("c1", 0.5, 0, 0, &ctx).unwrap();
+            ledger
+                .claim_contributor_subsidy("c1", 0.5, 0, 0, &ctx)
+                .unwrap();
         }
         // Epoch 1 → limit resets
         let b = ok_backing();
         let ctx = ok_ctx(&b);
-        ledger.claim_contributor_subsidy("c1", 0.5, 1, 0, &ctx).unwrap();
+        ledger
+            .claim_contributor_subsidy("c1", 0.5, 1, 0, &ctx)
+            .unwrap();
     }
 
     #[test]
@@ -532,8 +617,15 @@ mod tests {
         let mut ledger = large_pool_ledger();
         let b = ok_backing();
         let ctx = ok_ctx(&b);
-        let err = ledger.claim_contributor_subsidy("c1", 0.5, 2_000, 0, &ctx).unwrap_err();
-        assert!(matches!(err, SubsidyError::BootstrapEnded { reason: BootstrapExitReason::CeilingReached }));
+        let err = ledger
+            .claim_contributor_subsidy("c1", 0.5, 2_000, 0, &ctx)
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            SubsidyError::BootstrapEnded {
+                reason: BootstrapExitReason::CeilingReached
+            }
+        ));
     }
 
     #[test]
@@ -551,8 +643,13 @@ mod tests {
         let b = ok_backing();
         let ctx = ok_ctx(&b);
         ledger.claim_relay_subsidy("relay-1", 0, 0, &ctx).unwrap();
-        let err = ledger.claim_relay_subsidy("relay-1", 0, 0, &ctx).unwrap_err();
-        assert!(matches!(err, SubsidyError::EpochContributionLimitReached { limit: 1 }));
+        let err = ledger
+            .claim_relay_subsidy("relay-1", 0, 0, &ctx)
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            SubsidyError::EpochContributionLimitReached { limit: 1 }
+        ));
     }
 
     #[test]
@@ -581,15 +678,24 @@ mod tests {
         let b = ok_backing();
         let ctx = ok_ctx(&b);
         ledger.claim_relay_subsidy("r1", 0, 0, &ctx).unwrap();
-        assert_eq!(ledger.remaining_genesis_pool(), initial - RELAY_EPOCH_SUBSIDY_UNITS);
+        assert_eq!(
+            ledger.remaining_genesis_pool(),
+            initial - RELAY_EPOCH_SUBSIDY_UNITS
+        );
     }
 
     #[test]
     fn backing_violated_blocks_contributor_claim() {
         let mut ledger = large_pool_ledger();
         let b = fail_backing();
-        let ctx = BackingContext { registry: &b, peg_rate: 1, reserve_ratio: 1.1 };
-        let err = ledger.claim_contributor_subsidy("c1", 0.5, 0, 0, &ctx).unwrap_err();
+        let ctx = BackingContext {
+            registry: &b,
+            peg_rate: 1,
+            reserve_ratio: 1.1,
+        };
+        let err = ledger
+            .claim_contributor_subsidy("c1", 0.5, 0, 0, &ctx)
+            .unwrap_err();
         assert!(matches!(err, SubsidyError::BackingInvariantViolated { .. }));
     }
 
@@ -597,8 +703,14 @@ mod tests {
     fn backing_violated_blocks_relay_claim() {
         let mut ledger = large_pool_ledger();
         let b = fail_backing();
-        let ctx = BackingContext { registry: &b, peg_rate: 1, reserve_ratio: 1.1 };
-        let err = ledger.claim_relay_subsidy("relay-1", 0, 0, &ctx).unwrap_err();
+        let ctx = BackingContext {
+            registry: &b,
+            peg_rate: 1,
+            reserve_ratio: 1.1,
+        };
+        let err = ledger
+            .claim_relay_subsidy("relay-1", 0, 0, &ctx)
+            .unwrap_err();
         assert!(matches!(err, SubsidyError::BackingInvariantViolated { .. }));
     }
 
@@ -608,7 +720,9 @@ mod tests {
         let b = ok_backing();
         let ctx = ok_ctx(&b);
         // If backing is ok, existing checks (quality threshold, epoch limit, etc.) still run.
-        let err = ledger.claim_contributor_subsidy("c1", 0.05, 0, 0, &ctx).unwrap_err();
+        let err = ledger
+            .claim_contributor_subsidy("c1", 0.05, 0, 0, &ctx)
+            .unwrap_err();
         assert!(matches!(err, SubsidyError::QualityBelowThreshold { .. }));
     }
 
@@ -617,8 +731,14 @@ mod tests {
         // Even if bootstrap has ended, backing violation is returned first.
         let mut ledger = large_pool_ledger();
         let b = fail_backing();
-        let ctx = BackingContext { registry: &b, peg_rate: 1, reserve_ratio: 1.1 };
-        let err = ledger.claim_contributor_subsidy("c1", 0.5, 2_000, 0, &ctx).unwrap_err();
+        let ctx = BackingContext {
+            registry: &b,
+            peg_rate: 1,
+            reserve_ratio: 1.1,
+        };
+        let err = ledger
+            .claim_contributor_subsidy("c1", 0.5, 2_000, 0, &ctx)
+            .unwrap_err();
         assert!(matches!(err, SubsidyError::BackingInvariantViolated { .. }));
     }
 
@@ -671,7 +791,10 @@ mod tests {
         // Default ledger already has Some(2_000); setting it again must fail.
         let mut ledger = large_pool_ledger();
         let result = ledger.set_absolute_safety_ceiling(5_000);
-        assert!(result.is_err(), "default ledger ceiling already set — double-init rejected");
+        assert!(
+            result.is_err(),
+            "default ledger ceiling already set — double-init rejected"
+        );
     }
 
     // ── R5-c: bootstrap three-condition exit ordering ─────────────────────────
@@ -689,7 +812,7 @@ mod tests {
                 adoption_exit_threshold: 1_000,
             },
         );
-        let current_epoch = 100;    // past ceiling (50)
+        let current_epoch = 100; // past ceiling (50)
         let borrow_volume_7d = 2_000; // past adoption threshold (1_000)
 
         // Verify all three conditions individually hold.
@@ -743,7 +866,11 @@ mod tests {
         // MetaOnly rejection beats backing failure — scope gate runs first.
         let mut ledger = large_pool_ledger();
         let b = fail_backing();
-        let ctx = BackingContext { registry: &b, peg_rate: 1, reserve_ratio: 1.1 };
+        let ctx = BackingContext {
+            registry: &b,
+            peg_rate: 1,
+            reserve_ratio: 1.1,
+        };
         let err = ledger
             .claim_contributor_subsidy_scoped("c1", 0.5, 0, 0, &ctx, EconomyScope::MetaOnly)
             .unwrap_err();

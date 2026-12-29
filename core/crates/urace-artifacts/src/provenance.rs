@@ -119,7 +119,11 @@ impl ProvenanceGraph {
     /// provenance chain is properly anchored.
     pub fn is_genesis(&self, node_id: &str) -> bool {
         self.nodes.contains_key(node_id)
-            && self.adjacency.get(node_id).map(|v| v.is_empty()).unwrap_or(true)
+            && self
+                .adjacency
+                .get(node_id)
+                .map(|v| v.is_empty())
+                .unwrap_or(true)
     }
 
     /// M15 — Chain completeness gate: return a list of node IDs that appear in
@@ -434,7 +438,10 @@ mod tests {
         g.add_node(node("root", "artifact"));
         g.add_node(node("child", "artifact"));
         g.add_edge(edge("child", "root", "derived_from"));
-        assert!(g.is_genesis("root"), "root has no predecessors — is genesis");
+        assert!(
+            g.is_genesis("root"),
+            "root has no predecessors — is genesis"
+        );
         assert!(!g.is_genesis("child"), "child has a predecessor");
     }
 
@@ -568,8 +575,7 @@ pub fn sign_dsse(
 ) -> dsse::Envelope {
     let signer = dsse::Ed25519Signer::from_bytes(&signing_key.to_bytes())
         .expect("SigningKey bytes are always valid for Ed25519Signer");
-    dsse::sign(payload_type, payload, &signer)
-        .expect("dsse::sign is infallible for Ed25519")
+    dsse::sign(payload_type, payload, &signer).expect("dsse::sign is infallible for Ed25519")
 }
 
 /// Verify a `dsse::Envelope` signature and return the raw payload bytes on success.
@@ -612,11 +618,7 @@ pub struct InTotoPredicate {
 }
 
 impl InTotoStatement {
-    pub fn new_slsa(
-        subject_name: &str,
-        subject_sha256: &str,
-        builder_id: &str,
-    ) -> Self {
+    pub fn new_slsa(subject_name: &str, subject_sha256: &str, builder_id: &str) -> Self {
         Self {
             statement_type: "https://in-toto.io/Statement/v0.1".to_owned(),
             subject: vec![InTotoSubject {
@@ -678,7 +680,10 @@ mod dsse_tests {
         let envelope = sign_dsse(&payload, "application/vnd.in-toto+json", &key);
         let recovered_bytes = verify_dsse(&envelope, &key.verifying_key()).unwrap();
         let recovered_stmt: InTotoStatement = serde_json::from_slice(&recovered_bytes).unwrap();
-        assert_eq!(stmt, recovered_stmt, "deserialized statement must match original");
+        assert_eq!(
+            stmt, recovered_stmt,
+            "deserialized statement must match original"
+        );
     }
 
     /// Verify Statement JSON has the standard fields cosign/slsa-verifier expect.
@@ -693,7 +698,10 @@ mod dsse_tests {
             "_type must be the in-toto v0.1 URI"
         );
         assert!(
-            v["subject"].as_array().map(|a| !a.is_empty()).unwrap_or(false),
+            v["subject"]
+                .as_array()
+                .map(|a| !a.is_empty())
+                .unwrap_or(false),
             "subject must be a non-empty array"
         );
         assert!(

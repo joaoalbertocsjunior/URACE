@@ -39,10 +39,18 @@ pub struct FrozenRights {
 
 impl FrozenRights {
     pub const fn after_opt_out() -> Self {
-        Self { can_mint: false, can_settle: false, can_redeem: true }
+        Self {
+            can_mint: false,
+            can_settle: false,
+            can_redeem: true,
+        }
     }
     pub const fn after_opt_in() -> Self {
-        Self { can_mint: true, can_settle: true, can_redeem: true }
+        Self {
+            can_mint: true,
+            can_settle: true,
+            can_redeem: true,
+        }
     }
 }
 
@@ -52,8 +60,13 @@ pub enum ModeFlipError {
     AlreadyPaid(String),
     #[error("user '{0}' is already opted out")]
     AlreadyOptedOut(String),
-    #[error("insufficient bond paid: supplied {supplied_usd:.6} USD, required {required_usd:.6} USD")]
-    InsufficientBond { supplied_usd: f64, required_usd: f64 },
+    #[error(
+        "insufficient bond paid: supplied {supplied_usd:.6} USD, required {required_usd:.6} USD"
+    )]
+    InsufficientBond {
+        supplied_usd: f64,
+        required_usd: f64,
+    },
     #[error("invalid config: avg_borrow_volume_fraction out of [0, 1] range")]
     InvalidConfig,
 }
@@ -68,8 +81,8 @@ pub fn compute_join_bond(
     if !(0.0..=1.0).contains(&cfg.avg_borrow_volume_fraction) {
         return Err(ModeFlipError::InvalidConfig);
     }
-    let volume_component = avg_monthly_required_borrow_usd.max(0.0)
-        * cfg.avg_borrow_volume_fraction;
+    let volume_component =
+        avg_monthly_required_borrow_usd.max(0.0) * cfg.avg_borrow_volume_fraction;
     Ok(volume_component.min(cfg.max_bond_usd))
 }
 
@@ -201,8 +214,14 @@ mod tests {
 
     #[test]
     fn a10_bond_rejects_out_of_range_fraction() {
-        let bad = JoinBondConfig { max_bond_usd: 10.0, avg_borrow_volume_fraction: 1.5 };
-        assert_eq!(compute_join_bond(10.0, &bad), Err(ModeFlipError::InvalidConfig));
+        let bad = JoinBondConfig {
+            max_bond_usd: 10.0,
+            avg_borrow_volume_fraction: 1.5,
+        };
+        assert_eq!(
+            compute_join_bond(10.0, &bad),
+            Err(ModeFlipError::InvalidConfig)
+        );
     }
 
     #[test]
@@ -215,7 +234,9 @@ mod tests {
     #[test]
     fn a10_off_to_on_requires_bond() {
         let mut led = ModeFlipLedger::new();
-        let err = led.flip_off_to_on("alice", 100.0, 1.0, 0, &cfg()).unwrap_err();
+        let err = led
+            .flip_off_to_on("alice", 100.0, 1.0, 0, &cfg())
+            .unwrap_err();
         assert!(matches!(err, ModeFlipError::InsufficientBond { .. }));
     }
 
@@ -236,7 +257,10 @@ mod tests {
         assert_eq!(rec.direction, ModeFlipDirection::OnToOff);
         assert!(!rec.rights.can_mint);
         assert!(!rec.rights.can_settle);
-        assert!(rec.rights.can_redeem, "redemption must remain open after opt-out");
+        assert!(
+            rec.rights.can_redeem,
+            "redemption must remain open after opt-out"
+        );
     }
 
     #[test]

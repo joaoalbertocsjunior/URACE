@@ -28,9 +28,18 @@ pub enum EvaluatorVote {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum ConsensusResult {
-    Approved { mean_score: f64, vote_count: usize },
-    Rejected { approve_count: usize, reject_count: usize },
-    Pending { votes_received: usize, votes_needed: usize },
+    Approved {
+        mean_score: f64,
+        vote_count: usize,
+    },
+    Rejected {
+        approve_count: usize,
+        reject_count: usize,
+    },
+    Pending {
+        votes_received: usize,
+        votes_needed: usize,
+    },
 }
 
 pub struct MultiEvaluatorRound {
@@ -118,11 +127,23 @@ mod tests {
         let r1 = round
             .submit_vote("e1", EvaluatorVote::Approve { score: 0.9 })
             .unwrap();
-        assert!(matches!(r1, ConsensusResult::Pending { votes_received: 1, votes_needed: 3 }));
+        assert!(matches!(
+            r1,
+            ConsensusResult::Pending {
+                votes_received: 1,
+                votes_needed: 3
+            }
+        ));
         let r2 = round
             .submit_vote("e2", EvaluatorVote::Approve { score: 0.8 })
             .unwrap();
-        assert!(matches!(r2, ConsensusResult::Pending { votes_received: 2, votes_needed: 3 }));
+        assert!(matches!(
+            r2,
+            ConsensusResult::Pending {
+                votes_received: 2,
+                votes_needed: 3
+            }
+        ));
     }
 
     #[test]
@@ -135,11 +156,19 @@ mod tests {
             .submit_vote("e2", EvaluatorVote::Approve { score: 0.8 })
             .unwrap();
         let result = round
-            .submit_vote("e3", EvaluatorVote::Reject { reason: "poor".into() })
+            .submit_vote(
+                "e3",
+                EvaluatorVote::Reject {
+                    reason: "poor".into(),
+                },
+            )
             .unwrap();
         // 2 approvals vs 1 rejection → Approved
         match result {
-            ConsensusResult::Approved { mean_score, vote_count } => {
+            ConsensusResult::Approved {
+                mean_score,
+                vote_count,
+            } => {
                 assert_eq!(vote_count, 3);
                 assert!((mean_score - 0.85).abs() < 1e-10);
             }
@@ -151,17 +180,33 @@ mod tests {
     fn majority_reject_consensus() {
         let mut round = MultiEvaluatorRound::new("work-3", 3);
         round
-            .submit_vote("e1", EvaluatorVote::Reject { reason: "bad".into() })
+            .submit_vote(
+                "e1",
+                EvaluatorVote::Reject {
+                    reason: "bad".into(),
+                },
+            )
             .unwrap();
         round
-            .submit_vote("e2", EvaluatorVote::Reject { reason: "bad".into() })
+            .submit_vote(
+                "e2",
+                EvaluatorVote::Reject {
+                    reason: "bad".into(),
+                },
+            )
             .unwrap();
         let result = round
             .submit_vote("e3", EvaluatorVote::Approve { score: 0.7 })
             .unwrap();
         // 1 approval vs 2 rejections → Rejected
         assert!(
-            matches!(result, ConsensusResult::Rejected { approve_count: 1, reject_count: 2 }),
+            matches!(
+                result,
+                ConsensusResult::Rejected {
+                    approve_count: 1,
+                    reject_count: 2
+                }
+            ),
             "expected Rejected, got {result:?}"
         );
     }
@@ -208,9 +253,13 @@ mod tests {
     #[test]
     fn boundary_scores_accepted() {
         let mut round = MultiEvaluatorRound::new("work-y", 1);
-        round.submit_vote("e1", EvaluatorVote::Approve { score: 0.0 }).unwrap();
+        round
+            .submit_vote("e1", EvaluatorVote::Approve { score: 0.0 })
+            .unwrap();
         let mut round2 = MultiEvaluatorRound::new("work-z", 1);
-        round2.submit_vote("e1", EvaluatorVote::Approve { score: 1.0 }).unwrap();
+        round2
+            .submit_vote("e1", EvaluatorVote::Approve { score: 1.0 })
+            .unwrap();
     }
 
     #[test]
@@ -221,10 +270,21 @@ mod tests {
             .submit_vote("e1", EvaluatorVote::Approve { score: 0.9 })
             .unwrap();
         let result = round
-            .submit_vote("e2", EvaluatorVote::Reject { reason: "tie".into() })
+            .submit_vote(
+                "e2",
+                EvaluatorVote::Reject {
+                    reason: "tie".into(),
+                },
+            )
             .unwrap();
         assert!(
-            matches!(result, ConsensusResult::Rejected { approve_count: 1, reject_count: 1 }),
+            matches!(
+                result,
+                ConsensusResult::Rejected {
+                    approve_count: 1,
+                    reject_count: 1
+                }
+            ),
             "tie must go to Rejected, got {result:?}"
         );
     }

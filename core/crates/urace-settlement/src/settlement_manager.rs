@@ -17,8 +17,8 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::sync::{
-    Arc,
     atomic::{AtomicBool, Ordering},
+    Arc,
 };
 use thiserror::Error;
 
@@ -144,11 +144,16 @@ impl SettlementConfig {
     /// `evm_contract_address` is not — both must be provided together for EVM settlement.
     pub fn validate(&self) -> Result<(), SettlementConfigError> {
         #[cfg(feature = "lightning")]
-        const VALID_RAILS: &[&str] =
-            &["managed_lightning", "lightning", "evm", "mesh_llm_passthrough", "none", "none-confirmed"];
+        const VALID_RAILS: &[&str] = &[
+            "managed_lightning",
+            "lightning",
+            "evm",
+            "mesh_llm_passthrough",
+            "none",
+            "none-confirmed",
+        ];
         #[cfg(not(feature = "lightning"))]
-        const VALID_RAILS: &[&str] =
-            &["evm", "mesh_llm_passthrough", "none", "none-confirmed"];
+        const VALID_RAILS: &[&str] = &["evm", "mesh_llm_passthrough", "none", "none-confirmed"];
 
         if !VALID_RAILS.contains(&self.rail.as_str()) {
             return Err(SettlementConfigError::InvalidRail(self.rail.clone()));
@@ -384,11 +389,17 @@ impl SettlementManager {
         if let Some(ref url) = cfg.evm_rpc_url {
             map.insert("evm_rpc_url".into(), Value::String(url.clone()));
         }
-        map.insert("evm_chain_id".into(), Value::Number(cfg.evm_chain_id.into()));
+        map.insert(
+            "evm_chain_id".into(),
+            Value::Number(cfg.evm_chain_id.into()),
+        );
         if let Some(ref addr) = cfg.evm_contract_address {
             map.insert("evm_contract_address".into(), Value::String(addr.clone()));
         }
-        map.insert("evm_token_settlement".into(), Value::Bool(cfg.evm_token_settlement));
+        map.insert(
+            "evm_token_settlement".into(),
+            Value::Bool(cfg.evm_token_settlement),
+        );
         Self::from_config(&map)
     }
 
@@ -410,8 +421,14 @@ impl SettlementManager {
 
         let cfg = SettlementConfig {
             rail: rail_str.to_string(),
-            evm_rpc_url: config.get("evm_rpc_url").and_then(Value::as_str).map(String::from),
-            evm_contract_address: config.get("evm_contract_address").and_then(Value::as_str).map(String::from),
+            evm_rpc_url: config
+                .get("evm_rpc_url")
+                .and_then(Value::as_str)
+                .map(String::from),
+            evm_contract_address: config
+                .get("evm_contract_address")
+                .and_then(Value::as_str)
+                .map(String::from),
             ..SettlementConfig::default()
         };
         cfg.validate()?;
@@ -650,7 +667,8 @@ impl SettlementManager {
         recipient: &str,
         work_ref: &str,
     ) -> Result<SettlementResult, SettlementError> {
-        if self.settling
+        if self
+            .settling
             .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
             .is_err()
         {
@@ -709,19 +727,31 @@ impl SettlementManager {
     pub async fn health_check(&self) -> SettlementHealth {
         #[cfg(feature = "lightning")]
         if self.managed_lightning.is_some() {
-            return SettlementHealth::Connected { rail: "managed_lightning".into() };
+            return SettlementHealth::Connected {
+                rail: "managed_lightning".into(),
+            };
         }
         #[cfg(feature = "lightning")]
         if let Some(ref adapter) = self.lightning_adapter {
             return match adapter.ping().await {
-                Ok(()) => SettlementHealth::Connected { rail: "lightning".into() },
-                Err(e) => SettlementHealth::Error { rail: "lightning".into(), reason: e.to_string() },
+                Ok(()) => SettlementHealth::Connected {
+                    rail: "lightning".into(),
+                },
+                Err(e) => SettlementHealth::Error {
+                    rail: "lightning".into(),
+                    reason: e.to_string(),
+                },
             };
         }
         if let Some(ref evm) = self.evm {
             let rpc_url = match evm.rpc_url() {
                 Some(u) => u.to_owned(),
-                None => return SettlementHealth::Error { rail: "evm".into(), reason: "rpc_url not configured".into() },
+                None => {
+                    return SettlementHealth::Error {
+                        rail: "evm".into(),
+                        reason: "rpc_url not configured".into(),
+                    }
+                }
             };
             let client = reqwest::Client::new();
             let probe = client
@@ -768,7 +798,9 @@ impl SettlementManager {
                         amount_ucr,
                         estimated_fee_ucr: 0,
                         estimated_gas: None,
-                        description: format!("managed Lightning: settle {amount_ucr} UCR via Strike/Voltage"),
+                        description: format!(
+                            "managed Lightning: settle {amount_ucr} UCR via Strike/Voltage"
+                        ),
                     };
                 }
                 "mesh_llm_passthrough"
@@ -782,7 +814,8 @@ impl SettlementManager {
             evm.simulate_transfer(
                 "0x0000000000000000000000000000000000000001",
                 amount_ucr as i64,
-            ).ok()
+            )
+            .ok()
         } else {
             None
         };
@@ -970,9 +1003,7 @@ mod tests {
     #[test]
     fn receipt_has_correct_fields() {
         let mut manager = SettlementManager::from_config(&cfg(&[])).unwrap();
-        let receipt = manager
-            .settle_payment("m", "r", 20_000, [0u8; 32])
-            .unwrap();
+        let receipt = manager.settle_payment("m", "r", 20_000, [0u8; 32]).unwrap();
         assert_eq!(receipt.fee_ucr + receipt.mech_payment_ucr, 20_000);
         assert_eq!(manager.payment_type(), "none");
     }
@@ -980,7 +1011,10 @@ mod tests {
     #[test]
     fn maybe_auto_settle_below_threshold_returns_none() {
         let manager = SettlementManager::from_config(&cfg(&[])).unwrap();
-        let config = SettlementConfig { min_settle_threshold: 100, ..SettlementConfig::default() };
+        let config = SettlementConfig {
+            min_settle_threshold: 100,
+            ..SettlementConfig::default()
+        };
         let result = manager
             .maybe_auto_settle(50, &config, "peer-x", "work-1")
             .unwrap();
@@ -990,7 +1024,10 @@ mod tests {
     #[test]
     fn maybe_auto_settle_at_threshold_triggers_settlement() {
         let manager = SettlementManager::from_config(&cfg(&[])).unwrap();
-        let config = SettlementConfig { min_settle_threshold: 100, ..SettlementConfig::default() };
+        let config = SettlementConfig {
+            min_settle_threshold: 100,
+            ..SettlementConfig::default()
+        };
         // balance == threshold: should trigger
         let receipt = manager
             .maybe_auto_settle(100, &config, "peer-x", "work-2")
@@ -1089,8 +1126,7 @@ mod tests {
                 if let Ok(mut s) = stream {
                     let mut buf = [0u8; 4096];
                     let _ = s.read(&mut buf);
-                    let body =
-                        r#"{"payment_id":"mock_tx_abc123","state":"COMPLETED"}"#;
+                    let body = r#"{"payment_id":"mock_tx_abc123","state":"COMPLETED"}"#;
                     let response = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
                          Content-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -1201,7 +1237,10 @@ mod tests {
 
     #[test]
     fn none_confirmed_from_config() {
-        let config = cfg(&[("settlement_rail", serde_json::Value::String("none-confirmed".into()))]);
+        let config = cfg(&[(
+            "settlement_rail",
+            serde_json::Value::String("none-confirmed".into()),
+        )]);
         let manager = SettlementManager::from_config(&config).unwrap();
         assert_eq!(manager.rail, SettlementRail::NoneConfirmed);
         assert_eq!(manager.payment_type(), "none-confirmed");
@@ -1282,7 +1321,10 @@ mod tests {
         manager.pool_balance_units = 100;
         manager.outstanding_ucr_units = 200;
         let err = manager.check_pool_invariant(1).unwrap_err();
-        assert!(matches!(err, SettlementError::PoolUnderfunded { .. }), "got: {err:?}");
+        assert!(
+            matches!(err, SettlementError::PoolUnderfunded { .. }),
+            "got: {err:?}"
+        );
     }
 
     #[test]
@@ -1295,8 +1337,13 @@ mod tests {
             peg_rate_sat_per_ucr: 1,
             ..SettlementConfig::default()
         };
-        let err = manager.maybe_auto_settle(100, &config, "peer-x", "work-pi").unwrap_err();
-        assert!(matches!(err, SettlementError::PoolUnderfunded { .. }), "got: {err:?}");
+        let err = manager
+            .maybe_auto_settle(100, &config, "peer-x", "work-pi")
+            .unwrap_err();
+        assert!(
+            matches!(err, SettlementError::PoolUnderfunded { .. }),
+            "got: {err:?}"
+        );
     }
 
     /// Live Lightning integration test.
@@ -1313,7 +1360,12 @@ mod tests {
             rail: SettlementRail::None,
         };
         let record = SettlementManager::build_record(
-            &result, 1000, "peer-1", "work-ref-1", Some("goal-abc"), Some("trigger-1"),
+            &result,
+            1000,
+            "peer-1",
+            "work-ref-1",
+            Some("goal-abc"),
+            Some("trigger-1"),
         );
         assert_eq!(record.goal_id.as_deref(), Some("goal-abc"));
         assert_eq!(record.trigger_chain_id.as_deref(), Some("trigger-1"));
@@ -1334,7 +1386,10 @@ mod tests {
     fn managed_lightning_rejected_without_feature() {
         let mut cfg = SettlementConfig::default();
         cfg.rail = "managed_lightning".into();
-        assert!(matches!(cfg.validate(), Err(SettlementConfigError::InvalidRail(_))));
+        assert!(matches!(
+            cfg.validate(),
+            Err(SettlementConfigError::InvalidRail(_))
+        ));
     }
 
     // ── Rail mutual exclusivity (17-D) ───────────────────────────────────────
@@ -1342,7 +1397,10 @@ mod tests {
     #[test]
     fn validate_known_active_rails_pass() {
         for rail in &["evm", "mesh_llm_passthrough"] {
-            let cfg = SettlementConfig { rail: rail.to_string(), ..SettlementConfig::default() };
+            let cfg = SettlementConfig {
+                rail: rail.to_string(),
+                ..SettlementConfig::default()
+            };
             assert!(cfg.validate().is_ok(), "expected Ok for rail={rail}");
         }
     }
@@ -1351,7 +1409,10 @@ mod tests {
     #[cfg(feature = "lightning")]
     fn validate_lightning_rails_pass_with_feature() {
         for rail in &["managed_lightning", "lightning"] {
-            let cfg = SettlementConfig { rail: rail.to_string(), ..SettlementConfig::default() };
+            let cfg = SettlementConfig {
+                rail: rail.to_string(),
+                ..SettlementConfig::default()
+            };
             assert!(cfg.validate().is_ok(), "expected Ok for rail={rail}");
         }
     }
@@ -1359,30 +1420,54 @@ mod tests {
     #[test]
     fn validate_inactive_rails_pass() {
         for rail in &["none", "none-confirmed"] {
-            let cfg = SettlementConfig { rail: rail.to_string(), ..SettlementConfig::default() };
-            assert!(cfg.validate().is_ok(), "expected Ok (no active rail) for rail={rail}");
+            let cfg = SettlementConfig {
+                rail: rail.to_string(),
+                ..SettlementConfig::default()
+            };
+            assert!(
+                cfg.validate().is_ok(),
+                "expected Ok (no active rail) for rail={rail}"
+            );
         }
     }
 
     #[test]
     fn validate_invalid_rail_name_returns_invalid_rail_error() {
-        let cfg = SettlementConfig { rail: "bogus_rail".into(), ..SettlementConfig::default() };
-        assert!(matches!(cfg.validate(), Err(SettlementConfigError::InvalidRail(_))));
+        let cfg = SettlementConfig {
+            rail: "bogus_rail".into(),
+            ..SettlementConfig::default()
+        };
+        assert!(matches!(
+            cfg.validate(),
+            Err(SettlementConfigError::InvalidRail(_))
+        ));
     }
 
     // ── Peg violation detection ───────────────────────────────────────────────
 
     #[test]
     fn fingerprint_changes_when_peg_rate_changes() {
-        let cfg1 = SettlementConfig { peg_rate_sat_per_ucr: 1, ..SettlementConfig::default() };
-        let cfg2 = SettlementConfig { peg_rate_sat_per_ucr: 2, ..SettlementConfig::default() };
+        let cfg1 = SettlementConfig {
+            peg_rate_sat_per_ucr: 1,
+            ..SettlementConfig::default()
+        };
+        let cfg2 = SettlementConfig {
+            peg_rate_sat_per_ucr: 2,
+            ..SettlementConfig::default()
+        };
         assert_ne!(cfg1.fingerprint(), cfg2.fingerprint());
     }
 
     #[test]
     fn fingerprint_changes_when_stablecoin_rate_changes() {
-        let cfg1 = SettlementConfig { peg_rate_stablecoin_per_ucr: 1, ..SettlementConfig::default() };
-        let cfg2 = SettlementConfig { peg_rate_stablecoin_per_ucr: 100, ..SettlementConfig::default() };
+        let cfg1 = SettlementConfig {
+            peg_rate_stablecoin_per_ucr: 1,
+            ..SettlementConfig::default()
+        };
+        let cfg2 = SettlementConfig {
+            peg_rate_stablecoin_per_ucr: 100,
+            ..SettlementConfig::default()
+        };
         assert_ne!(cfg1.fingerprint(), cfg2.fingerprint());
     }
 
@@ -1394,18 +1479,36 @@ mod tests {
 
     #[test]
     fn peg_match_different_sat_rate_is_violation() {
-        let current = SettlementConfig { peg_rate_sat_per_ucr: 2, ..SettlementConfig::default() };
-        let persisted = SettlementConfig { peg_rate_sat_per_ucr: 1, ..SettlementConfig::default() };
+        let current = SettlementConfig {
+            peg_rate_sat_per_ucr: 2,
+            ..SettlementConfig::default()
+        };
+        let persisted = SettlementConfig {
+            peg_rate_sat_per_ucr: 1,
+            ..SettlementConfig::default()
+        };
         let err = current.check_peg_match(&persisted).unwrap_err();
-        assert!(matches!(err, SettlementConfigError::PegViolation { .. }), "{err:?}");
+        assert!(
+            matches!(err, SettlementConfigError::PegViolation { .. }),
+            "{err:?}"
+        );
     }
 
     #[test]
     fn peg_match_different_stablecoin_rate_is_violation() {
-        let current = SettlementConfig { peg_rate_stablecoin_per_ucr: 50, ..SettlementConfig::default() };
-        let persisted = SettlementConfig { peg_rate_stablecoin_per_ucr: 1, ..SettlementConfig::default() };
+        let current = SettlementConfig {
+            peg_rate_stablecoin_per_ucr: 50,
+            ..SettlementConfig::default()
+        };
+        let persisted = SettlementConfig {
+            peg_rate_stablecoin_per_ucr: 1,
+            ..SettlementConfig::default()
+        };
         let err = current.check_peg_match(&persisted).unwrap_err();
-        assert!(matches!(err, SettlementConfigError::PegViolation { .. }), "{err:?}");
+        assert!(
+            matches!(err, SettlementConfigError::PegViolation { .. }),
+            "{err:?}"
+        );
     }
 
     #[cfg(feature = "lightning")]
@@ -1413,10 +1516,9 @@ mod tests {
     #[ignore = "requires STRIKE_API_KEY and URACE_LIGHTNING_INVOICE env vars"]
     fn settlement_live_lightning_integration() {
         use crate::managed_lightning::{LightningProvider, ManagedLightningClient};
-        let api_key = std::env::var("STRIKE_API_KEY")
-            .expect("STRIKE_API_KEY must be set");
-        let invoice = std::env::var("URACE_LIGHTNING_INVOICE")
-            .expect("URACE_LIGHTNING_INVOICE must be set");
+        let api_key = std::env::var("STRIKE_API_KEY").expect("STRIKE_API_KEY must be set");
+        let invoice =
+            std::env::var("URACE_LIGHTNING_INVOICE").expect("URACE_LIGHTNING_INVOICE must be set");
         let client = ManagedLightningClient::with_config(
             LightningProvider::Strike,
             LightningProvider::Strike.default_base_url(),
@@ -1437,7 +1539,9 @@ mod tests {
         let systemic = crate::payment_proof::PaymentProof::SystemicRelease { nonce: "n1".into() };
         assert!(manager.verify_payment_proof(&systemic, 1000, 2).is_ok());
         let solo = crate::payment_proof::PaymentProof::Solo { nonce: "s1".into() };
-        assert!(manager.verify_payment_proof(&solo, u64::MAX, u64::MAX).is_ok());
+        assert!(manager
+            .verify_payment_proof(&solo, u64::MAX, u64::MAX)
+            .is_ok());
     }
 
     #[test]
@@ -1474,7 +1578,10 @@ mod tests {
             settled_at: 1_000_000,
         };
         let err = manager.verify_payment_proof(&proof, 1000, 2).unwrap_err();
-        assert!(matches!(err, SettlementError::PaymentProofInvalid { .. }), "got: {err:?}");
+        assert!(
+            matches!(err, SettlementError::PaymentProofInvalid { .. }),
+            "got: {err:?}"
+        );
     }
 
     #[test]
@@ -1498,13 +1605,19 @@ mod tests {
             amount_wei: 10,
         };
         let err = manager.verify_payment_proof(&proof, 100, 2).unwrap_err();
-        assert!(matches!(err, SettlementError::PaymentProofInvalid { .. }), "got: {err:?}");
+        assert!(
+            matches!(err, SettlementError::PaymentProofInvalid { .. }),
+            "got: {err:?}"
+        );
     }
 
     #[test]
     fn from_config_with_invalid_rail_errors_at_construction() {
         // An unknown rail must be caught at construction time, not at first use.
-        let config = cfg(&[("settlement_rail", serde_json::Value::String("bogus_rail".into()))]);
+        let config = cfg(&[(
+            "settlement_rail",
+            serde_json::Value::String("bogus_rail".into()),
+        )]);
         let err = SettlementManager::from_config(&config)
             .expect_err("from_config must return Err for an unknown rail");
         assert!(

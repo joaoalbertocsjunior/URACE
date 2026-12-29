@@ -4,9 +4,9 @@
 //! → Contributor (pro-rata of remaining epoch capacity, vesting-gated).
 //! Per-epoch throughput is capped by `RedemptionQueueConfig::max_units_per_epoch`.
 
-use urace_config::RedemptionQueueConfig;
 use crate::mint_vesting::MintVestingLedger;
 use tracing;
+use urace_config::RedemptionQueueConfig;
 
 /// Priority tier for redemption requests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -78,8 +78,9 @@ impl std::fmt::Display for QueueError {
         match self {
             Self::QueueFull { depth, cap } => write!(f, "queue full: depth={depth}, cap={cap}"),
             Self::ZeroAmount => write!(f, "redemption amount must be > 0"),
-            Self::EpochRegression { submitted, current } =>
-                write!(f, "submitted epoch {submitted} < current epoch {current}"),
+            Self::EpochRegression { submitted, current } => {
+                write!(f, "submitted epoch {submitted} < current epoch {current}")
+            }
         }
     }
 }
@@ -125,7 +126,8 @@ impl RedemptionQueue {
         self.requests.push(req);
         // Keep sorted: tranche ascending (GenesisFloor first), then submitted_at_epoch ascending.
         self.requests.sort_by(|a, b| {
-            a.tranche.cmp(&b.tranche)
+            a.tranche
+                .cmp(&b.tranche)
                 .then_with(|| a.submitted_at_epoch.cmp(&b.submitted_at_epoch))
         });
         Ok(())
@@ -164,7 +166,9 @@ impl RedemptionQueue {
         let i = 0;
         while i < self.requests.len() && remaining_cap > 0 {
             let tranche = self.requests[i].tranche;
-            if tranche == RedemptionTranche::Contributor { break; }
+            if tranche == RedemptionTranche::Contributor {
+                break;
+            }
             let req = &self.requests[i];
             if req.amount_units <= remaining_cap {
                 remaining_cap -= req.amount_units;
@@ -186,7 +190,9 @@ impl RedemptionQueue {
 
         // ── Phase 2: Contributor (pro-rata of remaining cap, vesting-gated) ──
         if remaining_cap > 0 {
-            let contributor_total: u64 = self.requests.iter()
+            let contributor_total: u64 = self
+                .requests
+                .iter()
                 .filter(|r| r.tranche == RedemptionTranche::Contributor)
                 .map(|r| r.amount_units)
                 .sum();
@@ -216,7 +222,8 @@ impl RedemptionQueue {
                     // Vesting gate for Contributor tranche.
                     let holder_id = self.requests[i].holder_id.clone();
                     let vesting_ok = if let Some(ref mut vl) = vesting {
-                        vl.consume_vested(&holder_id, service_amount, new_epoch).is_ok()
+                        vl.consume_vested(&holder_id, service_amount, new_epoch)
+                            .is_ok()
                     } else {
                         true
                     };
@@ -240,9 +247,8 @@ impl RedemptionQueue {
                     // Use the shared formula: contributor UCR→USDC has no share price
                     // component (amount_units already represents market value), so
                     // shares=0 and paid_yield=0 — the floor is amount_units itself.
-                    let payout_units = crate::pool_shares::redemption_payout(
-                        service_amount, 0, 0.0, 0,
-                    );
+                    let payout_units =
+                        crate::pool_shares::redemption_payout(service_amount, 0, 0.0, 0);
                     let mut serviced_clone = self.requests[i].clone();
                     serviced_clone.amount_units = payout_units;
                     self.requests[i].amount_units -= service_amount;
@@ -272,7 +278,8 @@ impl RedemptionQueue {
         }
         if needs_resort {
             self.requests.sort_by(|a, b| {
-                a.tranche.cmp(&b.tranche)
+                a.tranche
+                    .cmp(&b.tranche)
                     .then_with(|| a.submitted_at_epoch.cmp(&b.submitted_at_epoch))
             });
         }
@@ -280,7 +287,9 @@ impl RedemptionQueue {
         serviced
     }
 
-    pub fn pending_count(&self) -> usize { self.requests.len() }
+    pub fn pending_count(&self) -> usize {
+        self.requests.len()
+    }
 
     /// Expose the internal request list for unit tests only.
     #[cfg(test)]
@@ -293,7 +302,8 @@ impl RedemptionQueue {
     }
 
     pub fn pending_by_tranche(&self, tranche: RedemptionTranche) -> u64 {
-        self.requests.iter()
+        self.requests
+            .iter()
             .filter(|r| r.tranche == tranche)
             .map(|r| r.amount_units)
             .sum()
@@ -312,15 +322,23 @@ mod tests {
         }
     }
 
-    fn req(id: &str, holder: &str, units: u64, tranche: RedemptionTranche, epoch: u64) -> RedemptionRequest {
+    fn req(
+        id: &str,
+        holder: &str,
+        units: u64,
+        tranche: RedemptionTranche,
+        epoch: u64,
+    ) -> RedemptionRequest {
         RedemptionRequest::new(id, holder, units, tranche, epoch)
     }
 
     #[test]
     fn genesis_and_standard_both_fit_both_serviced() {
         let mut q = RedemptionQueue::new(small_config(1000));
-        q.submit(req("r1", "gen-1", 400, RedemptionTranche::GenesisFloor, 0)).unwrap();
-        q.submit(req("r2", "std-1", 400, RedemptionTranche::StandardFloor, 0)).unwrap();
+        q.submit(req("r1", "gen-1", 400, RedemptionTranche::GenesisFloor, 0))
+            .unwrap();
+        q.submit(req("r2", "std-1", 400, RedemptionTranche::StandardFloor, 0))
+            .unwrap();
         let s = q.advance_epoch(1, 0, 1.1, None);
         assert_eq!(s.len(), 2);
         assert_eq!(q.pending_count(), 0);
@@ -329,8 +347,10 @@ mod tests {
     #[test]
     fn genesis_fills_cap_standard_defers() {
         let mut q = RedemptionQueue::new(small_config(300));
-        q.submit(req("r1", "gen-1", 300, RedemptionTranche::GenesisFloor, 0)).unwrap();
-        q.submit(req("r2", "std-1", 200, RedemptionTranche::StandardFloor, 0)).unwrap();
+        q.submit(req("r1", "gen-1", 300, RedemptionTranche::GenesisFloor, 0))
+            .unwrap();
+        q.submit(req("r2", "std-1", 200, RedemptionTranche::StandardFloor, 0))
+            .unwrap();
         let s = q.advance_epoch(1, 0, 1.1, None);
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].request_id, "r1");
@@ -341,13 +361,22 @@ mod tests {
     fn contributor_prorata_when_exceeds_remaining_cap() {
         let mut q = RedemptionQueue::new(small_config(300));
         // 100 for genesis, 200 remaining for contributors with total 400 (200 each)
-        q.submit(req("r0", "gen-1", 100, RedemptionTranche::GenesisFloor, 0)).unwrap();
-        q.submit(req("r1", "c-1", 200, RedemptionTranche::Contributor, 0)).unwrap();
-        q.submit(req("r2", "c-2", 200, RedemptionTranche::Contributor, 0)).unwrap();
+        q.submit(req("r0", "gen-1", 100, RedemptionTranche::GenesisFloor, 0))
+            .unwrap();
+        q.submit(req("r1", "c-1", 200, RedemptionTranche::Contributor, 0))
+            .unwrap();
+        q.submit(req("r2", "c-2", 200, RedemptionTranche::Contributor, 0))
+            .unwrap();
         let s = q.advance_epoch(1, 0, 1.1, None);
         // Genesis: 100; Remaining: 200; Each contributor gets floor(200*200/400) = 100.
-        let genesis_serviced: Vec<_> = s.iter().filter(|r| r.tranche == RedemptionTranche::GenesisFloor).collect();
-        let contrib_serviced: Vec<_> = s.iter().filter(|r| r.tranche == RedemptionTranche::Contributor).collect();
+        let genesis_serviced: Vec<_> = s
+            .iter()
+            .filter(|r| r.tranche == RedemptionTranche::GenesisFloor)
+            .collect();
+        let contrib_serviced: Vec<_> = s
+            .iter()
+            .filter(|r| r.tranche == RedemptionTranche::Contributor)
+            .collect();
         assert_eq!(genesis_serviced.len(), 1);
         assert_eq!(contrib_serviced.len(), 2);
         assert_eq!(contrib_serviced[0].amount_units, 100);
@@ -360,8 +389,10 @@ mod tests {
     #[test]
     fn genesis_fills_cap_contributor_defers_entirely() {
         let mut q = RedemptionQueue::new(small_config(300));
-        q.submit(req("r1", "gen-1", 300, RedemptionTranche::GenesisFloor, 0)).unwrap();
-        q.submit(req("r2", "c-1", 100, RedemptionTranche::Contributor, 0)).unwrap();
+        q.submit(req("r1", "gen-1", 300, RedemptionTranche::GenesisFloor, 0))
+            .unwrap();
+        q.submit(req("r2", "c-1", 100, RedemptionTranche::Contributor, 0))
+            .unwrap();
         let s = q.advance_epoch(1, 0, 1.1, None);
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].tranche, RedemptionTranche::GenesisFloor);
@@ -370,11 +401,18 @@ mod tests {
 
     #[test]
     fn queue_full_rejects_submission() {
-        let config = RedemptionQueueConfig { max_queue_depth: 2, ..small_config(1000) };
+        let config = RedemptionQueueConfig {
+            max_queue_depth: 2,
+            ..small_config(1000)
+        };
         let mut q = RedemptionQueue::new(config);
-        q.submit(req("r1", "h1", 100, RedemptionTranche::Contributor, 0)).unwrap();
-        q.submit(req("r2", "h2", 100, RedemptionTranche::Contributor, 0)).unwrap();
-        let err = q.submit(req("r3", "h3", 100, RedemptionTranche::Contributor, 0)).unwrap_err();
+        q.submit(req("r1", "h1", 100, RedemptionTranche::Contributor, 0))
+            .unwrap();
+        q.submit(req("r2", "h2", 100, RedemptionTranche::Contributor, 0))
+            .unwrap();
+        let err = q
+            .submit(req("r3", "h3", 100, RedemptionTranche::Contributor, 0))
+            .unwrap_err();
         assert!(matches!(err, QueueError::QueueFull { depth: 2, cap: 2 }));
     }
 
@@ -382,25 +420,35 @@ mod tests {
     fn epoch_regression_in_submit_rejected() {
         let mut q = RedemptionQueue::new(small_config(1000));
         q.advance_epoch(5, 0, 1.1, None); // current = 5
-        let err = q.submit(req("r1", "h1", 100, RedemptionTranche::Contributor, 4)).unwrap_err();
-        assert!(matches!(err, QueueError::EpochRegression { submitted: 4, current: 5 }));
+        let err = q
+            .submit(req("r1", "h1", 100, RedemptionTranche::Contributor, 4))
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            QueueError::EpochRegression {
+                submitted: 4,
+                current: 5
+            }
+        ));
     }
 
     #[test]
     fn advance_epoch_regression_noop() {
         let mut q = RedemptionQueue::new(small_config(1000));
-        q.submit(req("r1", "h1", 100, RedemptionTranche::GenesisFloor, 0)).unwrap();
+        q.submit(req("r1", "h1", 100, RedemptionTranche::GenesisFloor, 0))
+            .unwrap();
         q.advance_epoch(5, 0, 1.1, None);
         q.advance_epoch(3, 0, 1.1, None); // regression — noop
-        // request still in queue only if epoch 5 didn't service it; epoch 5 did service it
-        // → pending = 0 regardless
+                                          // request still in queue only if epoch 5 didn't service it; epoch 5 did service it
+                                          // → pending = 0 regardless
         assert_eq!(q.pending_count(), 0);
     }
 
     #[test]
     fn serviced_requests_removed_from_queue() {
         let mut q = RedemptionQueue::new(small_config(1000));
-        q.submit(req("r1", "h1", 50, RedemptionTranche::GenesisFloor, 0)).unwrap();
+        q.submit(req("r1", "h1", 50, RedemptionTranche::GenesisFloor, 0))
+            .unwrap();
         assert_eq!(q.pending_count(), 1);
         let s = q.advance_epoch(1, 0, 1.1, None);
         assert_eq!(s.len(), 1);
@@ -410,15 +458,19 @@ mod tests {
     #[test]
     fn zero_amount_submit_rejected() {
         let mut q = RedemptionQueue::new(small_config(1000));
-        let err = q.submit(req("r1", "h1", 0, RedemptionTranche::Contributor, 0)).unwrap_err();
+        let err = q
+            .submit(req("r1", "h1", 0, RedemptionTranche::Contributor, 0))
+            .unwrap_err();
         assert_eq!(err, QueueError::ZeroAmount);
     }
 
     #[test]
     fn pending_by_tranche_correct() {
         let mut q = RedemptionQueue::new(small_config(1000));
-        q.submit(req("r1", "h1", 100, RedemptionTranche::GenesisFloor, 0)).unwrap();
-        q.submit(req("r2", "h2", 200, RedemptionTranche::Contributor, 0)).unwrap();
+        q.submit(req("r1", "h1", 100, RedemptionTranche::GenesisFloor, 0))
+            .unwrap();
+        q.submit(req("r2", "h2", 200, RedemptionTranche::Contributor, 0))
+            .unwrap();
         assert_eq!(q.pending_by_tranche(RedemptionTranche::GenesisFloor), 100);
         assert_eq!(q.pending_by_tranche(RedemptionTranche::StandardFloor), 0);
         assert_eq!(q.pending_by_tranche(RedemptionTranche::Contributor), 200);
@@ -432,8 +484,8 @@ mod tests {
         // A second contributor submitted at epoch 1 (earlier) has no vesting issue.
         // After MAX_SKIPS_BEFORE_BOOST+1 skips the starved request must be promoted
         // to the head of the Contributor tranche (submitted_at_epoch reset to 0).
-        use urace_config::MintVestingConfig;
         use crate::mint_vesting::MintVestingLedger;
+        use urace_config::MintVestingConfig;
 
         // Cliff vesting with a very long schedule so "starved" holder never vests
         // during this test run.
@@ -447,7 +499,10 @@ mod tests {
         // but has nothing vested before epoch 1000.
         vesting.record_mint("starved", 500, 0);
         // The "ahead" holder has vesting disabled so it always passes.
-        let no_vest = MintVestingConfig { enabled: false, ..MintVestingConfig::default() };
+        let no_vest = MintVestingConfig {
+            enabled: false,
+            ..MintVestingConfig::default()
+        };
         let mut vesting2 = MintVestingLedger::new(no_vest);
         vesting2.record_mint("ahead", 200, 0);
 
@@ -459,7 +514,14 @@ mod tests {
         // For simplicity: single contributor "starved" in the queue with vesting that always fails.
         let mut q = RedemptionQueue::new(small_config(1000));
         // submitted_at_epoch must be >= current_epoch=0
-        q.submit(RedemptionRequest::new("r-starved", "starved", 100, RedemptionTranche::Contributor, 50)).unwrap();
+        q.submit(RedemptionRequest::new(
+            "r-starved",
+            "starved",
+            100,
+            RedemptionTranche::Contributor,
+            50,
+        ))
+        .unwrap();
 
         // Skip MAX_SKIPS_BEFORE_BOOST+1 times. Each advance_epoch with the cliff
         // vesting ledger skips "starved" because no units vest before epoch 1000.
@@ -472,13 +534,18 @@ mod tests {
 
         // After MAX_SKIPS_BEFORE_BOOST+1 skips the boost should have kicked in,
         // resetting submitted_at_epoch to 0 (head of Contributor tranche).
-        let pending = q.requests()
+        let pending = q
+            .requests()
             .iter()
             .find(|r| r.request_id == "r-starved")
             .expect("starved request still in queue");
-        assert_eq!(pending.submitted_at_epoch, 0,
-            "boosted request must have submitted_at_epoch=0 (head of tranche)");
-        assert!(pending.skip_count > MAX_SKIPS_BEFORE_BOOST,
-            "skip_count must exceed MAX_SKIPS_BEFORE_BOOST");
+        assert_eq!(
+            pending.submitted_at_epoch, 0,
+            "boosted request must have submitted_at_epoch=0 (head of tranche)"
+        );
+        assert!(
+            pending.skip_count > MAX_SKIPS_BEFORE_BOOST,
+            "skip_count must exceed MAX_SKIPS_BEFORE_BOOST"
+        );
     }
 }

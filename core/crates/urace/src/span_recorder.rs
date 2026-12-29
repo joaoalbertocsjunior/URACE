@@ -37,7 +37,9 @@ pub struct SpanStore {
 
 impl SpanStore {
     pub fn open(state_dir: &Path) -> Self {
-        SpanStore { path: state_dir.join("traces.jsonl") }
+        SpanStore {
+            path: state_dir.join("traces.jsonl"),
+        }
     }
 
     /// Append a completed span record.
@@ -58,7 +60,9 @@ impl SpanStore {
             Ok(r) => r,
             Err(_) => return Vec::new(),
         };
-        raw.lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
+        raw.lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect()
     }
 }
 
@@ -177,7 +181,13 @@ mod tests {
     fn record_and_read_settlement_span() {
         let dir = tempfile::tempdir().unwrap();
         let store = SpanStore::open(dir.path());
-        record_settlement_span(&store, "evm_submit", "trace-3", Default::default(), Some("gas_too_low".to_string()));
+        record_settlement_span(
+            &store,
+            "evm_submit",
+            "trace-3",
+            Default::default(),
+            Some("gas_too_low".to_string()),
+        );
         let entries = store.entries();
         assert_eq!(entries[0].domain, "settlement");
         assert_eq!(entries[0].error, Some("gas_too_low".to_string()));

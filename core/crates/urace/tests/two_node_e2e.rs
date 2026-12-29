@@ -22,14 +22,18 @@ use urace_p2p::{test_keygen, test_sign};
 async fn two_node_full_cycle_with_dispute() {
     // 1. Generate FROST keys: 2-of-2 threshold (node_a + node_b both required).
     let (packages, pubkey) = test_keygen(2, 2).expect("keygen must succeed");
-    let policy = ThresholdPolicy { threshold: 2, total: 2, public_key: pubkey };
+    let policy = ThresholdPolicy {
+        threshold: 2,
+        total: 2,
+        public_key: pubkey,
+    };
 
     // 2. node_a produces claim "claim-e2-001" and creates a valid attestation.
     //    Payload mirrors SignedAttestation::signing_payload(): "<claim_id>:<verdict_str>".
     let claim_id = "claim-e2-001";
     let message = format!("{claim_id}:accept").into_bytes();
-    let sig_bytes = test_sign(&policy, &packages, &message)
-        .expect("test_sign must succeed for 2-of-2");
+    let sig_bytes =
+        test_sign(&policy, &packages, &message).expect("test_sign must succeed for 2-of-2");
 
     let attestation = SignedAttestation {
         claim_id: claim_id.into(),
@@ -48,11 +52,8 @@ async fn two_node_full_cycle_with_dispute() {
         quarantine_epochs: 1,
         current_epoch: 0,
     };
-    let mut ingestor = RegressionGossipIngestor::new(
-        policy.clone(),
-        vec!["node_a".into()],
-        gossip_cfg,
-    );
+    let mut ingestor =
+        RegressionGossipIngestor::new(policy.clone(), vec!["node_a".into()], gossip_cfg);
 
     let publication = TestPublication {
         test_name: "test_rate_limit".into(),
@@ -73,7 +74,9 @@ async fn two_node_full_cycle_with_dispute() {
     //    DisputeArena does not re-verify the counter-attestation signature.
     let counter_att = SignedAttestation {
         claim_id: "claim-e2-bad".into(),
-        verdict: Verdict::Reject { reason: "implementation is incorrect".into() },
+        verdict: Verdict::Reject {
+            reason: "implementation is incorrect".into(),
+        },
         signature_bytes: vec![0u8; 64],
         signer_indices: vec![0, 1],
     };
@@ -89,8 +92,14 @@ async fn two_node_full_cycle_with_dispute() {
     let mut arena = DisputeArena::default();
     let config = DisputeConfig::default();
     // claim_accepted_at_epoch = 0, current_epoch = 2 (within 24-epoch window).
-    arena.open(dispute, &config, 0, 2).expect("dispute must open within window");
-    assert_eq!(arena.open_count(), 1, "one dispute must be open after open()");
+    arena
+        .open(dispute, &config, 0, 2)
+        .expect("dispute must open within window");
+    assert_eq!(
+        arena.open_count(),
+        1,
+        "one dispute must be open after open()"
+    );
 
     // 7. Dispute resolves: challenger (node_a) wins.
     let reward_units = ((config.reward_pct_of_slash / 100.0) * 15_000_000.0) as u64;
@@ -108,7 +117,11 @@ async fn two_node_full_cycle_with_dispute() {
         matches!(resolved, DisputeOutcome::ChallengerWins { .. }),
         "dispute must resolve as ChallengerWins; got: {resolved:?}"
     );
-    assert_eq!(arena.open_count(), 0, "arena must be empty after resolution");
+    assert_eq!(
+        arena.open_count(),
+        0,
+        "arena must be empty after resolution"
+    );
 
     // 8. Reputation ledger: record false attestation for node_b, correct for node_a.
     let mut reputation = ReputationLedger::new(0);
@@ -123,7 +136,10 @@ async fn two_node_full_cycle_with_dispute() {
 
     reputation.record_correct("node_a");
     let score_a = reputation.score("node_a");
-    assert_eq!(score_a, 1.0, "node_a score must be 1.0 after first correct attestation");
+    assert_eq!(
+        score_a, 1.0,
+        "node_a score must be 1.0 after first correct attestation"
+    );
     assert!(score_a > score_b, "honest node must outrank dishonest node");
 
     // Drive node_b's score below slash threshold.
@@ -131,7 +147,10 @@ async fn two_node_full_cycle_with_dispute() {
         reputation.record_false("node_b");
     }
     let slash = reputation.maybe_slash("node_b", 1_000_000, &params);
-    assert!(slash.is_some(), "low-reputation node_b must trigger a slash action");
+    assert!(
+        slash.is_some(),
+        "low-reputation node_b must trigger a slash action"
+    );
     let action = slash.unwrap();
     assert_eq!(
         action.amount_units, 250_000,
@@ -143,7 +162,11 @@ async fn two_node_full_cycle_with_dispute() {
 async fn attestation_below_threshold_rejects_claim() {
     // 3-of-3 threshold; attestation carries only 1 signer index.
     let (_, pubkey) = test_keygen(3, 3).expect("keygen must succeed");
-    let policy = ThresholdPolicy { threshold: 3, total: 3, public_key: pubkey };
+    let policy = ThresholdPolicy {
+        threshold: 3,
+        total: 3,
+        public_key: pubkey,
+    };
 
     let att = SignedAttestation {
         claim_id: "claim-below-threshold".into(),
@@ -160,12 +183,16 @@ async fn attestation_below_threshold_rejects_claim() {
 async fn gossiped_test_soaks_one_epoch_before_activation() {
     // 1. Generate 2-of-3 FROST keys and produce a valid attestation.
     let (packages, pubkey) = test_keygen(2, 3).expect("keygen must succeed");
-    let policy = ThresholdPolicy { threshold: 2, total: 3, public_key: pubkey };
+    let policy = ThresholdPolicy {
+        threshold: 2,
+        total: 3,
+        public_key: pubkey,
+    };
 
     let claim_id = "claim-gossip-soak";
     let message = format!("{claim_id}:accept").into_bytes();
-    let sig_bytes = test_sign(&policy, &packages, &message)
-        .expect("test_sign must succeed for 2-of-3");
+    let sig_bytes =
+        test_sign(&policy, &packages, &message).expect("test_sign must succeed for 2-of-3");
 
     let attestation = SignedAttestation {
         claim_id: claim_id.into(),
@@ -184,11 +211,7 @@ async fn gossiped_test_soaks_one_epoch_before_activation() {
         quarantine_epochs: 1,
         current_epoch: 5,
     };
-    let mut ingestor = RegressionGossipIngestor::new(
-        policy,
-        vec!["peer_x".into()],
-        gossip_cfg,
-    );
+    let mut ingestor = RegressionGossipIngestor::new(policy, vec!["peer_x".into()], gossip_cfg);
 
     let publication = TestPublication {
         test_name: "test_soak".into(),
@@ -215,11 +238,15 @@ async fn gossiped_test_soaks_one_epoch_before_activation() {
 
     // 4. A publication from a non-allowlisted peer must be rejected.
     let (packages2, pubkey2) = test_keygen(2, 3).expect("second keygen must succeed");
-    let policy2 = ThresholdPolicy { threshold: 2, total: 3, public_key: pubkey2 };
+    let policy2 = ThresholdPolicy {
+        threshold: 2,
+        total: 3,
+        public_key: pubkey2,
+    };
     let claim_id2 = "claim-gossip-soak-2";
     let message2 = format!("{claim_id2}:accept").into_bytes();
-    let sig_bytes2 = test_sign(&policy2, &packages2, &message2)
-        .expect("second test_sign must succeed");
+    let sig_bytes2 =
+        test_sign(&policy2, &packages2, &message2).expect("second test_sign must succeed");
 
     let attestation2 = SignedAttestation {
         claim_id: claim_id2.into(),
@@ -234,11 +261,8 @@ async fn gossiped_test_soaks_one_epoch_before_activation() {
         current_epoch: 5,
     };
     // allowlist contains only "allowed_peer"; publication comes from "unknown_peer".
-    let mut ingestor2 = RegressionGossipIngestor::new(
-        policy2,
-        vec!["allowed_peer".into()],
-        gossip_cfg2,
-    );
+    let mut ingestor2 =
+        RegressionGossipIngestor::new(policy2, vec!["allowed_peer".into()], gossip_cfg2);
     let pub2 = TestPublication {
         test_name: "test_soak_2".into(),
         test_body: "#[test] fn test_soak_2() { assert!(true); }".into(),
@@ -254,17 +278,18 @@ async fn gossiped_test_soaks_one_epoch_before_activation() {
 
     // 5. Rate limit: more than max_imports_per_peer_per_epoch in a single epoch is rejected.
     let (packages3, pubkey3) = test_keygen(2, 3).expect("third keygen must succeed");
-    let policy3 = ThresholdPolicy { threshold: 2, total: 3, public_key: pubkey3.clone() };
+    let policy3 = ThresholdPolicy {
+        threshold: 2,
+        total: 3,
+        public_key: pubkey3.clone(),
+    };
     let gossip_cfg3 = RegressionGossipConfig {
         max_imports_per_peer_per_epoch: 2,
         quarantine_epochs: 1,
         current_epoch: 10,
     };
-    let mut ingestor3 = RegressionGossipIngestor::new(
-        policy3.clone(),
-        vec!["rate_peer".into()],
-        gossip_cfg3,
-    );
+    let mut ingestor3 =
+        RegressionGossipIngestor::new(policy3.clone(), vec!["rate_peer".into()], gossip_cfg3);
 
     // First two publications within the limit must be quarantined.
     for i in 0..2u32 {

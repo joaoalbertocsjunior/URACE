@@ -156,7 +156,9 @@ pub struct InboxRateGuard {
 
 impl InboxRateGuard {
     pub fn new() -> Self {
-        InboxRateGuard { counts: std::collections::HashMap::new() }
+        InboxRateGuard {
+            counts: std::collections::HashMap::new(),
+        }
     }
 
     /// Record a message from `sender` at `now_secs`.
@@ -166,11 +168,17 @@ impl InboxRateGuard {
     pub fn check_and_record(&mut self, sender: &str, now_secs: u64) -> InboxRateResult {
         let window = self.counts.entry(sender.to_owned()).or_default();
         // Drop entries older than 60 seconds.
-        while window.front().map(|&t| now_secs.saturating_sub(t) >= 60).unwrap_or(false) {
+        while window
+            .front()
+            .map(|&t| now_secs.saturating_sub(t) >= 60)
+            .unwrap_or(false)
+        {
             window.pop_front();
         }
         if window.len() >= INBOX_RATE_LIMIT_PER_MIN {
-            return InboxRateResult::RateLimited { micro_burn_ucr: INBOX_MICRO_BURN_UCR };
+            return InboxRateResult::RateLimited {
+                micro_burn_ucr: INBOX_MICRO_BURN_UCR,
+            };
         }
         window.push_back(now_secs);
         InboxRateResult::Allowed
@@ -258,7 +266,10 @@ mod tests {
         let mut guard = InboxRateGuard::new();
         let now = 1_000_000u64;
         for _ in 0..INBOX_RATE_LIMIT_PER_MIN {
-            assert_eq!(guard.check_and_record("peer-a", now), InboxRateResult::Allowed);
+            assert_eq!(
+                guard.check_and_record("peer-a", now),
+                InboxRateResult::Allowed
+            );
         }
     }
 
@@ -270,6 +281,11 @@ mod tests {
             guard.check_and_record("peer-b", now);
         }
         let result = guard.check_and_record("peer-b", now);
-        assert_eq!(result, InboxRateResult::RateLimited { micro_burn_ucr: INBOX_MICRO_BURN_UCR });
+        assert_eq!(
+            result,
+            InboxRateResult::RateLimited {
+                micro_burn_ucr: INBOX_MICRO_BURN_UCR
+            }
+        );
     }
 }

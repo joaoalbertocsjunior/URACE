@@ -115,7 +115,9 @@ impl CrossVerifier {
         }
     }
 
-    pub fn peer_count(&self) -> usize { self.peers.len() }
+    pub fn peer_count(&self) -> usize {
+        self.peers.len()
+    }
 }
 
 /// Uplift an evidence grade to E3 on M-of-N approval.
@@ -133,30 +135,64 @@ mod tests {
     use urace_authority::AuthorizationDecision;
     use urace_economics::EvidenceGrade;
 
-    struct AlwaysApprove { id: String }
+    struct AlwaysApprove {
+        id: String,
+    }
     impl PeerVerifier for AlwaysApprove {
-        fn peer_id(&self) -> &str { &self.id }
-        fn verify_evidence(&self, _c: &str, _e: &str, _d: &AuthorizationDecision) -> PeerVerificationResult {
-            PeerVerificationResult { peer_id: self.id.clone(), approved: true, reason: "ok".into() }
+        fn peer_id(&self) -> &str {
+            &self.id
+        }
+        fn verify_evidence(
+            &self,
+            _c: &str,
+            _e: &str,
+            _d: &AuthorizationDecision,
+        ) -> PeerVerificationResult {
+            PeerVerificationResult {
+                peer_id: self.id.clone(),
+                approved: true,
+                reason: "ok".into(),
+            }
         }
     }
 
-    struct AlwaysDeny { id: String }
+    struct AlwaysDeny {
+        id: String,
+    }
     impl PeerVerifier for AlwaysDeny {
-        fn peer_id(&self) -> &str { &self.id }
-        fn verify_evidence(&self, _c: &str, _e: &str, _d: &AuthorizationDecision) -> PeerVerificationResult {
-            PeerVerificationResult { peer_id: self.id.clone(), approved: false, reason: "denied".into() }
+        fn peer_id(&self) -> &str {
+            &self.id
+        }
+        fn verify_evidence(
+            &self,
+            _c: &str,
+            _e: &str,
+            _d: &AuthorizationDecision,
+        ) -> PeerVerificationResult {
+            PeerVerificationResult {
+                peer_id: self.id.clone(),
+                approved: false,
+                reason: "denied".into(),
+            }
         }
     }
 
-    fn decision() -> AuthorizationDecision { AuthorizationDecision::Allow }
+    fn decision() -> AuthorizationDecision {
+        AuthorizationDecision::Allow
+    }
 
     #[test]
     fn m_of_n_quorum_uplifts_e2_to_e3() {
         let peers: Vec<Box<dyn PeerVerifier>> = vec![
-            Box::new(AlwaysApprove { id: "peer-1".into() }),
-            Box::new(AlwaysApprove { id: "peer-2".into() }),
-            Box::new(AlwaysDeny   { id: "peer-3".into() }),
+            Box::new(AlwaysApprove {
+                id: "peer-1".into(),
+            }),
+            Box::new(AlwaysApprove {
+                id: "peer-2".into(),
+            }),
+            Box::new(AlwaysDeny {
+                id: "peer-3".into(),
+            }),
         ];
         // threshold = 2: 2 approvals out of 3 → uplift
         let cv = CrossVerifier::new(peers, 2);
@@ -170,9 +206,15 @@ mod tests {
     #[test]
     fn below_threshold_no_uplift() {
         let peers: Vec<Box<dyn PeerVerifier>> = vec![
-            Box::new(AlwaysApprove { id: "peer-1".into() }),
-            Box::new(AlwaysDeny   { id: "peer-2".into() }),
-            Box::new(AlwaysDeny   { id: "peer-3".into() }),
+            Box::new(AlwaysApprove {
+                id: "peer-1".into(),
+            }),
+            Box::new(AlwaysDeny {
+                id: "peer-2".into(),
+            }),
+            Box::new(AlwaysDeny {
+                id: "peer-3".into(),
+            }),
         ];
         // threshold = 2: only 1 approval → no uplift
         let cv = CrossVerifier::new(peers, 2);
@@ -183,9 +225,9 @@ mod tests {
 
     #[test]
     fn denied_decision_skips_verification() {
-        let peers: Vec<Box<dyn PeerVerifier>> = vec![
-            Box::new(AlwaysApprove { id: "peer-1".into() }),
-        ];
+        let peers: Vec<Box<dyn PeerVerifier>> = vec![Box::new(AlwaysApprove {
+            id: "peer-1".into(),
+        })];
         let cv = CrossVerifier::new(peers, 1);
         let report = cv.verify(
             "claim-002",
@@ -200,21 +242,25 @@ mod tests {
 
     #[test]
     fn e1_grade_not_uplifted_to_e3_on_approval() {
-        let peers: Vec<Box<dyn PeerVerifier>> = vec![
-            Box::new(AlwaysApprove { id: "peer-1".into() }),
-        ];
+        let peers: Vec<Box<dyn PeerVerifier>> = vec![Box::new(AlwaysApprove {
+            id: "peer-1".into(),
+        })];
         // E1 cannot jump to E3 — only E2→E3 is allowed by cross-verification
         let cv = CrossVerifier::new(peers, 1);
         let report = cv.verify("claim-003", "evidence", EvidenceGrade::E1, &decision());
         assert!(report.passed);
-        assert_eq!(report.uplifted_grade, EvidenceGrade::E1, "E1 must not uplift to E3 via cross-verification");
+        assert_eq!(
+            report.uplifted_grade,
+            EvidenceGrade::E1,
+            "E1 must not uplift to E3 via cross-verification"
+        );
     }
 
     #[test]
     fn e3_grade_stays_e3() {
-        let peers: Vec<Box<dyn PeerVerifier>> = vec![
-            Box::new(AlwaysApprove { id: "peer-1".into() }),
-        ];
+        let peers: Vec<Box<dyn PeerVerifier>> = vec![Box::new(AlwaysApprove {
+            id: "peer-1".into(),
+        })];
         let cv = CrossVerifier::new(peers, 1);
         let report = cv.verify("claim-004", "evidence", EvidenceGrade::E3, &decision());
         assert_eq!(report.uplifted_grade, EvidenceGrade::E3);

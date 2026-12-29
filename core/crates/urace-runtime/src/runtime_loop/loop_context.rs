@@ -5,40 +5,40 @@
 use crate::circuit_breaker::CircuitBreaker;
 use crate::config::RuntimeConfig;
 use crate::state::RuntimeState;
-use sha2::{Digest, Sha256};
+use hex;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64};
+use std::sync::Arc;
 use tokio::sync::Mutex;
 use tracing::{error, info, warn};
-use urace_audit::{AuditLedger};
+use urace_audit::AuditLedger;
 use urace_authority::{start_policy_watcher, AuthorityConfig, BudgetWindow};
-use hex;
+use urace_config::{PegConfig, TreasuryBreakerConfig};
+use urace_cost::{AutoTuner, BudgetReservationStore, CostLedger};
+use urace_economics::treasury_breaker::TreasuryBreaker;
+use urace_executor::result_cache::ResultCache;
+use urace_executor::{
+    ExecutorPool, ExecutorPoolAdapter, LifecycleFailureHandler, OpenHandsAdapter, OpenHandsConfig,
+};
 use urace_goals::{GoalStore, TelemetryEmitter};
+use urace_governance::emergency_dispatch::EmergencyDispatcher;
+use urace_ledger::credit_ledger::CreditLedger;
+use urace_ledger::{AcceptanceRewardEngine, GenesisAnchorGuard};
 use urace_p2p::p2p_service::{P2PService, P2PServiceConfig};
+use urace_p2p::peer_admission::SybilGateAdmissionAdapter;
+use urace_qualification::{HeuristicQualityScorer, QualityScorer};
 use urace_settlement::settlement_manager::{SettlementConfig, SettlementManager};
 use urace_settlement::{ConfigChanged, SettlementConfigGuard, SettlementRail};
-use urace_cost::{AutoTuner, BudgetReservationStore, CostLedger};
-use urace_executor::{ExecutorPool, ExecutorPoolAdapter, LifecycleFailureHandler, OpenHandsAdapter, OpenHandsConfig};
-use urace_executor::result_cache::ResultCache;
-use urace_ledger::credit_ledger::CreditLedger;
-use urace_qualification::{HeuristicQualityScorer, QualityScorer};
-use urace_ledger::{GenesisAnchorGuard, AcceptanceRewardEngine};
 use urace_state::accepted_state_store::AcceptedStateStore;
-use urace_p2p::peer_admission::SybilGateAdmissionAdapter;
-use urace_work::{
-    AnyPlanner, AutoPlanner, ClaudeAutoPlanner, PlannerKind, WorkMarket, WorkPolicy,
-};
-use urace_config::{PegConfig, TreasuryBreakerConfig};
-use urace_economics::treasury_breaker::TreasuryBreaker;
-use urace_governance::emergency_dispatch::EmergencyDispatcher;
+use urace_work::{AnyPlanner, AutoPlanner, ClaudeAutoPlanner, PlannerKind, WorkMarket, WorkPolicy};
 
 use super::mint_pause_hook::AtomicMintPauseHook;
 use super::oracles::{PaymentProofVerifier, PoolBalanceOracle};
-use super::{LoopStatus, LoopEvent, CycleMetrics, load_status};
 use super::runtime_event::RuntimeEvent;
+use super::{load_status, CycleMetrics, LoopEvent, LoopStatus};
 
 /// Context shared across loop iterations.
 pub struct LoopContext {
@@ -133,7 +133,8 @@ pub struct LoopContext {
     pub peer_improvement: Arc<parking_lot::Mutex<urace_p2p::ImprovementLoop>>,
     /// Sender half of the asset-announcement gossip channel.
     /// `None` when network is disabled; set when P2P is enabled so work_dispatch can notify peers.
-    pub asset_announce_tx: Option<tokio::sync::mpsc::Sender<urace_p2p::p2p_service::AssetAnnouncementMsg>>,
+    pub asset_announce_tx:
+        Option<tokio::sync::mpsc::Sender<urace_p2p::p2p_service::AssetAnnouncementMsg>>,
     /// Append-only feature index — `state/feature_index.jsonl` materialized view.
     pub feature_index: Arc<urace_state::feature_index::FeatureIndex>,
     /// Unix timestamp of UTC midnight that opened the current 24h budget window.
@@ -162,7 +163,8 @@ pub struct LoopContext {
     /// 25-B — relay incentive ledger: issues credit to relay peers after APS acceptance.
     pub relay_ledger: Arc<parking_lot::Mutex<urace_p2p::relay_incentive::RelayLedger>>,
     /// 25-C — bootstrap introduction ledger: issues one-time reward to bootstrap peers.
-    pub introduction_ledger: Arc<parking_lot::Mutex<urace_p2p::bootstrap_incentive::IntroductionLedger>>,
+    pub introduction_ledger:
+        Arc<parking_lot::Mutex<urace_p2p::bootstrap_incentive::IntroductionLedger>>,
     /// PR-E: cumulative proof-backed borrow volume (UCR base units) in the current epoch window.
     /// Incremented only on proof-backed borrows (PR-A). Used to scale the token supply cap.
     /// Stored as `AtomicU64` so dispatch paths can increment it through `Arc<LoopContext>`.
@@ -205,10 +207,13 @@ impl LoopContext {
                 tracing::warn!("operator key revoked (state/operator.key.revoked present) — signature verification disabled until a new key is issued");
                 None
             } else {
-                std::fs::read_to_string(&key_path).ok()
+                std::fs::read_to_string(&key_path)
+                    .ok()
                     .and_then(|s| hex::decode(s.trim()).ok())
                     .and_then(|b| b.try_into().ok())
-                    .map(|seed: [u8; 32]| urace_crypto::Keypair::from_seed(&seed).public_key_bytes())
+                    .map(|seed: [u8; 32]| {
+                        urace_crypto::Keypair::from_seed(&seed).public_key_bytes()
+                    })
             }
         };
 
@@ -220,27 +225,43 @@ impl LoopContext {
             governance_budget_threshold: i64::MAX,
         }));
 
-        let goal_store = GoalStore::open(state_dir.join("goals.jsonl"), hmac_key)
-            .map_err(|e| anyhow::anyhow!("goal store failed to open: {e} — cannot proceed (data loss risk)"))?;
+        let goal_store = GoalStore::open(state_dir.join("goals.jsonl"), hmac_key).map_err(|e| {
+            anyhow::anyhow!("goal store failed to open: {e} — cannot proceed (data loss risk)")
+        })?;
 
         // Cold-start: seed built-in goals when auto_goals is enabled and no active goals exist.
         // On subsequent restarts, active goals from the journal are replayed by GoalStore::open()
         // so this block is a no-op unless all prior goals were completed or the store is fresh.
         if config.auto_goals.enabled && goal_store.active_goals().is_empty() {
             let starters: &[(&str, &str, &str, i64)] = &[
-                ("starter-reduce-failed-syncs", "Reduce failed source syncs to zero", "sources", 5),
-                ("starter-clear-pending-work",  "Clear pending work backlog",          "work",    3),
-                ("starter-improve-coverage",    "Improve automated test coverage",     "testing", 4),
+                (
+                    "starter-reduce-failed-syncs",
+                    "Reduce failed source syncs to zero",
+                    "sources",
+                    5,
+                ),
+                (
+                    "starter-clear-pending-work",
+                    "Clear pending work backlog",
+                    "work",
+                    3,
+                ),
+                (
+                    "starter-improve-coverage",
+                    "Improve automated test coverage",
+                    "testing",
+                    4,
+                ),
             ];
             for &(id, title, scope, priority) in starters {
                 let goal = urace_goals::Goal {
-                    goal_id:      id.to_string(),
-                    title:        title.to_string(),
-                    scope:        scope.to_string(),
-                    status:       urace_goals::GoalStatus::Active,
-                    created_at:   "0".to_string(),
+                    goal_id: id.to_string(),
+                    title: title.to_string(),
+                    scope: scope.to_string(),
+                    status: urace_goals::GoalStatus::Active,
+                    created_at: "0".to_string(),
                     completed_at: None,
-                    score_delta:  Some(priority),
+                    score_delta: Some(priority),
                     updated_at_secs: 0,
                     pass_count: 0,
                     priority: 0,
@@ -260,16 +281,16 @@ impl LoopContext {
                 .any(|g| g.title == template.title);
             if !already_active {
                 let goal = urace_goals::Goal {
-                    goal_id:         format!("template-{}", sanitise_goal_id(&template.title)),
-                    title:           template.title.clone(),
-                    scope:           template.target_metric.clone(),
-                    status:          urace_goals::GoalStatus::Active,
-                    created_at:      "0".to_string(),
-                    completed_at:    None,
-                    score_delta:     Some((template.priority * 10.0) as i64),
+                    goal_id: format!("template-{}", sanitise_goal_id(&template.title)),
+                    title: template.title.clone(),
+                    scope: template.target_metric.clone(),
+                    status: urace_goals::GoalStatus::Active,
+                    created_at: "0".to_string(),
+                    completed_at: None,
+                    score_delta: Some((template.priority * 10.0) as i64),
                     updated_at_secs: 0,
-                    pass_count:      0,
-                    priority:        0,
+                    pass_count: 0,
+                    priority: 0,
                     created_by: Some("operator_template".to_string()),
                     ..Default::default()
                 };
@@ -283,36 +304,34 @@ impl LoopContext {
             );
         }
 
-        let telemetry =
-            TelemetryEmitter::open(state_dir.join("telemetry.jsonl"), hmac_key)
-                .unwrap_or_else(|e| {
-                    tracing::warn!(
-                        error = %e,
-                        "telemetry emitter failed to open, using in-memory fallback"
-                    );
-                    TelemetryEmitter::no_op()
-                });
+        let telemetry = TelemetryEmitter::open(state_dir.join("telemetry.jsonl"), hmac_key)
+            .unwrap_or_else(|e| {
+                tracing::warn!(
+                    error = %e,
+                    "telemetry emitter failed to open, using in-memory fallback"
+                );
+                TelemetryEmitter::no_op()
+            });
         let audit = AuditLedger::open(state_dir.join("audit.jsonl"), hmac_key)
             .map_err(|e| anyhow::anyhow!("audit ledger failed to open: {e}"))?;
 
         // Auto-planner interval: 10× the source sync interval (at most every ~10 cycles).
         // Prefer ClaudeAutoPlanner when ANTHROPIC_API_KEY is available; degrade gracefully.
         let replan_secs = config.sources.auto_sync_interval_s.max(1) * 10;
-        let (auto_planner, planner_kind) =
-            match ClaudeAutoPlanner::new_from_env(replan_secs) {
-                Ok(_claude) => {
-                    info!("ClaudeAutoPlanner wired (replan_interval={}s)", replan_secs);
-                    (Arc::new(AutoPlanner::new(replan_secs)), "claude")
-                }
-                Err(_) => {
-                    warn!(
-                        "ANTHROPIC_API_KEY not set; falling back to stub TopologicalPlanner \
+        let (auto_planner, planner_kind) = match ClaudeAutoPlanner::new_from_env(replan_secs) {
+            Ok(_claude) => {
+                info!("ClaudeAutoPlanner wired (replan_interval={}s)", replan_secs);
+                (Arc::new(AutoPlanner::new(replan_secs)), "claude")
+            }
+            Err(_) => {
+                warn!(
+                    "ANTHROPIC_API_KEY not set; falling back to stub TopologicalPlanner \
                          (replan_interval={}s)",
-                        replan_secs
-                    );
-                    (Arc::new(AutoPlanner::new(replan_secs)), "stub")
-                }
-            };
+                    replan_secs
+                );
+                (Arc::new(AutoPlanner::new(replan_secs)), "stub")
+            }
+        };
 
         // Unified planner — tries both Claude and Codex providers.
         let planner = Arc::new(AnyPlanner::new_from_env(replan_secs));
@@ -320,9 +339,9 @@ impl LoopContext {
         info!("AnyPlanner active providers: {:?}", planner_kinds);
 
         // Auto-tuner — replays model performance ledger.
-        let auto_tuner = Arc::new(
-            AutoTuner::from_ledger(&state_dir.join("model_performance.jsonl"))
-        );
+        let auto_tuner = Arc::new(AutoTuner::from_ledger(
+            &state_dir.join("model_performance.jsonl"),
+        ));
 
         // Warn if the compiled-in pricing table is >90 days old.
         urace_cost::cost_model::warn_if_pricing_stale(90);
@@ -330,7 +349,10 @@ impl LoopContext {
         // Authority config — Full autonomy by default; Balanced when safe_mode is set.
         let authority_config = if config.safe_mode {
             use urace_authority::Autonomy;
-            AuthorityConfig { autonomy: Autonomy::Balanced, ..Default::default() }
+            AuthorityConfig {
+                autonomy: Autonomy::Balanced,
+                ..Default::default()
+            }
         } else {
             AuthorityConfig::default()
         };
@@ -338,9 +360,10 @@ impl LoopContext {
         // D1: self-evolution policy — NECESSARY_ONLY unblocks runtime/rebootstrap
         // scopes when the launcher validation path supplies necessity_evidence.
         // This was formerly DISABLED, which prevented any autonomous runtime update.
-        let self_evolution_policy = HashMap::from([
-            ("mode".to_owned(), Value::String("NECESSARY_ONLY".to_owned())),
-        ]);
+        let self_evolution_policy = HashMap::from([(
+            "mode".to_owned(),
+            Value::String("NECESSARY_ONLY".to_owned()),
+        )]);
 
         // Validate authority config: window_secs and max_ops must be > 0 for
         // Conservative/Balanced modes (§62z — budget gates must be non-trivial).
@@ -484,23 +507,21 @@ impl LoopContext {
         }));
 
         let cost_ledger = Arc::new(
-            CostLedger::new()
-                .with_journal(state_dir.join("cost_journal.jsonl"), hmac_key),
+            CostLedger::new().with_journal(state_dir.join("cost_journal.jsonl"), hmac_key),
         );
 
         let credit_ledger = Arc::new(
-            CreditLedger::open(state_dir.join("credit.jsonl"), hmac_key)
-                .unwrap_or_else(|e| {
-                    tracing::warn!(
-                        error = %e,
-                        "credit ledger failed to open; falling back to temp path"
-                    );
-                    CreditLedger::open(
-                        std::env::temp_dir().join("urace-credit-fallback.jsonl"),
-                        hmac_key,
-                    )
-                    .expect("temp-dir credit ledger must open")
-                }),
+            CreditLedger::open(state_dir.join("credit.jsonl"), hmac_key).unwrap_or_else(|e| {
+                tracing::warn!(
+                    error = %e,
+                    "credit ledger failed to open; falling back to temp path"
+                );
+                CreditLedger::open(
+                    std::env::temp_dir().join("urace-credit-fallback.jsonl"),
+                    hmac_key,
+                )
+                .expect("temp-dir credit ledger must open")
+            }),
         );
 
         // Phase 4.1: genesis anchor — detect silent credit ledger deletion across restarts.
@@ -569,10 +590,9 @@ impl LoopContext {
         // Asset registry — wired when p2p_sell_enabled.
         let asset_registry = if config.capability_flags.p2p_sell_enabled {
             use urace_state::asset_registry::AssetRegistry;
-            let journal = urace_ledger::Journal::open(
-                state_dir.join("asset_registry.jsonl"),
-                hmac_key,
-            ).map_err(|e| anyhow::anyhow!("asset registry journal open failed: {e}"))?;
+            let journal =
+                urace_ledger::Journal::open(state_dir.join("asset_registry.jsonl"), hmac_key)
+                    .map_err(|e| anyhow::anyhow!("asset registry journal open failed: {e}"))?;
             match AssetRegistry::open(journal) {
                 Ok(reg) => {
                     info!("AssetRegistry opened (p2p_sell_enabled)");
@@ -601,7 +621,9 @@ impl LoopContext {
         let (p2p_service, asset_announce_tx) = if config.network.enabled {
             let p2p_cfg = P2PServiceConfig {
                 port: config.network.port,
-                bootstrap_peers: crate::config::resolve_bootstrap_peers(&config.network.bootstrap_peers),
+                bootstrap_peers: crate::config::resolve_bootstrap_peers(
+                    &config.network.bootstrap_peers,
+                ),
                 relay_only: config.network.relay_only,
                 peer_id: derive_peer_id(&root),
                 max_peers: 50,
@@ -618,7 +640,10 @@ impl LoopContext {
             let svc = P2PService::new(p2p_cfg)
                 .with_executor(adapter)
                 .with_asset_announcer(announce_rx);
-            (Some(Arc::new(tokio::sync::Mutex::new(svc))), Some(announce_tx))
+            (
+                Some(Arc::new(tokio::sync::Mutex::new(svc))),
+                Some(announce_tx),
+            )
         } else {
             (None, None)
         };
@@ -640,7 +665,10 @@ impl LoopContext {
             let ckpt = state_dir.join("cycle_in_flight.json");
             if let Ok(raw) = std::fs::read_to_string(&ckpt) {
                 if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
-                    let wid = val.get("work_id").and_then(|v| v.as_str()).map(str::to_owned);
+                    let wid = val
+                        .get("work_id")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_owned);
                     if let Some(ref w) = wid {
                         warn!(work_id = %w, "crash-recovery: found in-flight checkpoint from prior run");
                     }
@@ -657,11 +685,13 @@ impl LoopContext {
         let today_start_unix = std::sync::atomic::AtomicU64::new(compute_midnight_utc());
         let goal_learner = {
             let weights_path = root.join("state").join("goal_weights.jsonl");
-            Arc::new(parking_lot::Mutex::new(urace_goals::GoalLearner::load(&weights_path)))
+            Arc::new(parking_lot::Mutex::new(urace_goals::GoalLearner::load(
+                &weights_path,
+            )))
         };
 
         let feature_catalog = {
-            use urace_exchange::{FeatureCatalog, seed_genesis_catalog};
+            use urace_exchange::{seed_genesis_catalog, FeatureCatalog};
             let catalog = Arc::new(FeatureCatalog::new());
             if let Err(e) = seed_genesis_catalog(&catalog) {
                 tracing::warn!(error = %e, "genesis catalog seeding had non-fatal errors");
@@ -675,12 +705,12 @@ impl LoopContext {
         // with every mint call-site so pause decisions propagate without lock contention.
         // TODO(PR-L*): expose `TreasuryBreakerConfig` via `RuntimeConfig`.
         let mint_frozen = Arc::new(AtomicBool::new(false));
-        let treasury_breaker = Arc::new(parking_lot::Mutex::new(
-            TreasuryBreaker::new(TreasuryBreakerConfig::default()),
-        ));
-        let emergency_dispatcher = Arc::new(parking_lot::Mutex::new(
-            EmergencyDispatcher::new(AtomicMintPauseHook::new(Arc::clone(&mint_frozen))),
-        ));
+        let treasury_breaker = Arc::new(parking_lot::Mutex::new(TreasuryBreaker::new(
+            TreasuryBreakerConfig::default(),
+        )));
+        let emergency_dispatcher = Arc::new(parking_lot::Mutex::new(EmergencyDispatcher::new(
+            AtomicMintPauseHook::new(Arc::clone(&mint_frozen)),
+        )));
 
         Ok(LoopContext {
             config,
@@ -735,11 +765,17 @@ impl LoopContext {
             goal_learner,
             resuming_work_id,
             kpi_dashboard,
-            roi_ledger: Arc::new(urace_ledger::RoiLedger::open(state_dir.join("roi_ledger.jsonl"))),
+            roi_ledger: Arc::new(urace_ledger::RoiLedger::open(
+                state_dir.join("roi_ledger.jsonl"),
+            )),
             feature_catalog,
             acceptance_reward_engine,
-            relay_ledger: Arc::new(parking_lot::Mutex::new(urace_p2p::relay_incentive::RelayLedger::new())),
-            introduction_ledger: Arc::new(parking_lot::Mutex::new(urace_p2p::bootstrap_incentive::IntroductionLedger::new())),
+            relay_ledger: Arc::new(parking_lot::Mutex::new(
+                urace_p2p::relay_incentive::RelayLedger::new(),
+            )),
+            introduction_ledger: Arc::new(parking_lot::Mutex::new(
+                urace_p2p::bootstrap_incentive::IntroductionLedger::new(),
+            )),
             borrow_volume_epoch_window: std::sync::atomic::AtomicU64::new(0),
             payment_proof_verifier: None,
             pool_balance_oracle: None,
@@ -758,10 +794,16 @@ impl LoopContext {
     pub fn sats_per_ucr_unit(&self) -> u64 {
         if let Some(ref pc) = self.peg_config {
             let r = pc.lightning_sats_per_ucr_unit;
-            if r > 0 { return r; }
+            if r > 0 {
+                return r;
+            }
         }
         let r = self.settlement_config.peg_rate_sat_per_ucr;
-        if r > 0 { r } else { 1 }
+        if r > 0 {
+            r
+        } else {
+            1
+        }
     }
 }
 
@@ -769,7 +811,13 @@ impl LoopContext {
 pub(crate) fn sanitise_goal_id(title: &str) -> String {
     title
         .chars()
-        .map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+        .map(|c| {
+            if c.is_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
         .collect::<String>()
         .split('-')
         .filter(|s| !s.is_empty())
@@ -794,7 +842,11 @@ pub(crate) fn archive_daily_spend(root: &std::path::Path, day_start_unix: u64, s
         "day_start_unix": day_start_unix,
         "spent_usd": spent_usd,
     });
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
         use std::io::Write;
         let _ = writeln!(f, "{}", entry);
     }

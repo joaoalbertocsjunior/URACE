@@ -250,7 +250,11 @@ mod tests {
         assert_eq!(bp, CERTIFICATION_REP_BONUS);
         assert_eq!(reg.events().len(), 1);
         match &reg.events()[0] {
-            RegistryEvent::Certified { fork_id, rep_bonus_bp, .. } => {
+            RegistryEvent::Certified {
+                fork_id,
+                rep_bonus_bp,
+                ..
+            } => {
                 assert_eq!(fork_id, "fork-a");
                 assert_eq!(*rep_bonus_bp, CERTIFICATION_REP_BONUS);
             }

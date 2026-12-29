@@ -8,8 +8,8 @@
 
 #[cfg(feature = "live_planner_test")]
 mod planner_live {
-    use urace_work::any_planner::{AnyPlanner, PlannerKind};
     use serde_json::Value;
+    use urace_work::any_planner::{AnyPlanner, PlannerKind};
 
     #[test]
     fn live_claude_planner_returns_plan_with_id() {

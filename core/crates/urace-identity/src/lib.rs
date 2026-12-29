@@ -24,19 +24,19 @@ pub mod tpm;
 
 // Convenience re-exports.
 pub use crypto_wallet::{Wallet, WalletError};
-pub use key_lifecycle::{KeyError, KeyRecord, KeyState, KeyStore};
-pub use mesh_identity::{
-    generate_node_identity, identity_proof, load_node_identity, persist_node_identity,
-    verify_peer_id_binding, IdentityError, IdentityProof, NodeIdentity,
-};
-pub use session_dek::{DekError, SessionDek};
-pub use shamir_delivery::{DeliveryError, DeliveryTracker, ShareDelivery};
-pub use key_ceremony::CeremonyRecord;
-pub use multisig::{MultisigCoordinator, MultisigError, MultisigOperation};
+pub use evm_keypair::{EvmKeypair, EvmKeypairError};
 pub use hsm::{HsmBackend, HsmError, HsmKeyHandle, SoftwareHsm};
 pub use identity_continuity::{
     build_migration_claim, canonical_payload, verify_migration, ContinuityError, MigrationClaim,
     MIGRATION_CLAIM_MAX_AGE_SECS,
 };
+pub use key_ceremony::CeremonyRecord;
+pub use key_lifecycle::{KeyError, KeyRecord, KeyState, KeyStore};
+pub use mesh_identity::{
+    generate_node_identity, identity_proof, load_node_identity, persist_node_identity,
+    verify_peer_id_binding, IdentityError, IdentityProof, NodeIdentity,
+};
+pub use multisig::{MultisigCoordinator, MultisigError, MultisigOperation};
+pub use session_dek::{DekError, SessionDek};
+pub use shamir_delivery::{DeliveryError, DeliveryTracker, ShareDelivery};
 pub use tpm::{AttestationReport, SoftwareTpm, TpmBackend, TpmError};
-pub use evm_keypair::{EvmKeypair, EvmKeypairError};

@@ -4,7 +4,7 @@
 //! live tasks from the in-process WorkMarket.
 
 use std::sync::Arc;
-use urace_mcp::server::{DaemonRequest, DaemonResponse, RuntimeHandle, handle_daemon_request};
+use urace_mcp::server::{handle_daemon_request, DaemonRequest, DaemonResponse, RuntimeHandle};
 use urace_work::work_market::WorkMarket;
 use urace_work::work_policy::WorkPolicy;
 use urace_work::{WorkBid, WorkTask};
@@ -30,11 +30,19 @@ fn work_list_returns_live_queue() {
     let market = open_market();
 
     // Insert a task into the market.
-    market.post_task(WorkTask { task_id: "task-wl-1".to_owned(),
-    required_capabilities: vec!["rust".to_owned()],
-    budget_ucr: 5_000,
-    posted_at: "2026-01-01T00:00:00Z".to_owned(),
-    poster_peer_id: "poster-1".to_owned(), economy_scope: urace_types::EconomyScope::default() }, false).unwrap();
+    market
+        .post_task(
+            WorkTask {
+                task_id: "task-wl-1".to_owned(),
+                required_capabilities: vec!["rust".to_owned()],
+                budget_ucr: 5_000,
+                posted_at: "2026-01-01T00:00:00Z".to_owned(),
+                poster_peer_id: "poster-1".to_owned(),
+                economy_scope: urace_types::EconomyScope::default(),
+            },
+            false,
+        )
+        .unwrap();
 
     let handle = make_handle(Arc::clone(&market));
     let resp = handle_daemon_request(&handle, DaemonRequest::WorkList { capability: None });
@@ -57,24 +65,51 @@ fn work_list_returns_live_queue() {
 fn work_list_capability_filter() {
     let market = open_market();
 
-    market.post_task(WorkTask { task_id: "task-rust".to_owned(),
-    required_capabilities: vec!["rust".to_owned()],
-    budget_ucr: 1_000,
-    posted_at: "2026-01-01T00:00:00Z".to_owned(),
-    poster_peer_id: "poster".to_owned(), economy_scope: urace_types::EconomyScope::default() }, false).unwrap();
-    market.post_task(WorkTask { task_id: "task-python".to_owned(),
-    required_capabilities: vec!["python".to_owned()],
-    budget_ucr: 1_000,
-    posted_at: "2026-01-01T00:00:00Z".to_owned(),
-    poster_peer_id: "poster".to_owned(), economy_scope: urace_types::EconomyScope::default() }, false).unwrap();
+    market
+        .post_task(
+            WorkTask {
+                task_id: "task-rust".to_owned(),
+                required_capabilities: vec!["rust".to_owned()],
+                budget_ucr: 1_000,
+                posted_at: "2026-01-01T00:00:00Z".to_owned(),
+                poster_peer_id: "poster".to_owned(),
+                economy_scope: urace_types::EconomyScope::default(),
+            },
+            false,
+        )
+        .unwrap();
+    market
+        .post_task(
+            WorkTask {
+                task_id: "task-python".to_owned(),
+                required_capabilities: vec!["python".to_owned()],
+                budget_ucr: 1_000,
+                posted_at: "2026-01-01T00:00:00Z".to_owned(),
+                poster_peer_id: "poster".to_owned(),
+                economy_scope: urace_types::EconomyScope::default(),
+            },
+            false,
+        )
+        .unwrap();
 
     let handle = make_handle(Arc::clone(&market));
-    let resp = handle_daemon_request(&handle, DaemonRequest::WorkList { capability: Some("rust".to_owned()) });
+    let resp = handle_daemon_request(
+        &handle,
+        DaemonRequest::WorkList {
+            capability: Some("rust".to_owned()),
+        },
+    );
 
-    let data = match resp { DaemonResponse::Ok { data } => data, other => panic!("{other:?}") };
+    let data = match resp {
+        DaemonResponse::Ok { data } => data,
+        other => panic!("{other:?}"),
+    };
     let items = data.as_array().unwrap();
     assert_eq!(items.len(), 1);
-    assert_eq!(items[0].get("task_id").and_then(|v| v.as_str()), Some("task-rust"));
+    assert_eq!(
+        items[0].get("task_id").and_then(|v| v.as_str()),
+        Some("task-rust")
+    );
 }
 
 #[test]

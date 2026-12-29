@@ -105,9 +105,7 @@ impl SavingsStack {
         let savings = self.total_savings_pct();
         let quality_pct = (self.compound_quality_boost * 100.0).round() as i64;
         if quality_pct > 0 {
-            format!(
-                "saved {savings:.0}% cost, +{quality_pct}% quality vs direct call"
-            )
+            format!("saved {savings:.0}% cost, +{quality_pct}% quality vs direct call")
         } else {
             format!("saved {savings:.0}% cost vs direct call")
         }
@@ -254,7 +252,7 @@ mod tests {
     #[test]
     fn model_discount_only() {
         let s = SavingsStack::local_only(80.0, 0.0); // Haiku: 80% off
-        // Remaining: (1 - 0.80) = 0.20 → 80% savings
+                                                     // Remaining: (1 - 0.80) = 0.20 → 80% savings
         assert!((s.total_savings_pct() - 80.0).abs() < 1e-10);
     }
 
@@ -307,14 +305,20 @@ mod tests {
 
     #[test]
     fn effectiveness_multiplier_dual_provider_capped() {
-        let s = SavingsStack { compound_quality_boost: 0.50, ..Default::default() };
+        let s = SavingsStack {
+            compound_quality_boost: 0.50,
+            ..Default::default()
+        };
         // Should be capped at 1.30
         assert!((s.effectiveness_multiplier() - 1.30).abs() < 1e-10);
     }
 
     #[test]
     fn effectiveness_multiplier_dual_provider_typical() {
-        let s = SavingsStack { compound_quality_boost: 0.20, ..Default::default() };
+        let s = SavingsStack {
+            compound_quality_boost: 0.20,
+            ..Default::default()
+        };
         assert!((s.effectiveness_multiplier() - 1.20).abs() < 1e-10);
     }
 
@@ -348,7 +352,10 @@ mod tests {
         let s = SavingsStack::local_only(80.0, 20.0);
         let baseline = s.baseline_usd("claude-sonnet-4-6", 1_000, 500);
         let actual = s.actual_usd(baseline);
-        assert!(actual < baseline, "actual {actual} should be < baseline {baseline}");
+        assert!(
+            actual < baseline,
+            "actual {actual} should be < baseline {baseline}"
+        );
     }
 
     #[test]

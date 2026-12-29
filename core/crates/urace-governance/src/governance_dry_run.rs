@@ -136,10 +136,21 @@ mod tests {
 
     #[test]
     fn standard_majority_passes() {
-        let proposal = make_proposal(ProposalScope::Standard, vec![
-            SimulatedVote { voter_id: "alice".into(), voting_power: 60, approve: true },
-            SimulatedVote { voter_id: "bob".into(),   voting_power: 40, approve: false },
-        ]);
+        let proposal = make_proposal(
+            ProposalScope::Standard,
+            vec![
+                SimulatedVote {
+                    voter_id: "alice".into(),
+                    voting_power: 60,
+                    approve: true,
+                },
+                SimulatedVote {
+                    voter_id: "bob".into(),
+                    voting_power: 40,
+                    approve: false,
+                },
+            ],
+        );
         let report = run_dry_run(&proposal, 1); // epoch 1 >= epoch 0 + 1 (timelock)
         assert!(report.quorum_met, "60% must meet 50% standard quorum");
         assert!(report.timelock_elapsed);
@@ -148,10 +159,21 @@ mod tests {
 
     #[test]
     fn standard_below_majority_fails() {
-        let proposal = make_proposal(ProposalScope::Standard, vec![
-            SimulatedVote { voter_id: "alice".into(), voting_power: 40, approve: true },
-            SimulatedVote { voter_id: "bob".into(),   voting_power: 60, approve: false },
-        ]);
+        let proposal = make_proposal(
+            ProposalScope::Standard,
+            vec![
+                SimulatedVote {
+                    voter_id: "alice".into(),
+                    voting_power: 40,
+                    approve: true,
+                },
+                SimulatedVote {
+                    voter_id: "bob".into(),
+                    voting_power: 60,
+                    approve: false,
+                },
+            ],
+        );
         let report = run_dry_run(&proposal, 1);
         assert!(!report.quorum_met, "40% must not meet 50% standard quorum");
         assert!(!report.would_activate);
@@ -159,10 +181,21 @@ mod tests {
 
     #[test]
     fn constitutional_66pct_passes() {
-        let proposal = make_proposal(ProposalScope::Constitutional, vec![
-            SimulatedVote { voter_id: "a".into(), voting_power: 70, approve: true },
-            SimulatedVote { voter_id: "b".into(), voting_power: 30, approve: false },
-        ]);
+        let proposal = make_proposal(
+            ProposalScope::Constitutional,
+            vec![
+                SimulatedVote {
+                    voter_id: "a".into(),
+                    voting_power: 70,
+                    approve: true,
+                },
+                SimulatedVote {
+                    voter_id: "b".into(),
+                    voting_power: 30,
+                    approve: false,
+                },
+            ],
+        );
         let report = run_dry_run(&proposal, CONSTITUTIONAL_TIMELOCK_EPOCHS);
         assert!(report.quorum_met, "70% must meet 66% constitutional quorum");
         assert!(report.timelock_elapsed);
@@ -171,10 +204,21 @@ mod tests {
 
     #[test]
     fn constitutional_quorum_met_but_timelock_not_elapsed() {
-        let proposal = make_proposal(ProposalScope::Constitutional, vec![
-            SimulatedVote { voter_id: "a".into(), voting_power: 70, approve: true },
-            SimulatedVote { voter_id: "b".into(), voting_power: 30, approve: false },
-        ]);
+        let proposal = make_proposal(
+            ProposalScope::Constitutional,
+            vec![
+                SimulatedVote {
+                    voter_id: "a".into(),
+                    voting_power: 70,
+                    approve: true,
+                },
+                SimulatedVote {
+                    voter_id: "b".into(),
+                    voting_power: 30,
+                    approve: false,
+                },
+            ],
+        );
         // current_epoch = 10, timelock = 2160 → not elapsed
         let report = run_dry_run(&proposal, 10);
         assert!(report.quorum_met);
@@ -194,11 +238,25 @@ mod tests {
 
     #[test]
     fn constitutional_below_66pct_fails() {
-        let proposal = make_proposal(ProposalScope::Constitutional, vec![
-            SimulatedVote { voter_id: "a".into(), voting_power: 60, approve: true },
-            SimulatedVote { voter_id: "b".into(), voting_power: 40, approve: false },
-        ]);
+        let proposal = make_proposal(
+            ProposalScope::Constitutional,
+            vec![
+                SimulatedVote {
+                    voter_id: "a".into(),
+                    voting_power: 60,
+                    approve: true,
+                },
+                SimulatedVote {
+                    voter_id: "b".into(),
+                    voting_power: 40,
+                    approve: false,
+                },
+            ],
+        );
         let report = run_dry_run(&proposal, CONSTITUTIONAL_TIMELOCK_EPOCHS);
-        assert!(!report.quorum_met, "60% must not meet 66% constitutional quorum");
+        assert!(
+            !report.quorum_met,
+            "60% must not meet 66% constitutional quorum"
+        );
     }
 }

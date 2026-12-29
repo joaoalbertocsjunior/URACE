@@ -58,7 +58,10 @@ fn stability_1000_cycles() {
     let daily_budget_usd: f64 = 1.0;
     let today_start_unix = {
         use std::time::{SystemTime, UNIX_EPOCH};
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
         now - (now % 86400)
     };
 
@@ -74,7 +77,7 @@ fn stability_1000_cycles() {
         updated_at_secs: 0,
         pass_count: 0,
         priority: 0,
-    ..Default::default()
+        ..Default::default()
     });
 
     // Warm up allocator before measuring baseline to reduce noise.
@@ -91,20 +94,29 @@ fn stability_1000_cycles() {
 
         // Post a task then expire it (simulates dispatch: post → process → remove).
         let task_id = format!("task-stab-{cycle}");
-        let task = WorkTask { task_id: task_id.clone(),
-        required_capabilities: vec!["code".to_owned()],
-        budget_ucr: 0,
-        posted_at: "2026-01-01T00:00:00Z".to_owned(),
-        poster_peer_id: "daemon".to_owned(), economy_scope: urace_types::EconomyScope::default() };
+        let task = WorkTask {
+            task_id: task_id.clone(),
+            required_capabilities: vec!["code".to_owned()],
+            budget_ucr: 0,
+            posted_at: "2026-01-01T00:00:00Z".to_owned(),
+            poster_peer_id: "daemon".to_owned(),
+            economy_scope: urace_types::EconomyScope::default(),
+        };
         let _ = work_market.post_task(task, true);
         work_market.expire_task(&task_id);
 
         // Simulate a small cost every 100 cycles (stays well within $1 budget).
         if cycle % 100 == 0 && cycle < 500 {
             cost_ledger.record_call(
-                "test", "claude-sonnet-4-6",
-                format!("op-{cycle}"), "session-1",
-                10, 5, 0, 0, 0.0001,
+                "test",
+                "claude-sonnet-4-6",
+                format!("op-{cycle}"),
+                "session-1",
+                10,
+                5,
+                0,
+                0,
+                0.0001,
             );
         }
 
@@ -119,11 +131,17 @@ fn stability_1000_cycles() {
 
     // 1. No stuck tasks in work_market.
     let pending = work_market.pending_task_count();
-    assert_eq!(pending, 0, "work_market must have 0 stuck tasks after 1000 cycles; got {pending}");
+    assert_eq!(
+        pending, 0,
+        "work_market must have 0 stuck tasks after 1000 cycles; got {pending}"
+    );
 
     // 2. No negative UCR balance.
     let balance = credit_ledger.balance("daemon").unwrap_or(0);
-    assert!(balance >= 0, "daemon UCR balance must not go negative: {balance}");
+    assert!(
+        balance >= 0,
+        "daemon UCR balance must not go negative: {balance}"
+    );
 
     // 3. Final spend within budget.
     let final_spend = cost_ledger.total_cost_usd_since(today_start_unix);

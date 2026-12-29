@@ -268,9 +268,7 @@ pub fn try_batch_qualify(diff_sizes_bytes: &[usize]) -> BatchQualifyResult {
             eligible: false,
             total_bytes: total,
             diff_count,
-            reason: format!(
-                "batch total {total} bytes exceeds ceiling {BATCH_MAX_TOTAL_BYTES}"
-            ),
+            reason: format!("batch total {total} bytes exceeds ceiling {BATCH_MAX_TOTAL_BYTES}"),
         };
     }
 
@@ -278,9 +276,7 @@ pub fn try_batch_qualify(diff_sizes_bytes: &[usize]) -> BatchQualifyResult {
         eligible: true,
         total_bytes: total,
         diff_count,
-        reason: format!(
-            "{diff_count} diffs, {total} bytes total — within fast-path batch limits"
-        ),
+        reason: format!("{diff_count} diffs, {total} bytes total — within fast-path batch limits"),
     }
 }
 

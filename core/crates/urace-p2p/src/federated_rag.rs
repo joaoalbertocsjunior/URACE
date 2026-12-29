@@ -50,7 +50,10 @@ pub trait FederatedRagHandler: Send + Sync {
 pub struct EmptyRagHandler;
 impl FederatedRagHandler for EmptyRagHandler {
     fn top_k(&self, _q: &RagQuery) -> anyhow::Result<RagResponse> {
-        Ok(RagResponse { entries: vec![], price_ucr_units: 0 })
+        Ok(RagResponse {
+            entries: vec![],
+            price_ucr_units: 0,
+        })
     }
 }
 
@@ -65,7 +68,10 @@ pub struct FederatedRagConfig {
 
 impl Default for FederatedRagConfig {
     fn default() -> Self {
-        Self { max_queries_per_peer_per_epoch: 100, price_per_query_units: 1_000 }
+        Self {
+            max_queries_per_peer_per_epoch: 100,
+            price_per_query_units: 1_000,
+        }
     }
 }
 
@@ -74,14 +80,21 @@ pub fn validate_query(q: &RagQuery) -> anyhow::Result<()> {
     anyhow::ensure!(!q.query_text.is_empty(), "query_text must not be empty");
     anyhow::ensure!(q.k > 0 && q.k <= MAX_K, "k must be in [1, {}]", MAX_K);
     // Verify Ed25519 signature
-    let pk_bytes: [u8; 32] = q.signer_public_key_bytes.as_slice().try_into()
+    let pk_bytes: [u8; 32] = q
+        .signer_public_key_bytes
+        .as_slice()
+        .try_into()
         .map_err(|_| anyhow::anyhow!("invalid public key length"))?;
     let pk = ed25519_dalek::VerifyingKey::from_bytes(&pk_bytes)?;
-    let sig_bytes: [u8; 64] = q.signature.as_slice().try_into()
+    let sig_bytes: [u8; 64] = q
+        .signature
+        .as_slice()
+        .try_into()
         .map_err(|_| anyhow::anyhow!("invalid signature length"))?;
     let sig = ed25519_dalek::Signature::from_bytes(&sig_bytes);
     let payload = query_signing_payload(&q.query_text, q.k, q.max_cost_ucr_units);
-    pk.verify_strict(&payload, &sig).map_err(|e| anyhow::anyhow!("signature invalid: {e}"))?;
+    pk.verify_strict(&payload, &sig)
+        .map_err(|e| anyhow::anyhow!("signature invalid: {e}"))?;
     Ok(())
 }
 
@@ -98,7 +111,7 @@ pub fn teaser(body: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ed25519_dalek::{SigningKey, Signer};
+    use ed25519_dalek::{Signer, SigningKey};
     use rand::rngs::OsRng;
 
     fn make_signed_query(text: &str, k: usize) -> RagQuery {
@@ -123,7 +136,7 @@ mod tests {
     #[test]
     fn invalid_signature_rejected() {
         let mut q = make_signed_query("find improvements", 5);
-        q.signature[0] ^= 0xFF;  // tamper
+        q.signature[0] ^= 0xFF; // tamper
         assert!(validate_query(&q).is_err());
     }
 

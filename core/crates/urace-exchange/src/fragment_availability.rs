@@ -58,7 +58,10 @@ pub fn verify_dag_shard_availability(
 /// Fabricated commitments (wrong hash value) pass this check — the full
 /// integrity proof requires the buyer to re-derive the hash after receiving
 /// shards; this function checks *presence*, not *correctness* of the hash.
-pub fn verify_availability(commitments: &[ShardCommitment], expected_fragment_ids: &[String]) -> bool {
+pub fn verify_availability(
+    commitments: &[ShardCommitment],
+    expected_fragment_ids: &[String],
+) -> bool {
     expected_fragment_ids.iter().all(|id| {
         commitments
             .iter()
@@ -88,8 +91,10 @@ mod tests {
 
         // Only prove 2 of 3 shards.
         let commitments = prove_availability(&frags[..2]);
-        assert!(!verify_availability(&commitments, &expected_ids),
-            "missing shard must cause verify to return false");
+        assert!(
+            !verify_availability(&commitments, &expected_ids),
+            "missing shard must cause verify to return false"
+        );
     }
 
     #[test]
@@ -113,7 +118,10 @@ mod tests {
         // Commitment with correct ID but empty hash string.
         let hollow: Vec<ShardCommitment> = frags
             .iter()
-            .map(|f| ShardCommitment { fragment_id: f.fragment_id.clone(), commitment: String::new() })
+            .map(|f| ShardCommitment {
+                fragment_id: f.fragment_id.clone(),
+                commitment: String::new(),
+            })
             .collect();
         assert!(!verify_availability(&hollow, &expected_ids));
     }

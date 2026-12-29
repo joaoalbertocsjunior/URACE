@@ -85,10 +85,7 @@ impl GitMetricSampler {
 
     fn sample_cargo_test_pass_rate(&self) -> f64 {
         let manifest = format!("{}/Cargo.toml", self.repo_path);
-        let output = self.run_command(
-            "cargo",
-            &["test", "--manifest-path", &manifest],
-        );
+        let output = self.run_command("cargo", &["test", "--manifest-path", &manifest]);
         match output {
             None => 0.0,
             Some(text) => parse_cargo_pass_rate(&text),
@@ -101,8 +98,7 @@ impl GitMetricSampler {
         use std::process::{Command, Stdio};
         use std::time::{Duration, Instant};
 
-        let path_val =
-            std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/usr/local/bin".into());
+        let path_val = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/usr/local/bin".into());
         let timeout = Duration::from_secs(self.timeout_secs.max(1));
 
         let child = Command::new(program)
@@ -145,7 +141,11 @@ impl GitMetricSampler {
         };
 
         if start.elapsed() >= timeout {
-            tracing::warn!(program, timeout_secs = self.timeout_secs, "command timed out");
+            tracing::warn!(
+                program,
+                timeout_secs = self.timeout_secs,
+                "command timed out"
+            );
             return None;
         }
 

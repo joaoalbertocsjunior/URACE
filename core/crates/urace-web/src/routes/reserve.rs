@@ -40,7 +40,10 @@ async fn reserve_json(State(s): State<AppState>) -> Json<serde_json::Value> {
     let por_dir = s.root.join("proof_of_reserves");
 
     // Best-effort: pull fields from state.json where available
-    let as_of_epoch = state.get("current_epoch").and_then(|v| v.as_u64()).unwrap_or(0);
+    let as_of_epoch = state
+        .get("current_epoch")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
     let as_of_wall_ts = state
         .get("last_epoch_wall_secs")
         .and_then(|v| v.as_u64())
@@ -62,9 +65,10 @@ async fn reserve_json(State(s): State<AppState>) -> Json<serde_json::Value> {
         .unwrap_or_else(|| "0".to_string());
 
     // Parse treasury breaker state from state.json
-    let treasury_breaker = state.get("treasury_breaker").cloned().unwrap_or_else(|| {
-        serde_json::json!({ "state": "Closed", "latest_sample": null })
-    });
+    let treasury_breaker = state
+        .get("treasury_breaker")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({ "state": "Closed", "latest_sample": null }));
 
     // Redemption queue snapshot
     let redemption_queue = state.get("redemption_queue").cloned().unwrap_or_else(|| {
@@ -86,9 +90,10 @@ async fn reserve_json(State(s): State<AppState>) -> Json<serde_json::Value> {
     });
 
     // Mint vesting snapshot
-    let mint_vesting = state.get("mint_vesting").cloned().unwrap_or_else(|| {
-        serde_json::json!({ "open_positions": 0, "total_unvested_units": "0" })
-    });
+    let mint_vesting = state
+        .get("mint_vesting")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({ "open_positions": 0, "total_unvested_units": "0" }));
 
     // Compute totals
     let cold_val: u64 = cold_balance_usdc.parse().unwrap_or(0);
@@ -141,18 +146,24 @@ async fn proof_of_reserves_by_date(
     State(s): State<AppState>,
     Path(date): Path<String>,
 ) -> Response {
-    let path = s.root.join("proof_of_reserves").join(format!("{date}.json"));
+    let path = s
+        .root
+        .join("proof_of_reserves")
+        .join(format!("{date}.json"));
     match fs::read_to_string(&path) {
         Ok(content) => match serde_json::from_str::<serde_json::Value>(&content) {
             Ok(val) => Json(val).into_response(),
-            Err(_) => {
-                (StatusCode::INTERNAL_SERVER_ERROR, "invalid JSON in proof-of-reserves file")
-                    .into_response()
-            }
+            Err(_) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "invalid JSON in proof-of-reserves file",
+            )
+                .into_response(),
         },
-        Err(_) => {
-            (StatusCode::NOT_FOUND, format!("no proof-of-reserves for {date}")).into_response()
-        }
+        Err(_) => (
+            StatusCode::NOT_FOUND,
+            format!("no proof-of-reserves for {date}"),
+        )
+            .into_response(),
     }
 }
 

@@ -6,7 +6,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use urace_authority::AuthorizationDecision;
-use urace_executor::{AcceptanceGate, Executor, ExecutorResult, GateOutcome, RefineBudget, RefineLoop, TaskSpec};
+use urace_executor::{
+    AcceptanceGate, Executor, ExecutorResult, GateOutcome, RefineBudget, RefineLoop, TaskSpec,
+};
 
 pub type ClaimId = String;
 
@@ -51,7 +53,10 @@ impl AcceptanceGate for TestBasedAcceptanceGate {
                     reason: format!(
                         "test {} failed: {}",
                         self.test_name,
-                        String::from_utf8_lossy(&o.stderr).chars().take(500).collect::<String>()
+                        String::from_utf8_lossy(&o.stderr)
+                            .chars()
+                            .take(500)
+                            .collect::<String>()
                     ),
                     score: 0.0,
                 },
@@ -175,7 +180,9 @@ impl SpecSynthesiser {
             Ok(claim_id)
         } else {
             Err(SynthError::Failed(
-                result.error_message.unwrap_or_else(|| "no output from executor".to_string()),
+                result
+                    .error_message
+                    .unwrap_or_else(|| "no output from executor".to_string()),
             ))
         }
     }
@@ -191,13 +198,22 @@ fn claim_id_for(spec_text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use urace_executor::{AcceptanceGate, BoxFuture, ExecutorClass, ExecutorOutput, ExecutorResult, GateOutcome, TaskSpec};
     use urace_authority::AuthorizationDecision;
+    use urace_executor::{
+        AcceptanceGate, BoxFuture, ExecutorClass, ExecutorOutput, ExecutorResult, GateOutcome,
+        TaskSpec,
+    };
 
     struct PassExecutor;
     impl Executor for PassExecutor {
-        fn class(&self) -> ExecutorClass { ExecutorClass::AIAgent }
-        fn execute<'a>(&'a self, _: &'a TaskSpec, _: &'a AuthorizationDecision) -> BoxFuture<'a, ExecutorResult> {
+        fn class(&self) -> ExecutorClass {
+            ExecutorClass::AIAgent
+        }
+        fn execute<'a>(
+            &'a self,
+            _: &'a TaskSpec,
+            _: &'a AuthorizationDecision,
+        ) -> BoxFuture<'a, ExecutorResult> {
             Box::pin(async move {
                 ExecutorResult {
                     output: ExecutorOutput::Text("synthesised claim".into()),
@@ -211,8 +227,14 @@ mod tests {
 
     struct FailExecutor;
     impl Executor for FailExecutor {
-        fn class(&self) -> ExecutorClass { ExecutorClass::AIAgent }
-        fn execute<'a>(&'a self, _: &'a TaskSpec, _: &'a AuthorizationDecision) -> BoxFuture<'a, ExecutorResult> {
+        fn class(&self) -> ExecutorClass {
+            ExecutorClass::AIAgent
+        }
+        fn execute<'a>(
+            &'a self,
+            _: &'a TaskSpec,
+            _: &'a AuthorizationDecision,
+        ) -> BoxFuture<'a, ExecutorResult> {
             Box::pin(async move {
                 ExecutorResult {
                     output: ExecutorOutput::Empty,
@@ -237,7 +259,10 @@ mod tests {
                 if success {
                     GateOutcome::Pass
                 } else {
-                    GateOutcome::Fail { reason: "not success".into(), score: 0.0 }
+                    GateOutcome::Fail {
+                        reason: "not success".into(),
+                        score: 0.0,
+                    }
                 }
             })
         }
@@ -248,7 +273,11 @@ mod tests {
         executor: Arc<dyn Executor>,
         decision: AuthorizationDecision,
     ) -> SpecSynthesiserWithGate {
-        SpecSynthesiserWithGate { executor, decision, budget: RefineBudget::default() }
+        SpecSynthesiserWithGate {
+            executor,
+            decision,
+            budget: RefineBudget::default(),
+        }
     }
 
     /// Test-only synthesiser that accepts an arbitrary gate.
@@ -275,7 +304,9 @@ mod tests {
                 Ok(claim_id)
             } else {
                 Err(SynthError::Failed(
-                    result.error_message.unwrap_or_else(|| "no output from executor".into()),
+                    result
+                        .error_message
+                        .unwrap_or_else(|| "no output from executor".into()),
                 ))
             }
         }
@@ -293,20 +324,17 @@ mod tests {
 
     #[tokio::test]
     async fn successful_synthesis_returns_claim_id() {
-        let synth = synth_with_success_gate(
-            Arc::new(PassExecutor),
-            AuthorizationDecision::Allow,
-        );
+        let synth = synth_with_success_gate(Arc::new(PassExecutor), AuthorizationDecision::Allow);
         let claim_id = synth.run("add HTTP rate-limiting").await.unwrap();
-        assert!(claim_id.starts_with("synth-"), "claim_id must have synth- prefix");
+        assert!(
+            claim_id.starts_with("synth-"),
+            "claim_id must have synth- prefix"
+        );
     }
 
     #[tokio::test]
     async fn failing_executor_returns_synth_error() {
-        let synth = synth_with_success_gate(
-            Arc::new(FailExecutor),
-            AuthorizationDecision::Allow,
-        );
+        let synth = synth_with_success_gate(Arc::new(FailExecutor), AuthorizationDecision::Allow);
         let err = synth.run("improve caching").await.unwrap_err();
         assert!(matches!(err, SynthError::Failed(_)));
     }

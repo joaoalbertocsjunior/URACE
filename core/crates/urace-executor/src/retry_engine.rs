@@ -125,7 +125,10 @@ impl RetryPolicy {
     }
 
     /// Create a policy for `class` with operator-supplied overrides.
-    pub fn for_class_with_config(class: &UnavailabilityClass, overrides: &RetryPolicyOverrides) -> Self {
+    pub fn for_class_with_config(
+        class: &UnavailabilityClass,
+        overrides: &RetryPolicyOverrides,
+    ) -> Self {
         let mut p = Self::for_class(class);
         if let Some(secs) = overrides.rate_limit_initial_backoff_secs {
             if matches!(class, UnavailabilityClass::RateLimit) {

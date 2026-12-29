@@ -111,7 +111,9 @@ pub fn render_combined_skill_md(skills: &[SkillExport]) -> String {
         out.push_str("---\n\n");
     }
 
-    out.push_str("## Authority\n\nAll write operations require §62z `AutonomouslyAuthorized` outcome.\n");
+    out.push_str(
+        "## Authority\n\nAll write operations require §62z `AutonomouslyAuthorized` outcome.\n",
+    );
     out
 }
 

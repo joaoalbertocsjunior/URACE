@@ -56,5 +56,10 @@ pub fn build_set(atom_ids: Vec<String>, purpose: &str) -> FeatureSet {
     sorted.sort();
     let id = set_id(&sorted, purpose);
     let created_at = OffsetDateTime::now_utc().unix_timestamp() as u64;
-    FeatureSet { id, atom_ids, declared_purpose: purpose.to_string(), created_at }
+    FeatureSet {
+        id,
+        atom_ids,
+        declared_purpose: purpose.to_string(),
+        created_at,
+    }
 }

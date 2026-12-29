@@ -7,8 +7,8 @@ use urace_qualification::QualityScoringInput;
 use urace_types::{BoundedWorkRequestBuilder, ExecutionStatus, ExecutorAdapter as _};
 use urace_work::WorkTask;
 
-use super::{LoopContext, attempt_single_node_acceptance, advance_goal_from_task, utc_now};
 use super::work_dispatch::requeue_goal_below_threshold;
+use super::{advance_goal_from_task, attempt_single_node_acceptance, utc_now, LoopContext};
 
 /// Dispatch a task via the OpenHands adapter.  Returns `true` if the task was
 /// handled (regardless of success/failure).
@@ -46,13 +46,15 @@ pub(super) async fn dispatch_via_openhands(
         return true;
     }
 
-    let oh_reservation_id = ctx.budget_store.reserve(
-        task.task_id.clone(),
-        input_tokens,
-        Decimal::from_str(&format!("{:.6}", direct_usd * 1.5))
-            .unwrap_or(Decimal::new(1, 0)),
-        120,
-    ).unwrap_or_else(|_| "no-reservation".into());
+    let oh_reservation_id = ctx
+        .budget_store
+        .reserve(
+            task.task_id.clone(),
+            input_tokens,
+            Decimal::from_str(&format!("{:.6}", direct_usd * 1.5)).unwrap_or(Decimal::new(1, 0)),
+            120,
+        )
+        .unwrap_or_else(|_| "no-reservation".into());
 
     let req = match BoundedWorkRequestBuilder::new(
         &task.task_id,
@@ -61,7 +63,9 @@ pub(super) async fn dispatch_via_openhands(
         120,
         "",
         code,
-    ).build() {
+    )
+    .build()
+    {
         Ok(r) => r,
         Err(e) => {
             warn!(error = %e, task_id = %task.task_id, "failed to build BoundedWorkRequest for OpenHands");
@@ -74,7 +78,8 @@ pub(super) async fn dispatch_via_openhands(
     let oh_result = tokio::task::spawn_blocking(move || {
         let handle = adapter.submit(req)?;
         adapter.collect(&handle)
-    }).await;
+    })
+    .await;
     let duration_ms = exec_start.elapsed().as_millis() as f64;
 
     match oh_result {
@@ -89,32 +94,47 @@ pub(super) async fn dispatch_via_openhands(
                 baseline_score: 0.0,
             };
             let quality_score = ctx.quality_scorer.score(&quality_input).unwrap_or(0.0);
-            let oh_baseline_score = ctx.accepted_state.snapshot()
-                .accepted_contributions.iter().rev()
+            let oh_baseline_score = ctx
+                .accepted_state
+                .snapshot()
+                .accepted_contributions
+                .iter()
+                .rev()
                 .find(|c| c.work_id == task.task_id)
-                .map(|c| c.quality_gate_score).unwrap_or(0.0);
+                .map(|c| c.quality_gate_score)
+                .unwrap_or(0.0);
             if succeeded && quality_score < oh_baseline_score - 0.05 {
                 warn!(task_id = %task.task_id, quality_score, baseline_score = oh_baseline_score,
                       "regression detected (OpenHands): quality below previous accepted score");
-                let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::RegressionDetected {
-                    task_id: task.task_id.clone(),
-                    previous_score: oh_baseline_score,
-                    current_score: quality_score,
-                });
-                let _ = ctx.audit.record(AuditEvent::new(AuditKind::WorkFailed, "daemon",
+                let _ =
+                    ctx.event_bcast
+                        .send(super::runtime_event::RuntimeEvent::RegressionDetected {
+                            task_id: task.task_id.clone(),
+                            previous_score: oh_baseline_score,
+                            current_score: quality_score,
+                        });
+                let _ = ctx.audit.record(AuditEvent::new(
+                    AuditKind::WorkFailed,
+                    "daemon",
                     serde_json::json!({"work_id": task.task_id, "reason": "regression",
-                        "previous_score": oh_baseline_score, "current_score": quality_score})));
+                        "previous_score": oh_baseline_score, "current_score": quality_score}),
+                ));
                 ctx.work_market.complete_job();
                 return true;
             }
             let quality_threshold = ctx.config.auto_goals.quality_threshold;
             let oh_result_hash = {
                 use sha2::{Digest, Sha256};
-                format!("{:x}", Sha256::digest(result.output.as_deref().unwrap_or("").as_bytes()))
+                format!(
+                    "{:x}",
+                    Sha256::digest(result.output.as_deref().unwrap_or("").as_bytes())
+                )
             };
             if succeeded && quality_score >= quality_threshold {
                 use urace_governance::{ReconciliationInput, ReconciliationVerdict};
-                use urace_qualification::evidence_admissibility::{EvidenceRecord, SourceType as EvidSrc};
+                use urace_qualification::evidence_admissibility::{
+                    EvidenceRecord, SourceType as EvidSrc,
+                };
                 let now_secs = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap_or_default()
@@ -127,7 +147,10 @@ pub(super) async fn dispatch_via_openhands(
                     authority_grant_expires_secs: u64::MAX,
                     artifact_hash: oh_result_hash.clone(),
                     evidence_records: vec![EvidenceRecord::new(
-                        &task.task_id, EvidSrc::DeterministicTest, &oh_result_hash, now_secs,
+                        &task.task_id,
+                        EvidSrc::DeterministicTest,
+                        &oh_result_hash,
+                        now_secs,
                     )],
                     active_intent_revision: accepted_snap.active_intent_revision.clone(),
                     claimed_intent_revision: accepted_snap.active_intent_revision.clone(),
@@ -135,9 +158,16 @@ pub(super) async fn dispatch_via_openhands(
                     actual_cost_usd: rust_decimal::Decimal::ZERO,
                     quality_score,
                 };
-                let recon_passed = match ctx.reconciliation_gateway.reconcile_local(&recon_input, &accepted_snap, now_secs) {
+                let recon_passed = match ctx.reconciliation_gateway.reconcile_local(
+                    &recon_input,
+                    &accepted_snap,
+                    now_secs,
+                ) {
                     Ok(ReconciliationVerdict::Accepted) => true,
-                    Ok(ReconciliationVerdict::Rejected { ref stage, ref reason }) => {
+                    Ok(ReconciliationVerdict::Rejected {
+                        ref stage,
+                        ref reason,
+                    }) => {
                         warn!(task_id = %task.task_id, ?stage, %reason,
                             "OpenHands result rejected by reconciliation — skipping acceptance");
                         let _ = ctx.audit.record(AuditEvent::new(AuditKind::WorkFailed, "daemon",
@@ -145,42 +175,80 @@ pub(super) async fn dispatch_via_openhands(
                                 "stage": format!("{stage:?}"), "detail": reason})));
                         false
                     }
-                    Err(e) => { warn!(error = %e, task_id = %task.task_id, "OpenHands reconciliation error"); false }
+                    Err(e) => {
+                        warn!(error = %e, task_id = %task.task_id, "OpenHands reconciliation error");
+                        false
+                    }
                 };
                 if recon_passed {
-                if let Ok(cid) = ctx.accepted_state.register_candidate(
-                    task.task_id.clone(), vec![format!("openhands-{}", task.task_id)]) {
-                    attempt_single_node_acceptance(ctx, &task.task_id, &cid, quality_score, &oh_result_hash).await;
+                    if let Ok(cid) = ctx.accepted_state.register_candidate(
+                        task.task_id.clone(),
+                        vec![format!("openhands-{}", task.task_id)],
+                    ) {
+                        attempt_single_node_acceptance(
+                            ctx,
+                            &task.task_id,
+                            &cid,
+                            quality_score,
+                            &oh_result_hash,
+                        )
+                        .await;
+                    }
                 }
-                }
-                let collect_span = tracing::info_span!("urace.lifecycle.collect",
-                    "urace.lifecycle_id" = tracing::field::Empty, "urace.intent_id" = tracing::field::Empty,
-                    "urace.operation_id" = tracing::field::Empty, "urace.executor_id" = tracing::field::Empty,
-                    "urace.state_id" = tracing::field::Empty);
-                advance_goal_from_task(ctx, &task.task_id, true).instrument(collect_span).await;
+                let collect_span = tracing::info_span!(
+                    "urace.lifecycle.collect",
+                    "urace.lifecycle_id" = tracing::field::Empty,
+                    "urace.intent_id" = tracing::field::Empty,
+                    "urace.operation_id" = tracing::field::Empty,
+                    "urace.executor_id" = tracing::field::Empty,
+                    "urace.state_id" = tracing::field::Empty
+                );
+                advance_goal_from_task(ctx, &task.task_id, true)
+                    .instrument(collect_span)
+                    .await;
                 register_accepted_asset(ctx, &task.task_id, capability, &oh_result_hash).await;
             } else if succeeded && quality_score < quality_threshold {
-                requeue_goal_below_threshold(ctx, &task.task_id, quality_score, quality_threshold).await;
+                requeue_goal_below_threshold(ctx, &task.task_id, quality_score, quality_threshold)
+                    .await;
             }
             ctx.cost_ledger.record_call_with_baseline(
-                "openhands", "claude-sonnet-4-6", &task.task_id, "daemon",
-                result.tokens_used, 0, 0, 0, 0.0, direct_usd, Some(capability));
+                "openhands",
+                "claude-sonnet-4-6",
+                &task.task_id,
+                "daemon",
+                result.tokens_used,
+                0,
+                0,
+                0,
+                0.0,
+                direct_usd,
+                Some(capability),
+            );
             let oh_actual = Decimal::from_str(&format!("{:.6}", direct_usd)).unwrap_or_default();
             if let Err(urace_cost::BudgetReservationError::Overrun { reserved, actual }) =
-                ctx.budget_store.reconcile(&oh_reservation_id, oh_actual) {
+                ctx.budget_store.reconcile(&oh_reservation_id, oh_actual)
+            {
                 warn!(task_id = %task.task_id, %reserved, %actual, "OpenHands budget overrun");
             }
             debug!(task_id = %task.task_id, duration_ms, quality_score, "task executed via OpenHands");
         }
         Ok(Err(e)) => {
             let mode = LifecycleFailureMode::InvalidOutputFailedGate {
-                work_id: task.task_id.clone(), gate_reason: e.to_string() };
+                work_id: task.task_id.clone(),
+                gate_reason: e.to_string(),
+            };
             if let Ok(action) = ctx.failure_handler.prescribe(&mode) {
                 warn!(task_id = %task.task_id, ?action, "OpenHands execution failed quality gate");
-                if matches!(action, LifecycleFailureAction::RejectAndRecordNegativeEvidence { .. }) {
-                    let _ = ctx.audit.record(AuditEvent::new(AuditKind::WorkFailed, "daemon",
+                if matches!(
+                    action,
+                    LifecycleFailureAction::RejectAndRecordNegativeEvidence { .. }
+                ) {
+                    let _ = ctx.audit.record(AuditEvent::new(
+                        AuditKind::WorkFailed,
+                        "daemon",
                         serde_json::json!({"work_id": task.task_id, "reason": "failed_quality_gate",
-                            "gate_reason": e.to_string()})));
+                            "gate_reason": e.to_string()}),
+                    ));
                 }
             }
         }
@@ -191,15 +259,30 @@ pub(super) async fn dispatch_via_openhands(
 }
 
 /// Register an accepted work result in the asset registry and feature index.
-pub(super) async fn register_accepted_asset(ctx: &Arc<LoopContext>, task_id: &str, capability: &str, result_hash: &str) {
+pub(super) async fn register_accepted_asset(
+    ctx: &Arc<LoopContext>,
+    task_id: &str,
+    capability: &str,
+    result_hash: &str,
+) {
     if !ctx.config.capability_flags.p2p_sell_enabled {
         return;
     }
-    let Some(ref registry) = ctx.asset_registry else { return };
+    let Some(ref registry) = ctx.asset_registry else {
+        return;
+    };
     let tag = capability.to_owned();
-    let _ = registry.register(task_id, "daemon", Some(result_hash), None, vec![tag.clone()]);
+    let _ = registry.register(
+        task_id,
+        "daemon",
+        Some(result_hash),
+        None,
+        vec![tag.clone()],
+    );
     let now_unix = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
     let entry = urace_state::feature_index::FeatureIndexEntry {
         feature_id: task_id.to_owned(),
         capability_tag: tag.clone(),
@@ -209,11 +292,13 @@ pub(super) async fn register_accepted_asset(ctx: &Arc<LoopContext>, task_id: &st
         borrow_count: 0,
     };
     let _ = ctx.feature_index.append(&entry);
-    let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::AssetRegistered {
-        feature_id: task_id.to_owned(),
-        capability_tag: tag.clone(),
-        owner_peer_id: "daemon".to_owned(),
-    });
+    let _ = ctx
+        .event_bcast
+        .send(super::runtime_event::RuntimeEvent::AssetRegistered {
+            feature_id: task_id.to_owned(),
+            capability_tag: tag.clone(),
+            owner_peer_id: "daemon".to_owned(),
+        });
     if let Some(ref tx) = ctx.asset_announce_tx {
         let _ = tx.try_send(urace_p2p::p2p_service::AssetAnnouncementMsg {
             feature_id: task_id.to_owned(),

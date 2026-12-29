@@ -36,19 +36,22 @@ async fn send_json(
 fn make_server_with_executor() -> McpServer {
     let goal_store = Arc::new(urace_goals::GoalStore::in_memory());
 
-    let executor_pool = Arc::new(std::sync::Mutex::new(
-        urace_executor::ExecutorPool::new(HashMap::new(), vec!["allow_all".into()]),
-    ));
+    let executor_pool = Arc::new(std::sync::Mutex::new(urace_executor::ExecutorPool::new(
+        HashMap::new(),
+        vec!["allow_all".into()],
+    )));
 
     // Authority config: Full autonomy so execute_task is auto-authorized.
     let mut authority_config = HashMap::new();
-    authority_config.insert(
-        "autonomy".into(),
-        serde_json::Value::String("full".into()),
-    );
+    authority_config.insert("autonomy".into(), serde_json::Value::String("full".into()));
     authority_config.insert(
         "delegated".into(),
-        json!(["local implementation changes", "objectives", "measurement", "assessment"]),
+        json!([
+            "local implementation changes",
+            "objectives",
+            "measurement",
+            "assessment"
+        ]),
     );
 
     McpServer::new(McpServerConfig {
@@ -155,7 +158,10 @@ async fn execute_task_submits_to_executor_pool() {
         "result must have a status field"
     );
     // Must not be an error response (which would have an "error" key at top level).
-    assert!(body.get("error").is_none(), "unexpected JSON-RPC error: {body}");
+    assert!(
+        body.get("error").is_none(),
+        "unexpected JSON-RPC error: {body}"
+    );
 }
 
 #[tokio::test]
@@ -190,7 +196,14 @@ async fn execute_task_denied_without_executor_pool() {
         }
     });
 
-    let resp = send_json(router, Method::POST, "/mcp/tools/call", Some(request), vec![]).await;
+    let resp = send_json(
+        router,
+        Method::POST,
+        "/mcp/tools/call",
+        Some(request),
+        vec![],
+    )
+    .await;
     assert_eq!(resp.status(), StatusCode::OK);
 
     let body_bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)

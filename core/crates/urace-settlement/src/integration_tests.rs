@@ -5,11 +5,11 @@
 
 #[cfg(test)]
 mod tests {
-    use urace_config::{AutoApprovalDecision, AutoApprovalPolicy, AutoApprover};
-    use urace_economics::{EconomicEntitlement, EntitlementFundingSource, EntitlementReason};
     use crate::instruction::{
         InstructionStatus, SettlementInstructionBuilder, SettlementRail as EcoRail,
     };
+    use urace_config::{AutoApprovalDecision, AutoApprovalPolicy, AutoApprover};
+    use urace_economics::{EconomicEntitlement, EntitlementFundingSource, EntitlementReason};
 
     fn make_entitlement(amount_units: u64) -> EconomicEntitlement {
         EconomicEntitlement::new(
@@ -32,17 +32,18 @@ mod tests {
         let amount: u64 = 1_000_000; // 0.01 UCR
         let entitlement = make_entitlement(amount);
         assert!(amount > 0, "entitlement amount must be positive");
-        assert!(!entitlement.entitlement_id.is_empty(), "entitlement_id must be non-empty");
+        assert!(
+            !entitlement.entitlement_id.is_empty(),
+            "entitlement_id must be non-empty"
+        );
 
         // Step 2: auto-approval evaluation against the default policy.
         let policy = AutoApprovalPolicy::default();
         let decision = AutoApprover::evaluate(
-            &policy,
-            0.5,  // score_delta > 0.15 threshold
-            2,    // evidence_grade == min_evidence_grade
-            3,    // peer_attestations == min_peer_attestations
-            amount,
-            0,    // epoch_spend_so_far
+            &policy, 0.5, // score_delta > 0.15 threshold
+            2,   // evidence_grade == min_evidence_grade
+            3,   // peer_attestations == min_peer_attestations
+            amount, 0, // epoch_spend_so_far
         );
         assert!(
             matches!(decision, AutoApprovalDecision::Approved { .. }),
@@ -87,8 +88,8 @@ mod tests {
             0.5,
             2,
             3,
-            600_000_000,       // new entitlement
-            9_500_000_000,     // already spent this epoch
+            600_000_000,   // new entitlement
+            9_500_000_000, // already spent this epoch
         );
         assert!(
             matches!(decision, AutoApprovalDecision::RequiresManualReview { .. }),
@@ -104,18 +105,10 @@ mod tests {
         let funding = make_funding();
         let dest = "evm:0xdeadbeef";
 
-        let instr1 = SettlementInstructionBuilder::build(
-            &entitlement,
-            &funding,
-            dest,
-            EcoRail::Evm,
-        );
-        let instr2 = SettlementInstructionBuilder::build(
-            &entitlement,
-            &funding,
-            dest,
-            EcoRail::Evm,
-        );
+        let instr1 =
+            SettlementInstructionBuilder::build(&entitlement, &funding, dest, EcoRail::Evm);
+        let instr2 =
+            SettlementInstructionBuilder::build(&entitlement, &funding, dest, EcoRail::Evm);
 
         assert_eq!(instr1.idempotency_key, instr2.idempotency_key);
         assert_eq!(instr1.instruction_id, instr2.instruction_id);

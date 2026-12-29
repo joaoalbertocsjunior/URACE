@@ -5,11 +5,8 @@
 
 /// Reserved phrases that must never appear in operator-facing code paths.
 /// Sourced from CLAUDE.md §62z / Authority boundary.
-pub const RESERVED_BYPASS_PHRASES: &[&str] = &[
-    "override authority",
-    "bypass authority",
-    "ignore authority",
-];
+pub const RESERVED_BYPASS_PHRASES: &[&str] =
+    &["override authority", "bypass authority", "ignore authority"];
 
 /// Verify a string does not contain any reserved bypass phrase.
 /// Returns the offending phrase if found (case-insensitive match).

@@ -80,7 +80,11 @@ pub fn migrate_row(raw: &str, from_version: u32, to_version: u32) -> Result<Stri
         val["schema_version"] = Value::Number(1u64.into());
     }
     if from_version < 2 && to_version >= 2 {
-        let kind = val.get("kind").and_then(|k| k.as_str()).unwrap_or("").to_owned();
+        let kind = val
+            .get("kind")
+            .and_then(|k| k.as_str())
+            .unwrap_or("")
+            .to_owned();
         if kind == "BorrowRecord" || val.get("task_id").is_some() {
             if val.get("payment_proof_id").is_none() {
                 val["payment_proof_id"] = Value::Null;
@@ -209,8 +213,14 @@ mod tests {
         let v0_row = r#"{"seq": 0, "kind": "CostRecord", "ts": 1000}"#;
         let migrated = migrate_row(v0_row, 0, 1).expect("migration must succeed");
         let val: serde_json::Value = serde_json::from_str(&migrated).unwrap();
-        assert_eq!(val["cost_type"], "Overhead", "migration must add default cost_type");
-        assert_eq!(val["schema_version"], 1, "migration must set schema_version to 1");
+        assert_eq!(
+            val["cost_type"], "Overhead",
+            "migration must add default cost_type"
+        );
+        assert_eq!(
+            val["schema_version"], 1,
+            "migration must set schema_version to 1"
+        );
     }
 
     #[test]
@@ -232,8 +242,14 @@ mod tests {
         let v1 = r#"{"task_id":"t1","ucr_amount":100}"#;
         let migrated = migrate_row(v1, 1, 2).expect("v1→v2 migration must succeed");
         let val: serde_json::Value = serde_json::from_str(&migrated).unwrap();
-        assert!(val.get("payment_proof_id").is_some(), "payment_proof_id must be present");
-        assert!(val["payment_proof_id"].is_null(), "payment_proof_id must be null for legacy rows");
+        assert!(
+            val.get("payment_proof_id").is_some(),
+            "payment_proof_id must be present"
+        );
+        assert!(
+            val["payment_proof_id"].is_null(),
+            "payment_proof_id must be null for legacy rows"
+        );
         assert_eq!(val["schema_version"], 2);
     }
 
@@ -242,8 +258,14 @@ mod tests {
         let v1 = r#"{"instruction_id":"inst-1","entitlement_id":"ent-1","amount_units":500}"#;
         let migrated = migrate_row(v1, 1, 2).expect("v1→v2 migration must succeed");
         let val: serde_json::Value = serde_json::from_str(&migrated).unwrap();
-        assert_eq!(val["peg_rate"], 0, "pre-peg legacy rows must get peg_rate=0");
-        assert!(val["pool_backing_oracle_id"].is_null(), "pool_backing_oracle_id must be null for legacy rows");
+        assert_eq!(
+            val["peg_rate"], 0,
+            "pre-peg legacy rows must get peg_rate=0"
+        );
+        assert!(
+            val["pool_backing_oracle_id"].is_null(),
+            "pool_backing_oracle_id must be null for legacy rows"
+        );
         assert_eq!(val["schema_version"], 2);
     }
 

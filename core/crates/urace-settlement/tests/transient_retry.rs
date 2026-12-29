@@ -34,11 +34,16 @@ async fn transient_error_retries_three_times() {
         } else {
             Err(SettlementError::Rpc("permanent".into()))
         }
-    }).await;
+    })
+    .await;
 
     assert_eq!(attempts, 3, "must have retried exactly 3 times");
     assert!(result.is_err(), "must fail after exhausting retries");
-    assert_eq!(call_count.load(Ordering::SeqCst), 4, "closure called 4 times total");
+    assert_eq!(
+        call_count.load(Ordering::SeqCst),
+        4,
+        "closure called 4 times total"
+    );
 }
 
 #[tokio::test]

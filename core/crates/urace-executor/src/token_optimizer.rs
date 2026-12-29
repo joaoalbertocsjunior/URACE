@@ -128,7 +128,10 @@ mod tests {
     fn truncate_adds_marker() {
         let long = "a".repeat(200); // 200 chars = 50 tokens
         let result = truncate_to_budget(&long, 10); // 10 tokens = 40 chars
-        assert!(result.ends_with("…[truncated]"), "marker not found in: {result}");
+        assert!(
+            result.ends_with("…[truncated]"),
+            "marker not found in: {result}"
+        );
         assert!(estimate_tokens(&result) <= 11); // slight overhead for marker
     }
 

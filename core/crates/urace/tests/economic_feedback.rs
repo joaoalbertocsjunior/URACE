@@ -50,7 +50,10 @@ fn savings_modulates_mint_rate() {
 fn quality_scales_yield() {
     // At ceiling: quality_score=200 → clamp(200/100, 0.5, 2.0) = 2.0 → 10 * 2.0 = 20
     let amount = mint_amount_with_quality(10, 200.0).expect("positive delta must mint");
-    assert_eq!(amount, 20, "quality 200 should double yield to 20, got {amount}");
+    assert_eq!(
+        amount, 20,
+        "quality 200 should double yield to 20, got {amount}"
+    );
 
     // Above ceiling: clamped to 2.0.
     let amount = mint_amount_with_quality(10, 300.0).expect("positive delta must mint");
@@ -58,7 +61,10 @@ fn quality_scales_yield() {
 
     // Low quality: multiplier = clamp(40/100, 0.5, 2.0) = 0.5 → 10 * 0.5 = 5
     let amount = mint_amount_with_quality(10, 40.0).expect("positive delta must mint");
-    assert_eq!(amount, 5, "quality 40 should halve yield to 5, got {amount}");
+    assert_eq!(
+        amount, 5,
+        "quality 40 should halve yield to 5, got {amount}"
+    );
 
     // Exactly at floor: multiplier = 0.5.
     let amount = mint_amount_with_quality(10, 50.0).expect("positive delta must mint");

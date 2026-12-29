@@ -85,9 +85,7 @@ mod tests {
         };
         let _ = s.run(fut).await;
         // Then a successful run should reset the counter.
-        let r: Result<i32, ShieldError> = s
-            .run(async { Ok::<i32, anyhow::Error>(42) })
-            .await;
+        let r: Result<i32, ShieldError> = s.run(async { Ok::<i32, anyhow::Error>(42) }).await;
         assert!(r.is_ok());
         assert_eq!(s.consecutive.load(Ordering::Relaxed), 0);
     }
@@ -116,9 +114,7 @@ mod tests {
     #[tokio::test]
     async fn shield_passes_through_success() {
         let s = PanicShield::new(3);
-        let r: Result<u32, ShieldError> = s
-            .run(async { Ok::<u32, anyhow::Error>(99) })
-            .await;
+        let r: Result<u32, ShieldError> = s.run(async { Ok::<u32, anyhow::Error>(99) }).await;
         assert_eq!(r.unwrap(), 99);
         assert_eq!(s.consecutive.load(Ordering::Relaxed), 0);
     }

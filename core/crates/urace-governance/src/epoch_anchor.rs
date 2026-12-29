@@ -15,7 +15,11 @@ pub enum AnchorError {
     #[error("anchor regression: last={last}, current={current}")]
     Regression { last: u64, current: u64 },
     #[error("cross-source drift: primary={primary}, secondary={secondary}, tolerance={tolerance}")]
-    CrossSourceDrift { primary: u64, secondary: u64, tolerance: u64 },
+    CrossSourceDrift {
+        primary: u64,
+        secondary: u64,
+        tolerance: u64,
+    },
 }
 
 /// Source of epoch advancement signals.
@@ -37,11 +41,15 @@ pub struct BitcoinBlockAnchor {
 
 impl BitcoinBlockAnchor {
     pub fn new(height: u64) -> Self {
-        Self { current_height: Some(height) }
+        Self {
+            current_height: Some(height),
+        }
     }
 
     pub fn unavailable() -> Self {
-        Self { current_height: None }
+        Self {
+            current_height: None,
+        }
     }
 
     /// Advance the internal height (simulates new Bitcoin blocks arriving).
@@ -66,11 +74,15 @@ pub struct WallClockAnchor {
 }
 
 impl WallClockAnchor {
-    pub fn new(secs: u64) -> Self { Self { wall_secs: secs } }
+    pub fn new(secs: u64) -> Self {
+        Self { wall_secs: secs }
+    }
 }
 
 impl AnchorSource for WallClockAnchor {
-    fn current(&self) -> Result<u64, AnchorError> { Ok(self.wall_secs) }
+    fn current(&self) -> Result<u64, AnchorError> {
+        Ok(self.wall_secs)
+    }
 }
 
 /// Dual-source anchor: primary A + secondary B, cross-validated for adversarial drift.
@@ -91,7 +103,12 @@ pub struct DualAnchor<A: AnchorSource, B: AnchorSource> {
 
 impl<A: AnchorSource, B: AnchorSource> DualAnchor<A, B> {
     pub fn new(primary: A, secondary: B, tolerance: u64, project: fn(u64) -> u64) -> Self {
-        Self { primary, secondary, tolerance, project }
+        Self {
+            primary,
+            secondary,
+            tolerance,
+            project,
+        }
     }
 }
 
@@ -99,7 +116,9 @@ impl<A: AnchorSource, B: AnchorSource> AnchorSource for DualAnchor<A, B> {
     fn current(&self) -> Result<u64, AnchorError> {
         let p = self.primary.current()?;
         // Secondary RPC failure: trust primary alone (dead-man covers true silence).
-        let Ok(s) = self.secondary.current() else { return Ok(p); };
+        let Ok(s) = self.secondary.current() else {
+            return Ok(p);
+        };
         let projected = (self.project)(s);
         let diff = p.abs_diff(projected);
         if diff > self.tolerance {
@@ -160,8 +179,8 @@ impl<A: AnchorSource> EpochAdvancer<A> {
 
         // Dead-man: force-advance regardless of anchor state, unless in reorg cooldown.
         let dead_man_elapsed = wall_elapsed >= self.config.max_wall_seconds_per_epoch;
-        let in_reorg_cooldown = self.current_epoch.saturating_sub(self.last_reorg_epoch)
-            < REORG_COOLDOWN_EPOCHS;
+        let in_reorg_cooldown =
+            self.current_epoch.saturating_sub(self.last_reorg_epoch) < REORG_COOLDOWN_EPOCHS;
         let dead_man_fires = dead_man_elapsed && !in_reorg_cooldown;
 
         // Primary: anchor-based advance.
@@ -193,7 +212,9 @@ impl<A: AnchorSource> EpochAdvancer<A> {
         }
     }
 
-    pub fn current_epoch(&self) -> u64 { self.current_epoch }
+    pub fn current_epoch(&self) -> u64 {
+        self.current_epoch
+    }
 
     pub fn seconds_since_last_advance(&self, now_wall_secs: u64) -> u64 {
         now_wall_secs.saturating_sub(self.wall_secs_at_last_advance)
@@ -285,7 +306,10 @@ mod tests {
         let mut adv = btc_advancer(1000, 5, 0);
         adv.source.current_height = Some(999); // regression
         let result = adv.maybe_advance(14_400); // dead-man would fire but cooldown suppresses it
-        assert!(result.is_none(), "dead-man must be suppressed during reorg cooldown");
+        assert!(
+            result.is_none(),
+            "dead-man must be suppressed during reorg cooldown"
+        );
     }
 
     #[test]
@@ -294,8 +318,15 @@ mod tests {
         let mut adv = btc_advancer(1000, 10, 0);
         adv.source.current_height = Some(999); // below anchor — reorg detected
         let r1 = adv.maybe_advance(14_400); // dead-man elapsed but cooldown active (10-10=0 < 3)
-        assert!(r1.is_none(), "force-advance must be suppressed immediately after reorg");
-        assert_eq!(adv.current_epoch(), 10, "epoch must not change during cooldown");
+        assert!(
+            r1.is_none(),
+            "force-advance must be suppressed immediately after reorg"
+        );
+        assert_eq!(
+            adv.current_epoch(),
+            10,
+            "epoch must not change during cooldown"
+        );
 
         // Advance 2 more epochs via Bitcoin blocks (still within 3-epoch cooldown window).
         adv.source.current_height = Some(1006); // 6 blocks above original anchor
@@ -309,7 +340,10 @@ mod tests {
         // Keep anchor healthy (no regression) so only dead-man is tested.
         adv.source.advance(0); // source stays at 1012; 1012 - 1012 = 0 < 6, anchor won't fire
         let r4 = adv.maybe_advance(43_203); // dead-man elapsed; suppressed (12-10=2 < 3)
-        assert!(r4.is_none(), "dead-man must remain suppressed within 3-epoch cooldown window");
+        assert!(
+            r4.is_none(),
+            "dead-man must remain suppressed within 3-epoch cooldown window"
+        );
 
         // Advance one more epoch via anchor to reach current_epoch=13 (13-10=3 >= 3 → cooldown over).
         adv.source.advance(6); // source now 1018; 1018-1012=6 >= 6
@@ -320,7 +354,11 @@ mod tests {
         // Keep anchor inactive (no regression, but not enough blocks) to isolate dead-man.
         adv.source.advance(0); // source stays at 1018; already updated anchor_at_last_advance=1018; 0 new blocks
         let r6 = adv.maybe_advance(57_605); // 57_605 - 43_204 = 14_401 >= 14_400 — dead-man fires
-        assert_eq!(r6, Some(14), "dead-man must fire once reorg cooldown has expired");
+        assert_eq!(
+            r6,
+            Some(14),
+            "dead-man must fire once reorg cooldown has expired"
+        );
     }
 
     #[test]
@@ -391,14 +429,16 @@ mod tests {
     }
 
     // BTC mean block time ≈ 600 s. Secondary wall-seconds → expected blocks.
-    fn btc_blocks_from_secs(secs: u64) -> u64 { secs / 600 }
+    fn btc_blocks_from_secs(secs: u64) -> u64 {
+        secs / 600
+    }
 
     #[test]
     fn dual_anchor_agrees_returns_primary() {
         let dual = DualAnchor::new(
             BitcoinBlockAnchor::new(1000),
             WallClockAnchor::new(600_000), // projects to 1000 blocks
-            2, // 2 blocks tolerance
+            2,                             // 2 blocks tolerance
             btc_blocks_from_secs,
         );
         assert_eq!(dual.current().unwrap(), 1000);

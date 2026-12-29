@@ -41,21 +41,21 @@ pub enum ExecutorProvider {
 /// Returns 0.75 for unlisted combinations.
 fn static_fit_score(model: &str, task_type: &str) -> f64 {
     match (model, task_type) {
-        ("gpt-4o-mini",      "code")      => 0.87,
-        ("gpt-4o",           "code")      => 0.90,
-        ("claude-sonnet-4-6","code")      => 0.85,
-        ("claude-haiku-4-5", "code")      => 0.72,
-        ("o3-mini",          "reasoning") => 0.93,
-        ("o1-mini",          "reasoning") => 0.90,
-        ("claude-opus-4-7",  "reasoning") => 0.92,
-        ("claude-sonnet-4-6","reasoning") => 0.85,
-        ("gpt-4o-mini",      "reasoning") => 0.78,
-        ("gpt-4o",           "analysis")  => 0.88,
-        ("claude-haiku-4-5", "analysis")  => 0.82,
-        ("gpt-4o-mini",      "analysis")  => 0.84,
-        ("claude-opus-4-7",  "planning")  => 0.92,
-        ("claude-sonnet-4-6","planning")  => 0.87,
-        ("o1-mini",          "planning")  => 0.88,
+        ("gpt-4o-mini", "code") => 0.87,
+        ("gpt-4o", "code") => 0.90,
+        ("claude-sonnet-4-6", "code") => 0.85,
+        ("claude-haiku-4-5", "code") => 0.72,
+        ("o3-mini", "reasoning") => 0.93,
+        ("o1-mini", "reasoning") => 0.90,
+        ("claude-opus-4-7", "reasoning") => 0.92,
+        ("claude-sonnet-4-6", "reasoning") => 0.85,
+        ("gpt-4o-mini", "reasoning") => 0.78,
+        ("gpt-4o", "analysis") => 0.88,
+        ("claude-haiku-4-5", "analysis") => 0.82,
+        ("gpt-4o-mini", "analysis") => 0.84,
+        ("claude-opus-4-7", "planning") => 0.92,
+        ("claude-sonnet-4-6", "planning") => 0.87,
+        ("o1-mini", "planning") => 0.88,
         (_, _) => 0.75,
     }
 }
@@ -83,14 +83,14 @@ pub struct ModelCandidate {
 /// Cost per 1K = (input_per_1M + output_per_1M) / 2000  (average of input + output).
 static ALL_MODELS: &[(&str, ExecutorProvider, f64)] = &[
     // Anthropic
-    ("claude-haiku-4-5",  ExecutorProvider::Claude, 0.0024), // $0.80/$4.00 per 1M → avg $2.40/1M → $0.0024/1K
-    ("claude-sonnet-4-6", ExecutorProvider::Claude, 0.009),  // $3.00/$15.00 → avg $9/1M → $0.009/1K
-    ("claude-opus-4-7",   ExecutorProvider::Claude, 0.045),  // $15/$75 → avg $45/1M → $0.045/1K
+    ("claude-haiku-4-5", ExecutorProvider::Claude, 0.0024), // $0.80/$4.00 per 1M → avg $2.40/1M → $0.0024/1K
+    ("claude-sonnet-4-6", ExecutorProvider::Claude, 0.009), // $3.00/$15.00 → avg $9/1M → $0.009/1K
+    ("claude-opus-4-7", ExecutorProvider::Claude, 0.045),   // $15/$75 → avg $45/1M → $0.045/1K
     // OpenAI
-    ("gpt-4o-mini",  ExecutorProvider::OpenAI, 0.000375), // $0.15/$0.60 → avg $0.375/1M → $0.000375/1K
-    ("gpt-4o",       ExecutorProvider::OpenAI, 0.00625),  // $2.50/$10 → avg $6.25/1M → $0.00625/1K
-    ("o1-mini",      ExecutorProvider::OpenAI, 0.0075),   // $3/$12 → avg $7.5/1M → $0.0075/1K
-    ("o3-mini",      ExecutorProvider::OpenAI, 0.00275),  // $1.10/$4.40 → avg $2.75/1M → $0.00275/1K
+    ("gpt-4o-mini", ExecutorProvider::OpenAI, 0.000375), // $0.15/$0.60 → avg $0.375/1M → $0.000375/1K
+    ("gpt-4o", ExecutorProvider::OpenAI, 0.00625),       // $2.50/$10 → avg $6.25/1M → $0.00625/1K
+    ("o1-mini", ExecutorProvider::OpenAI, 0.0075),       // $3/$12 → avg $7.5/1M → $0.0075/1K
+    ("o3-mini", ExecutorProvider::OpenAI, 0.00275),      // $1.10/$4.40 → avg $2.75/1M → $0.00275/1K
 ];
 
 // Context token ceiling above which only Claude (200k window) is considered.
@@ -121,7 +121,11 @@ pub fn select_best_model(
         .filter(|(_, provider, _)| available_providers.contains(provider))
         .map(|(model, provider, cost_per_1k)| {
             let fit = tuner.fit_score(model, task_type);
-            let value = if *cost_per_1k > 0.0 { fit / cost_per_1k } else { 0.0 };
+            let value = if *cost_per_1k > 0.0 {
+                fit / cost_per_1k
+            } else {
+                0.0
+            };
             ModelCandidate {
                 model,
                 provider: provider.clone(),
@@ -145,7 +149,11 @@ pub fn select_best_model(
         if !claude_candidates.is_empty() {
             return claude_candidates
                 .into_iter()
-                .max_by(|a, b| a.value_score.partial_cmp(&b.value_score).unwrap_or(std::cmp::Ordering::Equal))
+                .max_by(|a, b| {
+                    a.value_score
+                        .partial_cmp(&b.value_score)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
                 .cloned();
         }
     }
@@ -159,15 +167,21 @@ pub fn select_best_model(
         if !json_preferred.is_empty() {
             return json_preferred
                 .into_iter()
-                .max_by(|a, b| a.value_score.partial_cmp(&b.value_score).unwrap_or(std::cmp::Ordering::Equal))
+                .max_by(|a, b| {
+                    a.value_score
+                        .partial_cmp(&b.value_score)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
                 .cloned();
         }
     }
 
     // Rule 3: highest value score.
-    candidates
-        .into_iter()
-        .max_by(|a, b| a.value_score.partial_cmp(&b.value_score).unwrap_or(std::cmp::Ordering::Equal))
+    candidates.into_iter().max_by(|a, b| {
+        a.value_score
+            .partial_cmp(&b.value_score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    })
 }
 
 /// Trait for providing tuned fit scores.  Implemented by `AutoTuner`.
@@ -219,10 +233,10 @@ pub fn select_model(task_complexity: f64, budget_usd: f64) -> &'static str {
 /// a cheaper model is selected, and negative when Opus is selected.
 pub fn model_discount_pct(model: &str) -> f64 {
     match model {
-        MODEL_HAIKU => 80.0,   // ~80% cheaper than Sonnet
-        MODEL_SONNET => 0.0,   // reference
-        MODEL_OPUS => -300.0,  // roughly 4× Sonnet price — a "negative discount"
-        _ => 0.0,              // unknown model → no discount assumed
+        MODEL_HAIKU => 80.0,  // ~80% cheaper than Sonnet
+        MODEL_SONNET => 0.0,  // reference
+        MODEL_OPUS => -300.0, // roughly 4× Sonnet price — a "negative discount"
+        _ => 0.0,             // unknown model → no discount assumed
     }
 }
 
@@ -281,8 +295,11 @@ mod tests {
         let result = select_best_model("code", 60_000, false, &providers, &scorer);
         assert!(result.is_some());
         let candidate = result.unwrap();
-        assert_eq!(candidate.provider, ExecutorProvider::Claude,
-            "large context must select Claude");
+        assert_eq!(
+            candidate.provider,
+            ExecutorProvider::Claude,
+            "large context must select Claude"
+        );
     }
 
     #[test]
@@ -319,8 +336,11 @@ mod tests {
         assert!(result.is_some());
         let candidate = result.unwrap();
         // gpt-4o-mini should win on value (high fit, very low cost).
-        assert_eq!(candidate.model, "gpt-4o-mini",
-            "gpt-4o-mini should have highest value score, got {}", candidate.model);
+        assert_eq!(
+            candidate.model, "gpt-4o-mini",
+            "gpt-4o-mini should have highest value score, got {}",
+            candidate.model
+        );
     }
 
     #[test]

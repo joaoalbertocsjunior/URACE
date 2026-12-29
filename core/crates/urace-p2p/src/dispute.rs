@@ -4,8 +4,8 @@
 //! counter-attestation ("fisherman") with stake. If their challenge is upheld,
 //! the original attesters are slashed and the fisherman is rewarded.
 
-use std::collections::HashMap;
 use crate::threshold_attestation::SignedAttestation;
+use std::collections::HashMap;
 
 /// Configuration for dispute windows.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -20,7 +20,11 @@ pub struct DisputeConfig {
 
 impl Default for DisputeConfig {
     fn default() -> Self {
-        Self { window_epochs: 24, min_challenger_stake: 10_000_000, reward_pct_of_slash: 50.0 }
+        Self {
+            window_epochs: 24,
+            min_challenger_stake: 10_000_000,
+            reward_pct_of_slash: 50.0,
+        }
     }
 }
 
@@ -41,7 +45,10 @@ pub struct Dispute {
 #[derive(Debug, Clone)]
 pub enum DisputeOutcome {
     /// Challenger wins: original attesters are slashed, challenger rewarded.
-    ChallengerWins { slash_targets: Vec<String>, reward_units: u64 },
+    ChallengerWins {
+        slash_targets: Vec<String>,
+        reward_units: u64,
+    },
     /// Challenger loses: their stake is forfeited.
     ChallengerLoses { slash_amount_units: u64 },
 }
@@ -66,12 +73,16 @@ impl DisputeArena {
         anyhow::ensure!(
             current_epoch <= window_end,
             "dispute window closed: epoch {} > {} (accepted at {} + window {})",
-            current_epoch, window_end, claim_accepted_at_epoch, config.window_epochs
+            current_epoch,
+            window_end,
+            claim_accepted_at_epoch,
+            config.window_epochs
         );
         anyhow::ensure!(
             dispute.stake_units >= config.min_challenger_stake,
             "challenger stake {} < minimum {}",
-            dispute.stake_units, config.min_challenger_stake
+            dispute.stake_units,
+            config.min_challenger_stake
         );
         anyhow::ensure!(
             !self.disputes.contains_key(&dispute.dispute_id),
@@ -121,7 +132,9 @@ mod tests {
             challenger: "fisherman1".to_string(),
             counter_attestation: SignedAttestation {
                 claim_id: claim.to_string(),
-                verdict: Verdict::Reject { reason: "diff is broken".into() },
+                verdict: Verdict::Reject {
+                    reason: "diff is broken".into(),
+                },
                 signature_bytes: vec![0u8; 64],
                 signer_indices: vec![0],
             },
@@ -146,13 +159,15 @@ mod tests {
         let config = DisputeConfig::default();
         let d = make_dispute("d2", "c2", 1);
         arena.open(d, &config, 0, 1).unwrap();
-        let outcome = arena.resolve(
-            "d2",
-            DisputeOutcome::ChallengerWins {
-                slash_targets: vec!["attester1".into(), "attester2".into()],
-                reward_units: 2_500_000,
-            },
-        ).unwrap();
+        let outcome = arena
+            .resolve(
+                "d2",
+                DisputeOutcome::ChallengerWins {
+                    slash_targets: vec!["attester1".into(), "attester2".into()],
+                    reward_units: 2_500_000,
+                },
+            )
+            .unwrap();
         assert!(matches!(outcome, DisputeOutcome::ChallengerWins { .. }));
         assert_eq!(arena.open_count(), 0);
     }
@@ -163,10 +178,14 @@ mod tests {
         let config = DisputeConfig::default();
         let d = make_dispute("d3", "c3", 1);
         arena.open(d, &config, 0, 1).unwrap();
-        let outcome = arena.resolve(
-            "d3",
-            DisputeOutcome::ChallengerLoses { slash_amount_units: 10_000_000 },
-        ).unwrap();
+        let outcome = arena
+            .resolve(
+                "d3",
+                DisputeOutcome::ChallengerLoses {
+                    slash_amount_units: 10_000_000,
+                },
+            )
+            .unwrap();
         assert!(matches!(outcome, DisputeOutcome::ChallengerLoses { .. }));
     }
 }

@@ -40,26 +40,32 @@ pub async fn handle_network(
             }
 
             // Probe reachability via one-shot Ping.
-            let reachable = tokio::time::timeout(
-                std::time::Duration::from_secs(3),
-                async {
-                    let transport = urace_p2p::transport::UdpTransport::bind("127.0.0.1:0").await.ok()?;
-                    let ping = urace_p2p::transport::KademliaMessage::Ping {
-                        node_id: "cli".to_owned(),
-                        transaction_id: uuid_v4(),
-                    };
-                    transport.send(host_port, &ping).await.ok()?;
-                    Some(())
-                },
-            )
+            let reachable = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+                let transport = urace_p2p::transport::UdpTransport::bind("127.0.0.1:0")
+                    .await
+                    .ok()?;
+                let ping = urace_p2p::transport::KademliaMessage::Ping {
+                    node_id: "cli".to_owned(),
+                    transaction_id: uuid_v4(),
+                };
+                transport.send(host_port, &ping).await.ok()?;
+                Some(())
+            })
             .await
             .ok()
             .flatten()
             .is_some();
 
-            let status = if reachable { "reachable" } else { "unreachable (not running)" };
+            let status = if reachable {
+                "reachable"
+            } else {
+                "unreachable (not running)"
+            };
             if json_mode {
-                println!("{}", serde_json::json!({"addr": addr, "persisted": true, "probe": status}));
+                println!(
+                    "{}",
+                    serde_json::json!({"addr": addr, "persisted": true, "probe": status})
+                );
             } else {
                 println!("Peer added to bootstrap list; probe: {status}");
             }
@@ -92,7 +98,10 @@ pub async fn handle_network(
             let port = cfg.network.port;
             let enabled = cfg.network.enabled;
             if json_mode {
-                println!("{}", serde_json::json!({"enabled": enabled, "peers": peer_count, "port": port}));
+                println!(
+                    "{}",
+                    serde_json::json!({"enabled": enabled, "peers": peer_count, "port": port})
+                );
             } else {
                 let state = if enabled { "enabled" } else { "disabled" };
                 println!("P2P: {state} | peers: {peer_count} | port: {port}");
@@ -109,7 +118,10 @@ pub async fn handle_network(
                 .and_then(|s| serde_json::from_str(&s).ok())
                 .unwrap_or_default();
             if json_mode {
-                println!("{}", serde_json::to_string_pretty(&scores).unwrap_or_default());
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&scores).unwrap_or_default()
+                );
             } else if scores.is_empty() {
                 println!("No peer reputation data recorded yet.");
             } else {
@@ -153,7 +165,11 @@ pub fn format_bootstrap_addr(peer_id: &str, host: &str, port: u16) -> String {
     format!("{peer_id}@{host}:{port}")
 }
 
-async fn handle_bootstrap_node(root: &Path, cmd: BootstrapNodeCmd, json_mode: bool) -> anyhow::Result<()> {
+async fn handle_bootstrap_node(
+    root: &Path,
+    cmd: BootstrapNodeCmd,
+    json_mode: bool,
+) -> anyhow::Result<()> {
     let state_dir = root.join("state");
     match cmd {
         BootstrapNodeCmd::Start { port } => {
@@ -174,25 +190,33 @@ async fn handle_bootstrap_node(root: &Path, cmd: BootstrapNodeCmd, json_mode: bo
                 use_libp2p: false,
             };
             let mut svc = urace_p2p::p2p_service::P2PService::new(cfg);
-            svc.start_async().await
+            svc.start_async()
+                .await
                 .map_err(|e| anyhow::anyhow!("bootstrap node failed to start: {e}"))?;
 
             // Derive the external address for the addr file.
-            let host = svc.external_addr
+            let host = svc
+                .external_addr
                 .map(|a| a.ip().to_string())
                 .unwrap_or_else(|| "127.0.0.1".to_owned());
             let addr = format_bootstrap_addr(&peer_id, &host, port);
 
             std::fs::write(state_dir.join(BOOTSTRAP_ADDR_FILE), &addr)?;
-            std::fs::write(state_dir.join(BOOTSTRAP_PID_FILE), std::process::id().to_string())?;
+            std::fs::write(
+                state_dir.join(BOOTSTRAP_PID_FILE),
+                std::process::id().to_string(),
+            )?;
 
             let txt_record = format!("_urace-peers.urace.dev IN TXT \"{addr}\"");
             if json_mode {
-                println!("{}", serde_json::json!({
-                    "addr": addr,
-                    "pid": std::process::id(),
-                    "dns_txt": txt_record,
-                }));
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "addr": addr,
+                        "pid": std::process::id(),
+                        "dns_txt": txt_record,
+                    })
+                );
             } else {
                 println!("Bootstrap node started");
                 println!("  addr : {addr}");
@@ -216,7 +240,9 @@ async fn handle_bootstrap_node(root: &Path, cmd: BootstrapNodeCmd, json_mode: bo
                 if json_mode {
                     println!("{}", serde_json::json!({"running": false, "addr": null}));
                 } else {
-                    println!("Bootstrap node not started — run `urace network bootstrap-node start`");
+                    println!(
+                        "Bootstrap node not started — run `urace network bootstrap-node start`"
+                    );
                 }
                 return Ok(());
             }
@@ -229,19 +255,26 @@ async fn handle_bootstrap_node(root: &Path, cmd: BootstrapNodeCmd, json_mode: bo
             let running = pid > 0 && std::path::Path::new(&format!("/proc/{pid}")).exists();
 
             if json_mode {
-                println!("{}", serde_json::json!({"running": running, "addr": addr, "pid": pid}));
+                println!(
+                    "{}",
+                    serde_json::json!({"running": running, "addr": addr, "pid": pid})
+                );
             } else {
                 let state = if running { "running" } else { "stopped" };
                 println!("Bootstrap node: {state}");
                 println!("  addr : {addr}");
-                if pid > 0 { println!("  pid  : {pid}"); }
+                if pid > 0 {
+                    println!("  pid  : {pid}");
+                }
             }
         }
 
         BootstrapNodeCmd::Addr => {
             let addr_path = state_dir.join(BOOTSTRAP_ADDR_FILE);
             if !addr_path.exists() {
-                anyhow::bail!("no bootstrap node addr found — run `urace network bootstrap-node start` first");
+                anyhow::bail!(
+                    "no bootstrap node addr found — run `urace network bootstrap-node start` first"
+                );
             }
             let addr = std::fs::read_to_string(&addr_path)?.trim().to_owned();
             println!("{addr}");

@@ -7,7 +7,7 @@
 
 use std::sync::{Arc, RwLock};
 
-use crate::replacement::{ReplacementRegistry};
+use crate::replacement::ReplacementRegistry;
 use crate::score_decay::{DecayWatcher, ScoreTracker};
 
 // ---------------------------------------------------------------------------
@@ -133,7 +133,10 @@ mod tests {
             equity_releaser: None,
         });
 
-        let config = ScoreDecayConfig { floor: 0.0, ..ScoreDecayConfig::default() };
+        let config = ScoreDecayConfig {
+            floor: 0.0,
+            ..ScoreDecayConfig::default()
+        };
         let mut tracker = ScoreTracker::new(config);
         tracker.register_decay_watcher(trigger);
 
@@ -141,19 +144,35 @@ mod tests {
         tracker.effective_score("incumbent-x", 5);
 
         let r = reg.read().unwrap();
-        let record = r.records().iter().find(|rec| rec.incumbent_id == "incumbent-x").unwrap();
-        assert!(record.force_deprecated, "incumbent must be force-deprecated after floor hit");
+        let record = r
+            .records()
+            .iter()
+            .find(|rec| rec.incumbent_id == "incumbent-x")
+            .unwrap();
+        assert!(
+            record.force_deprecated,
+            "incumbent must be force-deprecated after floor hit"
+        );
     }
 
     #[test]
     fn check_and_enforce_floor_returns_floor_features() {
-        let config = ScoreDecayConfig { floor: 0.0, ..ScoreDecayConfig::default() };
+        let config = ScoreDecayConfig {
+            floor: 0.0,
+            ..ScoreDecayConfig::default()
+        };
         let mut tracker = ScoreTracker::new(config);
         // feat-a: no adoption → score 0.0 (floor); feat-b: adoption → score > 0
         tracker.record_adoption("feat-b", 0);
 
         let floor_ids = check_and_enforce_floor(&mut tracker, &["feat-a", "feat-b"], 10);
-        assert!(floor_ids.contains(&"feat-a".to_owned()), "feat-a must be in floor list");
-        assert!(!floor_ids.contains(&"feat-b".to_owned()), "feat-b must not be in floor list");
+        assert!(
+            floor_ids.contains(&"feat-a".to_owned()),
+            "feat-a must be in floor list"
+        );
+        assert!(
+            !floor_ids.contains(&"feat-b".to_owned()),
+            "feat-b must not be in floor list"
+        );
     }
 }

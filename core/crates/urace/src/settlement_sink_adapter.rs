@@ -45,7 +45,10 @@ impl SettlementSink for SettlementSinkAdapter {
 
     fn on_entitlement_earned(&self, peer_id: &str, entitlement_id: &str, amount_units: u64) {
         if amount_units == 0 {
-            warn!(peer_id, entitlement_id, "entitlement with zero amount — skipping");
+            warn!(
+                peer_id,
+                entitlement_id, "entitlement with zero amount — skipping"
+            );
             return;
         }
         info!(

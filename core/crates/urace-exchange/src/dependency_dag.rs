@@ -3,9 +3,9 @@
 //! Resolves a feature atom's full transitive dependency DAG using BFS and builds
 //! depth-weighted publisher shares normalised to 10,000 bps.
 
-use std::collections::{HashMap, VecDeque};
 use crate::feature_catalog::FeatureCatalog;
 use crate::genesis_catalog::GENESIS_PUBLISHER_ID;
+use std::collections::{HashMap, VecDeque};
 
 pub const WEIGHT_DEPTH_0: u64 = 70;
 pub const WEIGHT_DEPTH_1: u64 = 20;
@@ -61,7 +61,10 @@ fn depth_weight(depth: u32) -> u64 {
 /// Atoms not in catalog are silently skipped (remote atoms).
 /// Returns `DagError::Cycle` if the root appears in any dep chain.
 /// Returns `DagError::UnknownAtom` if the root is not in the catalog.
-pub fn resolve_dag(root_atom_id: &str, catalog: &FeatureCatalog) -> Result<DagResolution, DagError> {
+pub fn resolve_dag(
+    root_atom_id: &str,
+    catalog: &FeatureCatalog,
+) -> Result<DagResolution, DagError> {
     let root_atom = catalog
         .get(root_atom_id)
         .ok_or_else(|| DagError::UnknownAtom(root_atom_id.to_owned()))?;
@@ -204,7 +207,9 @@ mod tests {
     #[test]
     fn single_atom_no_deps() {
         let cat = FeatureCatalog::new();
-        let atom = cat.declare_atom("root", make_desc("do root thing", "alice"), None).unwrap();
+        let atom = cat
+            .declare_atom("root", make_desc("do root thing", "alice"), None)
+            .unwrap();
         let dag = resolve_dag(&atom.id, &cat).unwrap();
         assert!(dag.dep_nodes.is_empty());
         assert_eq!(dag.total_dep_count, 0);
@@ -224,11 +229,13 @@ mod tests {
         // A root with no deps owned by genesis: all weight goes to genesis publisher
         // (all_genesis fallback returns root publisher).
         let cat = FeatureCatalog::new();
-        let atom = cat.declare_atom(
-            "genesis-only",
-            make_desc("genesis primitive", GENESIS_PUBLISHER_ID),
-            None,
-        ).unwrap();
+        let atom = cat
+            .declare_atom(
+                "genesis-only",
+                make_desc("genesis primitive", GENESIS_PUBLISHER_ID),
+                None,
+            )
+            .unwrap();
 
         let dag = resolve_dag(&atom.id, &cat).unwrap();
         // publisher_weights has the root publisher (genesis), weight = 10_000
@@ -241,16 +248,23 @@ mod tests {
     fn publisher_weights_sum_to_10000_no_deps() {
         // Single-atom case: weight must be 10_000.
         let cat = FeatureCatalog::new();
-        let atom = cat.declare_atom("solo", make_desc_uniq("solo cap", "alice", 1), None).unwrap();
+        let atom = cat
+            .declare_atom("solo", make_desc_uniq("solo cap", "alice", 1), None)
+            .unwrap();
         let dag = resolve_dag(&atom.id, &cat).unwrap();
         let total: u64 = dag.publisher_weights.iter().map(|(_, w)| w).sum();
-        assert_eq!(total, 10_000, "publisher_weights must sum to exactly 10_000 bps");
+        assert_eq!(
+            total, 10_000,
+            "publisher_weights must sum to exactly 10_000 bps"
+        );
     }
 
     #[test]
     fn all_atom_ids_includes_root() {
         let cat = FeatureCatalog::new();
-        let atom = cat.declare_atom("root-only", make_desc("just root", "alice"), None).unwrap();
+        let atom = cat
+            .declare_atom("root-only", make_desc("just root", "alice"), None)
+            .unwrap();
         let dag = resolve_dag(&atom.id, &cat).unwrap();
         let ids = dag.all_atom_ids();
         assert!(ids.contains(&atom.id), "all_atom_ids must include the root");
@@ -269,8 +283,16 @@ mod tests {
     fn compute_publisher_weights_normalises_to_10000() {
         // Directly test weight normalisation logic with a mix of publishers.
         let nodes = vec![
-            DagNode { atom_id: "a1".to_owned(), depth: 1, publisher_id: "bob".to_owned() },
-            DagNode { atom_id: "a2".to_owned(), depth: 2, publisher_id: "carol".to_owned() },
+            DagNode {
+                atom_id: "a1".to_owned(),
+                depth: 1,
+                publisher_id: "bob".to_owned(),
+            },
+            DagNode {
+                atom_id: "a2".to_owned(),
+                depth: 2,
+                publisher_id: "carol".to_owned(),
+            },
         ];
         let weights = compute_publisher_weights("alice", &nodes);
         let total: u64 = weights.iter().map(|(_, w)| w).sum();

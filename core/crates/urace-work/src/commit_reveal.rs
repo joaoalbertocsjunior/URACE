@@ -123,21 +123,14 @@ impl CommitRevealStore {
     /// - `AlreadyRevealed`— this peer already revealed for this work_id
     /// - `WindowExpired`  — `now_secs > committed_at + reveal_window`
     /// - `HashMismatch`   — the plaintext does not match the committed hash
-    pub fn reveal(
-        &mut self,
-        reveal: BidReveal,
-        now_secs: u64,
-    ) -> Result<i64, CommitRevealError> {
+    pub fn reveal(&mut self, reveal: BidReveal, now_secs: u64) -> Result<i64, CommitRevealError> {
         // 1. Find commitment.
         let commitment = self
             .commitments
             .get(&reveal.work_id)
             .and_then(|m| m.get(&reveal.bidder_peer_id))
             .ok_or_else(|| {
-                CommitRevealError::NotFound(
-                    reveal.work_id.clone(),
-                    reveal.bidder_peer_id.clone(),
-                )
+                CommitRevealError::NotFound(reveal.work_id.clone(), reveal.bidder_peer_id.clone())
             })?
             .clone();
 
@@ -191,11 +184,7 @@ impl CommitRevealStore {
     /// reveal for `work_id` and whose window has expired by `now_secs`.
     ///
     /// Returns a list of `(peer_id, penalty_ucr)` pairs.
-    pub fn collect_expired_penalties(
-        &self,
-        work_id: &str,
-        now_secs: u64,
-    ) -> Vec<(String, i64)> {
+    pub fn collect_expired_penalties(&self, work_id: &str, now_secs: u64) -> Vec<(String, i64)> {
         let Some(commitments) = self.commitments.get(work_id) else {
             return vec![];
         };
@@ -217,9 +206,7 @@ impl CommitRevealStore {
 
     /// Return the reveal for `(work_id, peer_id)` if it exists.
     pub fn get_reveal(&self, work_id: &str, peer_id: &str) -> Option<&BidReveal> {
-        self.revealed
-            .get(work_id)
-            .and_then(|m| m.get(peer_id))
+        self.revealed.get(work_id).and_then(|m| m.get(peer_id))
     }
 }
 
@@ -379,9 +366,7 @@ mod tests {
     #[test]
     fn not_found_returns_error() {
         let mut store = CommitRevealStore::new();
-        let err = store
-            .reveal(make_reveal(), COMMIT_TIME + 60)
-            .unwrap_err();
+        let err = store.reveal(make_reveal(), COMMIT_TIME + 60).unwrap_err();
         assert!(
             matches!(err, CommitRevealError::NotFound(..)),
             "expected NotFound, got: {err}"

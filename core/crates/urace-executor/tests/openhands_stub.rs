@@ -18,12 +18,12 @@ mod tests {
         routing::{get, post},
         Router,
     };
+    use rust_decimal::Decimal;
+    use secrecy::SecretString;
     use serde_json::json;
     use std::net::SocketAddr;
     use urace_executor::{ExecutorAdapter, OpenHandsAdapter, OpenHandsConfig};
     use urace_types::{BoundedWorkRequestBuilder, ExecutionStatus};
-    use secrecy::SecretString;
-    use rust_decimal::Decimal;
 
     /// Spin a stub OpenHands server on a random port; return the bound URL.
     async fn start_stub_server() -> String {
@@ -31,9 +31,7 @@ mod tests {
             .route("/health", get(|| async { StatusCode::OK }))
             .route(
                 "/api/conversations",
-                post(|| async {
-                    Json(json!({ "conversation_id": "stub-conv-001" }))
-                }),
+                post(|| async { Json(json!({ "conversation_id": "stub-conv-001" })) }),
             )
             .route(
                 "/api/conversations/:id/events",

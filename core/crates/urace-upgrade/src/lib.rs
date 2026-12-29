@@ -7,8 +7,8 @@
 //! Rust port of `launcher.py`, `evolution_guard.py`, `updater.py`.
 
 pub mod build_attestation;
-pub mod candidate_manifest;
 pub mod canary;
+pub mod candidate_manifest;
 pub mod evolution_guard;
 pub mod launcher;
 pub mod runtime_integrity;
@@ -17,12 +17,10 @@ pub mod updater;
 
 pub use build_attestation::{BuildAttestation, BuildAttestationError, BuilderSignature};
 pub use canary::{
-    CanaryBaseline, CanaryReport, CanaryShard,
+    check_reserve_ratio_divergence, CanaryBaseline, CanaryReport, CanaryShard,
     MultiNodeCanaryHarness, MultiNodeCanaryReport, NodeCanaryReport,
-    check_reserve_ratio_divergence,
 };
 pub use candidate_manifest::{CandidateManifest, UpgradeScope};
-pub use trust_root::BuilderTrustRoot;
 pub use evolution_guard::{
     EvolutionGuard, EvolutionGuardError, GovernanceApproval, GovernanceVoteGate,
     MIN_GOVERNANCE_APPROVALS, MIN_WEIGHTED_APPROVAL_FRACTION,
@@ -34,4 +32,5 @@ pub use launcher::{
 pub use runtime_integrity::{
     compute_config_hash, verify_runtime_integrity, IntegrityStatus, RuntimeIntegrityRecord,
 };
+pub use trust_root::BuilderTrustRoot;
 pub use updater::{UpdateError, UpdateManifest, Updater};

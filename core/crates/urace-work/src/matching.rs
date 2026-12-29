@@ -129,20 +129,26 @@ mod tests {
     use super::*;
 
     fn task(caps: &[&str], budget: i64) -> WorkTask {
-        WorkTask { task_id: "t1".to_owned(),
-        required_capabilities: caps.iter().map(|s| s.to_string()).collect(),
-        budget_ucr: budget,
-        posted_at: "2026-01-01T00:00:00Z".to_owned(),
-        poster_peer_id: "poster".to_owned(), economy_scope: urace_types::EconomyScope::default() }
+        WorkTask {
+            task_id: "t1".to_owned(),
+            required_capabilities: caps.iter().map(|s| s.to_string()).collect(),
+            budget_ucr: budget,
+            posted_at: "2026-01-01T00:00:00Z".to_owned(),
+            poster_peer_id: "poster".to_owned(),
+            economy_scope: urace_types::EconomyScope::default(),
+        }
     }
 
     fn bid(id: &str, caps: &[&str], price: i64) -> WorkBid {
-        WorkBid { bid_id: id.to_owned(),
-        executor_peer_id: "exec".to_owned(),
-        task_id: "t1".to_owned(),
-        bid_price_ucr: price,
-        capabilities: caps.iter().map(|s| s.to_string()).collect(),
-        submitted_at: "2026-01-01T00:01:00Z".to_owned(), economy_scope: urace_types::EconomyScope::default() }
+        WorkBid {
+            bid_id: id.to_owned(),
+            executor_peer_id: "exec".to_owned(),
+            task_id: "t1".to_owned(),
+            bid_price_ucr: price,
+            capabilities: caps.iter().map(|s| s.to_string()).collect(),
+            submitted_at: "2026-01-01T00:01:00Z".to_owned(),
+            economy_scope: urace_types::EconomyScope::default(),
+        }
     }
 
     #[test]

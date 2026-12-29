@@ -13,9 +13,7 @@ use thiserror::Error;
 use urace_economics::{EconomicEntitlement, EntitlementFundingSource};
 use urace_types::EconomyScope;
 
-use crate::instruction::{
-    SettlementInstruction, SettlementInstructionBuilder, SettlementRail,
-};
+use crate::instruction::{SettlementInstruction, SettlementInstructionBuilder, SettlementRail};
 
 /// Errors surfaced by the scope-aware settlement gate.
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -92,7 +90,14 @@ mod tests {
     fn d2_required_scope_builds_successfully() {
         let e = ent("e-r", 500);
         let f = fund();
-        let r = try_build_scoped(&e, &f, "0xdead", SettlementRail::Evm, 1, EconomyScope::Required);
+        let r = try_build_scoped(
+            &e,
+            &f,
+            "0xdead",
+            SettlementRail::Evm,
+            1,
+            EconomyScope::Required,
+        );
         assert!(r.is_ok());
     }
 
@@ -145,8 +150,13 @@ mod tests {
     fn d2_meta_only_rejected_on_all_rails() {
         let e = ent("e-rails", 1000);
         let f = fund();
-        for rail in [SettlementRail::Evm, SettlementRail::Lightning, SettlementRail::Bank] {
-            let err = try_build_scoped(&e, &f, "dest", rail, 1, EconomyScope::MetaOnly).unwrap_err();
+        for rail in [
+            SettlementRail::Evm,
+            SettlementRail::Lightning,
+            SettlementRail::Bank,
+        ] {
+            let err =
+                try_build_scoped(&e, &f, "dest", rail, 1, EconomyScope::MetaOnly).unwrap_err();
             assert_eq!(err, SettlementScopeError::MetaOnlyIneligible);
         }
     }

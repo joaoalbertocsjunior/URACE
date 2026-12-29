@@ -5,7 +5,7 @@
 
 use crate::{auth::BearerToken, state_reader, AppState};
 use axum::{extract::State, routing::get, Json, Router};
-use urace_mcp::server::{DaemonRequest, DaemonResponse, handle_daemon_request};
+use urace_mcp::server::{handle_daemon_request, DaemonRequest, DaemonResponse};
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/", get(get_vitals))

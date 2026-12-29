@@ -128,7 +128,8 @@ impl SybilRegistry {
                     ));
                 }
             }
-            self.pubkey_index.insert(pubkey.clone(), record.peer_id.clone());
+            self.pubkey_index
+                .insert(pubkey.clone(), record.peer_id.clone());
         }
         self.records.insert(record.peer_id.clone(), record);
         Ok(())
@@ -146,7 +147,10 @@ impl SybilRegistry {
     /// and `treasury` accounts must also exist.
     ///
     /// When no ledger is attached, behaviour is identical to `register`.
-    pub fn register_with_ledger(&mut self, record: CollateralRecord) -> Result<(), CollateralError> {
+    pub fn register_with_ledger(
+        &mut self,
+        record: CollateralRecord,
+    ) -> Result<(), CollateralError> {
         if let Some(ref ledger) = self.ledger {
             let collateral_u64 = record.collateral_ucr as u64;
             let peer_balance = ledger.balance(&record.peer_id).unwrap_or(0);
@@ -379,36 +383,46 @@ mod tests {
     #[test]
     fn same_pubkey_second_peer_id_rejected() {
         let mut reg = SybilRegistry::new(1_000);
-        reg.register(record_with_pubkey("peer-x", 1_000, "pubkey-abc")).unwrap();
+        reg.register(record_with_pubkey("peer-x", 1_000, "pubkey-abc"))
+            .unwrap();
         let err = reg
             .register(record_with_pubkey("peer-y", 1_000, "pubkey-abc"))
             .unwrap_err();
-        assert!(err.contains("already registered"), "second peer_id under same pubkey must fail");
+        assert!(
+            err.contains("already registered"),
+            "second peer_id under same pubkey must fail"
+        );
     }
 
     #[test]
     fn same_pubkey_same_peer_id_reregistration_ok() {
         let mut reg = SybilRegistry::new(1_000);
-        reg.register(record_with_pubkey("peer-x", 1_000, "pubkey-abc")).unwrap();
-        reg.register(record_with_pubkey("peer-x", 2_000, "pubkey-abc")).unwrap();
+        reg.register(record_with_pubkey("peer-x", 1_000, "pubkey-abc"))
+            .unwrap();
+        reg.register(record_with_pubkey("peer-x", 2_000, "pubkey-abc"))
+            .unwrap();
         assert!(reg.is_admitted("peer-x"));
     }
 
     #[test]
     fn withdraw_releases_pubkey_slot() {
         let mut reg = SybilRegistry::new(1_000);
-        reg.register(record_with_pubkey("peer-x", 1_000, "pubkey-abc")).unwrap();
+        reg.register(record_with_pubkey("peer-x", 1_000, "pubkey-abc"))
+            .unwrap();
         reg.withdraw("peer-x");
         // After withdrawal the pubkey slot is free — a new peer_id may register.
-        reg.register(record_with_pubkey("peer-z", 1_000, "pubkey-abc")).unwrap();
+        reg.register(record_with_pubkey("peer-z", 1_000, "pubkey-abc"))
+            .unwrap();
         assert!(reg.is_admitted("peer-z"));
     }
 
     #[test]
     fn distinct_pubkeys_independent() {
         let mut reg = SybilRegistry::new(1_000);
-        reg.register(record_with_pubkey("peer-a", 1_000, "pubkey-111")).unwrap();
-        reg.register(record_with_pubkey("peer-b", 1_000, "pubkey-222")).unwrap();
+        reg.register(record_with_pubkey("peer-a", 1_000, "pubkey-111"))
+            .unwrap();
+        reg.register(record_with_pubkey("peer-b", 1_000, "pubkey-222"))
+            .unwrap();
         assert!(reg.is_admitted("peer-a"));
         assert!(reg.is_admitted("peer-b"));
     }
@@ -430,13 +444,18 @@ mod tests {
     fn zero_balance_peer_cannot_register_collateral() {
         let ledger = setup_ledger_for_peer("poor-peer", 0);
         let mut reg = SybilRegistry::new(1_000).with_ledger(Arc::clone(&ledger));
-        let err = reg.register_with_ledger(record("poor-peer", 1_000)).unwrap_err();
+        let err = reg
+            .register_with_ledger(record("poor-peer", 1_000))
+            .unwrap_err();
         assert!(
             matches!(err, CollateralError::InsufficientCollateral(_)),
             "expected InsufficientCollateral, got {:?}",
             err
         );
-        assert!(!reg.is_admitted("poor-peer"), "peer with zero balance must not be admitted");
+        assert!(
+            !reg.is_admitted("poor-peer"),
+            "peer with zero balance must not be admitted"
+        );
     }
 
     #[test]
@@ -446,9 +465,13 @@ mod tests {
         let ledger = setup_ledger_for_peer(peer_id, collateral as u64 + 500);
         let mut reg = SybilRegistry::new(1_000).with_ledger(Arc::clone(&ledger));
 
-        reg.register_with_ledger(record(peer_id, collateral)).unwrap();
+        reg.register_with_ledger(record(peer_id, collateral))
+            .unwrap();
 
-        assert!(reg.is_admitted(peer_id), "peer with sufficient balance must be admitted");
+        assert!(
+            reg.is_admitted(peer_id),
+            "peer with sufficient balance must be admitted"
+        );
         // Peer account debited by collateral amount.
         assert_eq!(
             ledger.balance(peer_id),

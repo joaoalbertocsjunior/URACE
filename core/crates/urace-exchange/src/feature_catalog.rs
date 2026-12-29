@@ -19,10 +19,10 @@
 //! operations — they do not trigger §62z.
 
 use dashmap::DashMap;
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use parking_lot::Mutex;
 use thiserror::Error;
 use time::OffsetDateTime;
 
@@ -60,7 +60,9 @@ pub enum CatalogError {
     AliasConflict,
     #[error("dependency {0:?} does not exist in the catalog")]
     UnknownDependency(String),
-    #[error("content duplicate: same interface+acceptance contract already declared as atom {0:?}")]
+    #[error(
+        "content duplicate: same interface+acceptance contract already declared as atom {0:?}"
+    )]
     ContentDuplicate(String),
     #[error("semantic duplicate: same logical intent already declared as atom {0:?}")]
     SemanticDuplicate(String),
@@ -75,7 +77,11 @@ pub enum CatalogError {
     #[error(
         "concentration limit: publisher {publisher_id:?} would own {would_reach_pct}% of category {category:?} (limit 30%)"
     )]
-    ConcentrationLimitExceeded { category: String, publisher_id: String, would_reach_pct: u32 },
+    ConcentrationLimitExceeded {
+        category: String,
+        publisher_id: String,
+        would_reach_pct: u32,
+    },
 }
 
 // ---------------------------------------------------------------------------
@@ -350,10 +356,12 @@ impl FeatureCatalog {
                 &desc.capability,
             ) {
                 return Err(match e {
-                    SemanticDupError::ContentDuplicate { existing_atom } =>
-                        CatalogError::ContentDuplicate(existing_atom),
-                    SemanticDupError::SemanticDuplicate { existing_atom } =>
-                        CatalogError::SemanticDuplicate(existing_atom),
+                    SemanticDupError::ContentDuplicate { existing_atom } => {
+                        CatalogError::ContentDuplicate(existing_atom)
+                    }
+                    SemanticDupError::SemanticDuplicate { existing_atom } => {
+                        CatalogError::SemanticDuplicate(existing_atom)
+                    }
                 });
             }
         }
@@ -371,12 +379,14 @@ impl FeatureCatalog {
         const CONCENTRATION_MIN_CATEGORY_SIZE: usize = 10;
         const CONCENTRATION_MAX_FRACTION: f64 = 0.30;
         if let Some(ref cat) = desc.category {
-            let total_in_cat: usize = self.atoms
+            let total_in_cat: usize = self
+                .atoms
                 .iter()
                 .filter(|e| e.kind.category.as_deref() == Some(cat.as_str()))
                 .count();
             if total_in_cat >= CONCENTRATION_MIN_CATEGORY_SIZE {
-                let owned: usize = self.atoms
+                let owned: usize = self
+                    .atoms
                     .iter()
                     .filter(|e| {
                         e.kind.category.as_deref() == Some(cat.as_str())
@@ -474,10 +484,14 @@ impl FeatureCatalog {
     pub fn retire_atom(&self, id: &str, requester_id: &str) -> Result<(), CatalogError> {
         let atom_id_str = id.to_owned();
         {
-            let atom = self.atoms.get(id)
+            let atom = self
+                .atoms
+                .get(id)
                 .ok_or_else(|| CatalogError::NotFound(atom_id_str.clone()))?;
             if atom.kind.publisher_id != requester_id {
-                return Err(CatalogError::Unauthorized { atom_id: atom_id_str.clone() });
+                return Err(CatalogError::Unauthorized {
+                    atom_id: atom_id_str.clone(),
+                });
             }
         }
         // Transitive dependent check: retire is blocked if any active atom has a
@@ -493,7 +507,9 @@ impl FeatureCatalog {
             })
         };
         if has_dependents {
-            return Err(CatalogError::HasDependents { atom_id: atom_id_str });
+            return Err(CatalogError::HasDependents {
+                atom_id: atom_id_str,
+            });
         }
         self.atoms.alter(id, |_, mut a| {
             a.lifecycle = Lifecycle::Obsolete;
@@ -699,7 +715,12 @@ mod tests {
         }
     }
 
-    fn sample_desc_with_category(capability: &str, publisher: &str, category: &str, n: u32) -> AtomDescriptor {
+    fn sample_desc_with_category(
+        capability: &str,
+        publisher: &str,
+        category: &str,
+        n: u32,
+    ) -> AtomDescriptor {
         // 96-char lowercase hex: 94 fill chars + 2-digit unique suffix.
         let interface_sha384 = format!("{:a>94}{:02x}", "", n % 256);
         let acceptance_sha384 = format!("{:b>94}{:02x}", "", n % 256);
@@ -806,7 +827,9 @@ mod tests {
     #[test]
     fn set_quality_proven_exactly_two_accepted() {
         let cat = FeatureCatalog::new();
-        let atom = cat.declare_atom("f-exact2", sample_desc("cap"), None).unwrap();
+        let atom = cat
+            .declare_atom("f-exact2", sample_desc("cap"), None)
+            .unwrap();
         let peers = vec!["peer-b".to_owned(), "peer-c".to_owned()];
         assert!(cat.set_quality_proven(&atom.id, true, &peers).is_ok());
     }
@@ -871,7 +894,9 @@ mod tests {
     }
 
     fn proven_atom(cat: &FeatureCatalog, title: &str, cap: &str, seed: char) -> String {
-        let atom = cat.declare_atom(title, unique_desc(cap, seed), None).unwrap();
+        let atom = cat
+            .declare_atom(title, unique_desc(cap, seed), None)
+            .unwrap();
         cat.set_quality_proven(
             &atom.id,
             true,
@@ -886,7 +911,9 @@ mod tests {
         let cat = FeatureCatalog::new();
         let id_a = proven_atom(&cat, "atom-a", "capability alpha", 'a');
         let id_b = proven_atom(&cat, "atom-b", "capability beta", 'd');
-        let set = cat.compose_features(vec![id_a.clone(), id_b.clone()], "alpha+beta").unwrap();
+        let set = cat
+            .compose_features(vec![id_a.clone(), id_b.clone()], "alpha+beta")
+            .unwrap();
         assert_eq!(set.atom_ids, vec![id_a, id_b]);
         assert_eq!(set.declared_purpose, "alpha+beta");
         assert!(!set.id.is_empty());
@@ -905,7 +932,9 @@ mod tests {
         use crate::feature_set::SetCompositionError;
         let cat = FeatureCatalog::new();
         let id_a = proven_atom(&cat, "atom-dup", "capability dup", 'e');
-        let err = cat.compose_features(vec![id_a.clone(), id_a.clone()], "p").unwrap_err();
+        let err = cat
+            .compose_features(vec![id_a.clone(), id_a.clone()], "p")
+            .unwrap_err();
         assert!(matches!(err, SetCompositionError::DuplicateAtom(_)));
     }
 
@@ -923,7 +952,9 @@ mod tests {
     fn set_composition_unproven_atom() {
         use crate::feature_set::SetCompositionError;
         let cat = FeatureCatalog::new();
-        let atom = cat.declare_atom("atom-unproven", sample_desc("cap unproven"), None).unwrap();
+        let atom = cat
+            .declare_atom("atom-unproven", sample_desc("cap unproven"), None)
+            .unwrap();
         // Not calling set_quality_proven — atom stays unproven.
         let err = cat.compose_features(vec![atom.id], "p").unwrap_err();
         assert!(matches!(err, SetCompositionError::AtomNotQualityProven(_)));
@@ -933,7 +964,9 @@ mod tests {
     fn set_composition_atom_not_found() {
         use crate::feature_set::SetCompositionError;
         let cat = FeatureCatalog::new();
-        let err = cat.compose_features(vec!["nonexistent-id".to_string()], "p").unwrap_err();
+        let err = cat
+            .compose_features(vec!["nonexistent-id".to_string()], "p")
+            .unwrap_err();
         assert!(matches!(err, SetCompositionError::AtomNotFound(_)));
     }
 
@@ -962,7 +995,8 @@ mod tests {
         let cat = FeatureCatalog::new();
         // 9 atoms in "routing" — below the 10-atom minimum for concentration checks.
         for i in 0..9u32 {
-            let d = sample_desc_with_category(DISTINCT_CAPS[i as usize], "peer-alice", "routing", i);
+            let d =
+                sample_desc_with_category(DISTINCT_CAPS[i as usize], "peer-alice", "routing", i);
             cat.declare_atom(&format!("r{i}"), d, None).unwrap();
         }
         // 10th atom — total_in_cat = 9 < 10, so concentration check doesn't fire.
@@ -976,7 +1010,8 @@ mod tests {
         let cat = FeatureCatalog::new();
         // alice owns 3, bob owns 7, all in "routing" — 10 total.
         for i in 0..3u32 {
-            let d = sample_desc_with_category(DISTINCT_CAPS[i as usize], "peer-alice", "routing", i);
+            let d =
+                sample_desc_with_category(DISTINCT_CAPS[i as usize], "peer-alice", "routing", i);
             cat.declare_atom(&format!("alice-r{i}"), d, None).unwrap();
         }
         for i in 3..10u32 {
@@ -986,7 +1021,10 @@ mod tests {
         // alice tries to add an 11th — she'd own 4/11 ≈ 36% > 30%.
         let d_over = sample_desc_with_category(DISTINCT_CAPS[10], "peer-alice", "routing", 10);
         let err = cat.declare_atom("alice-new", d_over, None).unwrap_err();
-        assert!(matches!(err, CatalogError::ConcentrationLimitExceeded { .. }));
+        assert!(matches!(
+            err,
+            CatalogError::ConcentrationLimitExceeded { .. }
+        ));
     }
 
     #[test]
@@ -1015,7 +1053,9 @@ mod tests {
     #[test]
     fn retire_atom_by_publisher_no_dependents() {
         let cat = FeatureCatalog::new();
-        let atom = cat.declare_atom("to-retire", sample_desc("retire me"), None).unwrap();
+        let atom = cat
+            .declare_atom("to-retire", sample_desc("retire me"), None)
+            .unwrap();
         cat.retire_atom(&atom.id, "peer-alice").unwrap();
         assert_eq!(cat.get(&atom.id).unwrap().lifecycle, Lifecycle::Obsolete);
     }
@@ -1023,7 +1063,9 @@ mod tests {
     #[test]
     fn retire_atom_wrong_requester_fails() {
         let cat = FeatureCatalog::new();
-        let atom = cat.declare_atom("to-retire2", sample_desc("retire me2"), None).unwrap();
+        let atom = cat
+            .declare_atom("to-retire2", sample_desc("retire me2"), None)
+            .unwrap();
         let err = cat.retire_atom(&atom.id, "peer-bob").unwrap_err();
         assert!(matches!(err, CatalogError::Unauthorized { .. }));
     }

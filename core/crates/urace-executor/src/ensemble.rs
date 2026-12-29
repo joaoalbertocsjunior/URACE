@@ -47,7 +47,12 @@ pub async fn route_ensemble(
     let picks: Vec<Arc<dyn Executor>> = executors
         .iter()
         .take(n)
-        .map(|e| crate::resource_budget::budgeted(Arc::clone(e), crate::resource_budget::RuntimeBudget::default()))
+        .map(|e| {
+            crate::resource_budget::budgeted(
+                Arc::clone(e),
+                crate::resource_budget::RuntimeBudget::default(),
+            )
+        })
         .collect();
 
     if picks.is_empty() {
@@ -72,14 +77,11 @@ pub async fn route_ensemble(
     let results: Vec<ExecutorResult> = futures::future::join_all(futs).await;
 
     // Pick the highest-scoring passing result.
-    let best = results
-        .iter()
-        .filter(|r| r.success)
-        .max_by(|a, b| {
-            score_result(a)
-                .partial_cmp(&score_result(b))
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
+    let best = results.iter().filter(|r| r.success).max_by(|a, b| {
+        score_result(a)
+            .partial_cmp(&score_result(b))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
 
     match best {
         Some(r) => r.clone(),
@@ -144,10 +146,18 @@ mod tests {
     use crate::executor_trait::{BoxFuture, ExecutorOutput, ExecutorResult};
     use urace_authority::AuthorizationDecision;
 
-    struct SuccessExecutor { label: String }
+    struct SuccessExecutor {
+        label: String,
+    }
     impl Executor for SuccessExecutor {
-        fn class(&self) -> ExecutorClass { ExecutorClass::AIAgent }
-        fn execute<'a>(&'a self, _: &'a TaskSpec, _: &'a AuthorizationDecision) -> BoxFuture<'a, ExecutorResult> {
+        fn class(&self) -> ExecutorClass {
+            ExecutorClass::AIAgent
+        }
+        fn execute<'a>(
+            &'a self,
+            _: &'a TaskSpec,
+            _: &'a AuthorizationDecision,
+        ) -> BoxFuture<'a, ExecutorResult> {
             let label = self.label.clone();
             Box::pin(async move {
                 ExecutorResult {
@@ -162,8 +172,14 @@ mod tests {
 
     struct FailExecutor;
     impl Executor for FailExecutor {
-        fn class(&self) -> ExecutorClass { ExecutorClass::LLMApi }
-        fn execute<'a>(&'a self, _: &'a TaskSpec, _: &'a AuthorizationDecision) -> BoxFuture<'a, ExecutorResult> {
+        fn class(&self) -> ExecutorClass {
+            ExecutorClass::LLMApi
+        }
+        fn execute<'a>(
+            &'a self,
+            _: &'a TaskSpec,
+            _: &'a AuthorizationDecision,
+        ) -> BoxFuture<'a, ExecutorResult> {
             Box::pin(async move {
                 ExecutorResult {
                     output: ExecutorOutput::Empty,
@@ -175,13 +191,16 @@ mod tests {
         }
     }
 
-    fn spec() -> TaskSpec { TaskSpec::new("g", "cap") }
-    fn allow() -> AuthorizationDecision { AuthorizationDecision::Allow }
+    fn spec() -> TaskSpec {
+        TaskSpec::new("g", "cap")
+    }
+    fn allow() -> AuthorizationDecision {
+        AuthorizationDecision::Allow
+    }
 
     #[tokio::test]
     async fn n1_returns_single_executor_result() {
-        let execs: Vec<Arc<dyn Executor>> =
-            vec![Arc::new(SuccessExecutor { label: "A".into() })];
+        let execs: Vec<Arc<dyn Executor>> = vec![Arc::new(SuccessExecutor { label: "A".into() })];
         let result = route_ensemble(&execs, &spec(), &allow(), 1).await;
         assert!(result.success);
         assert_eq!(result.output, ExecutorOutput::Text("A".into()));
@@ -190,20 +209,29 @@ mod tests {
     #[tokio::test]
     async fn n2_returns_longer_output() {
         let execs: Vec<Arc<dyn Executor>> = vec![
-            Arc::new(SuccessExecutor { label: "short".into() }),
-            Arc::new(SuccessExecutor { label: "a much longer output string".into() }),
+            Arc::new(SuccessExecutor {
+                label: "short".into(),
+            }),
+            Arc::new(SuccessExecutor {
+                label: "a much longer output string".into(),
+            }),
         ];
         let result = route_ensemble(&execs, &spec(), &allow(), 2).await;
         assert!(result.success);
         // Longer output should win.
-        assert_eq!(result.output, ExecutorOutput::Text("a much longer output string".into()));
+        assert_eq!(
+            result.output,
+            ExecutorOutput::Text("a much longer output string".into())
+        );
     }
 
     #[tokio::test]
     async fn failing_executors_skipped_passing_wins() {
         let execs: Vec<Arc<dyn Executor>> = vec![
             Arc::new(FailExecutor),
-            Arc::new(SuccessExecutor { label: "good".into() }),
+            Arc::new(SuccessExecutor {
+                label: "good".into(),
+            }),
             Arc::new(FailExecutor),
         ];
         let result = route_ensemble(&execs, &spec(), &allow(), 3).await;
@@ -213,8 +241,7 @@ mod tests {
 
     #[tokio::test]
     async fn all_fail_returns_failure() {
-        let execs: Vec<Arc<dyn Executor>> =
-            vec![Arc::new(FailExecutor), Arc::new(FailExecutor)];
+        let execs: Vec<Arc<dyn Executor>> = vec![Arc::new(FailExecutor), Arc::new(FailExecutor)];
         let result = route_ensemble(&execs, &spec(), &allow(), 2).await;
         assert!(!result.success);
     }
@@ -236,8 +263,14 @@ mod adversarial_tests {
 
     struct AlwaysSucceedExecutor;
     impl Executor for AlwaysSucceedExecutor {
-        fn class(&self) -> ExecutorClass { ExecutorClass::AIAgent }
-        fn execute<'a>(&'a self, _: &'a TaskSpec, _: &'a AuthorizationDecision) -> BoxFuture<'a, ExecutorResult> {
+        fn class(&self) -> ExecutorClass {
+            ExecutorClass::AIAgent
+        }
+        fn execute<'a>(
+            &'a self,
+            _: &'a TaskSpec,
+            _: &'a AuthorizationDecision,
+        ) -> BoxFuture<'a, ExecutorResult> {
             Box::pin(async {
                 ExecutorResult {
                     output: ExecutorOutput::Text("ok".into()),
@@ -251,8 +284,14 @@ mod adversarial_tests {
 
     struct AlwaysFailExecutor;
     impl Executor for AlwaysFailExecutor {
-        fn class(&self) -> ExecutorClass { ExecutorClass::AIAgent }
-        fn execute<'a>(&'a self, _: &'a TaskSpec, _: &'a AuthorizationDecision) -> BoxFuture<'a, ExecutorResult> {
+        fn class(&self) -> ExecutorClass {
+            ExecutorClass::AIAgent
+        }
+        fn execute<'a>(
+            &'a self,
+            _: &'a TaskSpec,
+            _: &'a AuthorizationDecision,
+        ) -> BoxFuture<'a, ExecutorResult> {
             Box::pin(async {
                 ExecutorResult {
                     output: ExecutorOutput::Empty,
@@ -266,8 +305,14 @@ mod adversarial_tests {
 
     struct CritiqueExecutor;
     impl Executor for CritiqueExecutor {
-        fn class(&self) -> ExecutorClass { ExecutorClass::AIAgent }
-        fn execute<'a>(&'a self, _: &'a TaskSpec, _: &'a AuthorizationDecision) -> BoxFuture<'a, ExecutorResult> {
+        fn class(&self) -> ExecutorClass {
+            ExecutorClass::AIAgent
+        }
+        fn execute<'a>(
+            &'a self,
+            _: &'a TaskSpec,
+            _: &'a AuthorizationDecision,
+        ) -> BoxFuture<'a, ExecutorResult> {
             Box::pin(async {
                 ExecutorResult {
                     output: ExecutorOutput::Text("FAIL: found counter-example in edge case".into()),
@@ -279,8 +324,12 @@ mod adversarial_tests {
         }
     }
 
-    fn spec() -> TaskSpec { TaskSpec::new("t1", "test") }
-    fn allow() -> AuthorizationDecision { AuthorizationDecision::Allow }
+    fn spec() -> TaskSpec {
+        TaskSpec::new("t1", "test")
+    }
+    fn allow() -> AuthorizationDecision {
+        AuthorizationDecision::Allow
+    }
 
     #[tokio::test]
     async fn defender_wins_when_attacker_fails() {
@@ -289,7 +338,8 @@ mod adversarial_tests {
             Arc::new(AlwaysFailExecutor),
             &spec(),
             &allow(),
-        ).await;
+        )
+        .await;
         assert!(matches!(r, AdversarialResult::DefenderWins(_)));
     }
 
@@ -300,7 +350,8 @@ mod adversarial_tests {
             Arc::new(AlwaysSucceedExecutor),
             &spec(),
             &allow(),
-        ).await;
+        )
+        .await;
         assert!(matches!(r, AdversarialResult::AttackerWins(_)));
     }
 
@@ -311,7 +362,8 @@ mod adversarial_tests {
             Arc::new(CritiqueExecutor),
             &spec(),
             &allow(),
-        ).await;
+        )
+        .await;
         assert!(matches!(r, AdversarialResult::AttackerWins(_)));
     }
 
@@ -322,7 +374,8 @@ mod adversarial_tests {
             Arc::new(AlwaysSucceedExecutor),
             &spec(),
             &allow(),
-        ).await;
+        )
+        .await;
         // Both succeed, neither has a critique signal — defender wins.
         assert!(matches!(r, AdversarialResult::DefenderWins(_)));
     }

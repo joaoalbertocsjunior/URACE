@@ -80,7 +80,7 @@ fn new_node(id: usize) -> NodeState {
         updated_at_secs: 0,
         pass_count: 0,
         priority: 0,
-    ..Default::default()
+        ..Default::default()
     });
 
     NodeState {
@@ -100,11 +100,14 @@ fn run_cycles(node: &mut NodeState, checkpoint: u32) {
     for c in 0..CYCLES_PER_CHECKPOINT {
         let cycle = base + c;
         let task_id = format!("task-n{}-{}", node.id, cycle);
-        let task = WorkTask { task_id: task_id.clone(),
-        required_capabilities: vec!["code".to_owned()],
-        budget_ucr: 0,
-        posted_at: "2026-01-01T00:00:00Z".to_owned(),
-        poster_peer_id: format!("node-{}", node.id), economy_scope: urace_types::EconomyScope::default() };
+        let task = WorkTask {
+            task_id: task_id.clone(),
+            required_capabilities: vec!["code".to_owned()],
+            budget_ucr: 0,
+            posted_at: "2026-01-01T00:00:00Z".to_owned(),
+            poster_peer_id: format!("node-{}", node.id),
+            economy_scope: urace_types::EconomyScope::default(),
+        };
         let _ = node.market.post_task(task, true);
         node.market.expire_task(&task_id);
 
@@ -126,9 +129,17 @@ fn run_cycles(node: &mut NodeState, checkpoint: u32) {
         // Simulate DHT peer additions — 1 new peer per checkpoint.
         if c == 0 {
             let peer_id = format!("remote-peer-n{}-cp{}", node.id, checkpoint);
-            let endpoint = format!("127.0.0.{}:{}", (checkpoint % 254) + 1, 9000 + node.id as u16);
+            let endpoint = format!(
+                "127.0.0.{}:{}",
+                (checkpoint % 254) + 1,
+                9000 + node.id as u16
+            );
             // Must supply collateral >= MIN_COLLATERAL_UCR to pass the routing-table gate.
-            node.dht.add(NodeInfo::with_collateral(&peer_id, &endpoint, MIN_COLLATERAL_UCR));
+            node.dht.add(NodeInfo::with_collateral(
+                &peer_id,
+                &endpoint,
+                MIN_COLLATERAL_UCR,
+            ));
         }
     }
 }
@@ -242,10 +253,6 @@ async fn multinode_24h_stability() {
 
     // Final per-node summary.
     for node in &nodes {
-        println!(
-            "  node {}: dht_size={}",
-            node.id,
-            node.dht.node_count(),
-        );
+        println!("  node {}: dht_size={}", node.id, node.dht.node_count(),);
     }
 }

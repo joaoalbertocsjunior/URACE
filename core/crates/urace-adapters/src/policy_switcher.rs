@@ -4,7 +4,11 @@ use crate::cedar_policy::CedarPolicyAdapter;
 use crate::opa_policy::{OpaDecision, OpaPolicyAdapter, OpaQuery};
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum PolicyBackend { Cedar, Opa, AllowAll }
+pub enum PolicyBackend {
+    Cedar,
+    Opa,
+    AllowAll,
+}
 
 pub struct PolicySwitcher {
     pub backend: PolicyBackend,
@@ -14,7 +18,11 @@ pub struct PolicySwitcher {
 
 impl PolicySwitcher {
     pub fn allow_all() -> Self {
-        PolicySwitcher { backend: PolicyBackend::AllowAll, cedar: None, opa: None }
+        PolicySwitcher {
+            backend: PolicyBackend::AllowAll,
+            cedar: None,
+            opa: None,
+        }
     }
 
     pub fn with_cedar(policy_set: impl Into<String>) -> Self {
@@ -37,10 +45,21 @@ impl PolicySwitcher {
     pub fn allow(&self, principal: &str, action: &str, resource: &str) -> bool {
         match self.backend {
             PolicyBackend::AllowAll => true,
-            PolicyBackend::Cedar => self.cedar.as_ref().map_or(true, |c| c.evaluate(principal, action, resource)),
+            PolicyBackend::Cedar => self
+                .cedar
+                .as_ref()
+                .map_or(true, |c| c.evaluate(principal, action, resource)),
             PolicyBackend::Opa => {
-                let q = OpaQuery { principal: principal.to_owned(), action: action.to_owned(), resource: resource.to_owned() };
-                match self.opa.as_ref().map_or(OpaDecision::Allow, |o| o.evaluate(&q)) {
+                let q = OpaQuery {
+                    principal: principal.to_owned(),
+                    action: action.to_owned(),
+                    resource: resource.to_owned(),
+                };
+                match self
+                    .opa
+                    .as_ref()
+                    .map_or(OpaDecision::Allow, |o| o.evaluate(&q))
+                {
                     OpaDecision::Allow => true,
                     OpaDecision::Deny => false,
                     OpaDecision::Unavailable => true, // open fallback

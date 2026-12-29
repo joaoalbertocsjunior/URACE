@@ -54,11 +54,7 @@ pub struct EscrowRecord {
 
 impl EscrowRecord {
     /// Create a new `Pending` escrow record.
-    pub fn new(
-        escrow_id: impl Into<String>,
-        amount_ucr: i64,
-        created_at_unix: u64,
-    ) -> Self {
+    pub fn new(escrow_id: impl Into<String>, amount_ucr: i64, created_at_unix: u64) -> Self {
         EscrowRecord {
             escrow_id: escrow_id.into(),
             amount_ucr,
@@ -136,7 +132,10 @@ mod tests {
         let rec = fresh(created);
         // One second before the deadline.
         let just_before = created + ESCROW_TIMEOUT_SECS - 1;
-        assert!(!rec.is_expired(just_before), "must not be expired before the deadline");
+        assert!(
+            !rec.is_expired(just_before),
+            "must not be expired before the deadline"
+        );
     }
 
     #[test]
@@ -144,14 +143,21 @@ mod tests {
         let created = 10_000u64;
         let rec = fresh(created);
         let exactly = created + ESCROW_TIMEOUT_SECS;
-        assert!(rec.is_expired(exactly), "must be expired at exactly the deadline");
-        assert!(rec.is_expired(exactly + 1), "must remain expired after the deadline");
+        assert!(
+            rec.is_expired(exactly),
+            "must be expired at exactly the deadline"
+        );
+        assert!(
+            rec.is_expired(exactly + 1),
+            "must remain expired after the deadline"
+        );
     }
 
     #[test]
     fn release_before_expiry_succeeds() {
         let mut rec = fresh(0);
-        rec.release().expect("release of a Pending record must succeed");
+        rec.release()
+            .expect("release of a Pending record must succeed");
         assert_eq!(rec.state, EscrowState::Released);
     }
 
@@ -196,7 +202,8 @@ mod tests {
     fn claw_back_after_expire_succeeds() {
         let mut rec = fresh(0);
         rec.expire(ESCROW_TIMEOUT_SECS).unwrap();
-        rec.claw_back().expect("claw_back after Expired must succeed");
+        rec.claw_back()
+            .expect("claw_back after Expired must succeed");
         assert_eq!(rec.state, EscrowState::ClawedBack);
     }
 }

@@ -1,5 +1,5 @@
-use urace_adapters::temporal_workflow::{TemporalWorkflowAdapter, WorkflowStatus};
 use urace::verification_guard::{clear_checkpoint, has_in_flight_checkpoint};
+use urace_adapters::temporal_workflow::{TemporalWorkflowAdapter, WorkflowStatus};
 
 #[test]
 fn temporal_no_host_returns_skipped() {

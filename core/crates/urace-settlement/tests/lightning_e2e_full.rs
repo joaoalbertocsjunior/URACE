@@ -35,9 +35,8 @@ mod e2e_full {
         // 4. Set up credit ledger
         let ledger_dir = tempfile::tempdir().expect("ledger tempdir");
         let hmac_key = [99u8; 32];
-        let ledger =
-            CreditLedger::open(ledger_dir.path().join("credit_e2e.jsonl"), hmac_key)
-                .expect("open CreditLedger");
+        let ledger = CreditLedger::open(ledger_dir.path().join("credit_e2e.jsonl"), hmac_key)
+            .expect("open CreditLedger");
 
         let baseline = ledger.balance("daemon").expect("baseline balance");
         let amount: i64 = 1_000;

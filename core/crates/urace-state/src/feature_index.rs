@@ -20,7 +20,9 @@ pub struct FeatureIndex {
 
 impl FeatureIndex {
     pub fn open(path: PathBuf) -> Self {
-        Self { store: JsonlStore::open(path) }
+        Self {
+            store: JsonlStore::open(path),
+        }
     }
 
     pub fn append(&self, entry: &FeatureIndexEntry) -> Result<(), std::io::Error> {
@@ -35,7 +37,10 @@ impl FeatureIndex {
             .map(|e| e.borrow_count + 1)
             .unwrap_or(1);
         if let Some(existing) = current.iter().find(|e| e.feature_id == feature_id) {
-            let updated = FeatureIndexEntry { borrow_count, ..existing.clone() };
+            let updated = FeatureIndexEntry {
+                borrow_count,
+                ..existing.clone()
+            };
             self.append(&updated)
         } else {
             Err(std::io::Error::new(

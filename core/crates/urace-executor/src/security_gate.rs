@@ -5,7 +5,12 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Severity { Low, Medium, High, Critical }
+pub enum Severity {
+    Low,
+    Medium,
+    High,
+    Critical,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SecurityGateParams {
@@ -19,23 +24,35 @@ pub struct SecurityGateParams {
     #[serde(default = "default_required_for_e3")]
     pub required_for_e3: bool,
 }
-fn default_denied_licenses() -> Vec<String> { vec!["GPL-3.0".into(), "AGPL-3.0".into()] }
-fn default_max_severity() -> Severity { Severity::High }
-fn default_required_for_e3() -> bool { true }
+fn default_denied_licenses() -> Vec<String> {
+    vec!["GPL-3.0".into(), "AGPL-3.0".into()]
+}
+fn default_max_severity() -> Severity {
+    Severity::High
+}
+fn default_required_for_e3() -> bool {
+    true
+}
 impl Default for SecurityGateParams {
-    fn default() -> Self { Self {
-        advisory_db_path: None,
-        denied_licenses: default_denied_licenses(),
-        banned_crates: vec![],
-        max_severity_allowed: Severity::High,
-        required_for_e3: true,
-    } }
+    fn default() -> Self {
+        Self {
+            advisory_db_path: None,
+            denied_licenses: default_denied_licenses(),
+            banned_crates: vec![],
+            max_severity_allowed: Severity::High,
+            required_for_e3: true,
+        }
+    }
 }
 
-pub struct SecurityGate { params: SecurityGateParams }
+pub struct SecurityGate {
+    params: SecurityGateParams,
+}
 
 impl SecurityGate {
-    pub fn new(params: SecurityGateParams) -> Self { Self { params } }
+    pub fn new(params: SecurityGateParams) -> Self {
+        Self { params }
+    }
 
     pub async fn evaluate(&self, workspace: &Path) -> anyhow::Result<GateOutcome> {
         // Run cargo audit
@@ -47,7 +64,8 @@ impl SecurityGate {
         let audit_ok = tokio::process::Command::new("cargo")
             .args(&audit_args)
             .current_dir(workspace)
-            .output().await
+            .output()
+            .await
             .map(|o| o.status.success())
             .unwrap_or(false);
 
@@ -63,7 +81,8 @@ impl SecurityGate {
         let deny_ok = tokio::process::Command::new("cargo")
             .args(["deny", "check", "licenses"])
             .current_dir(workspace)
-            .output().await
+            .output()
+            .await
             .map(|o| o.status.success())
             .unwrap_or(true); // pass if not installed
 

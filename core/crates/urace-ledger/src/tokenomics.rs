@@ -148,7 +148,12 @@ pub fn within_epoch_supply_cap(epoch_minted_so_far: i64, amount: i64, epoch_cap:
 ///
 /// Both `within_epoch_supply_cap` and this check must pass for a mint to proceed.
 /// `pool_balance * peg_rate >= outstanding + new_amount`
-pub fn within_pool_backing(outstanding: u64, new_amount: u64, pool_balance: u64, peg_rate: u64) -> bool {
+pub fn within_pool_backing(
+    outstanding: u64,
+    new_amount: u64,
+    pool_balance: u64,
+    peg_rate: u64,
+) -> bool {
     // A zero-amount mint never violates backing — nothing new is being issued.
     if new_amount == 0 {
         return true;
@@ -165,7 +170,10 @@ pub fn within_pool_backing(outstanding: u64, new_amount: u64, pool_balance: u64,
 ///   any positive proposed_cap is a first-time bound, which is always allowed).
 ///
 /// Returns `Ok(proposed_cap)` on success; `Err` with a static description otherwise.
-pub fn validate_governance_cap_raise(current_cap: i64, proposed_cap: i64) -> Result<i64, &'static str> {
+pub fn validate_governance_cap_raise(
+    current_cap: i64,
+    proposed_cap: i64,
+) -> Result<i64, &'static str> {
     if proposed_cap <= 0 {
         return Err("proposed cap must be positive");
     }
@@ -178,7 +186,6 @@ pub fn validate_governance_cap_raise(current_cap: i64, proposed_cap: i64) -> Res
     }
     Ok(proposed_cap)
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -273,7 +280,10 @@ mod tests {
 
     #[test]
     fn attestation_standalone_requires_nonempty_hash() {
-        let empty = AttestationSet { executor_hashes: vec![], peer_ids: vec![] };
+        let empty = AttestationSet {
+            executor_hashes: vec![],
+            peer_ids: vec![],
+        };
         assert!(!empty.is_sufficient_for_standalone());
 
         let nonempty = AttestationSet {
@@ -290,7 +300,10 @@ mod tests {
             peer_ids: vec!["peer-1".into()],
         };
         // is_p2p=false → standalone path, single peer sufficient
-        assert_eq!(mint_amount_with_attestation(10, Some(&att), false), Some(10));
+        assert_eq!(
+            mint_amount_with_attestation(10, Some(&att), false),
+            Some(10)
+        );
     }
 
     #[test]
@@ -328,7 +341,10 @@ mod tests {
     #[test]
     fn governance_raise_increases_existing_cap() {
         let current = 500 * UNIT;
-        assert_eq!(validate_governance_cap_raise(current, current + 1), Ok(current + 1));
+        assert_eq!(
+            validate_governance_cap_raise(current, current + 1),
+            Ok(current + 1)
+        );
     }
 
     #[test]

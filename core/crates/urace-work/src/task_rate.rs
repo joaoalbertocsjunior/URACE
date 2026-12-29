@@ -45,7 +45,9 @@ impl Default for TaskRateGuard {
 impl TaskRateGuard {
     /// Create a new, empty `TaskRateGuard`.
     pub fn new() -> Self {
-        TaskRateGuard { counts: HashMap::new() }
+        TaskRateGuard {
+            counts: HashMap::new(),
+        }
     }
 
     /// Check whether `peer_id` is allowed to submit a task at `now_secs`.
@@ -100,7 +102,10 @@ mod tests {
         let mut guard = TaskRateGuard::new();
         let now = 1_000u64;
         for _ in 0..TASK_RATE_LIMIT_PER_MIN {
-            assert_eq!(guard.check_and_record("peer-2", now), TaskRateResult::Allowed);
+            assert_eq!(
+                guard.check_and_record("peer-2", now),
+                TaskRateResult::Allowed
+            );
         }
         // The (TASK_RATE_LIMIT_PER_MIN + 1)-th attempt must be rejected.
         let result = guard.check_and_record("peer-2", now);
@@ -125,7 +130,11 @@ mod tests {
         ));
         // Allowed again at t0 + 61 (all old entries have slid out).
         let result = guard.check_and_record("peer-3", t0 + 61);
-        assert_eq!(result, TaskRateResult::Allowed, "should be allowed after window slides");
+        assert_eq!(
+            result,
+            TaskRateResult::Allowed,
+            "should be allowed after window slides"
+        );
     }
 
     #[test]
@@ -141,7 +150,10 @@ mod tests {
             TaskRateResult::RateLimited { .. }
         ));
         // peer-B is unaffected.
-        assert_eq!(guard.check_and_record("peer-B", now), TaskRateResult::Allowed);
+        assert_eq!(
+            guard.check_and_record("peer-B", now),
+            TaskRateResult::Allowed
+        );
     }
 
     #[test]
@@ -153,6 +165,9 @@ mod tests {
         }
         guard.reset("peer-5");
         // After reset, the peer can submit again immediately.
-        assert_eq!(guard.check_and_record("peer-5", now), TaskRateResult::Allowed);
+        assert_eq!(
+            guard.check_and_record("peer-5", now),
+            TaskRateResult::Allowed
+        );
     }
 }

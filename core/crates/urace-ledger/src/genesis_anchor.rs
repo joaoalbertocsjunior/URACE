@@ -35,7 +35,9 @@ pub struct GenesisAnchorGuard {
 
 impl GenesisAnchorGuard {
     pub fn new(anchor_path: impl Into<PathBuf>) -> Self {
-        GenesisAnchorGuard { anchor_path: anchor_path.into() }
+        GenesisAnchorGuard {
+            anchor_path: anchor_path.into(),
+        }
     }
 
     /// Derive the conventional anchor path for a given journal path.

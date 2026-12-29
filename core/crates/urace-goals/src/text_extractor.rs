@@ -9,15 +9,50 @@ pub const MAX_TITLE_LEN: usize = 120;
 ///
 /// Superset of both IntentParser and OutcomeMiner tables (OutcomeMiner adds "cache").
 pub const KNOWN_SCOPES: &[(&str, &[&str])] = &[
-    ("executor",      &["executor", "execution", "runner", "execute"]),
-    ("coverage",      &["coverage", "test coverage", "uncovered", "untested"]),
-    ("performance",   &["performance", "latency", "throughput", "slow", "speed", "fast"]),
-    ("memory",        &["memory", "heap", "allocation", "leak", "oom", "ram"]),
-    ("cost",          &["cost", "spend", "savings", "ucr", "budget", "expensive"]),
-    ("security",      &["security", "auth", "vulnerability", "cve", "exploit", "permission"]),
-    ("documentation", &["documentation", "docs", "readme", "comment", "explain"]),
-    ("testing",       &["testing", "test", "spec", "assertion", "fixture"]),
-    ("cache",         &["cache", "ttl", "evict", "hit rate"]),
+    ("executor", &["executor", "execution", "runner", "execute"]),
+    (
+        "coverage",
+        &["coverage", "test coverage", "uncovered", "untested"],
+    ),
+    (
+        "performance",
+        &[
+            "performance",
+            "latency",
+            "throughput",
+            "slow",
+            "speed",
+            "fast",
+        ],
+    ),
+    (
+        "memory",
+        &["memory", "heap", "allocation", "leak", "oom", "ram"],
+    ),
+    (
+        "cost",
+        &["cost", "spend", "savings", "ucr", "budget", "expensive"],
+    ),
+    (
+        "security",
+        &[
+            "security",
+            "auth",
+            "vulnerability",
+            "cve",
+            "exploit",
+            "permission",
+        ],
+    ),
+    (
+        "documentation",
+        &["documentation", "docs", "readme", "comment", "explain"],
+    ),
+    (
+        "testing",
+        &["testing", "test", "spec", "assertion", "fixture"],
+    ),
+    ("cache", &["cache", "ttl", "evict", "hit rate"]),
 ];
 
 /// Return the best-matching scope for `lower` (already lowercased) or `"general"`.

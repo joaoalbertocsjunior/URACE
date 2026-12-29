@@ -70,7 +70,7 @@ mod tests {
     #[test]
     fn bridge_request_rejects_wrong_signature() {
         // Generate two distinct keypairs; sign with one, embed pubkey from the other.
-        use ed25519_dalek::{SigningKey, Signer};
+        use ed25519_dalek::{Signer, SigningKey};
 
         let mut rng_a = rand::thread_rng();
         let key_a = SigningKey::generate(&mut rng_a);
@@ -96,6 +96,9 @@ mod tests {
             issuer_pubkey_hex: pubkey_b_hex,
             signature_hex: hex::encode(sig_a.to_bytes()),
         };
-        assert!(token.verify(0).is_err(), "wrong-key signature must be rejected");
+        assert!(
+            token.verify(0).is_err(),
+            "wrong-key signature must be rejected"
+        );
     }
 }

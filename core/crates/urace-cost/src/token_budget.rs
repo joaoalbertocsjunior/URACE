@@ -29,7 +29,10 @@ pub struct TokenBudgetTracker {
 
 impl TokenBudgetTracker {
     pub fn new(jsonl_path: impl Into<PathBuf>, daily_limit: u64) -> Self {
-        Self { jsonl_path: jsonl_path.into(), daily_limit }
+        Self {
+            jsonl_path: jsonl_path.into(),
+            daily_limit,
+        }
     }
 
     pub fn for_state_dir(state_dir: &Path, daily_limit: u64) -> Self {
@@ -38,7 +41,9 @@ impl TokenBudgetTracker {
 
     /// Tokens consumed in the last 24 hours from the JSONL log.
     pub fn used_in_last_24h(&self) -> u64 {
-        let Ok(raw) = std::fs::read_to_string(&self.jsonl_path) else { return 0 };
+        let Ok(raw) = std::fs::read_to_string(&self.jsonl_path) else {
+            return 0;
+        };
         let now_secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -68,7 +73,12 @@ impl TokenBudgetTracker {
     }
 
     /// Append a usage record. Called after each successful dispatch.
-    pub fn record_usage(&self, tokens_used: u64, goal_id: Option<&str>, executor_class: Option<&str>) {
+    pub fn record_usage(
+        &self,
+        tokens_used: u64,
+        goal_id: Option<&str>,
+        executor_class: Option<&str>,
+    ) {
         let record = TokenUsageRecord {
             at: now_iso(),
             tokens_used,
@@ -81,7 +91,9 @@ impl TokenBudgetTracker {
             }
             use std::io::Write as _;
             if let Ok(mut f) = std::fs::OpenOptions::new()
-                .create(true).append(true).open(&self.jsonl_path)
+                .create(true)
+                .append(true)
+                .open(&self.jsonl_path)
             {
                 let _ = writeln!(f, "{line}");
             }

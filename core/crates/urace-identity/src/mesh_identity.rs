@@ -206,7 +206,10 @@ mod tests {
     fn peer_id_binding_valid_for_generated_identity() {
         let mut r = rng();
         let id = generate_node_identity(&mut r);
-        assert!(verify_peer_id_binding(&id), "generated identity must pass binding check");
+        assert!(
+            verify_peer_id_binding(&id),
+            "generated identity must pass binding check"
+        );
     }
 
     #[test]
@@ -222,7 +225,10 @@ mod tests {
             node_id_hex: id1.node_id_hex.clone(),
             created_at: id1.created_at.clone(),
         };
-        assert!(!verify_peer_id_binding(&tampered), "swapped pubkey must fail binding");
+        assert!(
+            !verify_peer_id_binding(&tampered),
+            "swapped pubkey must fail binding"
+        );
     }
 
     #[test]
@@ -240,7 +246,10 @@ mod tests {
         let mut r2 = StdRng::seed_from_u64(42);
         let id1 = generate_node_identity(&mut r1);
         let id2 = generate_node_identity(&mut r2);
-        assert_eq!(id1.peer_id, id2.peer_id, "same keypair must yield same peer_id");
+        assert_eq!(
+            id1.peer_id, id2.peer_id,
+            "same keypair must yield same peer_id"
+        );
     }
 
     #[test]

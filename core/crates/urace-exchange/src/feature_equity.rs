@@ -193,7 +193,11 @@ impl FeatureEquityLedger {
             });
         let issued_at = now as u64;
         let key_bytes = derive_key(&self.hmac_key, atom_id, holder_id, issued_at);
-        Ok(ReassemblyKey { atom_id: atom_id.to_owned(), key_bytes, issued_at })
+        Ok(ReassemblyKey {
+            atom_id: atom_id.to_owned(),
+            key_bytes,
+            issued_at,
+        })
     }
 
     /// Release (reduce) `units` basis points from `holder_id`'s position in
@@ -273,12 +277,13 @@ impl FeatureEquityLedger {
         // Split each publisher's earnings among equity holders of their atoms in the DAG.
         let mut result: Vec<(String, u64)> = Vec::new();
         // Collect all (atom_id, publisher_id) pairs: root first, then deps.
-        let root_publisher = dag.dep_nodes.first()
+        let root_publisher = dag
+            .dep_nodes
+            .first()
             .map(|n| n.publisher_id.clone())
             .unwrap_or_else(|| dag.root_atom_id.clone());
-        let mut atom_publisher_pairs: Vec<(String, String)> = vec![
-            (dag.root_atom_id.clone(), root_publisher),
-        ];
+        let mut atom_publisher_pairs: Vec<(String, String)> =
+            vec![(dag.root_atom_id.clone(), root_publisher)];
         for n in &dag.dep_nodes {
             atom_publisher_pairs.push((n.atom_id.clone(), n.publisher_id.clone()));
         }
@@ -305,7 +310,11 @@ impl FeatureEquityLedger {
     pub fn issue_dep_key(&self, atom_id: &str, holder_id: &str) -> ReassemblyKey {
         let issued_at = OffsetDateTime::now_utc().unix_timestamp() as u64;
         let key_bytes = derive_key(&self.hmac_key, atom_id, holder_id, issued_at);
-        ReassemblyKey { atom_id: atom_id.to_owned(), key_bytes, issued_at }
+        ReassemblyKey {
+            atom_id: atom_id.to_owned(),
+            key_bytes,
+            issued_at,
+        }
     }
 
     /// Acquire equity for a root atom and issue dep keys for all transitive deps.
@@ -546,7 +555,9 @@ mod tests {
         ledger.acquire("atom-rel", "bob", 4_000).unwrap();
 
         let challengers = vec!["carol".to_owned(), "dave".to_owned()];
-        let result = ledger.release_all_to_challengers("atom-rel", &challengers).unwrap();
+        let result = ledger
+            .release_all_to_challengers("atom-rel", &challengers)
+            .unwrap();
 
         // All 10000 bp must be redistributed.
         let total: u64 = result.iter().map(|(_, bp)| bp).sum();
@@ -559,7 +570,10 @@ mod tests {
         // Challengers received equity.
         let carol_bp = ledger.balance("atom-rel", "carol");
         let dave_bp = ledger.balance("atom-rel", "dave");
-        assert!(carol_bp > 0 && dave_bp > 0, "both challengers must receive equity");
+        assert!(
+            carol_bp > 0 && dave_bp > 0,
+            "both challengers must receive equity"
+        );
         assert_eq!(carol_bp + dave_bp, 10_000);
     }
 
@@ -567,7 +581,9 @@ mod tests {
     fn release_all_to_challengers_no_challengers_errors() {
         let ledger = FeatureEquityLedger::new();
         ledger.acquire("atom-err", "alice", 5_000).unwrap();
-        let err = ledger.release_all_to_challengers("atom-err", &[]).unwrap_err();
+        let err = ledger
+            .release_all_to_challengers("atom-err", &[])
+            .unwrap_err();
         assert!(matches!(err, EquityError::ForceReleaseFailed { .. }));
     }
 }

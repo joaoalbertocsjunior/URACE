@@ -86,7 +86,9 @@ pub struct ServiceRegistry {
 
 impl ServiceRegistry {
     pub fn new() -> Self {
-        ServiceRegistry { entries: HashMap::new() }
+        ServiceRegistry {
+            entries: HashMap::new(),
+        }
     }
 
     /// Register a new service. Replaces any existing entry with the same `service_id`.
@@ -156,7 +158,10 @@ impl ServiceRegistry {
 
     /// Return all currently active service entries.
     pub fn active_services(&self) -> Vec<&ServiceEntry> {
-        self.entries.values().filter(|e| e.state.is_active()).collect()
+        self.entries
+            .values()
+            .filter(|e| e.state.is_active())
+            .collect()
     }
 
     /// Return the entry for a given `service_id`, or `None` if not found.
@@ -179,7 +184,9 @@ impl ServiceRegistry {
             .values()
             .filter(|e| {
                 e.state.is_active()
-                    && capabilities.iter().all(|cap| e.capabilities.contains(&cap.to_string()))
+                    && capabilities
+                        .iter()
+                        .all(|cap| e.capabilities.contains(&cap.to_string()))
             })
             .collect()
     }
@@ -231,7 +238,10 @@ mod tests {
         let mut reg = ServiceRegistry::new();
         reg.register(entry("svc-recover"));
         reg.sync_service_karma("svc-recover", SERVICE_MIN_KARMA_FOR_ACTIVE - 1);
-        assert_eq!(reg.get("svc-recover").unwrap().state, ServiceState::Suspended);
+        assert_eq!(
+            reg.get("svc-recover").unwrap().state,
+            ServiceState::Suspended
+        );
         // Recovery.
         let changed = reg.sync_service_karma("svc-recover", SERVICE_MIN_KARMA_FOR_ACTIVE);
         assert!(changed, "recovery should change state");
@@ -244,7 +254,10 @@ mod tests {
         reg.register(entry("svc-dead"));
         reg.terminate("svc-dead");
         let changed = reg.sync_service_karma("svc-dead", 100);
-        assert!(!changed, "terminated service should not be reactivated by karma");
+        assert!(
+            !changed,
+            "terminated service should not be reactivated by karma"
+        );
         assert_eq!(reg.get("svc-dead").unwrap().state, ServiceState::Terminated);
     }
 

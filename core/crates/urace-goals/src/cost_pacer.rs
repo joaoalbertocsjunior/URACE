@@ -110,7 +110,10 @@ mod tests {
         let mut pacer = CostPacer::new(1.0, 1.0); // alpha=1.0 → EMA = last ratio
         pacer.record(100, 50.0); // ratio = 100/50 = 2.0
         assert!((pacer.ema_ratio - 2.0).abs() < 1e-9);
-        assert!(pacer.should_throttle(), "ratio 2.0 > max 1.0 should throttle");
+        assert!(
+            pacer.should_throttle(),
+            "ratio 2.0 > max 1.0 should throttle"
+        );
     }
 
     #[test]

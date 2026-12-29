@@ -34,7 +34,10 @@ pub struct BookkeepingReserveOracle {
 
 impl BookkeepingReserveOracle {
     pub fn new(cold_balance: u128, hot_balance: u128) -> Self {
-        Self { cold_balance, hot_balance }
+        Self {
+            cold_balance,
+            hot_balance,
+        }
     }
 }
 

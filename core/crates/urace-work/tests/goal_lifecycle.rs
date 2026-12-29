@@ -44,13 +44,14 @@ mod goal_lifecycle {
         let metrics = serde_json::json!({});
         let ctx = PlanningContext::default();
 
-        let result = tokio::task::spawn_blocking(move || {
-            planner.maybe_plan(&goals, &metrics, &ctx)
-        })
-        .await
-        .unwrap();
+        let result =
+            tokio::task::spawn_blocking(move || planner.maybe_plan(&goals, &metrics, &ctx))
+                .await
+                .unwrap();
 
-        let plan = result.expect("planner returned error").expect("planner returned None");
+        let plan = result
+            .expect("planner returned error")
+            .expect("planner returned None");
         assert!(
             !plan.tasks.is_empty(),
             "stub server must produce at least one planned task"

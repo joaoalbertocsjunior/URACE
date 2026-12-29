@@ -1,8 +1,7 @@
 /// Sprint 83 — verify record_earn is called on serve_request cache hit.
-
 use std::sync::{Arc, Mutex};
 use urace_p2p::task_execution_rpc::{
-    CapabilityCache, RemoteExecutionRequest, ServeParams, serve_request,
+    serve_request, CapabilityCache, RemoteExecutionRequest, ServeParams,
 };
 
 struct TrackingCache {

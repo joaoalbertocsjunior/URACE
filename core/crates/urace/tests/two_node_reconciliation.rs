@@ -31,13 +31,19 @@ struct MockAdmissionAdapter {
 
 impl MockAdmissionAdapter {
     fn always_admit() -> Self {
-        Self { mode: MockMode::Admit }
+        Self {
+            mode: MockMode::Admit,
+        }
     }
     fn always_deny() -> Self {
-        Self { mode: MockMode::Deny }
+        Self {
+            mode: MockMode::Deny,
+        }
     }
     fn always_quarantine() -> Self {
-        Self { mode: MockMode::Quarantine }
+        Self {
+            mode: MockMode::Quarantine,
+        }
     }
 }
 
@@ -123,7 +129,9 @@ fn peer_submission_accepted() {
     let submission = make_submission("peer-alpha", "abc123");
     let state = fresh_accepted_state();
 
-    let verdict = gw.evaluate(&submission, &state, 1_000).expect("should not error");
+    let verdict = gw
+        .evaluate(&submission, &state, 1_000)
+        .expect("should not error");
     assert!(
         matches!(verdict, ReconciliationVerdict::Accepted),
         "admitted peer with matching baseline and DeterministicTest evidence must be Accepted, got {verdict:?}"
@@ -166,7 +174,9 @@ fn peer_stale_baseline_rejected() {
     let submission = make_submission("peer-beta", "stale");
     let state = fresh_accepted_state(); // baseline_commit_hash = "abc123"
 
-    let verdict = gw.evaluate(&submission, &state, 1_000).expect("should not error");
+    let verdict = gw
+        .evaluate(&submission, &state, 1_000)
+        .expect("should not error");
     assert!(
         matches!(
             verdict,

@@ -8,11 +8,19 @@ use urace_types::EconomyScope;
 
 #[derive(Debug, PartialEq)]
 pub enum DutiesError {
-    SelfVerification { contributor: String },
-    SelfAttribution { verifier: String },
-    UnauthorizedSettlement { initiator: String },
+    SelfVerification {
+        contributor: String,
+    },
+    SelfAttribution {
+        verifier: String,
+    },
+    UnauthorizedSettlement {
+        initiator: String,
+    },
     /// ECO-SPEC-3: a funder must not also be the authorizer for the same claim.
-    FunderAuthorization { funder: String },
+    FunderAuthorization {
+        funder: String,
+    },
 }
 
 pub fn check_contributor_not_verifier(

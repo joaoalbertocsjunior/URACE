@@ -50,7 +50,9 @@ pub struct DryRunLedger {
 
 impl DryRunLedger {
     pub fn new() -> Self {
-        Self { writes: Mutex::new(Vec::new()) }
+        Self {
+            writes: Mutex::new(Vec::new()),
+        }
     }
 
     /// Record a would-be mint. Only call when score_delta > 0 and all gates pass.

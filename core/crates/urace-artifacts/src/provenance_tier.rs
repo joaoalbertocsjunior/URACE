@@ -81,16 +81,16 @@ impl ArtifactAdmissibilityGate {
                     .submitter_peer_id
                     .clone()
                     .unwrap_or_else(|| "unknown".to_string());
-                Err(ArtifactAdmissibilityError::PeerAttestedNeedsSecondAttestation {
-                    submitter_peer_id,
-                })
+                Err(
+                    ArtifactAdmissibilityError::PeerAttestedNeedsSecondAttestation {
+                        submitter_peer_id,
+                    },
+                )
             }
-            ProvenanceTier::CryptographicAttestation => {
-                match &artifact.attestation_ref {
-                    Some(r) if !r.is_empty() => Ok(()),
-                    _ => Err(ArtifactAdmissibilityError::MissingAttestationRef),
-                }
-            }
+            ProvenanceTier::CryptographicAttestation => match &artifact.attestation_ref {
+                Some(r) if !r.is_empty() => Ok(()),
+                _ => Err(ArtifactAdmissibilityError::MissingAttestationRef),
+            },
         }
     }
 
@@ -172,7 +172,9 @@ impl InTotoStructuralVerifier {
     /// Returns:
     /// - Ok(StructuralOnly { predicate_type }) when all structural checks pass
     /// - Err when the attestation is malformed or unsupported
-    pub fn verify(attestation_ref: &str) -> Result<InTotoVerificationResult, InTotoVerificationError> {
+    pub fn verify(
+        attestation_ref: &str,
+    ) -> Result<InTotoVerificationResult, InTotoVerificationError> {
         if attestation_ref.is_empty() {
             return Err(InTotoVerificationError::EmptyRef);
         }
@@ -193,17 +195,23 @@ impl InTotoStructuralVerifier {
             .to_string();
 
         if !SUPPORTED_PREDICATE_TYPES.contains(&predicate_type.as_str()) {
-            return Err(InTotoVerificationError::UnsupportedPredicateType(predicate_type));
+            return Err(InTotoVerificationError::UnsupportedPredicateType(
+                predicate_type,
+            ));
         }
 
         // Check subject[0] has name and digest
         if let Some(subjects) = v["subject"].as_array() {
             if let Some(first) = subjects.first() {
                 if first.get("name").is_none() {
-                    return Err(InTotoVerificationError::MissingField("subject[0].name".into()));
+                    return Err(InTotoVerificationError::MissingField(
+                        "subject[0].name".into(),
+                    ));
                 }
                 if first.get("digest").is_none() {
-                    return Err(InTotoVerificationError::MissingField("subject[0].digest".into()));
+                    return Err(InTotoVerificationError::MissingField(
+                        "subject[0].digest".into(),
+                    ));
                 }
             } else {
                 return Err(InTotoVerificationError::MissingField("subject[0]".into()));
@@ -223,14 +231,19 @@ impl ArtifactAdmissibilityGate {
     /// Returns (admissibility_result, Option<verification_result>).
     pub fn assess_with_verification(
         artifact: &TieredArtifact,
-    ) -> (Result<(), ArtifactAdmissibilityError>, Option<InTotoVerificationResult>) {
+    ) -> (
+        Result<(), ArtifactAdmissibilityError>,
+        Option<InTotoVerificationResult>,
+    ) {
         let admissibility = Self::assess(artifact);
         let verification = match artifact.tier {
             ProvenanceTier::CryptographicAttestation => {
                 let ref_ = artifact.attestation_ref.as_deref().unwrap_or("");
                 Some(match InTotoStructuralVerifier::verify(ref_) {
                     Ok(r) => r,
-                    Err(e) => InTotoVerificationResult::Invalid { reason: e.to_string() },
+                    Err(e) => InTotoVerificationResult::Invalid {
+                        reason: e.to_string(),
+                    },
                 })
             }
             _ => None,
@@ -262,7 +275,10 @@ mod tests {
     fn local_unsigned_inadmissible() {
         let artifact = make_artifact(ProvenanceTier::LocalUnsigned, None, None);
         let result = ArtifactAdmissibilityGate::assess(&artifact);
-        assert!(matches!(result, Err(ArtifactAdmissibilityError::LocalUnsigned)));
+        assert!(matches!(
+            result,
+            Err(ArtifactAdmissibilityError::LocalUnsigned)
+        ));
     }
 
     #[test]
@@ -367,7 +383,10 @@ mod tests {
     #[test]
     fn intoto_verify_invalid_json_fails() {
         let result = InTotoStructuralVerifier::verify("not json at all");
-        assert!(matches!(result, Err(InTotoVerificationError::InvalidJson(_))));
+        assert!(matches!(
+            result,
+            Err(InTotoVerificationError::InvalidJson(_))
+        ));
     }
 
     #[test]

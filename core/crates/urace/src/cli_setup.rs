@@ -20,7 +20,10 @@ use crate::config;
 pub fn resolve_executor() -> anyhow::Result<std::sync::Arc<dyn urace_executor::Executor>> {
     // Try Claude adapter — from_env() succeeds whenever ANTHROPIC_API_KEY is set.
     let claude = urace_executor::ClaudeAgentAdapter::from_env();
-    if std::env::var("ANTHROPIC_API_KEY").map(|k| !k.trim().is_empty()).unwrap_or(false) {
+    if std::env::var("ANTHROPIC_API_KEY")
+        .map(|k| !k.trim().is_empty())
+        .unwrap_or(false)
+    {
         return Ok(std::sync::Arc::new(claude));
     }
     // Try Codex adapter — from_env() returns None when CODEX_ENDPOINT is not set.
@@ -120,9 +123,12 @@ pub async fn handle_config(
         ConfigCommands::Validate => {
             let issues = config::validate(&cfg);
             if json_mode {
-                println!("{}", serde_json::json!({"issues": issues.iter().map(|e| {
+                println!(
+                    "{}",
+                    serde_json::json!({"issues": issues.iter().map(|e| {
                     serde_json::json!({"path": e.path, "message": e.message, "hard": e.hard})
-                }).collect::<Vec<_>>()}));
+                }).collect::<Vec<_>>()})
+                );
             } else if issues.is_empty() {
                 println!("config OK");
             } else {
@@ -175,13 +181,10 @@ fn set_nested_json(
 
 // ── setup ─────────────────────────────────────────────────────────────────────
 
-pub async fn handle_setup(
-    _root: &Path,
-    cfg: config::RuntimeConfig,
-) -> Result<()> {
+pub async fn handle_setup(_root: &Path, cfg: config::RuntimeConfig) -> Result<()> {
+    use std::collections::HashMap;
     use urace_settlement::settlement_manager::{SettlementConfig, SettlementManager};
     use urace_work::AnyPlanner;
-    use std::collections::HashMap;
 
     println!("urace setup — checking your configuration\n");
 
@@ -247,7 +250,9 @@ pub async fn handle_setup(
         println!("\n  [--] Settlement rail: none (internal UCR accounting only)");
         println!("       To enable Lightning: set settlement_rail=managed_lightning and");
         println!("       export STRIKE_API_KEY=your-strike-key (or VOLTAGE_API_KEY)");
-        println!("       To enable EVM: set settlement_rail=evm, evm_rpc_url, and evm_contract_address");
+        println!(
+            "       To enable EVM: set settlement_rail=evm, evm_rpc_url, and evm_contract_address"
+        );
     } else {
         println!("\n  [ok] Settlement rail: {}", settlement_config.rail);
     }
@@ -257,19 +262,24 @@ pub async fn handle_setup(
     println!("\n  [dry-run] {}", sim.description);
 
     // 6. Estimated earnings per improvement cycle
-    use urace_cost::rate::{UCR_TO_USD_DEFAULT, UcrUsdRate};
+    use urace_cost::rate::{UcrUsdRate, UCR_TO_USD_DEFAULT};
     let rate = UcrUsdRate::default();
     // A typical improvement cycle earns 1–10 score_delta → 1–10 UCR (at zero issuance).
     let min_ucr = 1u64;
     let max_ucr = 10u64;
     let min_usd = rate.ucr_to_usd(min_ucr * 100_000_000); // 1 UCR in smallest units
     let max_usd = rate.ucr_to_usd(max_ucr * 100_000_000); // 10 UCR in smallest units
-    // Dual-provider mode boosts improvement rate by ~20–30%, boosting earnings proportionally.
-    let (min_boost, max_boost) = if claude_ok && openai_ok { (1.20, 1.30) } else { (1.0, 1.0) };
+                                                          // Dual-provider mode boosts improvement rate by ~20–30%, boosting earnings proportionally.
+    let (min_boost, max_boost) = if claude_ok && openai_ok {
+        (1.20, 1.30)
+    } else {
+        (1.0, 1.0)
+    };
     println!(
         "\n  [est] Earnings per improvement cycle: {min_ucr}–{max_ucr} UCR\
          (${:.4}–${:.4} at default rate ${UCR_TO_USD_DEFAULT}/UCR)",
-        min_usd * min_boost, max_usd * max_boost
+        min_usd * min_boost,
+        max_usd * max_boost
     );
     if claude_ok && openai_ok {
         println!("       Dual-provider quality boost: +20–30% improvement rate → higher earnings.");
@@ -281,8 +291,14 @@ pub async fn handle_setup(
     println!("    auto_goals.enabled:        {}", cfg.auto_goals.enabled);
     println!("    executor.enabled:          {}", cfg.executor.enabled);
     println!("    network.enabled:           {}", cfg.network.enabled);
-    println!("    sources.auto_sync:         {}s", cfg.sources.auto_sync_interval_s);
-    println!("    goal_templates:            {} defined", cfg.goal_templates.len());
+    println!(
+        "    sources.auto_sync:         {}s",
+        cfg.sources.auto_sync_interval_s
+    );
+    println!(
+        "    goal_templates:            {} defined",
+        cfg.goal_templates.len()
+    );
 
     Ok(())
 }
@@ -399,7 +415,14 @@ async fn handle_init_solo(root: &Path, args: &InitArgs) -> Result<()> {
     // 4. Print getting-started summary.
     println!();
     println!("URACE is ready.");
-    println!("  Mode: {}", if args.solo { "Solo (no P2P)" } else { "Network" });
+    println!(
+        "  Mode: {}",
+        if args.solo {
+            "Solo (no P2P)"
+        } else {
+            "Network"
+        }
+    );
     println!("  Config: {}", config_path.display());
     if let Some(lang) = args.lang.as_deref() {
         println!("  Language: {lang}  →  agents/starter.{}", lang_ext(lang));
@@ -446,7 +469,9 @@ fn run_interactive_wizard(args: &InitArgs) -> Result<config::RuntimeConfig> {
         let key_preview = std::env::var("ANTHROPIC_API_KEY").unwrap_or_default();
         let short: String = key_preview.chars().take(12).collect();
         let use_it = Confirm::new()
-            .with_prompt(format!("ANTHROPIC_API_KEY detected: {short}…  Use it? [Y/n]"))
+            .with_prompt(format!(
+                "ANTHROPIC_API_KEY detected: {short}…  Use it? [Y/n]"
+            ))
             .default(true)
             .interact()?;
         if !use_it {
@@ -458,7 +483,10 @@ fn run_interactive_wizard(args: &InitArgs) -> Result<config::RuntimeConfig> {
     }
 
     // Q2: Executor URL
-    let executor_url_default = args.executor_url.as_ref().or(args.openhands_url.as_ref())
+    let executor_url_default = args
+        .executor_url
+        .as_ref()
+        .or(args.openhands_url.as_ref())
         .cloned()
         .unwrap_or_default();
     let executor_url_input: String = Input::new()

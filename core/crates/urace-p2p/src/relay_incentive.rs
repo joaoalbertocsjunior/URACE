@@ -11,7 +11,10 @@ use urace_types::EconomyScope;
 
 /// Fraction of the task reward paid to relay peers (3 % total, split N ways for N hops).
 /// Stored as an integer: `relay_credit = task_reward * RELAY_FEE_FRACTION / 100`.
-#[deprecated(since = "0.11.0", note = "use relay_reward() with borrow_price × volume")]
+#[deprecated(
+    since = "0.11.0",
+    note = "use relay_reward() with borrow_price × volume"
+)]
 pub const RELAY_FEE_FRACTION: u64 = 3;
 
 /// A single hop in a multi-hop relay path.
@@ -136,7 +139,11 @@ impl RelayRecord {
     ///
     /// Equivalent to `new_scoped(.., EconomyScope::Required)` for back-compat.
     #[allow(deprecated)]
-    pub fn new(task_id: impl Into<String>, relay_peer: impl Into<String>, task_reward: u64) -> Self {
+    pub fn new(
+        task_id: impl Into<String>,
+        relay_peer: impl Into<String>,
+        task_reward: u64,
+    ) -> Self {
         Self::new_scoped(task_id, relay_peer, task_reward, EconomyScope::Required)
     }
 
@@ -191,8 +198,14 @@ impl RelayLedger {
     /// Register a relay record for `task_id` relayed by `relay_peer`.
     ///
     /// Defaults to `EconomyScope::Required`; use [`record_relay_scoped`] for free-rail.
-    pub fn record_relay(&mut self, task_id: impl Into<String>, relay_peer: impl Into<String>, task_reward: u64) {
-        self.records.push(RelayRecord::new(task_id, relay_peer, task_reward));
+    pub fn record_relay(
+        &mut self,
+        task_id: impl Into<String>,
+        relay_peer: impl Into<String>,
+        task_reward: u64,
+    ) {
+        self.records
+            .push(RelayRecord::new(task_id, relay_peer, task_reward));
     }
 
     /// Scope-aware relay record registration. MetaOnly gets zero UCR credit.
@@ -203,8 +216,12 @@ impl RelayLedger {
         task_reward: u64,
         scope: EconomyScope,
     ) {
-        self.records
-            .push(RelayRecord::new_scoped(task_id, relay_peer, task_reward, scope));
+        self.records.push(RelayRecord::new_scoped(
+            task_id,
+            relay_peer,
+            task_reward,
+            scope,
+        ));
     }
 
     /// Called after APS acceptance for `task_id`.
@@ -259,7 +276,10 @@ mod tests {
 
         // APS failed — on_task_accepted is NOT called.
         // Verify the record exists but is not credited.
-        assert!(!ledger.records()[0].credited, "no credit before APS acceptance");
+        assert!(
+            !ledger.records()[0].credited,
+            "no credit before APS acceptance"
+        );
 
         // Calling on a different task ID also returns None.
         let result = ledger.on_task_accepted("task-different");
@@ -274,7 +294,10 @@ mod tests {
         let first = ledger.on_task_accepted("task-idem");
         let second = ledger.on_task_accepted("task-idem");
         assert!(first.is_some());
-        assert!(second.is_none(), "second call must not issue duplicate credit");
+        assert!(
+            second.is_none(),
+            "second call must not issue duplicate credit"
+        );
     }
 
     #[test]
@@ -297,14 +320,20 @@ mod tests {
 
         // Simulate: reconciliation passed → call on_task_accepted.
         let result = ledger.on_task_accepted("dispatch-task-1");
-        assert!(result.is_some(), "on_task_accepted must return Some after APS acceptance");
+        assert!(
+            result.is_some(),
+            "on_task_accepted must return Some after APS acceptance"
+        );
 
         let (relay_peer, credit_amount) = result.unwrap();
         assert_eq!(relay_peer, "relay-peer-X");
         // 3% of task_reward
         assert_eq!(credit_amount, task_reward * RELAY_FEE_FRACTION / 100);
         // Verify the amount is a valid i64 (no truncation) — safe to pass to credit_ledger.credit()
-        assert!(credit_amount <= i64::MAX as u64, "credit_amount must fit in i64");
+        assert!(
+            credit_amount <= i64::MAX as u64,
+            "credit_amount must fit in i64"
+        );
     }
 
     #[test]
@@ -324,7 +353,10 @@ mod tests {
 
     #[test]
     fn relay_path_single_hop_gets_full_fee() {
-        let path = RelayPath::new(vec![RelayHop { peer_id: "p1".into(), signature_stub: "".into() }]);
+        let path = RelayPath::new(vec![RelayHop {
+            peer_id: "p1".into(),
+            signature_stub: "".into(),
+        }]);
         assert_eq!(path.fee_per_hop(300), 300);
         let payouts = path.hop_payouts(300);
         assert_eq!(payouts, vec![("p1".to_string(), 300)]);
@@ -333,9 +365,18 @@ mod tests {
     #[test]
     fn relay_path_three_hops_split_evenly() {
         let path = RelayPath::new(vec![
-            RelayHop { peer_id: "p1".into(), signature_stub: "".into() },
-            RelayHop { peer_id: "p2".into(), signature_stub: "".into() },
-            RelayHop { peer_id: "p3".into(), signature_stub: "".into() },
+            RelayHop {
+                peer_id: "p1".into(),
+                signature_stub: "".into(),
+            },
+            RelayHop {
+                peer_id: "p2".into(),
+                signature_stub: "".into(),
+            },
+            RelayHop {
+                peer_id: "p3".into(),
+                signature_stub: "".into(),
+            },
         ]);
         // 300 / 3 = 100 each, no dust
         assert_eq!(path.fee_per_hop(300), 100);
@@ -349,9 +390,18 @@ mod tests {
     fn relay_path_dust_goes_to_first_hop() {
         // 10 / 3 = 3 each, dust=1 → first hop gets 4
         let path = RelayPath::new(vec![
-            RelayHop { peer_id: "p1".into(), signature_stub: "".into() },
-            RelayHop { peer_id: "p2".into(), signature_stub: "".into() },
-            RelayHop { peer_id: "p3".into(), signature_stub: "".into() },
+            RelayHop {
+                peer_id: "p1".into(),
+                signature_stub: "".into(),
+            },
+            RelayHop {
+                peer_id: "p2".into(),
+                signature_stub: "".into(),
+            },
+            RelayHop {
+                peer_id: "p3".into(),
+                signature_stub: "".into(),
+            },
         ]);
         let payouts = path.hop_payouts(10);
         assert_eq!(payouts[0].1, 4);
@@ -372,8 +422,14 @@ mod tests {
     #[test]
     fn a8_required_scope_pays_full_fee() {
         let path = RelayPath::new(vec![
-            RelayHop { peer_id: "p1".into(), signature_stub: "".into() },
-            RelayHop { peer_id: "p2".into(), signature_stub: "".into() },
+            RelayHop {
+                peer_id: "p1".into(),
+                signature_stub: "".into(),
+            },
+            RelayHop {
+                peer_id: "p2".into(),
+                signature_stub: "".into(),
+            },
         ]);
         let payouts = path.hop_payouts_scoped(300, EconomyScope::Required);
         let total: u64 = payouts.iter().map(|(_, a)| a).sum();
@@ -383,8 +439,14 @@ mod tests {
     #[test]
     fn a8_metaonly_scope_zeroes_fee_per_hop() {
         let path = RelayPath::new(vec![
-            RelayHop { peer_id: "p1".into(), signature_stub: "".into() },
-            RelayHop { peer_id: "p2".into(), signature_stub: "".into() },
+            RelayHop {
+                peer_id: "p1".into(),
+                signature_stub: "".into(),
+            },
+            RelayHop {
+                peer_id: "p2".into(),
+                signature_stub: "".into(),
+            },
         ]);
         let payouts = path.hop_payouts_scoped(300, EconomyScope::MetaOnly);
         // Peer IDs preserved for off-chain rep crediting; UCR amount is 0.
@@ -423,8 +485,14 @@ mod tests {
 
     #[test]
     fn a8_relay_reward_scoped_metaonly_is_zero() {
-        assert_eq!(relay_reward_scoped(1000, 10, 0.05, EconomyScope::MetaOnly), 0);
-        assert_eq!(relay_reward_scoped(1000, 10, 0.05, EconomyScope::Required), 500);
+        assert_eq!(
+            relay_reward_scoped(1000, 10, 0.05, EconomyScope::MetaOnly),
+            0
+        );
+        assert_eq!(
+            relay_reward_scoped(1000, 10, 0.05, EconomyScope::Required),
+            500
+        );
     }
 
     #[test]
@@ -438,11 +506,23 @@ mod tests {
     fn relay_path_more_hops_reduces_per_hop_share() {
         // Economic sybil deterrent: adding hops reduces each hop's earnings.
         let total_fee = 300u64;
-        let one_hop = RelayPath::new(vec![RelayHop { peer_id: "p1".into(), signature_stub: "".into() }]);
+        let one_hop = RelayPath::new(vec![RelayHop {
+            peer_id: "p1".into(),
+            signature_stub: "".into(),
+        }]);
         let three_hop = RelayPath::new(vec![
-            RelayHop { peer_id: "p1".into(), signature_stub: "".into() },
-            RelayHop { peer_id: "p2".into(), signature_stub: "".into() },
-            RelayHop { peer_id: "p3".into(), signature_stub: "".into() },
+            RelayHop {
+                peer_id: "p1".into(),
+                signature_stub: "".into(),
+            },
+            RelayHop {
+                peer_id: "p2".into(),
+                signature_stub: "".into(),
+            },
+            RelayHop {
+                peer_id: "p3".into(),
+                signature_stub: "".into(),
+            },
         ]);
         assert!(one_hop.fee_per_hop(total_fee) > three_hop.fee_per_hop(total_fee));
     }

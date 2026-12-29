@@ -58,7 +58,10 @@ impl ToolSpec {
     /// with the current environment inherited.
     pub fn install_command(&self) -> (&'static str, Vec<&'static str>) {
         match self {
-            Self::Serena => ("uvx", vec!["install", "git+https://github.com/oraios/serena"]),
+            Self::Serena => (
+                "uvx",
+                vec!["install", "git+https://github.com/oraios/serena"],
+            ),
             Self::AstGrep => ("cargo", vec!["install", "ast-grep", "--locked"]),
             Self::Caveman => ("uvx", vec!["install", "caveman"]),
         }
@@ -153,17 +156,17 @@ fn install_one(tool: ToolSpec) -> ToolOutcome {
 pub fn run_install(targets: &[ToolSpec]) -> Vec<ToolReport> {
     targets
         .iter()
-        .map(|&tool| ToolReport { tool, outcome: install_one(tool) })
+        .map(|&tool| ToolReport {
+            tool,
+            outcome: install_one(tool),
+        })
         .collect()
 }
 
 pub async fn run(args: InstallArgs, _config_path: Option<String>) -> anyhow::Result<()> {
     let targets = resolve_targets(&args).map_err(|e| anyhow::anyhow!(e))?;
 
-    println!(
-        "Installing {} recommended tool(s):",
-        targets.len()
-    );
+    println!("Installing {} recommended tool(s):", targets.len());
     for t in &targets {
         println!("  - {}", t.display_name());
     }
@@ -174,7 +177,9 @@ pub async fn run(args: InstallArgs, _config_path: Option<String>) -> anyhow::Res
 
     for r in &reports {
         match &r.outcome {
-            ToolOutcome::AlreadyPresent => println!("  [skip] {} — already installed", r.tool.display_name()),
+            ToolOutcome::AlreadyPresent => {
+                println!("  [skip] {} — already installed", r.tool.display_name())
+            }
             ToolOutcome::Installed => println!("  [ok]   {} — installed", r.tool.display_name()),
             ToolOutcome::Failed { reason } => {
                 println!("  [fail] {} — {reason}", r.tool.display_name());
@@ -218,12 +223,7 @@ mod tests {
 
     #[test]
     fn parse_with_list_deduplicates() {
-        let got = parse_with_list(&[
-            "serena".into(),
-            "serena".into(),
-            "ast-grep".into(),
-        ])
-        .unwrap();
+        let got = parse_with_list(&["serena".into(), "serena".into(), "ast-grep".into()]).unwrap();
         assert_eq!(got.len(), 2);
     }
 
@@ -235,13 +235,19 @@ mod tests {
 
     #[test]
     fn resolve_targets_requires_a_flag() {
-        let args = InstallArgs { recommended: false, with: vec![] };
+        let args = InstallArgs {
+            recommended: false,
+            with: vec![],
+        };
         assert!(resolve_targets(&args).is_err());
     }
 
     #[test]
     fn resolve_targets_recommended_wins() {
-        let args = InstallArgs { recommended: true, with: vec!["serena".into()] };
+        let args = InstallArgs {
+            recommended: true,
+            with: vec!["serena".into()],
+        };
         let got = resolve_targets(&args).unwrap();
         assert_eq!(got.len(), 3);
     }

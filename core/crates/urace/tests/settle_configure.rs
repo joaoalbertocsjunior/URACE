@@ -21,7 +21,10 @@ fn settle_configure_sets_rail() {
     );
 
     // Assert no fingerprint auto-deletion occurred.
-    let fingerprint = dir.path().join("state").join("settlement_config.fingerprint");
+    let fingerprint = dir
+        .path()
+        .join("state")
+        .join("settlement_config.fingerprint");
     assert!(
         !fingerprint.exists(),
         "fingerprint must NOT be auto-deleted; operator must acknowledge manually"

@@ -53,12 +53,15 @@ fn safe_mode_100_cycle_simulation() {
         updated_at_secs: 0,
         pass_count: 0,
         priority: 0,
-    ..Default::default()
+        ..Default::default()
     });
 
     let today_start_unix = {
         use std::time::{SystemTime, UNIX_EPOCH};
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
         now - (now % 86400)
     };
 
@@ -74,9 +77,15 @@ fn safe_mode_100_cycle_simulation() {
         //    (safe mode stops dispatching once budget is near).
         if cycle < 2 {
             cost_ledger.record_call(
-                "test", "claude-3-5-sonnet-20241022",
-                format!("op-{cycle}"), "session-1",
-                10, 5, 0, 0, 1.0,
+                "test",
+                "claude-3-5-sonnet-20241022",
+                format!("op-{cycle}"),
+                "session-1",
+                10,
+                5,
+                0,
+                0,
+                1.0,
             );
         }
 
@@ -86,7 +95,8 @@ fn safe_mode_100_cycle_simulation() {
             assert!(
                 g.pass_count <= max_passes,
                 "cycle {cycle}: goal '{}' pass_count={} > max_passes={max_passes}",
-                g.goal_id, g.pass_count
+                g.goal_id,
+                g.pass_count
             );
         }
 
@@ -98,7 +108,10 @@ fn safe_mode_100_cycle_simulation() {
 
     // No negative UCR balance.
     let balance = credit_ledger.balance("daemon").unwrap_or(0);
-    assert!(balance >= 0, "daemon UCR balance must not go negative: {balance}");
+    assert!(
+        balance >= 0,
+        "daemon UCR balance must not go negative: {balance}"
+    );
 
     // Final daily spend within budget.
     let final_spend = cost_ledger.total_cost_usd_since(today_start_unix);
@@ -109,7 +122,10 @@ fn safe_mode_100_cycle_simulation() {
 
     // Heartbeat file exists and is non-empty.
     let hb_path = dir.path().join("state").join("heartbeat");
-    assert!(hb_path.exists(), "heartbeat file must exist after 100 cycles");
+    assert!(
+        hb_path.exists(),
+        "heartbeat file must exist after 100 cycles"
+    );
     let hb = std::fs::read_to_string(&hb_path).unwrap();
     assert!(!hb.is_empty(), "heartbeat file must not be empty");
 }

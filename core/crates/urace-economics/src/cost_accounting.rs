@@ -40,7 +40,10 @@ impl CostAccounting {
     pub fn new(daily_budget_usd: f64) -> Self {
         Self {
             daily_budget_usd,
-            inner: Mutex::new(Inner { spent_today_usd: 0.0, claims_today: 0 }),
+            inner: Mutex::new(Inner {
+                spent_today_usd: 0.0,
+                claims_today: 0,
+            }),
         }
     }
 
@@ -57,7 +60,12 @@ impl CostAccounting {
         }
         inner.spent_today_usd += cost_usd;
         inner.claims_today += 1;
-        tracing::debug!(claim_id, cost_usd, spent = inner.spent_today_usd, "cost accounting charge");
+        tracing::debug!(
+            claim_id,
+            cost_usd,
+            spent = inner.spent_today_usd,
+            "cost accounting charge"
+        );
         Ok(())
     }
 

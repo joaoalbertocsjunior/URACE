@@ -19,11 +19,11 @@
 //! credential isolation invariants from `SubprocessBackend` apply here.
 //! Parent environment variables are NEVER forwarded to child processes.
 
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use parking_lot::Mutex;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use thiserror::Error;
@@ -80,9 +80,8 @@ impl WorkerHandle {
 
     /// Send a request and read the response (synchronous, blocking).
     fn call(&mut self, req: &WorkerRequest) -> Result<WorkerResponse, WorkerPoolError> {
-        let req_line = serde_json::to_string(req).map_err(|e| {
-            WorkerPoolError::Parse(format!("serialize request: {e}"))
-        })?;
+        let req_line = serde_json::to_string(req)
+            .map_err(|e| WorkerPoolError::Parse(format!("serialize request: {e}")))?;
 
         // Write request + newline.
         writeln!(self.stdin, "{req_line}")?;
@@ -93,9 +92,8 @@ impl WorkerHandle {
         self.stdout.read_line(&mut line)?;
         let line = line.trim_end_matches('\n').trim_end_matches('\r');
 
-        let resp: WorkerResponse = serde_json::from_str(line).map_err(|e| {
-            WorkerPoolError::Parse(format!("deserialize response '{line}': {e}"))
-        })?;
+        let resp: WorkerResponse = serde_json::from_str(line)
+            .map_err(|e| WorkerPoolError::Parse(format!("deserialize response '{line}': {e}")))?;
 
         if resp.id != req.id {
             return Err(WorkerPoolError::IdMismatch {
@@ -220,10 +218,7 @@ impl PersistentWorkerPool {
 
     /// Current number of idle workers in the pool.
     pub fn idle_count(&self) -> usize {
-        self.state
-            .lock()
-                        .workers
-            .len()
+        self.state.lock().workers.len()
     }
 }
 

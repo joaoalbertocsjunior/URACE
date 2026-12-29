@@ -14,8 +14,13 @@ pub struct ReplayGuard {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReplayResult {
     Fresh,
-    Replay { first_seen_unix: u64 },
-    NonceReplay { nonce_hex: String, first_seen_unix: u64 },
+    Replay {
+        first_seen_unix: u64,
+    },
+    NonceReplay {
+        nonce_hex: String,
+        first_seen_unix: u64,
+    },
 }
 
 impl ReplayGuard {
@@ -34,7 +39,9 @@ impl ReplayGuard {
         self.evict_expired(now_unix);
 
         if let Some(&first) = self.seen.get(msg_id) {
-            return ReplayResult::Replay { first_seen_unix: first };
+            return ReplayResult::Replay {
+                first_seen_unix: first,
+            };
         }
 
         self.seen.insert(msg_id.to_string(), now_unix);
@@ -90,7 +97,8 @@ impl ReplayGuard {
     pub fn evict_expired(&mut self, now_unix: u64) {
         let cutoff = now_unix.saturating_sub(REPLAY_WINDOW_SECS);
         self.seen.retain(|_, &mut first_seen| first_seen >= cutoff);
-        self.seen_nonces.retain(|_, &mut first_seen| first_seen >= cutoff);
+        self.seen_nonces
+            .retain(|_, &mut first_seen| first_seen >= cutoff);
     }
 
     /// Current number of message IDs tracked in the window.
@@ -139,7 +147,11 @@ mod tests {
         guard.check("msg-old", t0);
         let t1 = t0 + REPLAY_WINDOW_SECS + 1;
         let r = guard.check("msg-old", t1);
-        assert_eq!(r, ReplayResult::Fresh, "expired ID should be treated as fresh");
+        assert_eq!(
+            r,
+            ReplayResult::Fresh,
+            "expired ID should be treated as fresh"
+        );
     }
 
     #[test]
@@ -186,7 +198,9 @@ mod tests {
         guard.check_nonce(&nonce, 1_000);
         let r = guard.check_nonce(&nonce, 1_100);
         match r {
-            ReplayResult::NonceReplay { first_seen_unix, .. } => {
+            ReplayResult::NonceReplay {
+                first_seen_unix, ..
+            } => {
                 assert_eq!(first_seen_unix, 1_000);
             }
             _ => panic!("expected NonceReplay"),

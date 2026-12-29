@@ -439,7 +439,10 @@ mod tests {
             passed: true,
             comment: "Also LGTM".into(),
         });
-        assert!(gate.gate_passed("prop-1"), "2 passing reviews → gate passed");
+        assert!(
+            gate.gate_passed("prop-1"),
+            "2 passing reviews → gate passed"
+        );
     }
 
     #[test]

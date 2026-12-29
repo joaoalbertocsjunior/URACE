@@ -50,7 +50,12 @@ pub fn sanitize_for_class(mut spec: TaskSpec, class: &ExecutorClass) -> TaskSpec
 
 fn strip_metachar(s: &str) -> String {
     s.chars()
-        .filter(|c| !matches!(c, '`' | '$' | '!' | '&' | '|' | ';' | '<' | '>' | '(' | ')' | '{' | '}'))
+        .filter(|c| {
+            !matches!(
+                c,
+                '`' | '$' | '!' | '&' | '|' | ';' | '<' | '>' | '(' | ')' | '{' | '}'
+            )
+        })
         .collect()
 }
 
@@ -83,7 +88,8 @@ mod tests {
 
     fn spec_with_extra(cap: &str, key: &str, val: &str) -> TaskSpec {
         let mut s = spec_with_capability(cap);
-        s.extra.insert(key.to_string(), serde_json::Value::String(val.to_string()));
+        s.extra
+            .insert(key.to_string(), serde_json::Value::String(val.to_string()));
         s
     }
 
@@ -93,7 +99,10 @@ mod tests {
         let out = sanitize_for_class(spec, &ExecutorClass::NativeProcess);
         assert!(!out.capability.contains('$'), "$ must be stripped");
         assert!(!out.capability.contains('('), "( must be stripped");
-        assert!(out.capability.contains("codegen"), "alphanumeric chars preserved");
+        assert!(
+            out.capability.contains("codegen"),
+            "alphanumeric chars preserved"
+        );
     }
 
     #[test]
@@ -110,7 +119,11 @@ mod tests {
         let spec = spec_with_extra("planning", "description", &long_desc);
         let out = sanitize_for_class(spec, &ExecutorClass::AIAgent);
         let desc = out.extra["description"].as_str().unwrap();
-        assert_eq!(desc.len(), AI_AGENT_MAX_DESCRIPTION_BYTES, "must truncate at 8192 bytes");
+        assert_eq!(
+            desc.len(),
+            AI_AGENT_MAX_DESCRIPTION_BYTES,
+            "must truncate at 8192 bytes"
+        );
     }
 
     #[test]
@@ -124,7 +137,10 @@ mod tests {
     fn llm_api_null_bytes_stripped_from_capability() {
         let spec = spec_with_capability("code\0gen\0eration");
         let out = sanitize_for_class(spec, &ExecutorClass::LLMApi);
-        assert!(!out.capability.contains('\0'), "null bytes must be stripped");
+        assert!(
+            !out.capability.contains('\0'),
+            "null bytes must be stripped"
+        );
         assert!(out.capability.contains("codegeneration"));
     }
 
@@ -132,7 +148,11 @@ mod tests {
     fn p2p_peer_invalid_uuid_cleared() {
         let spec = spec_with_extra("routing", "peer_id", "not-a-uuid");
         let out = sanitize_for_class(spec, &ExecutorClass::P2PPeer);
-        assert_eq!(out.extra["peer_id"].as_str().unwrap(), "", "invalid UUID must be cleared");
+        assert_eq!(
+            out.extra["peer_id"].as_str().unwrap(),
+            "",
+            "invalid UUID must be cleared"
+        );
     }
 
     #[test]
@@ -147,6 +167,9 @@ mod tests {
     fn unrecognized_class_passes_through_unchanged() {
         let spec = spec_with_capability("task$(with)metachar");
         let out = sanitize_for_class(spec.clone(), &ExecutorClass::McpServer);
-        assert_eq!(out.capability, spec.capability, "McpServer class must not alter input");
+        assert_eq!(
+            out.capability, spec.capability,
+            "McpServer class must not alter input"
+        );
     }
 }

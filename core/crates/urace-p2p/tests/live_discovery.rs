@@ -33,14 +33,22 @@ async fn two_node_loopback_discovery() {
     let mut found = false;
     while std::time::Instant::now() < deadline {
         if let Some(t) = svc_b.async_routing_table.as_ref() {
-            if t.read().await.closest(&target_a, 5).iter().any(|n| n.peer_id == "nodeA-disc-test") {
+            if t.read()
+                .await
+                .closest(&target_a, 5)
+                .iter()
+                .any(|n| n.peer_id == "nodeA-disc-test")
+            {
                 found = true;
                 break;
             }
         }
         tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
     }
-    assert!(found, "Node B should discover Node A via DHT bootstrap within 2s");
+    assert!(
+        found,
+        "Node B should discover Node A via DHT bootstrap within 2s"
+    );
 }
 
 /// Connects to a real external peer when `URACE_LIVE_PEER` is set.
@@ -71,5 +79,8 @@ async fn two_node_live_external() {
         }
         tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
     }
-    assert!(found, "Should discover at least one peer from the live bootstrap node within 5s");
+    assert!(
+        found,
+        "Should discover at least one peer from the live bootstrap node within 5s"
+    );
 }

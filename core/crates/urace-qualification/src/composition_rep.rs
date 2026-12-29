@@ -74,7 +74,12 @@ fn geometric_mean(reps: &[f64]) -> f64 {
 /// Returns zero when the input slice is empty.
 pub fn composed_rep(input: &ComposedRepInput<'_>) -> ComposedRep {
     if input.fragment_reps.is_empty() {
-        return ComposedRep { base: 0.0, damping: 0.0, boost: 0.0, composed_rep: 0.0 };
+        return ComposedRep {
+            base: 0.0,
+            damping: 0.0,
+            boost: 0.0,
+            composed_rep: 0.0,
+        };
     }
     let novelty = input.novelty.clamp(0.0, 1.0);
     let independence = input.independence.clamp(0.0, 1.0);
@@ -99,7 +104,12 @@ pub fn composed_rep(input: &ComposedRepInput<'_>) -> ComposedRep {
     };
 
     let composed = base * damping + boost;
-    ComposedRep { base, damping, boost, composed_rep: composed }
+    ComposedRep {
+        base,
+        damping,
+        boost,
+        composed_rep: composed,
+    }
 }
 
 #[cfg(test)]
@@ -245,7 +255,11 @@ mod tests {
             independence: 0.1,
         });
         // combined = 0.01, damping ≈ 0.0199. composed ≈ 1.99. Way below base 100.
-        assert!(launder.composed_rep < 10.0, "launder got {}", launder.composed_rep);
+        assert!(
+            launder.composed_rep < 10.0,
+            "launder got {}",
+            launder.composed_rep
+        );
     }
 
     #[test]

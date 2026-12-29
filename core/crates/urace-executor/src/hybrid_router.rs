@@ -111,10 +111,7 @@ impl HybridAIAgentRouter {
             .iter()
             .map(|p| (p.agent_id.as_str(), p.score(&dim)))
             .collect();
-        ranked.sort_by(|a, b| {
-            b.1.partial_cmp(&a.1)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
+        ranked.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
 
         for (agent_id, _score) in &ranked {
             if let Some(exec) = self.executors.get(*agent_id) {
@@ -134,7 +131,11 @@ impl HybridAIAgentRouter {
     }
 
     /// Route a single subtask spec independently (same logic as `route`).
-    pub async fn route_subtask(&self, spec: &TaskSpec, decision: &AuthorizationDecision) -> ExecutorResult {
+    pub async fn route_subtask(
+        &self,
+        spec: &TaskSpec,
+        decision: &AuthorizationDecision,
+    ) -> ExecutorResult {
         self.route(spec, decision).await
     }
 
@@ -159,9 +160,7 @@ impl HybridAIAgentRouter {
             .iter()
             .map(|p| (p.agent_id.as_str(), p.score(&dim)))
             .collect();
-        ranked.sort_by(|a, b| {
-            b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal)
-        });
+        ranked.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
 
         // H6: wrap each member with a RuntimeBudget before ensemble dispatch so
         // per-member wall-time and memory caps are enforced uniformly.
@@ -169,7 +168,12 @@ impl HybridAIAgentRouter {
             .into_iter()
             .take(n)
             .filter_map(|(id, _)| self.executors.get(id).cloned())
-            .map(|e| crate::resource_budget::budgeted(e, crate::resource_budget::RuntimeBudget::default()))
+            .map(|e| {
+                crate::resource_budget::budgeted(
+                    e,
+                    crate::resource_budget::RuntimeBudget::default(),
+                )
+            })
             .collect();
 
         crate::ensemble::route_ensemble(&picks, spec, decision, picks.len()).await
@@ -181,8 +185,8 @@ mod tests {
     use super::*;
     use crate::executor_class::ExecutorClass;
     use crate::executor_trait::{BoxFuture, ExecutorOutput, ExecutorResult};
-    use urace_authority::AuthorizationDecision;
     use std::sync::Mutex as StdMutex;
+    use urace_authority::AuthorizationDecision;
 
     /// Local mock executor for router tests only.
     struct MockExecutor {
@@ -287,7 +291,11 @@ mod tests {
         let decision = AuthorizationDecision::Allow;
         let result = router.route(&spec, &decision).await;
         assert!(!result.success);
-        assert!(result.error_message.as_deref().unwrap_or("").contains("no available executor"));
+        assert!(result
+            .error_message
+            .as_deref()
+            .unwrap_or("")
+            .contains("no available executor"));
     }
 
     /// C3: primary decision is threaded unchanged to every fallback executor.
@@ -316,9 +324,15 @@ mod tests {
         let fallback_seen = fallback.observed_decisions.lock().unwrap();
 
         // At least the fallback was called; if primary was tried it must also see Allow.
-        assert!(!fallback_seen.is_empty(), "fallback executor must have been called");
+        assert!(
+            !fallback_seen.is_empty(),
+            "fallback executor must have been called"
+        );
         for seen in primary_seen.iter().chain(fallback_seen.iter()) {
-            assert_eq!(seen, "Allow", "every executor must observe the same Allow decision");
+            assert_eq!(
+                seen, "Allow",
+                "every executor must observe the same Allow decision"
+            );
         }
     }
 }

@@ -27,8 +27,10 @@ impl Default for ClippyGateParams {
     fn default() -> Self {
         Self {
             strict_flags: vec![
-                "-D".into(), "warnings".into(),
-                "-W".into(), "clippy::pedantic".into(),
+                "-D".into(),
+                "warnings".into(),
+                "-W".into(),
+                "clippy::pedantic".into(),
             ],
             required_for_e3: true,
             dylint_lib_paths: vec![],
@@ -42,12 +44,16 @@ pub struct ClippyGate {
 }
 
 impl ClippyGate {
-    pub fn new(params: ClippyGateParams) -> Self { Self { params } }
+    pub fn new(params: ClippyGateParams) -> Self {
+        Self { params }
+    }
 
     /// Run `cargo clippy` in `workspace`. Returns Pass or Fail with diagnostics.
     pub async fn evaluate(&self, workspace: &Path) -> anyhow::Result<GateDecision> {
         // Build the RUSTFLAGS string from strict_flags pairs
-        let rustflags = self.params.strict_flags
+        let rustflags = self
+            .params
+            .strict_flags
             .chunks(2)
             .filter_map(|pair| {
                 if pair.len() == 2 && (pair[0] == "-D" || pair[0] == "-W") {
@@ -73,7 +79,10 @@ impl ClippyGate {
             if !output.status.success() {
                 let stderr = String::from_utf8_lossy(&output.stderr);
                 return Ok(GateDecision::Fail {
-                    reason: format!("dylint failed: {}", stderr.chars().take(500).collect::<String>()),
+                    reason: format!(
+                        "dylint failed: {}",
+                        stderr.chars().take(500).collect::<String>()
+                    ),
                     score: 0.0,
                 });
             }

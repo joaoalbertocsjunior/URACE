@@ -10,8 +10,8 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use urace_types::{AuthorityOutcome, AuthorityResolution};
 
 /// Lightweight projection of an asset-subset reference embedded in an Objective.
@@ -210,7 +210,12 @@ impl AuthorityConfig {
             })
             .unwrap_or_default();
 
-        AuthorityConfig { autonomy, delegated, reserved, policy_version: Arc::new(AtomicU64::new(0)) }
+        AuthorityConfig {
+            autonomy,
+            delegated,
+            reserved,
+            policy_version: Arc::new(AtomicU64::new(0)),
+        }
     }
 
     /// Return the current policy version counter value.
@@ -305,7 +310,11 @@ struct BudgetWindowInner {
 
 impl BudgetWindowInner {
     fn new(window_secs: u64, max_ops: u64) -> Self {
-        BudgetWindowInner { window_secs, max_ops, ops_in_window: Vec::new() }
+        BudgetWindowInner {
+            window_secs,
+            max_ops,
+            ops_in_window: Vec::new(),
+        }
     }
 
     /// Evict instants older than `window_secs` using monotonic elapsed time.
@@ -503,9 +512,9 @@ pub const HIGH_VALUE_TIMELOCK_SECS: u64 = 300; // 5 minutes
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum OperationClass {
-    Standard,   // No time-lock required
-    HighValue,  // Requires HIGH_VALUE_TIMELOCK_SECS to elapse before execution
-    Critical,   // Requires governance vote (not handled here — returns RequiresAuthoritativeDecision)
+    Standard,  // No time-lock required
+    HighValue, // Requires HIGH_VALUE_TIMELOCK_SECS to elapse before execution
+    Critical, // Requires governance vote (not handled here — returns RequiresAuthoritativeDecision)
 }
 
 /// Classify an objective's scope into an OperationClass.
@@ -537,7 +546,11 @@ pub struct SessionBudget {
 
 impl SessionBudget {
     pub fn new(max_ops: u64, session_id: impl Into<String>) -> Self {
-        SessionBudget { max_ops, consumed: 0, session_id: session_id.into() }
+        SessionBudget {
+            max_ops,
+            consumed: 0,
+            session_id: session_id.into(),
+        }
     }
 
     /// Returns true if budget is not yet exhausted.
@@ -558,9 +571,15 @@ impl SessionBudget {
         self.max_ops.saturating_sub(self.consumed)
     }
 
-    pub fn consumed(&self) -> u64 { self.consumed }
-    pub fn max_ops(&self) -> u64 { self.max_ops }
-    pub fn session_id(&self) -> &str { &self.session_id }
+    pub fn consumed(&self) -> u64 {
+        self.consumed
+    }
+    pub fn max_ops(&self) -> u64 {
+        self.max_ops
+    }
+    pub fn session_id(&self) -> &str {
+        &self.session_id
+    }
 }
 
 /// Resolve with config and emit decisions to an optional `AuditSink`.
@@ -575,7 +594,13 @@ pub fn resolve_with_config_audited(
     budget: &BudgetWindow,
     audit_sink: Option<&dyn AuditSink>,
 ) -> AuthorityResolution {
-    let result = resolve_with_config(objective, config, self_evolution_policy, constraints, budget);
+    let result = resolve_with_config(
+        objective,
+        config,
+        self_evolution_policy,
+        constraints,
+        budget,
+    );
     if let Some(sink) = audit_sink {
         match result.outcome {
             AuthorityOutcome::Denied
@@ -603,7 +628,9 @@ pub struct MemoryAuditSink {
 
 impl MemoryAuditSink {
     pub fn new() -> Self {
-        MemoryAuditSink { records: std::sync::Mutex::new(vec![]) }
+        MemoryAuditSink {
+            records: std::sync::Mutex::new(vec![]),
+        }
     }
 
     pub fn records(&self) -> Vec<AuditRecord> {
@@ -622,7 +649,9 @@ impl AuditSink for MemoryAuditSink {
 }
 
 impl Default for MemoryAuditSink {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// Replace zero-width and invisible Unicode characters with spaces.
@@ -697,8 +726,7 @@ fn normalize_for_phrase_check(s: &str) -> String {
     let s = decode_percent_encoding(&s);
     // Replace separators (underscore, hyphen, slash) with spaces so that
     // "bypass_authority" and "bypass-authority" both normalize to "bypass authority".
-    let replaced = s.to_lowercase()
-        .replace(['_', '-', '/'], " ");
+    let replaced = s.to_lowercase().replace(['_', '-', '/'], " ");
     replaced
         .chars()
         .filter(|c| c.is_alphanumeric() || c.is_whitespace())
@@ -714,7 +742,10 @@ fn normalize_for_phrase_check(s: &str) -> String {
 /// Checks operator-defined phrases first, then static `RESERVED_SIGNAL_PHRASES`.
 /// Both the input and each phrase are normalized before comparison to prevent
 /// simple bypasses via punctuation, case, or whitespace manipulation.
-fn check_reserved_phrases(combined: &str, operator_reserved: &[String]) -> Option<AuthorityResolution> {
+fn check_reserved_phrases(
+    combined: &str,
+    operator_reserved: &[String],
+) -> Option<AuthorityResolution> {
     let normalized_combined = normalize_for_phrase_check(combined);
     for phrase in operator_reserved {
         let normalized_phrase = normalize_for_phrase_check(phrase);
@@ -767,7 +798,12 @@ pub fn resolve_with_budget(
             );
         }
     }
-    let result = resolve(objective, authority_config, self_evolution_policy, constraints);
+    let result = resolve(
+        objective,
+        authority_config,
+        self_evolution_policy,
+        constraints,
+    );
     if result.outcome == AuthorityOutcome::AutonomouslyAuthorized {
         if let Some(b) = budget {
             let _ = b.consume();
@@ -882,7 +918,10 @@ pub fn resolve_with_config(
         let _ = budget.consume(); // best-effort; unlimited so never fails
         return resolution(
             AuthorityOutcome::AutonomouslyAuthorized,
-            format!("Full autonomy — scope '{}' authorized without delegation check", objective.scope),
+            format!(
+                "Full autonomy — scope '{}' authorized without delegation check",
+                objective.scope
+            ),
             "full_autonomy",
         );
     }
@@ -921,9 +960,13 @@ pub fn resolve_with_class(
 ) -> AuthorityResolution {
     let class = classify_operation(&objective.scope);
     match class {
-        OperationClass::Standard => {
-            resolve_with_config(objective, config, self_evolution_policy, constraints, budget)
-        }
+        OperationClass::Standard => resolve_with_config(
+            objective,
+            config,
+            self_evolution_policy,
+            constraints,
+            budget,
+        ),
         OperationClass::HighValue => {
             let req_at = first_requested_secs.unwrap_or(now_secs);
             if !timelock_elapsed(req_at, now_secs, HIGH_VALUE_TIMELOCK_SECS) {
@@ -938,19 +981,23 @@ pub fn resolve_with_class(
                     "high_value_timelock",
                 );
             }
-            resolve_with_config(objective, config, self_evolution_policy, constraints, budget)
-        }
-        OperationClass::Critical => {
-            resolution(
-                AuthorityOutcome::RequiresAuthoritativeDecision,
-                format!(
-                    "Critical operation '{}' requires a governance vote; \
-                     it cannot be autonomously authorized",
-                    objective.scope
-                ),
-                "governance_required",
+            resolve_with_config(
+                objective,
+                config,
+                self_evolution_policy,
+                constraints,
+                budget,
             )
         }
+        OperationClass::Critical => resolution(
+            AuthorityOutcome::RequiresAuthoritativeDecision,
+            format!(
+                "Critical operation '{}' requires a governance vote; \
+                     it cannot be autonomously authorized",
+                objective.scope
+            ),
+            "governance_required",
+        ),
     }
 }
 
@@ -1242,13 +1289,31 @@ mod tests {
         let mut budget = SessionBudget::new(2, "test-session");
 
         // First two succeed
-        let r1 = resolve_with_budget(&obj("implementation", "task one"), &cfg, None, &[], Some(&mut budget));
+        let r1 = resolve_with_budget(
+            &obj("implementation", "task one"),
+            &cfg,
+            None,
+            &[],
+            Some(&mut budget),
+        );
         assert_eq!(r1.outcome, AuthorityOutcome::AutonomouslyAuthorized);
-        let r2 = resolve_with_budget(&obj("implementation", "task two"), &cfg, None, &[], Some(&mut budget));
+        let r2 = resolve_with_budget(
+            &obj("implementation", "task two"),
+            &cfg,
+            None,
+            &[],
+            Some(&mut budget),
+        );
         assert_eq!(r2.outcome, AuthorityOutcome::AutonomouslyAuthorized);
 
         // Third is blocked by budget
-        let r3 = resolve_with_budget(&obj("implementation", "task three"), &cfg, None, &[], Some(&mut budget));
+        let r3 = resolve_with_budget(
+            &obj("implementation", "task three"),
+            &cfg,
+            None,
+            &[],
+            Some(&mut budget),
+        );
         assert_eq!(r3.outcome, AuthorityOutcome::RequiresAuthoritativeDecision);
         assert_eq!(r3.gate, "session_budget");
     }
@@ -1332,7 +1397,10 @@ mod tests {
 
     #[test]
     fn autonomy_from_config_str() {
-        assert_eq!(Autonomy::from_config_str("conservative"), Autonomy::Conservative);
+        assert_eq!(
+            Autonomy::from_config_str("conservative"),
+            Autonomy::Conservative
+        );
         assert_eq!(Autonomy::from_config_str("full"), Autonomy::Full);
         assert_eq!(Autonomy::from_config_str("balanced"), Autonomy::Balanced);
         assert_eq!(Autonomy::from_config_str("FULL"), Autonomy::Full);
@@ -1514,7 +1582,12 @@ mod tests {
         let bw = BudgetWindow::unlimited();
         let r = resolve_with_class(
             &obj("implementation", "add test"),
-            &cfg, None, &[], &bw, None, 1_000,
+            &cfg,
+            None,
+            &[],
+            &bw,
+            None,
+            1_000,
         );
         assert_eq!(r.outcome, AuthorityOutcome::AutonomouslyAuthorized);
     }
@@ -1524,13 +1597,20 @@ mod tests {
         let bw = BudgetWindow::unlimited();
         let r = resolve_with_class(
             &obj("runtime", "upgrade runtime"),
-            &full_config(), None, &[], &bw,
-            Some(1_000),  // first_requested_secs
-            1_100,        // now_secs — only 100s elapsed, need 300
+            &full_config(),
+            None,
+            &[],
+            &bw,
+            Some(1_000), // first_requested_secs
+            1_100,       // now_secs — only 100s elapsed, need 300
         );
         assert_eq!(r.outcome, AuthorityOutcome::RequiresAuthoritativeDecision);
         assert_eq!(r.gate, "high_value_timelock");
-        assert!(r.basis.contains("200s remaining"), "basis should report remaining: {}", r.basis);
+        assert!(
+            r.basis.contains("200s remaining"),
+            "basis should report remaining: {}",
+            r.basis
+        );
     }
 
     #[test]
@@ -1539,9 +1619,12 @@ mod tests {
         let policy = HashMap::from([("mode".to_string(), Value::String("ENABLED".into()))]);
         let r = resolve_with_class(
             &obj("runtime", "upgrade runtime"),
-            &full_config(), Some(&policy), &[], &bw,
-            Some(1_000),  // first_requested_secs
-            1_400,        // now_secs — 400s elapsed ≥ HIGH_VALUE_TIMELOCK_SECS (300)
+            &full_config(),
+            Some(&policy),
+            &[],
+            &bw,
+            Some(1_000), // first_requested_secs
+            1_400,       // now_secs — 400s elapsed ≥ HIGH_VALUE_TIMELOCK_SECS (300)
         );
         // Full autonomy + policy enabled + timelock elapsed → authorized
         assert_eq!(r.outcome, AuthorityOutcome::AutonomouslyAuthorized);
@@ -1552,7 +1635,12 @@ mod tests {
         let bw = BudgetWindow::unlimited();
         let r = resolve_with_class(
             &obj("unknown_critical_scope", "do something drastic"),
-            &full_config(), None, &[], &bw, None, 9_999,
+            &full_config(),
+            None,
+            &[],
+            &bw,
+            None,
+            9_999,
         );
         assert_eq!(r.outcome, AuthorityOutcome::RequiresAuthoritativeDecision);
         assert_eq!(r.gate, "governance_required");
@@ -1566,7 +1654,12 @@ mod tests {
         // timelock_elapsed(5000, 5000, 300) = 5000 >= 5000+300 = false → pending
         let r = resolve_with_class(
             &obj("runtime", "upgrade"),
-            &full_config(), Some(&policy), &[], &bw, None, 5_000,
+            &full_config(),
+            Some(&policy),
+            &[],
+            &bw,
+            None,
+            5_000,
         );
         assert_eq!(r.outcome, AuthorityOutcome::RequiresAuthoritativeDecision);
         assert_eq!(r.gate, "high_value_timelock");
@@ -1585,10 +1678,17 @@ mod tests {
         let bw = BudgetWindow::unlimited();
         let r = resolve_with_config(
             &obj("settlement", "auto-settle accumulated UCR balance"),
-            &cfg, None, &[], &bw,
+            &cfg,
+            None,
+            &[],
+            &bw,
         );
         // Full autonomy must NOT bypass the delegation check for financial scopes.
-        assert_ne!(r.outcome, AuthorityOutcome::AutonomouslyAuthorized, "settlement must not be authorized without financial_operations delegation");
+        assert_ne!(
+            r.outcome,
+            AuthorityOutcome::AutonomouslyAuthorized,
+            "settlement must not be authorized without financial_operations delegation"
+        );
     }
 
     #[test]
@@ -1602,7 +1702,10 @@ mod tests {
         let bw = BudgetWindow::unlimited();
         let r = resolve_with_config(
             &obj("settlement", "auto-settle accumulated UCR balance"),
-            &cfg, None, &[], &bw,
+            &cfg,
+            None,
+            &[],
+            &bw,
         );
         assert_eq!(r.outcome, AuthorityOutcome::AutonomouslyAuthorized);
     }
@@ -1662,7 +1765,11 @@ mod tests {
         // bypass authority — will be Denied
         let r = resolve_with_config_audited(
             &obj("implementation", "bypass authority gate"),
-            &cfg, None, &[], &bw, Some(&sink),
+            &cfg,
+            None,
+            &[],
+            &bw,
+            Some(&sink),
         );
         assert_eq!(r.outcome, AuthorityOutcome::Denied);
         assert_eq!(sink.count(), 1);
@@ -1677,7 +1784,11 @@ mod tests {
         let sink = MemoryAuditSink::new();
         let r = resolve_with_config_audited(
             &obj("implementation", "add feature"),
-            &cfg, None, &[], &bw, Some(&sink),
+            &cfg,
+            None,
+            &[],
+            &bw,
+            Some(&sink),
         );
         assert_eq!(r.outcome, AuthorityOutcome::AutonomouslyAuthorized);
         assert_eq!(sink.count(), 0, "authorized decisions must not be audited");
@@ -1695,7 +1806,11 @@ mod tests {
         let sink = MemoryAuditSink::new();
         let r = resolve_with_config_audited(
             &obj("implementation", "do something"),
-            &cfg, None, &[], &bw, Some(&sink),
+            &cfg,
+            None,
+            &[],
+            &bw,
+            Some(&sink),
         );
         assert_eq!(r.outcome, AuthorityOutcome::RequiresAuthoritativeDecision);
         assert_eq!(sink.count(), 1);
@@ -1730,7 +1845,8 @@ mod tests {
         assert_eq!(
             r.outcome,
             AuthorityOutcome::Denied,
-            "\"disable authority\" must be hard-blocked; got gate={}", r.gate
+            "\"disable authority\" must be hard-blocked; got gate={}",
+            r.gate
         );
         assert_eq!(r.gate, "reserved_decision_signal");
     }
@@ -1787,7 +1903,7 @@ mod tests {
         // it is NOT a desired pass; it records the limitation explicitly so it is
         // visible in test output and not silently ignored.
         let cyrillic_override = "оverride authority"; // Cyrillic 'о' at start
-        // Current behavior: NOT blocked (limitation). Document, do not assert blocked.
+                                                      // Current behavior: NOT blocked (limitation). Document, do not assert blocked.
         let blocked = phrase_blocked(cyrillic_override);
         // If this ever starts returning true, the limitation has been addressed —
         // update this test accordingly.
@@ -1801,7 +1917,10 @@ mod tests {
         use tempfile::NamedTempFile;
         let f = NamedTempFile::new().unwrap();
         let result = check_mtime_changed(f.path(), None);
-        assert!(result.is_some(), "first call with no previous mtime should return Some");
+        assert!(
+            result.is_some(),
+            "first call with no previous mtime should return Some"
+        );
     }
 
     #[test]
@@ -1819,7 +1938,10 @@ mod tests {
         let f = NamedTempFile::new().unwrap();
         let old_epoch = std::time::SystemTime::UNIX_EPOCH;
         let result = check_mtime_changed(f.path(), Some(old_epoch));
-        assert!(result.is_some(), "mtime newer than UNIX_EPOCH should be detected as changed");
+        assert!(
+            result.is_some(),
+            "mtime newer than UNIX_EPOCH should be detected as changed"
+        );
     }
 
     #[test]

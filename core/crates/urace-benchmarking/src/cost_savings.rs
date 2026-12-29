@@ -118,7 +118,8 @@ pub fn record_call_with_baseline(
     // (cache-write is more expensive than list price; savings come from reuse reads.)
     let urace_usd = if direct_usd > 0.0 {
         use crate::benchmark_runner::urace_multiplier;
-        let blended = (urace_multiplier(0.60, 0.75, false) + urace_multiplier(0.60, 0.75, true)) / 2.0;
+        let blended =
+            (urace_multiplier(0.60, 0.75, false) + urace_multiplier(0.60, 0.75, true)) / 2.0;
         Some(direct_usd * blended)
     } else {
         None
@@ -126,7 +127,9 @@ pub fn record_call_with_baseline(
     let _ = table; // suppress unused warning
 
     let savings_pct = match urace_usd {
-        Some(u) if direct_usd > 0.0 => ((direct_usd - u) / direct_usd * 100.0 * 100.0).round() / 100.0,
+        Some(u) if direct_usd > 0.0 => {
+            ((direct_usd - u) / direct_usd * 100.0 * 100.0).round() / 100.0
+        }
         _ => 0.0,
     };
 
@@ -167,7 +170,13 @@ pub fn record_call_and_adjust_rate(
     live_market_price: Option<f64>,
     credit_ledger: &urace_ledger::CreditLedger,
 ) -> SavingsRecord {
-    let record = record_call_with_baseline(model, task_id, input_tokens, output_tokens, live_market_price);
+    let record = record_call_with_baseline(
+        model,
+        task_id,
+        input_tokens,
+        output_tokens,
+        live_market_price,
+    );
     // savings_pct is in percentage points (e.g. 50.2 for 50.2%); convert to fraction.
     credit_ledger.adjust_mint_rate(record.savings_pct / 100.0);
     record
@@ -269,7 +278,11 @@ pub fn load_real_savings_from_history(history_path: &Path) -> Option<f64> {
             }
         }
     }
-    if count == 0 { None } else { Some(sum / count as f64) }
+    if count == 0 {
+        None
+    } else {
+        Some(sum / count as f64)
+    }
 }
 
 /// Return a report built from real savings history when available, falling back to
@@ -312,10 +325,7 @@ mod tests {
         assert!(
             report.passes_floor,
             "cost savings {:.2}% is below the {:.0}% floor (urace={:.4}, ctrl={:.4})",
-            report.savings_pct,
-            report.floor_pct,
-            report.urace_cost_usd,
-            report.control_cost_usd,
+            report.savings_pct, report.floor_pct, report.urace_cost_usd, report.control_cost_usd,
         );
     }
 
@@ -349,8 +359,7 @@ mod tests {
         assert!(
             report.passes_floor,
             "conservative savings {:.2}% is below the {:.0}% floor",
-            report.savings_pct,
-            report.floor_pct,
+            report.savings_pct, report.floor_pct,
         );
     }
 
@@ -379,8 +388,7 @@ mod tests {
             assert!(
                 report.passes_floor,
                 "scenario '{label}' savings {:.2}% is below the {:.0}% floor",
-                report.savings_pct,
-                report.floor_pct,
+                report.savings_pct, report.floor_pct,
             );
         }
     }
@@ -434,7 +442,10 @@ mod tests {
         writeln!(f, r#"{{"total_savings_pct": 45.0}}"#).unwrap();
         writeln!(f, r#"{{"total_savings_pct": 55.0}}"#).unwrap();
         let avg = load_real_savings_from_history(&path).unwrap();
-        assert!((avg - 50.0).abs() < 1e-6, "average should be 50.0, got {avg}");
+        assert!(
+            (avg - 50.0).abs() < 1e-6,
+            "average should be 50.0, got {avg}"
+        );
     }
 
     #[test]
@@ -445,7 +456,10 @@ mod tests {
         let mut f = std::fs::File::create(&path).unwrap();
         writeln!(f, r#"{{"total_savings_pct": 60.0}}"#).unwrap();
         let report = report_with_real_data(&path);
-        assert!(!report.mock, "report should not be mock when history is present");
+        assert!(
+            !report.mock,
+            "report should not be mock when history is present"
+        );
         assert!((report.savings_pct - 60.0).abs() < 1e-4);
         assert!(report.passes_floor);
     }
@@ -460,13 +474,8 @@ mod tests {
     /// Standalone mode: `live_market_price = None` → StaticTable source, 30% floor holds.
     #[test]
     fn real_p2p_savings_static_table_floor() {
-        let rec = record_call_with_baseline(
-            "claude-3-5-sonnet",
-            "task-static-baseline",
-            1000,
-            200,
-            None,
-        );
+        let rec =
+            record_call_with_baseline("claude-3-5-sonnet", "task-static-baseline", 1000, 200, None);
         assert_eq!(rec.savings_source, SavingsSource::StaticTable);
         // direct_usd must come from the table (positive for a known model).
         assert!(rec.direct_usd > 0.0, "table direct_usd must be positive");
@@ -608,7 +617,10 @@ mod tests {
         let report = run_mock_cost_savings();
         // savings_vs_executor_pct is urace_cost_usd * 100 (since control_cost = 1.0).
         if let Some(pct) = report.savings_vs_executor_pct {
-            assert!(pct > 0.0 && pct <= 100.0, "savings_vs_executor_pct={pct} out of range");
+            assert!(
+                pct > 0.0 && pct <= 100.0,
+                "savings_vs_executor_pct={pct} out of range"
+            );
         }
     }
 }

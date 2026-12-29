@@ -59,10 +59,7 @@ fn market_clearing_fallback_local() {
 #[test]
 fn market_clearing_excludes_self() {
     // A self-bid must never win even if it is the cheapest.
-    let bids = vec![
-        bid("local-node", 0.001),
-        bid("remote-peer", 0.005),
-    ];
+    let bids = vec![bid("local-node", 0.001), bid("remote-peer", 0.005)];
     let decision = market_clear(bids, 0.01, "local-node");
     match decision {
         RoutingDecision::Borrow { peer } => {

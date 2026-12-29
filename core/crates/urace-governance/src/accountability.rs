@@ -52,13 +52,21 @@ mod tests {
 
     #[test]
     fn outside_window_returns_none() {
-        let voters = vec![YesVoterRecord { peer_id: "v1".into(), voting_power: 1000.0, voted_at_epoch: 0 }];
+        let voters = vec![YesVoterRecord {
+            peer_id: "v1".into(),
+            voting_power: 1000.0,
+            voted_at_epoch: 0,
+        }];
         assert!(slash_yes_voters_on_revert(&voters, 73, 0).is_none());
     }
 
     #[test]
     fn inside_window_returns_outcomes() {
-        let voters = vec![YesVoterRecord { peer_id: "v1".into(), voting_power: 500_000.0, voted_at_epoch: 0 }];
+        let voters = vec![YesVoterRecord {
+            peer_id: "v1".into(),
+            voting_power: 500_000.0,
+            voted_at_epoch: 0,
+        }];
         let outcomes = slash_yes_voters_on_revert(&voters, 10, 0).unwrap();
         assert_eq!(outcomes.len(), 1);
         assert!(outcomes[0].slash_fraction >= 0.05);
@@ -67,7 +75,11 @@ mod tests {
 
     #[test]
     fn at_window_boundary_is_included() {
-        let voters = vec![YesVoterRecord { peer_id: "v1".into(), voting_power: 1000.0, voted_at_epoch: 0 }];
+        let voters = vec![YesVoterRecord {
+            peer_id: "v1".into(),
+            voting_power: 1000.0,
+            voted_at_epoch: 0,
+        }];
         assert!(slash_yes_voters_on_revert(&voters, 72, 0).is_some());
     }
 }

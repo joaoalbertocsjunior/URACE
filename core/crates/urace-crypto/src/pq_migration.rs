@@ -25,7 +25,10 @@ pub enum KeyAlgorithm {
     /// ML-DSA-65 (NIST FIPS 204, formerly Dilithium3) — PQ digital signature.
     MlDsa65,
     /// Composite: classical + PQ hybrid (e.g. Ed25519 + ML-DSA-65).
-    Hybrid { classical: Box<KeyAlgorithm>, pq: Box<KeyAlgorithm> },
+    Hybrid {
+        classical: Box<KeyAlgorithm>,
+        pq: Box<KeyAlgorithm>,
+    },
 }
 
 impl KeyAlgorithm {
@@ -132,7 +135,9 @@ impl PqMigrationPlan {
 
     /// Abort migration and roll back to Classical.
     pub fn abort(&mut self, reason: impl Into<String>) {
-        self.phase = MigrationPhase::Aborted { reason: reason.into() };
+        self.phase = MigrationPhase::Aborted {
+            reason: reason.into(),
+        };
         self.current_algorithm = KeyAlgorithm::Ed25519;
     }
 }
@@ -169,7 +174,10 @@ impl FleetMigrationSummary {
 
 /// Aggregate migration plans into a fleet-level summary.
 pub fn fleet_summary(plans: &[PqMigrationPlan]) -> FleetMigrationSummary {
-    let mut summary = FleetMigrationSummary { total_plans: plans.len(), ..Default::default() };
+    let mut summary = FleetMigrationSummary {
+        total_plans: plans.len(),
+        ..Default::default()
+    };
     for plan in plans {
         match &plan.phase {
             MigrationPhase::Classical => summary.classical += 1,

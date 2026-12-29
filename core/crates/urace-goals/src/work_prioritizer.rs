@@ -72,9 +72,7 @@ impl WorkPrioritizer {
         goal_target_delta: f64,
     ) -> f64 {
         let desc_lower = work_item_description.to_lowercase();
-        let goal_words: Vec<&str> = goal_title
-            .split_whitespace()
-            .collect();
+        let goal_words: Vec<&str> = goal_title.split_whitespace().collect();
 
         if goal_words.is_empty() {
             return 0.0;
@@ -109,13 +107,7 @@ impl WorkPrioritizer {
                 // Skip goals whose deadline has already passed.
                 g.deadline_secs.is_none_or(|d| d > now_secs) // None deadline = never expires
             })
-            .map(|g| {
-                Self::compute_alignment(
-                    work_item_description,
-                    &g.title,
-                    g.target_score_delta,
-                )
-            })
+            .map(|g| Self::compute_alignment(work_item_description, &g.title, g.target_score_delta))
             .fold(0.0_f64, f64::max);
 
         // Bonus is at most 2.0.
@@ -138,9 +130,7 @@ impl WorkPrioritizer {
     ) -> Vec<WorkPriorityScore> {
         let mut scores: Vec<WorkPriorityScore> = items
             .iter()
-            .map(|(id, desc, base)| {
-                Self::score_work_item(id, desc, *base, active_goals, now_secs)
-            })
+            .map(|(id, desc, base)| Self::score_work_item(id, desc, *base, active_goals, now_secs))
             .collect();
 
         scores.sort_by(|a, b| {
@@ -198,7 +188,10 @@ mod tests {
     fn test_high_impact_goal_weight() {
         let low = WorkPrioritizer::compute_alignment("improve security audit", "security", 1.0);
         let high = WorkPrioritizer::compute_alignment("improve security audit", "security", 10.0);
-        assert!(high > low, "high-impact goal should score higher: low={low} high={high}");
+        assert!(
+            high > low,
+            "high-impact goal should score higher: low={low} high={high}"
+        );
     }
 
     // 4. score_work_item — bonus capped at 2.0.
@@ -215,8 +208,14 @@ mod tests {
             &goals,
             0,
         );
-        assert!(score.goal_alignment_bonus <= 2.0, "bonus must be capped at 2.0");
-        assert_eq!(score.final_score, score.base_score + score.goal_alignment_bonus);
+        assert!(
+            score.goal_alignment_bonus <= 2.0,
+            "bonus must be capped at 2.0"
+        );
+        assert_eq!(
+            score.final_score,
+            score.base_score + score.goal_alignment_bonus
+        );
     }
 
     // 5. rank_work_items — items sorted by final_score descending.
@@ -225,7 +224,11 @@ mod tests {
         let goals = vec![goal("g1", "security audit", 10.0, None, 7)];
         let items = vec![
             ("wi-low".to_owned(), "fix UI colour".to_owned(), 1.0_f64),
-            ("wi-high".to_owned(), "run security audit checks".to_owned(), 1.0_f64),
+            (
+                "wi-high".to_owned(),
+                "run security audit checks".to_owned(),
+                1.0_f64,
+            ),
         ];
         let ranked = WorkPrioritizer::rank_work_items(&items, &goals, 0);
         assert_eq!(ranked[0].work_item_id, "wi-high");
@@ -254,8 +257,7 @@ mod tests {
     // 7. Empty goal list → zero bonus, final_score == base_score.
     #[test]
     fn test_no_goals_no_bonus() {
-        let score =
-            WorkPrioritizer::score_work_item("wi-1", "do anything", 3.5, &[], 0);
+        let score = WorkPrioritizer::score_work_item("wi-1", "do anything", 3.5, &[], 0);
         assert_eq!(score.goal_alignment_bonus, 0.0);
         assert_eq!(score.final_score, 3.5);
     }

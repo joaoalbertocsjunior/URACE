@@ -84,8 +84,7 @@ pub fn verify_reassembly_key_hmac(
     hmac_key: &[u8; 32],
     borrower_id: &str,
 ) -> bool {
-    let mut mac = HmacSha256::new_from_slice(hmac_key)
-        .expect("HMAC-SHA256 accepts any key length");
+    let mut mac = HmacSha256::new_from_slice(hmac_key).expect("HMAC-SHA256 accepts any key length");
     mac.update(key.atom_id.as_bytes());
     mac.update(b"|");
     mac.update(borrower_id.as_bytes());
@@ -103,9 +102,11 @@ pub fn verify_reassembly_key_hmac(
 ///
 /// Use this in production — it replaces the nonzero-only check with a
 /// cryptographic MAC verification.
-#[deprecated(note = "Use EncryptedArtifactStore (urace-artifacts::encrypted_store) instead. \
+#[deprecated(
+    note = "Use EncryptedArtifactStore (urace-artifacts::encrypted_store) instead. \
     Shamir secret sharing is being replaced by ChaCha20Poly1305 content-addressed \
-    encrypted artifact storage.")]
+    encrypted artifact storage."
+)]
 pub fn reconstruct_atom_hmac_verified(
     frags: &[FeatureFragment],
     key: &ReassemblyKey,
@@ -118,12 +119,16 @@ pub fn reconstruct_atom_hmac_verified(
 
     // 1. Key must reference the same atom as the shards.
     if key.atom_id != frags[0].atom_id {
-        return Err(FragmentError::InvalidKey { atom_id: key.atom_id.clone() });
+        return Err(FragmentError::InvalidKey {
+            atom_id: key.atom_id.clone(),
+        });
     }
 
     // 2. HMAC-SHA256 verification — replaces the nonzero-only check (SEC-9: AST-01).
     if !verify_reassembly_key_hmac(key, hmac_key, borrower_id) {
-        return Err(FragmentError::InvalidKey { atom_id: key.atom_id.clone() });
+        return Err(FragmentError::InvalidKey {
+            atom_id: key.atom_id.clone(),
+        });
     }
 
     // 3. All shards must share the same atom_id.
@@ -155,9 +160,11 @@ pub fn reconstruct_atom_hmac_verified(
 ///
 /// The key must reference the same `atom_id` as the shards. This is the
 /// public reconstruction path — use this in production code.
-#[deprecated(note = "Use EncryptedArtifactStore (urace-artifacts::encrypted_store) instead. \
+#[deprecated(
+    note = "Use EncryptedArtifactStore (urace-artifacts::encrypted_store) instead. \
     Shamir secret sharing is being replaced by ChaCha20Poly1305 content-addressed \
-    encrypted artifact storage.")]
+    encrypted artifact storage."
+)]
 pub fn reconstruct_atom_gated(
     frags: &[FeatureFragment],
     key: &ReassemblyKey,
@@ -168,11 +175,15 @@ pub fn reconstruct_atom_gated(
 
     // 1. Key must reference the same atom as the shards.
     if key.atom_id != frags[0].atom_id {
-        return Err(FragmentError::InvalidKey { atom_id: key.atom_id.clone() });
+        return Err(FragmentError::InvalidKey {
+            atom_id: key.atom_id.clone(),
+        });
     }
     // key_bytes must be non-zero — a zeroed key is never issued by acquire().
     if key.key_bytes == [0u8; 32] {
-        return Err(FragmentError::InvalidKey { atom_id: key.atom_id.clone() });
+        return Err(FragmentError::InvalidKey {
+            atom_id: key.atom_id.clone(),
+        });
     }
 
     // 2. All shards must share the same atom_id.
@@ -211,7 +222,10 @@ pub(crate) fn reconstruct_atom(frags: &[FeatureFragment]) -> Result<Vec<u8>, Fra
     }
     let threshold = frags[0].threshold;
     if frags.len() < threshold as usize {
-        return Err(FragmentError::InsufficientShards { have: frags.len(), need: threshold });
+        return Err(FragmentError::InsufficientShards {
+            have: frags.len(),
+            need: threshold,
+        });
     }
     let atom_id = &frags[0].atom_id;
     for f in frags {
@@ -335,7 +349,13 @@ mod tests {
         for start in 0..3usize {
             let subset: Vec<FeatureFragment> = frags[start..start + 3].to_vec();
             let recovered = reconstruct_atom(&subset).unwrap();
-            assert_eq!(recovered, data, "failed with shards {}-{}", start, start + 2);
+            assert_eq!(
+                recovered,
+                data,
+                "failed with shards {}-{}",
+                start,
+                start + 2
+            );
         }
     }
 
@@ -345,7 +365,10 @@ mod tests {
         let frags = fragment_atom("atom-test-2", data, 5, 3);
         let subset = frags[..2].to_vec();
         let err = reconstruct_atom(&subset).unwrap_err();
-        assert!(matches!(err, FragmentError::InsufficientShards { have: 2, need: 3 }));
+        assert!(matches!(
+            err,
+            FragmentError::InsufficientShards { have: 2, need: 3 }
+        ));
     }
 
     #[test]
@@ -354,7 +377,10 @@ mod tests {
         let frags_a = fragment_atom("atom-a", data, 3, 2);
         let frags_b = fragment_atom("atom-b", data, 3, 2);
         let mixed = vec![frags_a[0].clone(), frags_b[1].clone()];
-        assert!(matches!(reconstruct_atom(&mixed).unwrap_err(), FragmentError::MismatchedAtom));
+        assert!(matches!(
+            reconstruct_atom(&mixed).unwrap_err(),
+            FragmentError::MismatchedAtom
+        ));
     }
 
     #[test]
@@ -387,7 +413,10 @@ mod tests {
         let frags = fragment_atom("atom-gate-2", b"secret-payload", 3, 2);
         let subset = frags[..2].to_vec();
         let result = reconstruct_atom_gated(&subset, &wrong_key);
-        assert!(matches!(result.unwrap_err(), FragmentError::InvalidKey { .. }));
+        assert!(matches!(
+            result.unwrap_err(),
+            FragmentError::InvalidKey { .. }
+        ));
     }
 
     #[test]
@@ -453,8 +482,8 @@ mod tests {
 
     #[test]
     fn test_reassembly_key_hmac_verification() {
-        use crate::feature_equity::FeatureEquityLedger;
         use super::verify_reassembly_key_hmac;
+        use crate::feature_equity::FeatureEquityLedger;
 
         // 1. A key obtained via acquire() verifies against the ledger's hmac_key.
         let ledger = FeatureEquityLedger::new();
@@ -495,14 +524,19 @@ mod tests {
         let frags = fragment_atom("atom-hmac-2", b"hmac-payload", 3, 2);
         let key2 = ledger.acquire("atom-hmac-2", "borrower-hmac", 500).unwrap();
         let subset = frags[..2].to_vec();
-        let result = super::reconstruct_atom_hmac_verified(&subset, &key2, &hmac_key, "borrower-hmac");
-        assert!(result.is_ok(), "HMAC-verified reconstruction must succeed: {result:?}");
+        let result =
+            super::reconstruct_atom_hmac_verified(&subset, &key2, &hmac_key, "borrower-hmac");
+        assert!(
+            result.is_ok(),
+            "HMAC-verified reconstruction must succeed: {result:?}"
+        );
         assert_eq!(result.unwrap(), b"hmac-payload");
 
         // 6. HMAC-verified reconstruction rejects an invalid key.
         let mut wrong_key = key2.clone();
         wrong_key.key_bytes = [0xAB; 32];
-        let result = super::reconstruct_atom_hmac_verified(&subset, &wrong_key, &hmac_key, "borrower-hmac");
+        let result =
+            super::reconstruct_atom_hmac_verified(&subset, &wrong_key, &hmac_key, "borrower-hmac");
         assert!(
             matches!(result, Err(FragmentError::InvalidKey { .. })),
             "HMAC verification failure must return InvalidKey"

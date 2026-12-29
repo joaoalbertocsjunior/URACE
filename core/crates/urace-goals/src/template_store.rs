@@ -28,7 +28,9 @@ pub struct TemplateStore {
 
 impl TemplateStore {
     pub fn open(state_dir: &Path) -> Self {
-        TemplateStore { path: state_dir.join("goal_templates.jsonl") }
+        TemplateStore {
+            path: state_dir.join("goal_templates.jsonl"),
+        }
     }
 
     /// Persist a new template.  Duplicate names are allowed; `get` returns the last one.
@@ -65,7 +67,9 @@ impl TemplateStore {
         let mut out = Vec::new();
         for line in raw.lines() {
             let line = line.trim();
-            if line.is_empty() { continue; }
+            if line.is_empty() {
+                continue;
+            }
             if let Ok(t) = serde_json::from_str::<OperatorTemplate>(line) {
                 out.push(t);
             }
@@ -83,10 +87,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = TemplateStore::open(dir.path());
 
-        store.add("add-docstring", "Add /// doc comment to format_output()").unwrap();
-        store.add("add-tests", "Add unit tests to parser module").unwrap();
+        store
+            .add("add-docstring", "Add /// doc comment to format_output()")
+            .unwrap();
+        store
+            .add("add-tests", "Add unit tests to parser module")
+            .unwrap();
 
-        let retrieved = store.get("add-docstring").unwrap()
+        let retrieved = store
+            .get("add-docstring")
+            .unwrap()
             .expect("template must be retrievable after add");
         assert_eq!(retrieved.name, "add-docstring");
         assert_eq!(retrieved.intent, "Add /// doc comment to format_output()");
@@ -110,8 +120,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = TemplateStore::open(dir.path());
         store.add("fix-lint", "Fix all clippy warnings").unwrap();
-        store.add("fix-lint", "Fix all clippy warnings and add missing docs").unwrap();
+        store
+            .add("fix-lint", "Fix all clippy warnings and add missing docs")
+            .unwrap();
         let t = store.get("fix-lint").unwrap().unwrap();
-        assert!(t.intent.contains("missing docs"), "must return the last entry");
+        assert!(
+            t.intent.contains("missing docs"),
+            "must return the last entry"
+        );
     }
 }

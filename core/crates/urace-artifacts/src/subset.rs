@@ -189,9 +189,18 @@ mod tests {
     #[test]
     fn tier_multipliers_match_constants() {
         assert_eq!(SensitivityTier::Public.multiplier(), TIER_MULTIPLIER_PUBLIC);
-        assert_eq!(SensitivityTier::Internal.multiplier(), TIER_MULTIPLIER_INTERNAL);
-        assert_eq!(SensitivityTier::Confidential.multiplier(), TIER_MULTIPLIER_CONFIDENTIAL);
-        assert_eq!(SensitivityTier::Restricted.multiplier(), TIER_MULTIPLIER_RESTRICTED);
+        assert_eq!(
+            SensitivityTier::Internal.multiplier(),
+            TIER_MULTIPLIER_INTERNAL
+        );
+        assert_eq!(
+            SensitivityTier::Confidential.multiplier(),
+            TIER_MULTIPLIER_CONFIDENTIAL
+        );
+        assert_eq!(
+            SensitivityTier::Restricted.multiplier(),
+            TIER_MULTIPLIER_RESTRICTED
+        );
     }
 
     #[test]
@@ -213,21 +222,30 @@ mod tests {
         // "the quick brown fox" vs "quick brown fox" — "the" is a stopword
         let with_the = subset_fingerprint("the quick brown fox");
         let without_the = subset_fingerprint("quick brown fox");
-        assert_eq!(with_the, without_the, "stopword 'the' should not affect fingerprint");
+        assert_eq!(
+            with_the, without_the,
+            "stopword 'the' should not affect fingerprint"
+        );
     }
 
     #[test]
     fn fingerprint_whitespace_collapse() {
         let single = subset_fingerprint("hello world");
         let extra = subset_fingerprint("hello   world");
-        assert_eq!(single, extra, "extra whitespace should not affect fingerprint");
+        assert_eq!(
+            single, extra,
+            "extra whitespace should not affect fingerprint"
+        );
     }
 
     #[test]
     fn fingerprint_different_content_differs() {
         let a = subset_fingerprint("fox");
         let b = subset_fingerprint("wolf");
-        assert_ne!(a, b, "different content must produce different fingerprints");
+        assert_ne!(
+            a, b,
+            "different content must produce different fingerprints"
+        );
     }
 
     #[test]

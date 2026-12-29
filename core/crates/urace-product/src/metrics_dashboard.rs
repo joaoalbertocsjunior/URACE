@@ -131,15 +131,20 @@ impl MetricsDashboard {
         println!(
             "│  Autonomy rate       : {:.1}%  ({}/{} autonomous)",
             snapshot.autonomy_rate * 100.0,
-            snapshot.total_cycles.saturating_sub(snapshot.human_confirmations),
+            snapshot
+                .total_cycles
+                .saturating_sub(snapshot.human_confirmations),
             snapshot.total_cycles
         );
+        println!("│  Human confirmations : {}", snapshot.human_confirmations);
         println!(
-            "│  Human confirmations : {}",
-            snapshot.human_confirmations
+            "│  Improvements        : {}/{}",
+            snapshot.improvement_count, snapshot.total_cycles
         );
-        println!("│  Improvements        : {}/{}", snapshot.improvement_count, snapshot.total_cycles);
-        println!("│  Last product delta  : {:.6}", snapshot.last_product_delta);
+        println!(
+            "│  Last product delta  : {:.6}",
+            snapshot.last_product_delta
+        );
         println!("│  Stall count         : {}", snapshot.stall_count);
         println!(
             "│  Supply health ratio : {:.2}",

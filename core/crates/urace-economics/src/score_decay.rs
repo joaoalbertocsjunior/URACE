@@ -43,11 +43,7 @@ impl Default for ScoreDecayConfig {
 ///
 /// Returns `max(floor, score × (1 − rate)^epochs)`.
 /// Returns `current_score` unchanged when `epochs_since_update` is 0.
-pub fn apply_decay(
-    current_score: f64,
-    epochs_since_update: u64,
-    config: &ScoreDecayConfig,
-) -> f64 {
+pub fn apply_decay(current_score: f64, epochs_since_update: u64, config: &ScoreDecayConfig) -> f64 {
     if epochs_since_update == 0 {
         return current_score;
     }
@@ -94,9 +90,16 @@ impl ScoreTracker {
             .or_insert((0.0, current_epoch));
         // apply pending decay first
         let (score, last_epoch) = *entry;
-        let decayed = apply_decay(score, current_epoch.saturating_sub(last_epoch), &self.config);
+        let decayed = apply_decay(
+            score,
+            current_epoch.saturating_sub(last_epoch),
+            &self.config,
+        );
         // then add boost, cap at 1.0
-        *entry = ((decayed + self.config.adoption_boost).min(1.0), current_epoch);
+        *entry = (
+            (decayed + self.config.adoption_boost).min(1.0),
+            current_epoch,
+        );
     }
 
     /// Current effective score accounting for decay since last adoption.
@@ -106,9 +109,11 @@ impl ScoreTracker {
     pub fn effective_score(&mut self, feature_id: &str, current_epoch: u64) -> f64 {
         let decayed = match self.scores.get(feature_id) {
             None => 0.0,
-            Some(&(score, last_epoch)) => {
-                apply_decay(score, current_epoch.saturating_sub(last_epoch), &self.config)
-            }
+            Some(&(score, last_epoch)) => apply_decay(
+                score,
+                current_epoch.saturating_sub(last_epoch),
+                &self.config,
+            ),
         };
 
         if decayed <= self.config.floor && !self.floor_hit.contains(feature_id) {
@@ -134,7 +139,10 @@ mod tests {
         let original = 1.0_f64;
         let decayed = apply_decay(original, 10, &config);
         // (1 - 0.02)^10 = 0.98^10 ≈ 0.8171 < 1.0
-        assert!(decayed < original, "decayed ({decayed}) must be less than original ({original})");
+        assert!(
+            decayed < original,
+            "decayed ({decayed}) must be less than original ({original})"
+        );
         let expected = 0.98_f64.powi(10);
         assert!(
             (decayed - expected).abs() < 1e-10,
@@ -270,6 +278,10 @@ mod tests {
         // Second call must NOT re-fire.
         drop(calls);
         tracker.effective_score("feat-floor", 11);
-        assert_eq!(log.0.lock().unwrap().len(), 1, "watcher must not fire twice for same feature");
+        assert_eq!(
+            log.0.lock().unwrap().len(),
+            1,
+            "watcher must not fire twice for same feature"
+        );
     }
 }

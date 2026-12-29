@@ -65,10 +65,20 @@ pub enum TransportError {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum KademliaMessage {
     /// Liveness probe. Responder returns Pong with their node_id.
-    Ping { node_id: String, transaction_id: String },
-    Pong { node_id: String, transaction_id: String },
+    Ping {
+        node_id: String,
+        transaction_id: String,
+    },
+    Pong {
+        node_id: String,
+        transaction_id: String,
+    },
     /// Find the K closest nodes to `target_id`.
-    FindNode { node_id: String, target_id: String, transaction_id: String },
+    FindNode {
+        node_id: String,
+        target_id: String,
+        transaction_id: String,
+    },
     /// Response to FindNode: list of (node_id, addr) pairs.
     FindNodeResponse {
         node_id: String,
@@ -83,7 +93,11 @@ pub enum KademliaMessage {
         transaction_id: String,
     },
     /// Look up a stored value by key.
-    FindValue { node_id: String, key: String, transaction_id: String },
+    FindValue {
+        node_id: String,
+        key: String,
+        transaction_id: String,
+    },
     /// Response: either the value or the K closest nodes that may have it.
     FindValueResponse {
         node_id: String,
@@ -153,18 +167,23 @@ pub struct NodeContact {
 /// For all other message types the original is returned unchanged.
 fn truncate_nodes_to_mtu(msg: &KademliaMessage) -> std::borrow::Cow<'_, KademliaMessage> {
     match msg {
-        KademliaMessage::FindNodeResponse { node_id, transaction_id, nodes }
-            if nodes.len() > MAX_NODES_PER_RESPONSE =>
-        {
+        KademliaMessage::FindNodeResponse {
+            node_id,
+            transaction_id,
+            nodes,
+        } if nodes.len() > MAX_NODES_PER_RESPONSE => {
             std::borrow::Cow::Owned(KademliaMessage::FindNodeResponse {
                 node_id: node_id.clone(),
                 transaction_id: transaction_id.clone(),
                 nodes: nodes[..MAX_NODES_PER_RESPONSE].to_vec(),
             })
         }
-        KademliaMessage::FindValueResponse { node_id, transaction_id, value, nodes }
-            if nodes.len() > MAX_NODES_PER_RESPONSE =>
-        {
+        KademliaMessage::FindValueResponse {
+            node_id,
+            transaction_id,
+            value,
+            nodes,
+        } if nodes.len() > MAX_NODES_PER_RESPONSE => {
             std::borrow::Cow::Owned(KademliaMessage::FindValueResponse {
                 node_id: node_id.clone(),
                 transaction_id: transaction_id.clone(),
@@ -242,23 +261,19 @@ impl UdpTransport {
     /// lists to `MAX_NODES_PER_RESPONSE` so the datagram always fits in one
     /// UDP packet (≤ 1 472 bytes).  Callers receive a partial list and issue
     /// iterative follow-up lookups to reach K=20 total.
-    pub async fn send(
-        &self,
-        addr: &str,
-        msg: &KademliaMessage,
-    ) -> Result<(), TransportError> {
+    pub async fn send(&self, addr: &str, msg: &KademliaMessage) -> Result<(), TransportError> {
         let msg = truncate_nodes_to_mtu(msg);
-        let encoded = serde_json::to_vec(&msg)
-            .map_err(|e| TransportError::Encode(e.to_string()))?;
+        let encoded =
+            serde_json::to_vec(&msg).map_err(|e| TransportError::Encode(e.to_string()))?;
         if encoded.len() > MAX_UDP_PAYLOAD {
             return Err(TransportError::MessageTooLarge(encoded.len()));
         }
-        let peer: SocketAddr = addr
-            .parse()
-            .map_err(|e: std::net::AddrParseError| TransportError::Send {
-                addr: addr.to_string(),
-                err: e.to_string(),
-            })?;
+        let peer: SocketAddr =
+            addr.parse()
+                .map_err(|e: std::net::AddrParseError| TransportError::Send {
+                    addr: addr.to_string(),
+                    err: e.to_string(),
+                })?;
         self.socket
             .send_to(&encoded, peer)
             .await
@@ -284,9 +299,7 @@ impl UdpTransport {
                     Ok((len, from)) => {
                         match serde_json::from_slice::<KademliaMessage>(&buf[..len]) {
                             Ok(message) => {
-                                let _ = tx
-                                    .send(InboundMessage { from, message })
-                                    .await;
+                                let _ = tx.send(InboundMessage { from, message }).await;
                             }
                             Err(e) => {
                                 tracing::debug!("kademlia decode error from {from}: {e}");
@@ -305,11 +318,7 @@ impl UdpTransport {
     }
 
     /// Send PING to each bootstrap address. Used on startup.
-    pub async fn bootstrap_ping(
-        &self,
-        node_id: &str,
-        bootstrap_addrs: &[String],
-    ) {
+    pub async fn bootstrap_ping(&self, node_id: &str, bootstrap_addrs: &[String]) {
         for addr in bootstrap_addrs {
             let msg = KademliaMessage::Ping {
                 node_id: node_id.to_owned(),
@@ -353,13 +362,10 @@ mod tests {
         };
         client.send(&server_addr, &ping).await.unwrap();
 
-        let inbound = tokio::time::timeout(
-            std::time::Duration::from_secs(2),
-            rx.recv(),
-        )
-        .await
-        .expect("timeout")
-        .expect("channel closed");
+        let inbound = tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
+            .await
+            .expect("timeout")
+            .expect("channel closed");
 
         assert_eq!(inbound.message, ping);
     }

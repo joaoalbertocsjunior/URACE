@@ -83,7 +83,8 @@ impl CrossFederationGrant {
             .map_err(|_| FederationError::SignatureInvalid)?;
         let verifying_key =
             VerifyingKey::from_bytes(&pubkey_arr).map_err(|_| FederationError::SignatureInvalid)?;
-        let sig_bytes = hex::decode(&self.signature).map_err(|_| FederationError::SignatureInvalid)?;
+        let sig_bytes =
+            hex::decode(&self.signature).map_err(|_| FederationError::SignatureInvalid)?;
         let sig_arr: [u8; 64] = sig_bytes
             .try_into()
             .map_err(|_| FederationError::SignatureInvalid)?;
@@ -130,7 +131,8 @@ impl FederationTrustRegistry {
 
     /// Register a known federation so its grants can later be verified.
     pub fn register_federation(&mut self, identity: FederationIdentity) {
-        self.federations.insert(identity.federation_id.clone(), identity);
+        self.federations
+            .insert(identity.federation_id.clone(), identity);
     }
 
     /// Verify a cross-federation grant:
@@ -275,7 +277,11 @@ mod tests {
         (registry, fed)
     }
 
-    fn issue_grant(fed: &FederationIdentity, key: &SigningKey, ttl_ms: u64) -> CrossFederationGrant {
+    fn issue_grant(
+        fed: &FederationIdentity,
+        key: &SigningKey,
+        ttl_ms: u64,
+    ) -> CrossFederationGrant {
         let key_b = SigningKey::generate(&mut OsRng);
         let recipient_pubkey = hex::encode(key_b.verifying_key().to_bytes());
         CrossFederationGrant::issue(
@@ -293,7 +299,9 @@ mod tests {
         let key = SigningKey::generate(&mut OsRng);
         let (registry, fed) = make_registry_with(&key);
         let grant = issue_grant(&fed, &key, 60_000);
-        assert!(registry.verify_cross_federation_grant(&grant, now_ms()).is_ok());
+        assert!(registry
+            .verify_cross_federation_grant(&grant, now_ms())
+            .is_ok());
     }
 
     #[test]

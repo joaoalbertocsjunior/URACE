@@ -65,8 +65,12 @@ impl ApprovalGraph {
                     .get(approvee)
                     .is_some_and(|s| s.contains(approver.as_str()))
                 {
-                    sym.entry(approver.as_str()).or_default().insert(approvee.as_str());
-                    sym.entry(approvee.as_str()).or_default().insert(approver.as_str());
+                    sym.entry(approver.as_str())
+                        .or_default()
+                        .insert(approvee.as_str());
+                    sym.entry(approvee.as_str())
+                        .or_default()
+                        .insert(approver.as_str());
                 }
             }
         }
@@ -104,8 +108,9 @@ impl ApprovalGraph {
             let actual_edges: usize = component
                 .iter()
                 .map(|&p| {
-                    sym.get(p)
-                        .map_or(0, |nb| nb.iter().filter(|&&nb2| component.contains(&nb2)).count())
+                    sym.get(p).map_or(0, |nb| {
+                        nb.iter().filter(|&&nb2| component.contains(&nb2)).count()
+                    })
                 })
                 .sum();
             let density = if max_edges == 0 {

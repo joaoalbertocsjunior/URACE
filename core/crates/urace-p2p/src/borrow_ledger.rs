@@ -118,8 +118,8 @@ pub fn record_borrow_cost_to(
         payment_proof_id,
     };
 
-    let mut line = serde_json::to_string(&record)
-        .map_err(|e| BorrowLedgerError::Serialize(e.to_string()))?;
+    let mut line =
+        serde_json::to_string(&record).map_err(|e| BorrowLedgerError::Serialize(e.to_string()))?;
     line.push('\n');
 
     // Atomic append strategy:
@@ -148,11 +148,9 @@ pub fn record_borrow_cost_to(
     let mut combined = existing;
     combined.extend_from_slice(line.as_bytes());
 
-    std::fs::write(&tmp_path, &combined)
-        .map_err(|e| BorrowLedgerError::Write(e.to_string()))?;
+    std::fs::write(&tmp_path, &combined).map_err(|e| BorrowLedgerError::Write(e.to_string()))?;
 
-    std::fs::rename(&tmp_path, path)
-        .map_err(|e| BorrowLedgerError::Write(e.to_string()))?;
+    std::fs::rename(&tmp_path, path).map_err(|e| BorrowLedgerError::Write(e.to_string()))?;
 
     Ok(())
 }
@@ -167,14 +165,31 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let ledger_path = dir.path().join("borrow_ledger.jsonl");
 
-        record_borrow_cost_to(&ledger_path, "task-1", "peer-a", 1_000_000, 0.01, 0.015, 33.33, None).unwrap();
-        record_borrow_cost_to(&ledger_path, "task-2", "peer-b", 2_000_000, 0.02, 0.025, 20.0, None).unwrap();
+        record_borrow_cost_to(
+            &ledger_path,
+            "task-1",
+            "peer-a",
+            1_000_000,
+            0.01,
+            0.015,
+            33.33,
+            None,
+        )
+        .unwrap();
+        record_borrow_cost_to(
+            &ledger_path,
+            "task-2",
+            "peer-b",
+            2_000_000,
+            0.02,
+            0.025,
+            20.0,
+            None,
+        )
+        .unwrap();
 
         let file = std::fs::File::open(&ledger_path).unwrap();
-        let lines: Vec<String> = BufReader::new(file)
-            .lines()
-            .map(|l| l.unwrap())
-            .collect();
+        let lines: Vec<String> = BufReader::new(file).lines().map(|l| l.unwrap()).collect();
         assert_eq!(lines.len(), 2, "expected 2 JSONL lines");
 
         let r1: BorrowRecord = serde_json::from_str(&lines[0]).unwrap();
@@ -203,7 +218,17 @@ mod tests {
     fn records_are_valid_json() {
         let dir = tempfile::tempdir().unwrap();
         let ledger_path = dir.path().join("borrow_ledger.jsonl");
-        record_borrow_cost_to(&ledger_path, "task-json", "peer-json", 999, 0.0099, 0.012, 17.5, None).unwrap();
+        record_borrow_cost_to(
+            &ledger_path,
+            "task-json",
+            "peer-json",
+            999,
+            0.0099,
+            0.012,
+            17.5,
+            None,
+        )
+        .unwrap();
 
         let content = std::fs::read_to_string(&ledger_path).unwrap();
         let parsed: serde_json::Value = serde_json::from_str(content.trim()).unwrap();
@@ -219,7 +244,17 @@ mod tests {
         // P2P more expensive than direct — savings_pct should be negative.
         let dir = tempfile::tempdir().unwrap();
         let ledger_path = dir.path().join("borrow_ledger.jsonl");
-        record_borrow_cost_to(&ledger_path, "task-neg", "peer-neg", 100, 0.02, 0.01, -100.0, None).unwrap();
+        record_borrow_cost_to(
+            &ledger_path,
+            "task-neg",
+            "peer-neg",
+            100,
+            0.02,
+            0.01,
+            -100.0,
+            None,
+        )
+        .unwrap();
         let content = std::fs::read_to_string(&ledger_path).unwrap();
         let parsed: serde_json::Value = serde_json::from_str(content.trim()).unwrap();
         assert!(parsed["savings_pct"].as_f64().unwrap() < 0.0);
@@ -230,9 +265,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let ledger_path = dir.path().join("borrow_ledger.jsonl");
         record_borrow_cost_to(
-            &ledger_path, "task-proof", "peer-proof", 1_000, 0.01, 0.02, 50.0,
+            &ledger_path,
+            "task-proof",
+            "peer-proof",
+            1_000,
+            0.01,
+            0.02,
+            50.0,
             Some("ln:inv-abc123".to_owned()),
-        ).unwrap();
+        )
+        .unwrap();
         let content = std::fs::read_to_string(&ledger_path).unwrap();
         let r: BorrowRecord = serde_json::from_str(content.trim()).unwrap();
         assert_eq!(r.payment_proof_id.as_deref(), Some("ln:inv-abc123"));
@@ -242,10 +284,23 @@ mod tests {
     fn payment_proof_id_absent_when_none() {
         let dir = tempfile::tempdir().unwrap();
         let ledger_path = dir.path().join("borrow_ledger.jsonl");
-        record_borrow_cost_to(&ledger_path, "task-noproof", "peer-noproof", 500, 0.005, 0.01, 50.0, None).unwrap();
+        record_borrow_cost_to(
+            &ledger_path,
+            "task-noproof",
+            "peer-noproof",
+            500,
+            0.005,
+            0.01,
+            50.0,
+            None,
+        )
+        .unwrap();
         let content = std::fs::read_to_string(&ledger_path).unwrap();
         let parsed: serde_json::Value = serde_json::from_str(content.trim()).unwrap();
         // payment_proof_id is skip_serializing_if = None, so absent from JSON.
-        assert!(parsed.get("payment_proof_id").is_none(), "proof_id must be absent when None");
+        assert!(
+            parsed.get("payment_proof_id").is_none(),
+            "proof_id must be absent when None"
+        );
     }
 }

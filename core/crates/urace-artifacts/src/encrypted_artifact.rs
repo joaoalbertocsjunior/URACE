@@ -41,14 +41,11 @@ impl EncryptedArtifact {
         key: &[u8; KEY_SIZE],
         key_id: &str,
     ) -> Result<Self, EncryptionError> {
-        let content_digest =
-            format!("sha256:{}", hex::encode(sha2::Sha256::digest(plaintext)));
+        let content_digest = format!("sha256:{}", hex::encode(sha2::Sha256::digest(plaintext)));
         let cipher = ChaCha20Poly1305::new(Key::from_slice(key));
         let nonce_bytes: [u8; NONCE_SIZE] = {
             let mut n = [0u8; NONCE_SIZE];
-            let hash = sha2::Sha256::digest(
-                [key.as_slice(), content_digest.as_bytes()].concat(),
-            );
+            let hash = sha2::Sha256::digest([key.as_slice(), content_digest.as_bytes()].concat());
             n.copy_from_slice(&hash[..NONCE_SIZE]);
             n
         };
@@ -73,8 +70,7 @@ impl EncryptedArtifact {
     }
 
     pub fn verify_plaintext(&self, plaintext: &[u8]) -> bool {
-        let expected =
-            format!("sha256:{}", hex::encode(sha2::Sha256::digest(plaintext)));
+        let expected = format!("sha256:{}", hex::encode(sha2::Sha256::digest(plaintext)));
         self.content_digest == expected
     }
 }
@@ -87,7 +83,11 @@ impl EncryptedArtifact {
 /// deployments implement this trait with an authority round-trip.
 pub trait KeyBroker {
     type Error: std::fmt::Debug;
-    fn release_key(&self, artifact_id: &str, grant_ref: &str) -> Result<[u8; KEY_SIZE], Self::Error>;
+    fn release_key(
+        &self,
+        artifact_id: &str,
+        grant_ref: &str,
+    ) -> Result<[u8; KEY_SIZE], Self::Error>;
 }
 
 /// Holds encryption keys indexed by ID; releases them only via an authority-verified path.
@@ -101,7 +101,9 @@ pub struct AuthorizedKeyBroker {
 
 impl AuthorizedKeyBroker {
     pub fn new() -> Self {
-        Self { keys: Default::default() }
+        Self {
+            keys: Default::default(),
+        }
     }
 
     /// Register a key under `key_id`. Must only be called from an authority-authorized path.
@@ -131,8 +133,15 @@ pub struct KeyNotFound(pub String);
 impl KeyBroker for AuthorizedKeyBroker {
     type Error = KeyNotFound;
     /// Release key for `artifact_id`; `grant_ref` is accepted as-is in this stub.
-    fn release_key(&self, artifact_id: &str, _grant_ref: &str) -> Result<[u8; KEY_SIZE], Self::Error> {
-        self.keys.get(artifact_id).copied().ok_or_else(|| KeyNotFound(artifact_id.to_owned()))
+    fn release_key(
+        &self,
+        artifact_id: &str,
+        _grant_ref: &str,
+    ) -> Result<[u8; KEY_SIZE], Self::Error> {
+        self.keys
+            .get(artifact_id)
+            .copied()
+            .ok_or_else(|| KeyNotFound(artifact_id.to_owned()))
     }
 }
 
@@ -156,7 +165,10 @@ mod tests {
         let plaintext = b"content digest test";
         let artifact = EncryptedArtifact::encrypt(plaintext, &TEST_KEY, "key-2").unwrap();
         let decrypted = artifact.decrypt(&TEST_KEY).unwrap();
-        assert!(artifact.verify_plaintext(&decrypted), "content digest must match decrypted plaintext");
+        assert!(
+            artifact.verify_plaintext(&decrypted),
+            "content digest must match decrypted plaintext"
+        );
     }
 
     #[test]
@@ -175,13 +187,21 @@ mod tests {
         let mut broker = AuthorizedKeyBroker::new();
         broker.register_key("broker-key-1", TEST_KEY);
         let released = broker.get_key_direct("broker-key-1");
-        assert_eq!(released, Some(TEST_KEY), "released key must match registered key");
+        assert_eq!(
+            released,
+            Some(TEST_KEY),
+            "released key must match registered key"
+        );
     }
 
     #[test]
     fn test_key_broker_missing_key() {
         let broker = AuthorizedKeyBroker::new();
-        assert_eq!(broker.get_key_direct("nonexistent"), None, "unknown key must return None");
+        assert_eq!(
+            broker.get_key_direct("nonexistent"),
+            None,
+            "unknown key must return None"
+        );
     }
 
     #[test]
@@ -189,7 +209,9 @@ mod tests {
         use super::KeyBroker;
         let mut broker = AuthorizedKeyBroker::new();
         broker.register_key("artifact-abc", TEST_KEY);
-        let key = broker.release_key("artifact-abc", "grant-ref-1").expect("key must be released");
+        let key = broker
+            .release_key("artifact-abc", "grant-ref-1")
+            .expect("key must be released");
         assert_eq!(key, TEST_KEY);
     }
 

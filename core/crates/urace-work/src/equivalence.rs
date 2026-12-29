@@ -37,10 +37,7 @@ impl EquivalenceIndex {
     /// Check if a capability is a duplicate of an existing one.
     pub fn is_duplicate(&self, cap: &Capability) -> bool {
         let fp = cap.semantic_fingerprint();
-        self.index
-            .get(&fp)
-            .map(|v| !v.is_empty())
-            .unwrap_or(false)
+        self.index.get(&fp).map(|v| !v.is_empty()).unwrap_or(false)
     }
 }
 
@@ -89,10 +86,7 @@ mod tests {
         let id_b = "cap_b".to_owned();
         let id_c = "cap_c".to_owned();
         // A depends on B, C depends on B
-        let edges = vec![
-            (id_a.clone(), id_b.clone()),
-            (id_c.clone(), id_b.clone()),
-        ];
+        let edges = vec![(id_a.clone(), id_b.clone()), (id_c.clone(), id_b.clone())];
         let dependents = collect_dependents(&id_b, &edges);
         assert!(dependents.contains(&id_a));
         assert!(dependents.contains(&id_c));

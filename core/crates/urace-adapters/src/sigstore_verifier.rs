@@ -5,12 +5,16 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum VerificationResult { Verified, Unverified, Skipped }
+pub enum VerificationResult {
+    Verified,
+    Unverified,
+    Skipped,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SignedAttestation {
     pub attestation_json: String,
-    pub signature_b64: String,  // base64-encoded signature
+    pub signature_b64: String, // base64-encoded signature
     pub public_key_pem: String,
 }
 

@@ -17,7 +17,8 @@ fn evidence_executor_claim_only_rejected() {
 
 #[test]
 fn evidence_deterministic_test_accepted() {
-    let result = EvidenceAdmissibilityPipeline::strongest_source(&[rec(SourceType::DeterministicTest)]);
+    let result =
+        EvidenceAdmissibilityPipeline::strongest_source(&[rec(SourceType::DeterministicTest)]);
     assert!(
         matches!(result, Ok(SourceType::DeterministicTest)),
         "DeterministicTest record must be accepted"
@@ -31,7 +32,11 @@ fn evidence_mixed_returns_strongest() {
         rec(SourceType::DeterministicTest),
     ];
     let result = EvidenceAdmissibilityPipeline::strongest_source(&records).unwrap();
-    assert_eq!(result, SourceType::DeterministicTest, "mixed set must return DeterministicTest");
+    assert_eq!(
+        result,
+        SourceType::DeterministicTest,
+        "mixed set must return DeterministicTest"
+    );
 }
 
 #[test]

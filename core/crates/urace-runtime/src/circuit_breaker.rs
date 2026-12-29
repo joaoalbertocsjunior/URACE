@@ -14,8 +14,8 @@
 //! - 1 success → Closed
 //! - Only called from CLI commands, never from the hot execution path.
 
-use std::time::{Duration, Instant};
 use rand::Rng;
+use std::time::{Duration, Instant};
 use urace_executor::routing::UnavailabilityClass;
 
 /// Number of consecutive failures that trip the breaker (§spec default).
@@ -370,10 +370,12 @@ mod tests {
             rate_limit_initial_backoff_secs: Some(60),
             network_error_max_attempts: Some(3),
         };
-        let rl_policy = RetryPolicy::for_class_with_config(&UnavailabilityClass::RateLimit, &overrides);
+        let rl_policy =
+            RetryPolicy::for_class_with_config(&UnavailabilityClass::RateLimit, &overrides);
         assert_eq!(rl_policy.stages[0], Duration::from_secs(60));
 
-        let net_policy = RetryPolicy::for_class_with_config(&UnavailabilityClass::NetworkError, &overrides);
+        let net_policy =
+            RetryPolicy::for_class_with_config(&UnavailabilityClass::NetworkError, &overrides);
         assert_eq!(net_policy.max_attempts, 3);
     }
 
@@ -424,12 +426,17 @@ mod tests {
     fn adaptive_timeout_p90_times_1_5() {
         let mut learner = urace_goals::GoalLearner::new();
         assert!(learner.auto_adjusted_stuck_timeout_ms().is_none());
-        for ms in [1000u64, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000] {
+        for ms in [
+            1000u64, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000,
+        ] {
             learner.observe_completion_time_ms(ms);
         }
         let timeout = learner.auto_adjusted_stuck_timeout_ms().unwrap();
         // sorted p90 = 9000ms * 1.5 = 13500ms.
-        assert!(timeout >= 10_000, "p90×1.5 should be ≥ 10s, got {timeout}ms");
+        assert!(
+            timeout >= 10_000,
+            "p90×1.5 should be ≥ 10s, got {timeout}ms"
+        );
     }
 
     #[test]

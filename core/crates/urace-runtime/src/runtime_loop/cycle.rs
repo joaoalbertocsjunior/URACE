@@ -1,19 +1,21 @@
-use std::sync::Arc;
+use super::p2p_routing::process_task_inbox;
+use super::settlement_trigger::handle_mint_signal;
+use super::work_dispatch::dispatch_work;
+use super::{
+    append_savings_record, recover_stuck_goals, save_status, utc_now, CycleMetrics, LoopContext,
+};
+use crate::circuit_breaker::BreakerState;
 use anyhow::Result;
+use std::sync::Arc;
 use tracing::{debug, info, warn, Instrument as _};
 use urace_audit::{AuditEvent, AuditKind};
-use urace_authority::authority::{Objective, resolve_with_config};
+use urace_authority::authority::{resolve_with_config, Objective};
 use urace_cost::SavingsStack;
 use urace_executor::result_cache::ResultCache;
 use urace_goals::{AutoGoalEngine, TelemetryEvent};
 use urace_upgrade::launcher::{Launcher, EXIT_ONE_RETRY};
-use urace_work::{PlannerKind, PlanningContext, WorkTask};
 use urace_work::implementation_sequence::{Task as PlanTask, TaskStatus};
-use crate::circuit_breaker::BreakerState;
-use super::{CycleMetrics, LoopContext, append_savings_record, recover_stuck_goals, save_status, utc_now};
-use super::work_dispatch::dispatch_work;
-use super::settlement_trigger::handle_mint_signal;
-use super::p2p_routing::process_task_inbox;
+use urace_work::{PlannerKind, PlanningContext, WorkTask};
 
 pub(super) async fn run_one_cycle(ctx: &Arc<LoopContext>) -> Result<String> {
     // Shutdown sentinel: if `state/shutdown` exists, signal the loop to exit cleanly.
@@ -44,7 +46,11 @@ pub(super) async fn run_one_cycle(ctx: &Arc<LoopContext>) -> Result<String> {
     let raw_outcome = poll_sources(ctx).await;
     // Refine outcome: distinguish real-AI cycle from stub-only cycle.
     let outcome = if raw_outcome == "sources_polled" {
-        if ctx.planner_kind != "stub" { "planned".to_string() } else { "sources_polled_no_plan".to_string() }
+        if ctx.planner_kind != "stub" {
+            "planned".to_string()
+        } else {
+            "sources_polled_no_plan".to_string()
+        }
     } else {
         raw_outcome
     };
@@ -76,16 +82,19 @@ pub(super) async fn run_one_cycle(ctx: &Arc<LoopContext>) -> Result<String> {
     let dispatch_span = tracing::info_span!(
         "urace.lifecycle.dispatch",
         "urace.lifecycle_id" = tracing::field::Empty,
-        "urace.intent_id"    = tracing::field::Empty,
+        "urace.intent_id" = tracing::field::Empty,
         "urace.operation_id" = tracing::field::Empty,
-        "urace.executor_id"  = tracing::field::Empty,
-        "urace.state_id"     = tracing::field::Empty,
+        "urace.executor_id" = tracing::field::Empty,
+        "urace.state_id" = tracing::field::Empty,
     );
-    tokio::spawn(async move {
-        if let Err(e) = dispatch_work(&ctx_clone).await {
-            warn!(error = %e, "work dispatch error");
+    tokio::spawn(
+        async move {
+            if let Err(e) = dispatch_work(&ctx_clone).await {
+                warn!(error = %e, "work dispatch error");
+            }
         }
-    }.instrument(dispatch_span));
+        .instrument(dispatch_span),
+    );
 
     // Improvement step: evaluate metric deltas, close improved goals, suggest new ones.
     run_improvement_step(ctx).await;
@@ -122,7 +131,8 @@ pub(super) async fn run_one_cycle(ctx: &Arc<LoopContext>) -> Result<String> {
         // Observability: wire live UCR balance, stub suppression counter, and last accepted contribution.
         status.last_cycle_had_real_plan = ctx.planner_kind != "stub";
         status.total_ucr_issued = ctx.credit_ledger.balance("daemon").unwrap_or(0);
-        status.stub_mint_suppressed_total = ctx.stub_mint_suppressed_total
+        status.stub_mint_suppressed_total = ctx
+            .stub_mint_suppressed_total
             .load(std::sync::atomic::Ordering::Relaxed);
         let snap = ctx.accepted_state.snapshot();
         if let Some(last) = snap.accepted_contributions.last() {
@@ -151,12 +161,14 @@ pub(super) async fn run_one_cycle(ctx: &Arc<LoopContext>) -> Result<String> {
             warn!(error = %e, "failed to persist loop status");
         }
 
-        let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::CycleCompleted {
-            cycle: status.cycle_count,
-            work_queue_len: ctx.work_market.pending_task_count(),
-            credit_balance_ucr: status.total_ucr_issued,
-            last_cycle_at: status.last_cycle_at.clone().unwrap_or_default(),
-        });
+        let _ = ctx
+            .event_bcast
+            .send(super::runtime_event::RuntimeEvent::CycleCompleted {
+                cycle: status.cycle_count,
+                work_queue_len: ctx.work_market.pending_task_count(),
+                credit_balance_ucr: status.total_ucr_issued,
+                last_cycle_at: status.last_cycle_at.clone().unwrap_or_default(),
+            });
     }
 
     // PR-L1: treasury-level circuit breaker — run once per epoch at the cycle tail.
@@ -166,11 +178,20 @@ pub(super) async fn run_one_cycle(ctx: &Arc<LoopContext>) -> Result<String> {
     // Does not stop the loop — operators control shutdown.
     {
         let active = ctx.goal_store.active_goals();
-        if !active.is_empty() && active.iter().all(|g| g.score_delta.map(|d| d >= 0).unwrap_or(false)) {
-            info!(goal_count = active.len(), "all active goals have met quality threshold");
-            let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::AllGoalsMet {
-                goal_count: active.len(),
-            });
+        if !active.is_empty()
+            && active
+                .iter()
+                .all(|g| g.score_delta.map(|d| d >= 0).unwrap_or(false))
+        {
+            info!(
+                goal_count = active.len(),
+                "all active goals have met quality threshold"
+            );
+            let _ = ctx
+                .event_bcast
+                .send(super::runtime_event::RuntimeEvent::AllGoalsMet {
+                    goal_count: active.len(),
+                });
         }
     }
 
@@ -223,7 +244,8 @@ pub(super) async fn check_intent_mismatch(ctx: &Arc<LoopContext>) {
         && !stored_rev.is_empty()
         && disk_hash != stored_rev;
 
-    ctx.intent_mismatch.store(mismatch, std::sync::atomic::Ordering::SeqCst);
+    ctx.intent_mismatch
+        .store(mismatch, std::sync::atomic::Ordering::SeqCst);
 
     if mismatch {
         warn!(disk_hash = %disk_hash, stored_rev = %stored_rev,
@@ -252,7 +274,10 @@ async fn run_auto_plan(ctx: &Arc<LoopContext>) {
         return;
     }
     // Suspend AI planning when the intent document changed without acknowledgment.
-    if ctx.intent_mismatch.load(std::sync::atomic::Ordering::Acquire) {
+    if ctx
+        .intent_mismatch
+        .load(std::sync::atomic::Ordering::Acquire)
+    {
         return;
     }
     let goals = ctx.goal_store.active_goals();
@@ -281,14 +306,20 @@ async fn run_auto_plan(ctx: &Arc<LoopContext>) {
         .collect();
 
     // Use the unified AnyPlanner — compound_plan when both providers active, else single.
-    let goals_json: Vec<serde_json::Value> = tasks.iter()
+    let goals_json: Vec<serde_json::Value> = tasks
+        .iter()
         .map(|t| serde_json::json!({"id": t.id, "title": t.title}))
         .collect();
     let metrics_json = serde_json::json!({});
 
     // --- Result cache: skip LLM call if identical goals were planned recently ---
-    let prompt_key = ResultCache::hash_prompt(&serde_json::to_string(&goals_json).unwrap_or_default());
-    let cache_hit = ctx.result_cache.lock().get(&prompt_key).map(|r| r.output.clone());
+    let prompt_key =
+        ResultCache::hash_prompt(&serde_json::to_string(&goals_json).unwrap_or_default());
+    let cache_hit = ctx
+        .result_cache
+        .lock()
+        .get(&prompt_key)
+        .map(|r| r.output.clone());
 
     if let Some(cached_output) = cache_hit {
         debug!(prompt_key = %prompt_key, "plan served from result cache (100% savings)");
@@ -316,7 +347,12 @@ async fn run_auto_plan(ctx: &Arc<LoopContext>) {
     // Determine plan_opt: compound when dual-provider, single otherwise.
     // Any transient API error returns Ok(None) which we treat as "skip cycle".
     let plan_json_opt = if dual_provider {
-        match ctx.planner.compound_plan_with_intent(&goals_json, &metrics_json, "auto_plan", intent_constraint.as_deref()) {
+        match ctx.planner.compound_plan_with_intent(
+            &goals_json,
+            &metrics_json,
+            "auto_plan",
+            intent_constraint.as_deref(),
+        ) {
             Ok(opt) => opt,
             Err(e) => {
                 warn!(error = %e, "compound_plan error; skipping cycle");
@@ -324,7 +360,13 @@ async fn run_auto_plan(ctx: &Arc<LoopContext>) {
             }
         }
     } else {
-        match ctx.planner.maybe_plan_with_intent(&goals_json, &metrics_json, "auto_plan", "planning", intent_constraint.as_deref()) {
+        match ctx.planner.maybe_plan_with_intent(
+            &goals_json,
+            &metrics_json,
+            "auto_plan",
+            "planning",
+            intent_constraint.as_deref(),
+        ) {
             Ok(opt) => opt,
             Err(e) => {
                 warn!(error = %e, "maybe_plan error; skipping cycle");
@@ -346,17 +388,30 @@ async fn run_auto_plan(ctx: &Arc<LoopContext>) {
 
     // Record to auto-tuner: model selection + latency (score_delta recorded later in improvement step).
     // We use "planning" as task_type; model is the primary active provider.
-    let tuner_model = if active_providers.iter().any(|p| matches!(p, PlannerKind::Codex)) && !active_providers.iter().any(|p| matches!(p, PlannerKind::Claude)) {
+    let tuner_model = if active_providers
+        .iter()
+        .any(|p| matches!(p, PlannerKind::Codex))
+        && !active_providers
+            .iter()
+            .any(|p| matches!(p, PlannerKind::Claude))
+    {
         "gpt-4o"
     } else {
         "claude-sonnet-4-6"
     };
     // score_delta placeholder 0.5 (neutral) — will be updated when improvement step runs.
     // We record 0.0 cost here; actual cost tracking requires token counts from the API response.
-    ctx.auto_tuner.record(tuner_model, "planning", 0.5, 0.0, plan_latency_ms);
+    ctx.auto_tuner
+        .record(tuner_model, "planning", 0.5, 0.0, plan_latency_ms);
 
     // Build SavingsStack for this planning cycle.
-    let model_discount = if tuner_model == "gpt-4o-mini" { 0.80 } else if tuner_model == "claude-haiku-4-5" { 0.73 } else { 0.0 };
+    let model_discount = if tuner_model == "gpt-4o-mini" {
+        0.80
+    } else if tuner_model == "claude-haiku-4-5" {
+        0.73
+    } else {
+        0.0
+    };
     let quality_boost = if dual_provider { 0.20 } else { 0.0 };
     let savings = SavingsStack::local_only(model_discount * 100.0, 0.0);
     // Patch in quality boost and provider competition.
@@ -369,7 +424,10 @@ async fn run_auto_plan(ctx: &Arc<LoopContext>) {
     // If AnyPlanner returned None (interval not elapsed or no providers), fall back to stub.
     let plan_opt = if plan_json_opt.is_some() {
         // Convert JSON plan → SequencePlan via topological planner on our tasks.
-        match ctx.auto_planner.maybe_plan(tasks.clone(), &PlanningContext::default()) {
+        match ctx
+            .auto_planner
+            .maybe_plan(tasks.clone(), &PlanningContext::default())
+        {
             Some(r) => r.ok(),
             None => {
                 // Stub interval not elapsed; use last plan or skip.
@@ -377,7 +435,10 @@ async fn run_auto_plan(ctx: &Arc<LoopContext>) {
             }
         }
     } else {
-        match ctx.auto_planner.maybe_plan(tasks, &PlanningContext::default()) {
+        match ctx
+            .auto_planner
+            .maybe_plan(tasks, &PlanningContext::default())
+        {
             Some(r) => r.ok(),
             None => return, // interval not elapsed
         }
@@ -401,18 +462,25 @@ async fn run_auto_plan(ctx: &Arc<LoopContext>) {
         let active_scope_counts: std::collections::HashMap<String, usize> = {
             let mut m = std::collections::HashMap::new();
             for t in ctx.work_market.list_active() {
-                let scope = t.required_capabilities.first().cloned().unwrap_or_else(|| "general".into());
+                let scope = t
+                    .required_capabilities
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| "general".into());
                 *m.entry(scope).or_insert(0) += 1;
             }
             m
         };
 
         for task_id in ready {
-            let task = WorkTask { task_id: format!("goal-{task_id}"),
-            required_capabilities: vec!["planning".into()],
-            budget_ucr: 0,
-            posted_at: utc_now(),
-            poster_peer_id: "daemon".into(), economy_scope: urace_types::EconomyScope::default() };
+            let task = WorkTask {
+                task_id: format!("goal-{task_id}"),
+                required_capabilities: vec!["planning".into()],
+                budget_ucr: 0,
+                posted_at: utc_now(),
+                poster_peer_id: "daemon".into(),
+                economy_scope: urace_types::EconomyScope::default(),
+            };
 
             // Intent gate: validate before posting; violations are audited and skipped.
             match ctx.intent.validate_task(&task, &active_scope_counts) {
@@ -448,7 +516,9 @@ async fn run_auto_plan(ctx: &Arc<LoopContext>) {
                     // Append to intent_violations.jsonl for operator review.
                     let quarantine_path = ctx.root.join("state").join("intent_violations.jsonl");
                     if let Ok(mut f) = std::fs::OpenOptions::new()
-                        .create(true).append(true).open(&quarantine_path)
+                        .create(true)
+                        .append(true)
+                        .open(&quarantine_path)
                     {
                         use std::io::Write as _;
                         let entry = serde_json::json!({
@@ -480,10 +550,16 @@ async fn expire_stale_tasks(ctx: &Arc<LoopContext>) {
         .as_secs()
         .saturating_sub(max_age.saturating_mul(interval));
 
-    let stale: Vec<String> = ctx.work_market
+    let stale: Vec<String> = ctx
+        .work_market
         .list_active()
         .into_iter()
-        .filter(|t| t.posted_at.parse::<u64>().map(|ts| ts < cutoff_secs).unwrap_or(false))
+        .filter(|t| {
+            t.posted_at
+                .parse::<u64>()
+                .map(|ts| ts < cutoff_secs)
+                .unwrap_or(false)
+        })
         .map(|t| t.task_id.clone())
         .collect();
 
@@ -518,7 +594,9 @@ async fn derive_work_from_goals(ctx: &Arc<LoopContext>) {
     if !ctx.config.auto_goals.enabled {
         return;
     }
-    let mut goals: Vec<_> = ctx.goal_store.active_goals()
+    let mut goals: Vec<_> = ctx
+        .goal_store
+        .active_goals()
         .into_iter()
         .filter(|g| g.status == urace_goals::GoalStatus::Pending)
         .collect();
@@ -529,8 +607,12 @@ async fn derive_work_from_goals(ctx: &Arc<LoopContext>) {
     let cap = ctx.config.auto_goals.max_concurrent_tasks as usize;
     // Count only derive-originated tasks (auto-goal- prefix) against the cap so
     // tasks posted by run_auto_plan (goal- prefix) don't consume derive budget.
-    let already_derived: usize = goals.iter()
-        .filter(|g| ctx.work_market.has_pending_task(&format!("auto-goal-{}", g.goal_id)))
+    let already_derived: usize = goals
+        .iter()
+        .filter(|g| {
+            ctx.work_market
+                .has_pending_task(&format!("auto-goal-{}", g.goal_id))
+        })
         .count();
     let budget = cap.saturating_sub(already_derived);
     for goal in goals.iter().take(budget) {
@@ -539,18 +621,20 @@ async fn derive_work_from_goals(ctx: &Arc<LoopContext>) {
         if ctx.work_market.has_pending_task(&task_id) {
             continue;
         }
-        let task = WorkTask { task_id: task_id.clone(),
-        required_capabilities: vec!["planning".into()],
-        budget_ucr: 0,
-        posted_at: utc_now(),
-        poster_peer_id: "daemon".into(), economy_scope: urace_types::EconomyScope::default() };
+        let task = WorkTask {
+            task_id: task_id.clone(),
+            required_capabilities: vec!["planning".into()],
+            budget_ucr: 0,
+            posted_at: utc_now(),
+            poster_peer_id: "daemon".into(),
+            economy_scope: urace_types::EconomyScope::default(),
+        };
         if ctx.work_market.post_task(task, true).is_ok() {
             let _ = ctx.goal_store.mark_active(&goal.goal_id);
             debug!(goal_id = %goal.goal_id, "derived work item from goal (fallback path)");
         }
     }
 }
-
 
 /// PR-L1: build an `EpochFlowSample` from daemon balance deltas and drive the treasury breaker.
 ///
@@ -564,7 +648,9 @@ async fn run_treasury_breaker(ctx: &Arc<LoopContext>) {
     // TODO(PR-L4): replace `cycle_count` with the Bitcoin-anchored epoch counter.
     let epoch = ctx.status.lock().await.cycle_count;
     let current_balance = ctx.credit_ledger.balance("daemon").unwrap_or(0);
-    let prev_balance = ctx.prev_balance_for_breaker.swap(current_balance, Ordering::AcqRel);
+    let prev_balance = ctx
+        .prev_balance_for_breaker
+        .swap(current_balance, Ordering::AcqRel);
     let net_flow = current_balance.saturating_sub(prev_balance);
 
     // Encode `net_flow` into the sample's unsigned fields (positive → deposits, negative → redemptions).
@@ -587,9 +673,13 @@ async fn run_treasury_breaker(ctx: &Arc<LoopContext>) {
     // out of the ratio-floor trip path so flow-based trips drive the signal.
     let reserve_ratio = 1.1_f64;
 
-    let tripped = ctx.treasury_breaker.lock().record_epoch(sample, reserve_ratio);
+    let tripped = ctx
+        .treasury_breaker
+        .lock()
+        .record_epoch(sample, reserve_ratio);
     if tripped {
-        let proposal_id = ctx.emergency_dispatcher
+        let proposal_id = ctx
+            .emergency_dispatcher
             .lock()
             .on_breaker_trip("treasury-ratio", epoch);
         warn!(
@@ -710,7 +800,10 @@ async fn run_improvement_step(ctx: &Arc<LoopContext>) {
             &ctx.budget_window,
         );
         if !matches!(resolution.outcome, AuthorityOutcome::AutonomouslyAuthorized) {
-            debug!("auto-goal creation not authorized: {:?}", resolution.outcome);
+            debug!(
+                "auto-goal creation not authorized: {:?}",
+                resolution.outcome
+            );
             return;
         }
     }
@@ -719,9 +812,9 @@ async fn run_improvement_step(ctx: &Arc<LoopContext>) {
     // validate the current binary via the Launcher before accepting the upgrade.
     // This is the §62z-gated self-evolution path (NECESSARY_ONLY policy).
     {
-        let runtime_goal = suggestions.iter().any(|g| {
-            matches!(g.scope.as_str(), "runtime" | "rebootstrap")
-        });
+        let runtime_goal = suggestions
+            .iter()
+            .any(|g| matches!(g.scope.as_str(), "runtime" | "rebootstrap"));
         if runtime_goal {
             let candidate = std::env::current_exe()
                 .map(|p| p.to_string_lossy().into_owned())
@@ -783,7 +876,10 @@ async fn snapshot_metrics(ctx: &Arc<LoopContext>) -> CycleMetrics {
             .filter(|cb| cb.status().state == BreakerState::Open)
             .count()
     };
-    let completed_goals = ctx.goal_store.goals_by_status(urace_goals::GoalStatus::Completed).len();
+    let completed_goals = ctx
+        .goal_store
+        .goals_by_status(urace_goals::GoalStatus::Completed)
+        .len();
     let active_goals = ctx.goal_store.active_goals().len();
     CycleMetrics {
         sources_count,
@@ -806,31 +902,54 @@ pub(super) fn goal_score_delta(
     match scope {
         "sources" if title.contains("failed") => {
             let d = prev.failed_syncs as i64 - cur.failed_syncs as i64;
-            if d > 0 { Some(d) } else { None }
+            if d > 0 {
+                Some(d)
+            } else {
+                None
+            }
         }
         "sources" => {
             // "Configure at least one data source" goal
             let d = cur.sources_count as i64 - prev.sources_count as i64;
-            if d > 0 { Some(d) } else { None }
+            if d > 0 {
+                Some(d)
+            } else {
+                None
+            }
         }
         "work_market" => {
             let d = prev.pending_work as i64 - cur.pending_work as i64;
-            if d > 0 { Some(d) } else { None }
+            if d > 0 {
+                Some(d)
+            } else {
+                None
+            }
         }
         "testing" => {
             let d = prev.active_goals as i64 - cur.active_goals as i64;
-            if d > 0 { Some(d) } else { None }
+            if d > 0 {
+                Some(d)
+            } else {
+                None
+            }
         }
         "runtime" | "rebootstrap" => {
             let d = cur.completed_goals as i64 - prev.completed_goals as i64;
-            if d > 0 { Some(d) } else { None }
+            if d > 0 {
+                Some(d)
+            } else {
+                None
+            }
         }
         // Custom operator-defined target_metric scopes: any decrease in pending_work
         // is treated as progress. Latency and other custom metrics map to this path.
         _ => {
             let d = prev.pending_work as i64 - cur.pending_work as i64;
-            if d > 0 { Some(d) } else { None }
+            if d > 0 {
+                Some(d)
+            } else {
+                None
+            }
         }
     }
 }
-

@@ -10,13 +10,12 @@ pub mod reputation_diversity;
 
 pub use graph_monitor::ApprovalGraph;
 pub use network_health::{
-    HealthCondition, NetworkHealthSnapshot, NetworkHealthStatus,
-    MAX_CLUSTER_FRACTION, MAX_PEER_DECLINE_7D, MIN_ACTIVE_PEERS,
-    MIN_COMPLETION_RATE_7D, MIN_DISTINCT_8_BLOCKS,
+    HealthCondition, NetworkHealthSnapshot, NetworkHealthStatus, MAX_CLUSTER_FRACTION,
+    MAX_PEER_DECLINE_7D, MIN_ACTIVE_PEERS, MIN_COMPLETION_RATE_7D, MIN_DISTINCT_8_BLOCKS,
 };
 pub use peer_improvement::{
-    amplification_boost, distinct_peers_for_task, ImprovementError,
-    ImprovementLoop, PeerImprovementRecord,
+    amplification_boost, distinct_peers_for_task, ImprovementError, ImprovementLoop,
+    PeerImprovementRecord,
 };
 pub use reputation_diversity::{
     adjusted_reputation, diversity_discount, DISCOUNT_FACTOR, MAX_SUBNET_FRACTION,

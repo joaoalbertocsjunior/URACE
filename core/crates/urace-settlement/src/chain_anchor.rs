@@ -5,10 +5,10 @@
 //! Phase 2+: live EVM calls via submit_live(); stub is intentional until alloy wiring.
 //! §62z: any on-chain anchor that constitutes a spend must route through authority.
 
+use hex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
-use hex;
 
 // ---------------------------------------------------------------------------
 // Error type
@@ -218,9 +218,11 @@ impl ChainAnchorAdapter {
     /// the chain on first use.  Falls back to 0 when `wallet_address` is not
     /// configured — callers must set `wallet_address` for live submission.
     fn next_nonce_for_wallet(&self) -> u64 {
-        let addr = self.config.wallet_address.as_deref().unwrap_or(
-            "0x0000000000000000000000000000000000000000",
-        );
+        let addr = self
+            .config
+            .wallet_address
+            .as_deref()
+            .unwrap_or("0x0000000000000000000000000000000000000000");
         // Best-effort: seed nonce from chain on first call; log and continue on failure.
         if let Err(e) = self.evm_nonces.seed_nonce_from_chain(addr) {
             tracing::warn!(address = %addr, error = %e, "chain_anchor: failed to seed nonce; using cached value");
@@ -230,9 +232,11 @@ impl ChainAnchorAdapter {
 
     /// Advance the in-process nonce after a successful submission.
     fn advance_wallet_nonce(&self) {
-        let addr = self.config.wallet_address.as_deref().unwrap_or(
-            "0x0000000000000000000000000000000000000000",
-        );
+        let addr = self
+            .config
+            .wallet_address
+            .as_deref()
+            .unwrap_or("0x0000000000000000000000000000000000000000");
         self.evm_nonces.advance_nonce(addr);
     }
 
@@ -436,9 +440,9 @@ fn probe_block_number(rpc_url: &str) -> Result<u64, ChainAnchorError> {
         .map_err(|e| ChainAnchorError::NetworkError(e.to_string()))?
         .json()
         .map_err(|e| ChainAnchorError::NetworkError(e.to_string()))?;
-    let hex_block = resp["result"]
-        .as_str()
-        .ok_or_else(|| ChainAnchorError::NotConfigured("eth_blockNumber returned no result".into()))?;
+    let hex_block = resp["result"].as_str().ok_or_else(|| {
+        ChainAnchorError::NotConfigured("eth_blockNumber returned no result".into())
+    })?;
     u64::from_str_radix(hex_block.trim_start_matches("0x"), 16)
         .map_err(|e| ChainAnchorError::NotConfigured(format!("block number parse: {e}")))
 }
@@ -525,11 +529,12 @@ impl ChainAnchorAdapter {
     ///
     /// Never hardcodes or logs the key.  Returns `Err(NoWallet)` if not set.
     fn read_wallet_key(&self) -> Result<Vec<u8>, ChainAnchorError> {
-        let key_hex = std::env::var(&self.config.wallet_key_env)
-            .map_err(|_| ChainAnchorError::NoWallet)?;
+        let key_hex =
+            std::env::var(&self.config.wallet_key_env).map_err(|_| ChainAnchorError::NoWallet)?;
         let key_hex = key_hex.trim().trim_start_matches("0x");
-        hex::decode(key_hex)
-            .map_err(|_| ChainAnchorError::LiveNotImplemented("wallet key hex decode failed".into()))
+        hex::decode(key_hex).map_err(|_| {
+            ChainAnchorError::LiveNotImplemented("wallet key hex decode failed".into())
+        })
     }
 
     /// Submit a seal to HashRegistry on-chain and wait for confirmation.
@@ -545,7 +550,10 @@ impl ChainAnchorAdapter {
 
         let block_hash_slot = hex_to_bytes32(&seal.block_hash);
         let height_slot = Self::u64_to_slot(seal.block_height);
-        let calldata = Self::build_calldata("recordSeal(bytes32,uint64)", &[block_hash_slot, height_slot]);
+        let calldata = Self::build_calldata(
+            "recordSeal(bytes32,uint64)",
+            &[block_hash_slot, height_slot],
+        );
 
         let nonce = self.next_nonce_for_wallet();
         let raw_tx = crate::evm::build_signed_erc20_tx_raw(
@@ -565,7 +573,9 @@ impl ChainAnchorAdapter {
         let status = self.poll_receipt_status(&tx_hash)?;
         tracing::info!(
             "chain_anchor seal anchored height={} tx={} status={}",
-            seal.block_height, tx_hash, status
+            seal.block_height,
+            tx_hash,
+            status
         );
         Ok(Some(AnchorReceipt {
             dry_run: false,
@@ -614,7 +624,10 @@ impl ChainAnchorAdapter {
         let status = self.poll_receipt_status(&tx_hash)?;
         tracing::info!(
             "chain_anchor stake anchored feature={} kind={:?} tx={} status={}",
-            event.feature_id, event.kind, tx_hash, status
+            event.feature_id,
+            event.kind,
+            tx_hash,
+            status
         );
         Ok(Some(AnchorReceipt {
             dry_run: false,
@@ -663,7 +676,10 @@ impl ChainAnchorAdapter {
         let status = self.poll_receipt_status(&tx_hash)?;
         tracing::info!(
             "chain_anchor asset earning anchored feature={} earn={} tx={} status={}",
-            earning.feature_id, earning.earn_units, tx_hash, status
+            earning.feature_id,
+            earning.earn_units,
+            tx_hash,
+            status
         );
         Ok(Some(AnchorReceipt {
             dry_run: false,
@@ -712,7 +728,10 @@ impl ChainAnchorAdapter {
         let status = self.poll_receipt_status(&tx_hash)?;
         tracing::info!(
             "chain_anchor asset transfer anchored feature={} -> {} tx={} status={}",
-            transfer.from_peer_id, transfer.to_peer_id, tx_hash, status
+            transfer.from_peer_id,
+            transfer.to_peer_id,
+            tx_hash,
+            status
         );
         Ok(Some(AnchorReceipt {
             dry_run: false,
@@ -734,13 +753,9 @@ impl ChainAnchorAdapter {
             .rpc_url
             .as_ref()
             .ok_or_else(|| ChainAnchorError::NotConfigured("rpc_url not set".into()))?;
-        let receipt = crate::evm::EvmSettlementAdapter::poll_receipt_with_retry(
-            rpc_url,
-            tx_hash,
-            30,
-            2_000,
-        )
-        .map_err(|e| ChainAnchorError::RpcError(e.to_string()))?;
+        let receipt =
+            crate::evm::EvmSettlementAdapter::poll_receipt_with_retry(rpc_url, tx_hash, 30, 2_000)
+                .map_err(|e| ChainAnchorError::RpcError(e.to_string()))?;
         let status = receipt
             .get("status")
             .and_then(|v| v.as_str())

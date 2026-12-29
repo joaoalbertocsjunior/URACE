@@ -33,7 +33,12 @@ pub fn distribute_borrow_fee(
         .saturating_sub(reserve)
         .saturating_sub(relay)
         .saturating_sub(bootstrap);
-    FeeDistribution { reserve, relay, bootstrap, contributor }
+    FeeDistribution {
+        reserve,
+        relay,
+        bootstrap,
+        contributor,
+    }
 }
 
 #[cfg(test)]
@@ -59,7 +64,15 @@ mod tests {
     #[test]
     fn zero_fee_produces_all_zero_slices() {
         let d = distribute_borrow_fee(0, 0.02, 0.03, 0.01);
-        assert_eq!(d, FeeDistribution { reserve: 0, relay: 0, bootstrap: 0, contributor: 0 });
+        assert_eq!(
+            d,
+            FeeDistribution {
+                reserve: 0,
+                relay: 0,
+                bootstrap: 0,
+                contributor: 0
+            }
+        );
     }
 
     #[test]

@@ -81,10 +81,18 @@ impl GapDetector {
                 if a.id == c.id {
                     continue;
                 }
-                let a_outputs: std::collections::HashSet<&str> =
-                    a.contract.outputs.iter().map(|o| o.type_name.as_str()).collect();
-                let c_inputs: std::collections::HashSet<&str> =
-                    c.contract.inputs.iter().map(|i| i.type_name.as_str()).collect();
+                let a_outputs: std::collections::HashSet<&str> = a
+                    .contract
+                    .outputs
+                    .iter()
+                    .map(|o| o.type_name.as_str())
+                    .collect();
+                let c_inputs: std::collections::HashSet<&str> = c
+                    .contract
+                    .inputs
+                    .iter()
+                    .map(|i| i.type_name.as_str())
+                    .collect();
 
                 // Only meaningful when both sides have types defined.
                 if a_outputs.is_empty() || c_inputs.is_empty() {
@@ -153,10 +161,7 @@ pub struct BridgeFragment {
 impl BridgeFragment {
     pub fn new(gap: &CapabilityGap, produced_by: &str, attribution: &str) -> Self {
         let short_id = &gap.gap_id[..8];
-        let mut frag = Fragment::new(
-            &gap.from_capability_id,
-            &format!("bridge-{}", short_id),
-        );
+        let mut frag = Fragment::new(&gap.from_capability_id, &format!("bridge-{}", short_id));
         frag.semantic_descriptor = SemanticDescriptor {
             domain: "bridge".to_owned(),
             function: gap.missing_function.clone(),
@@ -260,8 +265,14 @@ mod tests {
     #[test]
     fn b2_preferred_filler_scope_is_always_metaonly() {
         // Free + taint-safe for Required composites; neutral for MetaOnly.
-        assert_eq!(preferred_filler_scope(EconomyScope::Required), EconomyScope::MetaOnly);
-        assert_eq!(preferred_filler_scope(EconomyScope::MetaOnly), EconomyScope::MetaOnly);
+        assert_eq!(
+            preferred_filler_scope(EconomyScope::Required),
+            EconomyScope::MetaOnly
+        );
+        assert_eq!(
+            preferred_filler_scope(EconomyScope::MetaOnly),
+            EconomyScope::MetaOnly
+        );
     }
 
     #[test]
@@ -273,7 +284,9 @@ mod tests {
         c.economy_scope = EconomyScope::MetaOnly;
         let caps: Vec<&Capability> = vec![&a, &c];
         let gaps = GapDetector::detect_gaps(&engine, &caps);
-        assert!(gaps.iter().any(|g| g.composite_scope == EconomyScope::Required));
+        assert!(gaps
+            .iter()
+            .any(|g| g.composite_scope == EconomyScope::Required));
     }
 
     #[test]

@@ -17,7 +17,7 @@ fn bypass_62z_without_financial_delegation_is_denied() {
     use std::sync::atomic::AtomicU64;
     use std::sync::Arc;
     use urace_authority::authority::{
-        AuthorityConfig, Autonomy, BudgetWindow, Objective, resolve_with_config,
+        resolve_with_config, AuthorityConfig, Autonomy, BudgetWindow, Objective,
     };
     use urace_types::AuthorityOutcome;
 
@@ -123,6 +123,12 @@ fn settlement_fingerprint_mismatch_aborts_startup() {
         "SettlementConfigGuard must reject a fingerprint that differs from the stored baseline"
     );
     let err = result.unwrap_err();
-    assert_eq!(err.stored, trusted_fp, "error must report the stored fingerprint");
-    assert_eq!(err.current, attacker_fp, "error must report the new (attacker) fingerprint");
+    assert_eq!(
+        err.stored, trusted_fp,
+        "error must report the stored fingerprint"
+    );
+    assert_eq!(
+        err.current, attacker_fp,
+        "error must report the new (attacker) fingerprint"
+    );
 }

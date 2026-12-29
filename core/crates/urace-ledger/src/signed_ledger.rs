@@ -762,13 +762,22 @@ mod tests {
         let v2 = json!({ "x": 1.0_f64 });
         let bytes2 = canonical(&v2);
         let s2 = std::str::from_utf8(&bytes2).unwrap();
-        assert!(s2.contains(":1}") || s2.contains(": 1}"), "1.0 should normalize to 1, got: {s2}");
+        assert!(
+            s2.contains(":1}") || s2.contains(": 1}"),
+            "1.0 should normalize to 1, got: {s2}"
+        );
 
         // Nested objects and arrays are canonicalized recursively.
         let v3 = json!({ "b": { "d": [3, 1, 2], "c": 0 }, "a": true });
         let bytes3 = canonical(&v3);
         let s3 = std::str::from_utf8(&bytes3).unwrap();
-        assert!(s3.find("\"a\"").unwrap() < s3.find("\"b\"").unwrap(), "top-level keys sorted");
-        assert!(s3.find("\"c\"").unwrap() < s3.find("\"d\"").unwrap(), "nested keys sorted");
+        assert!(
+            s3.find("\"a\"").unwrap() < s3.find("\"b\"").unwrap(),
+            "top-level keys sorted"
+        );
+        assert!(
+            s3.find("\"c\"").unwrap() < s3.find("\"d\"").unwrap(),
+            "nested keys sorted"
+        );
     }
 }

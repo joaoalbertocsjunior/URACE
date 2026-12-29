@@ -55,7 +55,9 @@ impl ProvenanceStatement {
             }],
             predicate_type: "https://slsa.dev/provenance/v1".to_owned(),
             predicate: ProvenancePredicate {
-                builder: BuilderInfo { id: builder_id.to_owned() },
+                builder: BuilderInfo {
+                    id: builder_id.to_owned(),
+                },
                 build_type: "https://urace.dev/build/v1".to_owned(),
                 invocation: InvocationInfo::default(),
                 materials: vec![],

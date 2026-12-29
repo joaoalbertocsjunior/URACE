@@ -3,7 +3,7 @@
 //! Verifies that IntentParser correctly extracts scope and that a proposed goal
 //! is inserted into GoalStore without requiring a live daemon.
 
-use urace_goals::{Goal, GoalStatus, GoalStore, IntentParser, current_unix_secs};
+use urace_goals::{current_unix_secs, Goal, GoalStatus, GoalStore, IntentParser};
 
 /// IntentParser extracts scope and title from "reduce memory usage in executor".
 /// GoalStore accepts the resulting goal and returns it on retrieval.
@@ -30,14 +30,16 @@ fn propose_freeform_creates_goal() {
         updated_at_secs: current_unix_secs(),
         pass_count: 0,
         priority: 0,
-    ..Default::default()
+        ..Default::default()
     };
 
     let store = GoalStore::in_memory();
     store.create(goal).expect("goal store create must succeed");
 
     let pending = store.goals_by_status(GoalStatus::Pending);
-    let retrieved = pending.iter().find(|g| g.goal_id == goal_id)
+    let retrieved = pending
+        .iter()
+        .find(|g| g.goal_id == goal_id)
         .expect("goal must be retrievable after create");
     assert_eq!(retrieved.scope, parsed.scope);
     assert_eq!(retrieved.status, GoalStatus::Pending);
@@ -62,10 +64,13 @@ fn propose_unknown_scope_defaults_to_general() {
 /// "and" connector splits into two subtasks with correct capability mapping.
 #[test]
 fn propose_decomposition_splits_subtasks() {
-    let parsed = IntentParser::parse(
-        "reduce memory usage in executor and improve coverage in testing",
+    let parsed =
+        IntentParser::parse("reduce memory usage in executor and improve coverage in testing");
+    assert_eq!(
+        parsed.subtasks.len(),
+        2,
+        "expected 2 subtasks from 'and' split"
     );
-    assert_eq!(parsed.subtasks.len(), 2, "expected 2 subtasks from 'and' split");
 
     let first = &parsed.subtasks[0];
     assert!(

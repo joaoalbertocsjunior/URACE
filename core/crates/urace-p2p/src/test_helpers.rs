@@ -13,8 +13,7 @@ pub async fn wait_for_peer_count(
     min_count: usize,
     timeout_secs: u64,
 ) -> Result<(), &'static str> {
-    let deadline =
-        std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
     loop {
         if service.status().peer_count >= min_count {
             return Ok(());

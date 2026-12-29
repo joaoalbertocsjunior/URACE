@@ -20,7 +20,9 @@ impl ImmudbAdapter {
     }
 
     pub fn from_env() -> Self {
-        let endpoint = std::env::var("IMMUDB_ENDPOINT").ok().filter(|s| !s.is_empty());
+        let endpoint = std::env::var("IMMUDB_ENDPOINT")
+            .ok()
+            .filter(|s| !s.is_empty());
         ImmudbAdapter { endpoint }
     }
 

@@ -74,8 +74,12 @@ pub struct UnattendedParams {
     pub sandbox_ttl_secs: u64,
 }
 
-fn default_tick_concurrency() -> u32 { 1 }
-fn default_sandbox_ttl_secs() -> u64 { 3600 }
+fn default_tick_concurrency() -> u32 {
+    1
+}
+fn default_sandbox_ttl_secs() -> u64 {
+    3600
+}
 
 impl Default for UnattendedParams {
     fn default() -> Self {
@@ -422,10 +426,8 @@ impl std::error::Error for ConfigError {}
 /// Fails hard if the budget is exceeded so that misconfigured reward rates are
 /// caught at startup rather than silently over-minting during operation.
 pub fn validate_reward_rates(cfg: &RewardRatesConfig) -> Result<(), ConfigError> {
-    let budget_sum = cfg.protocol_reserve_rate
-        + cfg.relay_rate
-        + cfg.bootstrap_rate
-        + cfg.contribution_rate;
+    let budget_sum =
+        cfg.protocol_reserve_rate + cfg.relay_rate + cfg.bootstrap_rate + cfg.contribution_rate;
     if budget_sum > 1.0 {
         return Err(ConfigError(format!(
             "protocol_reserve_rate ({}) + relay_rate ({}) + bootstrap_rate ({}) + contribution_rate ({}) = {} exceeds budget ceiling of 1.0",
@@ -479,7 +481,13 @@ pub struct MintVestingConfig {
     pub enabled: bool,
 }
 impl Default for MintVestingConfig {
-    fn default() -> Self { Self { vest_epochs: 72, cliff_only: false, enabled: true } }
+    fn default() -> Self {
+        Self {
+            vest_epochs: 72,
+            cliff_only: false,
+            enabled: true,
+        }
+    }
 }
 
 /// Epoch-indexed redemption queue parameters.
@@ -510,7 +518,9 @@ pub enum QueueOverflowPolicy {
     RejectExcess,
 }
 impl Default for QueueOverflowPolicy {
-    fn default() -> Self { QueueOverflowPolicy::DeferToNextEpoch }
+    fn default() -> Self {
+        QueueOverflowPolicy::DeferToNextEpoch
+    }
 }
 
 /// Treasury-level circuit breaker — distinct from the per-provider breaker in urace-runtime.
@@ -571,7 +581,9 @@ pub enum EpochAnchorSource {
     QuorumTimestamp,
 }
 impl Default for EpochAnchorSource {
-    fn default() -> Self { EpochAnchorSource::BitcoinBlockHeight }
+    fn default() -> Self {
+        EpochAnchorSource::BitcoinBlockHeight
+    }
 }
 
 /// Hybrid-D custody configuration (cold contract + hot multisig).
@@ -625,7 +637,9 @@ pub struct LightningConfig {
 
 impl Default for LightningConfig {
     fn default() -> Self {
-        LightningConfig { invoice_ttl_secs: 3600 }
+        LightningConfig {
+            invoice_ttl_secs: 3600,
+        }
     }
 }
 
@@ -640,7 +654,10 @@ pub struct StablecoinBasketConfig {
 }
 impl Default for StablecoinBasketConfig {
     fn default() -> Self {
-        Self { assets_bps: Default::default(), max_single_asset_bps: 10_000 }
+        Self {
+            assets_bps: Default::default(),
+            max_single_asset_bps: 10_000,
+        }
     }
 }
 
@@ -657,17 +674,25 @@ pub struct SubPoolConfig {
 }
 impl Default for SubPoolConfig {
     fn default() -> Self {
-        Self { operations_fraction: 0.05, insurance_fraction: 0.05, yield_fraction: 0.90 }
+        Self {
+            operations_fraction: 0.05,
+            insurance_fraction: 0.05,
+            yield_fraction: 0.90,
+        }
     }
 }
 
 /// Validates that operations + insurance + yield == 1.0 ± 1e-9; all >= 0; each <= 1.0.
 pub fn validate_subpool_fractions(c: &SubPoolConfig) -> Result<(), ConfigError> {
     if c.operations_fraction < 0.0 || c.insurance_fraction < 0.0 || c.yield_fraction < 0.0 {
-        return Err(ConfigError("sub-pool fractions must all be >= 0.0".to_string()));
+        return Err(ConfigError(
+            "sub-pool fractions must all be >= 0.0".to_string(),
+        ));
     }
     if c.operations_fraction > 1.0 || c.insurance_fraction > 1.0 || c.yield_fraction > 1.0 {
-        return Err(ConfigError("sub-pool fractions must all be <= 1.0".to_string()));
+        return Err(ConfigError(
+            "sub-pool fractions must all be <= 1.0".to_string(),
+        ));
     }
     let sum = c.operations_fraction + c.insurance_fraction + c.yield_fraction;
     if (sum - 1.0).abs() > 1e-9 {
@@ -719,10 +744,14 @@ pub fn validate_custody_config(c: &CustodyConfig) -> Result<(), ConfigError> {
         )));
     }
     if c.hot_multisig_threshold == 0 {
-        return Err(ConfigError("hot_multisig_threshold must be >= 1".to_string()));
+        return Err(ConfigError(
+            "hot_multisig_threshold must be >= 1".to_string(),
+        ));
     }
     if c.hot_multisig_signer_count == 0 {
-        return Err(ConfigError("hot_multisig_signer_count must be >= 1".to_string()));
+        return Err(ConfigError(
+            "hot_multisig_signer_count must be >= 1".to_string(),
+        ));
     }
     if c.hot_multisig_threshold > c.hot_multisig_signer_count {
         return Err(ConfigError(format!(
@@ -842,18 +871,29 @@ mod tests {
 
     #[test]
     fn all_config_fields_have_serde_defaults() {
-        serde_json::from_str::<ResilienceParams>("{}").expect("ResilienceParams: all fields need defaults");
-        serde_json::from_str::<ExecutorParams>("{}").expect("ExecutorParams: all fields need defaults");
-        serde_json::from_str::<UnattendedParams>("{}").expect("UnattendedParams: all fields need defaults");
-        serde_json::from_str::<NetworkParams>("{}").expect("NetworkParams: all fields need defaults");
-        serde_json::from_str::<AutoTuneParams>("{}").expect("AutoTuneParams: all fields need defaults");
+        serde_json::from_str::<ResilienceParams>("{}")
+            .expect("ResilienceParams: all fields need defaults");
+        serde_json::from_str::<ExecutorParams>("{}")
+            .expect("ExecutorParams: all fields need defaults");
+        serde_json::from_str::<UnattendedParams>("{}")
+            .expect("UnattendedParams: all fields need defaults");
+        serde_json::from_str::<NetworkParams>("{}")
+            .expect("NetworkParams: all fields need defaults");
+        serde_json::from_str::<AutoTuneParams>("{}")
+            .expect("AutoTuneParams: all fields need defaults");
         serde_json::from_str::<PegConfig>("{}").expect("PegConfig: all fields need defaults");
-        serde_json::from_str::<BorrowPricingParams>("{}").expect("BorrowPricingParams: all fields need defaults");
-        serde_json::from_str::<DeprecationTriggerParams>("{}").expect("DeprecationTriggerParams: all fields need defaults");
-        serde_json::from_str::<BackingInvariantConfig>("{}").expect("BackingInvariantConfig: all fields need defaults");
-        serde_json::from_str::<RewardRatesConfig>("{}").expect("RewardRatesConfig: all fields need defaults");
-        serde_json::from_str::<BootstrapGovernanceConfig>("{}").expect("BootstrapGovernanceConfig: all fields need defaults");
-        serde_json::from_str::<LightningConfig>("{}").expect("LightningConfig: all fields need defaults");
+        serde_json::from_str::<BorrowPricingParams>("{}")
+            .expect("BorrowPricingParams: all fields need defaults");
+        serde_json::from_str::<DeprecationTriggerParams>("{}")
+            .expect("DeprecationTriggerParams: all fields need defaults");
+        serde_json::from_str::<BackingInvariantConfig>("{}")
+            .expect("BackingInvariantConfig: all fields need defaults");
+        serde_json::from_str::<RewardRatesConfig>("{}")
+            .expect("RewardRatesConfig: all fields need defaults");
+        serde_json::from_str::<BootstrapGovernanceConfig>("{}")
+            .expect("BootstrapGovernanceConfig: all fields need defaults");
+        serde_json::from_str::<LightningConfig>("{}")
+            .expect("LightningConfig: all fields need defaults");
     }
 
     #[test]
@@ -865,7 +905,10 @@ mod tests {
 
     #[test]
     fn bootstrap_governance_config_round_trips_json() {
-        let c = BootstrapGovernanceConfig { absolute_safety_ceiling: 5_000, adoption_exit_threshold: 500 };
+        let c = BootstrapGovernanceConfig {
+            absolute_safety_ceiling: 5_000,
+            adoption_exit_threshold: 500,
+        };
         let json = serde_json::to_string(&c).unwrap();
         let c2: BootstrapGovernanceConfig = serde_json::from_str(&json).unwrap();
         assert_eq!(c2.absolute_safety_ceiling, 5_000);
@@ -877,9 +920,18 @@ mod tests {
         let p = BorrowPricingParams::default();
         assert_eq!(p.floor_pct, 90, "anti-manipulation floor must be 90%");
         assert_eq!(p.ceiling_pct, 1, "ceiling must be 1% of executor cost");
-        assert!(p.executor_cost_reference_units.is_none(), "auto-query by default");
-        assert!(p.require_borrow_payment, "PR-A: require_borrow_payment must default to true");
-        assert_eq!(p.borrow_payment_timeout_secs, 300, "PR-A: payment timeout must default to 300s");
+        assert!(
+            p.executor_cost_reference_units.is_none(),
+            "auto-query by default"
+        );
+        assert!(
+            p.require_borrow_payment,
+            "PR-A: require_borrow_payment must default to true"
+        );
+        assert_eq!(
+            p.borrow_payment_timeout_secs, 300,
+            "PR-A: payment timeout must default to 300s"
+        );
     }
 
     #[test]
@@ -947,7 +999,10 @@ mod tests {
         assert!(c.enforce_backing);
         assert_eq!(c.grace_period_secs, 0);
         assert_eq!(c.poll_interval_secs, 60);
-        assert!((c.reserve_ratio - 1.1).abs() < 1e-10, "reserve_ratio must default to 1.1");
+        assert!(
+            (c.reserve_ratio - 1.1).abs() < 1e-10,
+            "reserve_ratio must default to 1.1"
+        );
     }
 
     #[test]
@@ -1128,13 +1183,19 @@ mod tests {
 
     #[test]
     fn subpool_fractions_negative_fails() {
-        let c = SubPoolConfig { operations_fraction: -0.01, ..SubPoolConfig::default() };
+        let c = SubPoolConfig {
+            operations_fraction: -0.01,
+            ..SubPoolConfig::default()
+        };
         assert!(validate_subpool_fractions(&c).is_err());
     }
 
     #[test]
     fn subpool_fractions_sum_not_one_fails() {
-        let c = SubPoolConfig { operations_fraction: 0.10, ..SubPoolConfig::default() };
+        let c = SubPoolConfig {
+            operations_fraction: 0.10,
+            ..SubPoolConfig::default()
+        };
         // 0.10 + 0.05 + 0.90 = 1.05 ≠ 1.0
         assert!(validate_subpool_fractions(&c).is_err());
     }
@@ -1166,13 +1227,20 @@ mod tests {
 
     #[test]
     fn custody_config_threshold_exceeds_signer_count_fails() {
-        let c = CustodyConfig { hot_multisig_threshold: 6, hot_multisig_signer_count: 5, ..CustodyConfig::default() };
+        let c = CustodyConfig {
+            hot_multisig_threshold: 6,
+            hot_multisig_signer_count: 5,
+            ..CustodyConfig::default()
+        };
         assert!(validate_custody_config(&c).is_err());
     }
 
     #[test]
     fn custody_config_cold_fraction_out_of_range_fails() {
-        let c = CustodyConfig { cold_fraction_target: 1.0, ..CustodyConfig::default() };
+        let c = CustodyConfig {
+            cold_fraction_target: 1.0,
+            ..CustodyConfig::default()
+        };
         assert!(validate_custody_config(&c).is_err());
     }
 
@@ -1464,7 +1532,10 @@ mod economy_config_tests {
     fn auto_rule_last_match_wins() {
         let cfg = EconomyConfig {
             auto_rules: vec![
-                AutoRule { when: AutoRulePredicate::Always, then: EconomyScope::MetaOnly },
+                AutoRule {
+                    when: AutoRulePredicate::Always,
+                    then: EconomyScope::MetaOnly,
+                },
                 AutoRule {
                     when: AutoRulePredicate::LanguageIs("rust".into()),
                     then: EconomyScope::Required,
@@ -1472,7 +1543,10 @@ mod economy_config_tests {
             ],
             ..EconomyConfig::default()
         };
-        let facet = AutoRuleFacet { language: Some("rust".into()), ..AutoRuleFacet::default() };
+        let facet = AutoRuleFacet {
+            language: Some("rust".into()),
+            ..AutoRuleFacet::default()
+        };
         assert_eq!(cfg.resolve_mint_scope(&facet), EconomyScope::Required);
     }
 
@@ -1486,7 +1560,10 @@ mod economy_config_tests {
             }],
             ..EconomyConfig::default()
         };
-        let facet = AutoRuleFacet { language: Some("rust".into()), ..AutoRuleFacet::default() };
+        let facet = AutoRuleFacet {
+            language: Some("rust".into()),
+            ..AutoRuleFacet::default()
+        };
         assert_eq!(cfg.resolve_mint_scope(&facet), EconomyScope::Required);
     }
 
@@ -1501,9 +1578,21 @@ mod economy_config_tests {
     #[test]
     fn predicate_loc_bound() {
         let pred = AutoRulePredicate::LocAtMost(100);
-        assert!(pred.matches(&AutoRuleFacet { loc: Some(50), ..Default::default() }));
-        assert!(pred.matches(&AutoRuleFacet { loc: Some(100), ..Default::default() }));
-        assert!(!pred.matches(&AutoRuleFacet { loc: Some(101), ..Default::default() }));
-        assert!(!pred.matches(&AutoRuleFacet { loc: None, ..Default::default() }));
+        assert!(pred.matches(&AutoRuleFacet {
+            loc: Some(50),
+            ..Default::default()
+        }));
+        assert!(pred.matches(&AutoRuleFacet {
+            loc: Some(100),
+            ..Default::default()
+        }));
+        assert!(!pred.matches(&AutoRuleFacet {
+            loc: Some(101),
+            ..Default::default()
+        }));
+        assert!(!pred.matches(&AutoRuleFacet {
+            loc: None,
+            ..Default::default()
+        }));
     }
 }

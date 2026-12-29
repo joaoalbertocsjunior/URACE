@@ -5,7 +5,7 @@
 // must succeed and the other must receive InsufficientBalance.
 
 use std::sync::{Arc, Barrier};
-use urace_ledger::{CreditLedger, CreditError};
+use urace_ledger::{CreditError, CreditLedger};
 
 fn hmac_key() -> [u8; 32] {
     // Deterministic test key — not secret.
@@ -17,10 +17,7 @@ fn concurrent_debit_exactly_one_succeeds() {
     let dir = tempfile::tempdir().expect("tempdir");
     let journal_path = dir.path().join("ledger.jsonl");
 
-    let ledger = Arc::new(
-        CreditLedger::open(&journal_path, hmac_key())
-            .expect("open ledger"),
-    );
+    let ledger = Arc::new(CreditLedger::open(&journal_path, hmac_key()).expect("open ledger"));
 
     // Credit the peer with exactly the amount we'll try to debit twice.
     let peer = "peer-double-spend-test";
@@ -59,8 +56,14 @@ fn concurrent_debit_exactly_one_succeeds() {
     let ok_count = results.iter().filter(|r| r.is_ok()).count();
     let err_count = results.iter().filter(|r| r.is_err()).count();
 
-    assert_eq!(ok_count, 1, "exactly one debit must succeed; got {ok_count} successes");
-    assert_eq!(err_count, 1, "exactly one debit must fail; got {err_count} failures");
+    assert_eq!(
+        ok_count, 1,
+        "exactly one debit must succeed; got {ok_count} successes"
+    );
+    assert_eq!(
+        err_count, 1,
+        "exactly one debit must fail; got {err_count} failures"
+    );
 
     // The failing result must be InsufficientBalance (not some other error).
     for result in &results {
@@ -74,7 +77,10 @@ fn concurrent_debit_exactly_one_succeeds() {
 
     // Final balance must be exactly 0 (one successful debit).
     let final_balance = ledger.balance(peer).expect("balance check");
-    assert_eq!(final_balance, 0, "final balance must be 0 after one successful debit");
+    assert_eq!(
+        final_balance, 0,
+        "final balance must be 0 after one successful debit"
+    );
 }
 
 #[test]
@@ -83,10 +89,7 @@ fn concurrent_credit_both_succeed() {
     // (credits never fail on balance — they always append).
     let dir = tempfile::tempdir().expect("tempdir");
     let journal_path = dir.path().join("credits.jsonl");
-    let ledger = Arc::new(
-        CreditLedger::open(&journal_path, hmac_key())
-            .expect("open ledger"),
-    );
+    let ledger = Arc::new(CreditLedger::open(&journal_path, hmac_key()).expect("open ledger"));
 
     let peer = "peer-concurrent-credit";
     let barrier = Arc::new(Barrier::new(2));

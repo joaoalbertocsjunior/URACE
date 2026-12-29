@@ -108,17 +108,25 @@ impl QualificationEngine {
             None
         };
         let mint_proof = if should_mint {
-            Some(MintGateProof::generate(trial_id, score.score_delta as f64, feature_id)?)
+            Some(MintGateProof::generate(
+                trial_id,
+                score.score_delta as f64,
+                feature_id,
+            )?)
         } else {
             None
         };
-        let mint_entitlement = mint_amount.map(|amount| EconomicEntitlement::new(
-            feature_id,
-            amount,
-            EntitlementReason::ContributionReward { score_delta: score.score_delta },
-            0,
-            trial_id,
-        ));
+        let mint_entitlement = mint_amount.map(|amount| {
+            EconomicEntitlement::new(
+                feature_id,
+                amount,
+                EntitlementReason::ContributionReward {
+                    score_delta: score.score_delta,
+                },
+                0,
+                trial_id,
+            )
+        });
 
         Ok(QualificationResult {
             trial_id: trial_id.to_owned(),
@@ -160,13 +168,17 @@ impl QualificationEngine {
         } else {
             (None, None)
         };
-        let mint_entitlement = mint_amount.map(|amount| EconomicEntitlement::new(
-            feature_id,
-            amount,
-            EntitlementReason::ContributionReward { score_delta: score.score_delta },
-            0,
-            trial_id,
-        ));
+        let mint_entitlement = mint_amount.map(|amount| {
+            EconomicEntitlement::new(
+                feature_id,
+                amount,
+                EntitlementReason::ContributionReward {
+                    score_delta: score.score_delta,
+                },
+                0,
+                trial_id,
+            )
+        });
 
         Ok(QualificationResult {
             trial_id: trial_id.to_owned(),
@@ -198,13 +210,22 @@ impl QualificationEngine {
         consensus: &ConsensusResult,
     ) -> Result<QualificationResult, QualificationError> {
         let (mean_score, vote_count) = match consensus {
-            ConsensusResult::Approved { mean_score, vote_count } => (*mean_score, *vote_count),
-            ConsensusResult::Rejected { approve_count, reject_count } => {
+            ConsensusResult::Approved {
+                mean_score,
+                vote_count,
+            } => (*mean_score, *vote_count),
+            ConsensusResult::Rejected {
+                approve_count,
+                reject_count,
+            } => {
                 return Err(QualificationError::ConsensusNotReached(format!(
                     "evaluators rejected: {approve_count} approve, {reject_count} reject"
                 )));
             }
-            ConsensusResult::Pending { votes_received, votes_needed } => {
+            ConsensusResult::Pending {
+                votes_received,
+                votes_needed,
+            } => {
                 return Err(QualificationError::ConsensusNotReached(format!(
                     "pending: {votes_received}/{votes_needed} votes"
                 )));
@@ -230,13 +251,15 @@ impl QualificationEngine {
         let score_delta = base.score.score_delta;
         let trial_id_owned = base.trial_id.clone();
         let feature_id_owned = base.feature_id.clone();
-        let mint_entitlement = mint_amount.map(|amount| EconomicEntitlement::new(
-            &feature_id_owned,
-            amount,
-            EntitlementReason::ContributionReward { score_delta },
-            0,
-            &trial_id_owned,
-        ));
+        let mint_entitlement = mint_amount.map(|amount| {
+            EconomicEntitlement::new(
+                &feature_id_owned,
+                amount,
+                EntitlementReason::ContributionReward { score_delta },
+                0,
+                &trial_id_owned,
+            )
+        });
 
         Ok(QualificationResult {
             mint_amount,
@@ -261,11 +284,17 @@ mod tests {
         let engine = QualificationEngine::new();
         let result = engine.qualify("trial-1", "feat-a", 100, 105).unwrap();
         assert_eq!(result.score.score_delta, 5);
-        assert!(result.mint_entitlement.is_some(), "score_delta=5 must yield an entitlement");
+        assert!(
+            result.mint_entitlement.is_some(),
+            "score_delta=5 must yield an entitlement"
+        );
         assert!(result.mint_amount.is_some());
         assert_eq!(result.mint_amount.unwrap(), 5);
         // MintGateProof must be present and verifiable
-        let proof = result.mint_proof.as_ref().expect("proof must exist when minting");
+        let proof = result
+            .mint_proof
+            .as_ref()
+            .expect("proof must exist when minting");
         assert!(proof.verify().is_ok(), "mint proof must verify");
     }
 
@@ -282,13 +311,18 @@ mod tests {
         let engine = QualificationEngine::new();
         let mut round = MultiEvaluatorRound::new("work-1", MIN_EVALUATOR_COUNT);
         for i in 0..MIN_EVALUATOR_COUNT {
-            round.submit_vote(&format!("e{i}"), EvaluatorVote::Approve { score: 0.9 }).unwrap();
+            round
+                .submit_vote(&format!("e{i}"), EvaluatorVote::Approve { score: 0.9 })
+                .unwrap();
         }
         let consensus = round.current_result();
         let result = engine
             .qualify_with_consensus("trial-c", "feat-c", 100, 110, &consensus)
             .unwrap();
-        assert!(result.mint_entitlement.is_some(), "approved consensus must yield entitlement");
+        assert!(
+            result.mint_entitlement.is_some(),
+            "approved consensus must yield entitlement"
+        );
         assert!(result.mint_proof.is_some());
         // mean_score=0.9, raw delta=10 → scaled = floor(10 * 0.9) = 9
         assert_eq!(result.mint_amount.unwrap(), 9);
@@ -299,9 +333,25 @@ mod tests {
         use crate::multi_evaluator::{EvaluatorVote, MultiEvaluatorRound};
         let engine = QualificationEngine::new();
         let mut round = MultiEvaluatorRound::new("work-2", MIN_EVALUATOR_COUNT);
-        round.submit_vote("e1", EvaluatorVote::Reject { reason: "bad".into() }).unwrap();
-        round.submit_vote("e2", EvaluatorVote::Reject { reason: "bad".into() }).unwrap();
-        round.submit_vote("e3", EvaluatorVote::Approve { score: 0.9 }).unwrap();
+        round
+            .submit_vote(
+                "e1",
+                EvaluatorVote::Reject {
+                    reason: "bad".into(),
+                },
+            )
+            .unwrap();
+        round
+            .submit_vote(
+                "e2",
+                EvaluatorVote::Reject {
+                    reason: "bad".into(),
+                },
+            )
+            .unwrap();
+        round
+            .submit_vote("e3", EvaluatorVote::Approve { score: 0.9 })
+            .unwrap();
         let consensus = round.current_result();
         let err = engine
             .qualify_with_consensus("trial-r", "feat-r", 100, 110, &consensus)
@@ -314,7 +364,9 @@ mod tests {
         use crate::multi_evaluator::{EvaluatorVote, MultiEvaluatorRound};
         let engine = QualificationEngine::new();
         let mut round = MultiEvaluatorRound::new("work-3", MIN_EVALUATOR_COUNT);
-        round.submit_vote("e1", EvaluatorVote::Approve { score: 1.0 }).unwrap();
+        round
+            .submit_vote("e1", EvaluatorVote::Approve { score: 1.0 })
+            .unwrap();
         let consensus = round.current_result(); // Pending
         let err = engine
             .qualify_with_consensus("trial-p", "feat-p", 100, 110, &consensus)
@@ -327,7 +379,10 @@ mod tests {
         let engine = QualificationEngine::new();
         let result = engine.qualify("trial-1", "feat-a", 100, 100).unwrap();
         assert_eq!(result.score.score_delta, 0);
-        assert!(result.mint_entitlement.is_none(), "score_delta=0 must NOT yield entitlement");
+        assert!(
+            result.mint_entitlement.is_none(),
+            "score_delta=0 must NOT yield entitlement"
+        );
         assert!(result.mint_amount.is_none());
     }
 
@@ -373,7 +428,9 @@ mod tests {
     fn meta_logic_no_evidence_uses_1x() {
         let engine = QualificationEngine::new();
         let r1 = engine.qualify("t", "f", 0, 50).unwrap();
-        let r2 = engine.qualify_with_meta_logic("t", "f", 0, 50, 1.0).unwrap();
+        let r2 = engine
+            .qualify_with_meta_logic("t", "f", 0, 50, 1.0)
+            .unwrap();
         assert_eq!(r1.mint_amount.unwrap(), r2.mint_amount.unwrap());
     }
 

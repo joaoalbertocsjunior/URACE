@@ -82,7 +82,13 @@ fn round_trip_max_safe() {
 #[test]
 fn from_chain_units_monotone() {
     // from_chain_units must be monotonically non-decreasing.
-    let values = [0u128, 1, 10_u128.pow(10) - 1, 10_u128.pow(10), 2 * 10_u128.pow(10)];
+    let values = [
+        0u128,
+        1,
+        10_u128.pow(10) - 1,
+        10_u128.pow(10),
+        2 * 10_u128.pow(10),
+    ];
     for w in values.windows(2) {
         assert!(
             from_chain_units(w[0]) <= from_chain_units(w[1]),

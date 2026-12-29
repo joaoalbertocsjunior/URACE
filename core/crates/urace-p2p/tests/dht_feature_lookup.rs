@@ -25,9 +25,20 @@ fn dht_missing_key_returns_none() {
 #[test]
 fn dht_store_overwrites_existing_key() {
     let mut table = KademliaTable::new("peer-a");
-    table.store("feature:planning", r#"{"peer_id":"peer-b","bid_usd":0.005}"#);
-    table.store("feature:planning", r#"{"peer_id":"peer-c","bid_usd":0.003}"#);
+    table.store(
+        "feature:planning",
+        r#"{"peer_id":"peer-b","bid_usd":0.005}"#,
+    );
+    table.store(
+        "feature:planning",
+        r#"{"peer_id":"peer-c","bid_usd":0.003}"#,
+    );
 
-    let v: serde_json::Value = serde_json::from_str(table.get("feature:planning").unwrap()).unwrap();
-    assert_eq!(v["peer_id"].as_str().unwrap(), "peer-c", "overwrite must win");
+    let v: serde_json::Value =
+        serde_json::from_str(table.get("feature:planning").unwrap()).unwrap();
+    assert_eq!(
+        v["peer_id"].as_str().unwrap(),
+        "peer-c",
+        "overwrite must win"
+    );
 }

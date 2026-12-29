@@ -11,7 +11,9 @@ fn settlement_failed_event_emitted_on_permanent_failure() {
     use tokio::sync::broadcast;
 
     #[derive(Debug, Clone)]
-    enum StubEvent { SettlementFailed { reason: String } }
+    enum StubEvent {
+        SettlementFailed { reason: String },
+    }
 
     let (tx, mut rx) = broadcast::channel::<StubEvent>(16);
     let call_count = Arc::new(AtomicU32::new(0));
@@ -28,9 +30,13 @@ fn settlement_failed_event_emitted_on_permanent_failure() {
         };
         match result {
             Ok(_) => break None,
-            Err(ref e) if e.is_transient() && attempts < 3 => { attempts += 1; }
+            Err(ref e) if e.is_transient() && attempts < 3 => {
+                attempts += 1;
+            }
             Err(e) => {
-                let _ = tx.send(StubEvent::SettlementFailed { reason: e.to_string() });
+                let _ = tx.send(StubEvent::SettlementFailed {
+                    reason: e.to_string(),
+                });
                 break Some(e);
             }
         }
@@ -38,12 +44,21 @@ fn settlement_failed_event_emitted_on_permanent_failure() {
 
     assert!(final_err.is_some(), "must have a permanent error");
     assert_eq!(attempts, 3, "must have retried 3 times");
-    assert_eq!(call_count.load(Ordering::SeqCst), 4, "4 total calls: 3 transient + 1 permanent");
+    assert_eq!(
+        call_count.load(Ordering::SeqCst),
+        4,
+        "4 total calls: 3 transient + 1 permanent"
+    );
 
-    let event = rx.try_recv().expect("SettlementFailed event must be in channel");
+    let event = rx
+        .try_recv()
+        .expect("SettlementFailed event must be in channel");
     match event {
         StubEvent::SettlementFailed { reason } => {
-            assert!(reason.contains("permanent"), "reason must describe the error");
+            assert!(
+                reason.contains("permanent"),
+                "reason must describe the error"
+            );
         }
     }
 }

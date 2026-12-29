@@ -1,20 +1,24 @@
+use super::LoopContext;
 use std::sync::Arc;
 use tracing::{debug, info, warn};
 use urace_audit::{AuditEvent, AuditKind};
-use urace_authority::authority::{Objective, resolve_with_config};
-use urace_goals::MintSignal;
-use urace_ledger::{AttestationSet, mint_amount_with_attestation};
+use urace_authority::authority::{resolve_with_config, Objective};
 use urace_economics::settlement_instruction::{SettlementInstruction, SettlementRail};
-use super::LoopContext;
+use urace_goals::MintSignal;
+use urace_ledger::{mint_amount_with_attestation, AttestationSet};
 
 pub(crate) async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSignal, goal_id: &str) {
     if signal.mint_entitlement.is_none() {
-        crate::metrics::MINT_ATTEMPTS.with_label_values(&["suppressed"]).inc();
+        crate::metrics::MINT_ATTEMPTS
+            .with_label_values(&["suppressed"])
+            .inc();
         return;
     }
     // PR-L1: short-circuit mint when treasury breaker has flipped the global pause flag.
     if ctx.mint_frozen.load(std::sync::atomic::Ordering::Acquire) {
-        crate::metrics::MINT_ATTEMPTS.with_label_values(&["suppressed"]).inc();
+        crate::metrics::MINT_ATTEMPTS
+            .with_label_values(&["suppressed"])
+            .inc();
         warn!(goal_id = %goal_id, "mint suppressed: mint_frozen (treasury breaker open)");
         let evt = AuditEvent::new(
             AuditKind::Custom("mint_frozen".into()),
@@ -30,7 +34,9 @@ pub(crate) async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSigna
         }
         return;
     }
-    crate::metrics::MINT_ATTEMPTS.with_label_values(&["minted"]).inc();
+    crate::metrics::MINT_ATTEMPTS
+        .with_label_values(&["minted"])
+        .inc();
 
     // M68: attestation gate — in P2P mode require ≥ 2 distinct peers only when
     // multiple peers are actually present.  Solo nodes (single executor_id, no
@@ -40,7 +46,12 @@ pub(crate) async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSigna
         // Collect non-empty peer IDs: prefer the explicit attesting set; fall back
         // to executor_id so a solo node produces a one-entry set rather than nothing.
         let peer_ids: Vec<String> = if !signal.attesting_peer_ids.is_empty() {
-            signal.attesting_peer_ids.iter().filter(|id| !id.is_empty()).cloned().collect()
+            signal
+                .attesting_peer_ids
+                .iter()
+                .filter(|id| !id.is_empty())
+                .cloned()
+                .collect()
         } else if !signal.executor_id.is_empty() {
             vec![signal.executor_id.clone()]
         } else {
@@ -53,7 +64,9 @@ pub(crate) async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSigna
         // Require multi-peer quorum only when multiple distinct peers are present.
         // Solo nodes (peer_ids.len() == 1) pass with require_multi_peer = false.
         let require_multi_peer = peer_ids.len() >= 2;
-        if mint_amount_with_attestation(signal.amount, Some(&attestation), require_multi_peer).is_none() {
+        if mint_amount_with_attestation(signal.amount, Some(&attestation), require_multi_peer)
+            .is_none()
+        {
             debug!(
                 goal_id = %goal_id,
                 executor_id = %signal.executor_id,
@@ -94,7 +107,7 @@ pub(crate) async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSigna
                         &ent.entitlement_id,
                         "daemon",
                         ent.amount_units,
-                        "daemon_address",  // placeholder until address resolution is added
+                        "daemon_address", // placeholder until address resolution is added
                         SettlementRail::Internal,
                     );
                     tracing::info!(
@@ -106,10 +119,12 @@ pub(crate) async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSigna
                     // TODO(#28): pass to settlement manager once EconomicStore is on LoopContext
                 }
 
-                let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::CreditMinted {
-                    goal_id: goal_id.to_owned(),
-                    amount_ucr: signal.amount,
-                });
+                let _ = ctx
+                    .event_bcast
+                    .send(super::runtime_event::RuntimeEvent::CreditMinted {
+                        goal_id: goal_id.to_owned(),
+                        amount_ucr: signal.amount,
+                    });
                 // Confirm mint signal so pending_mint_signals() doesn't grow without bound.
                 // A confirmation failure is a double-mint vector — skip settlement for this goal.
                 if let Err(e) = ctx.goal_store.confirm_settlement(goal_id) {
@@ -138,7 +153,10 @@ pub(crate) async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSigna
                     &[],
                     &ctx.budget_window,
                 );
-                if !matches!(settlement_auth.outcome, urace_types::AuthorityOutcome::AutonomouslyAuthorized) {
+                if !matches!(
+                    settlement_auth.outcome,
+                    urace_types::AuthorityOutcome::AutonomouslyAuthorized
+                ) {
                     let outcome_str = match settlement_auth.outcome {
                         urace_types::AuthorityOutcome::Denied => "denied",
                         urace_types::AuthorityOutcome::Unresolved => "unresolved",
@@ -150,10 +168,15 @@ pub(crate) async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSigna
                         gate = %settlement_auth.gate,
                         "settlement blocked by §62z authority gate"
                     );
-                    let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::SettlementSkipped {
-                        reason: format!("authority gate: {outcome_str} (gate={})", settlement_auth.gate),
-                        goal_id: goal_id.to_owned(),
-                    });
+                    let _ = ctx.event_bcast.send(
+                        super::runtime_event::RuntimeEvent::SettlementSkipped {
+                            reason: format!(
+                                "authority gate: {outcome_str} (gate={})",
+                                settlement_auth.gate
+                            ),
+                            goal_id: goal_id.to_owned(),
+                        },
+                    );
                     let evt = AuditEvent::new(
                         AuditKind::SettlementDenied,
                         "daemon",
@@ -200,7 +223,7 @@ pub(crate) async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSigna
                                 let _ = ctx.event_bcast.send(
                                     super::runtime_event::RuntimeEvent::SettlementFailed {
                                         reason: e.to_string(),
-                                    }
+                                    },
                                 );
                                 break;
                             }
@@ -216,7 +239,10 @@ pub(crate) async fn handle_mint_signal(ctx: &Arc<LoopContext>, signal: MintSigna
 #[cfg(test)]
 mod tests {
     use super::*;
-    use urace_economics::{should_reward, settlement_instruction::{SettlementInstruction, SettlementRail}};
+    use urace_economics::{
+        settlement_instruction::{SettlementInstruction, SettlementRail},
+        should_reward,
+    };
 
     #[test]
     fn positive_mint_signal_produces_settlement_instruction_with_matching_entitlement_id() {

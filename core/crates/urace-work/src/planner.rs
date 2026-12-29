@@ -176,7 +176,11 @@ impl ClaudeAutoPlanner {
     }
 
     /// Construct with a custom API base URL (used in tests to point at a stub server).
-    pub fn with_base_url(api_key: impl Into<String>, replan_interval_secs: u64, base_url: impl Into<String>) -> Self {
+    pub fn with_base_url(
+        api_key: impl Into<String>,
+        replan_interval_secs: u64,
+        base_url: impl Into<String>,
+    ) -> Self {
         ClaudeAutoPlanner {
             api_key: api_key.into(),
             inner: AutoPlanner::new(replan_interval_secs),
@@ -188,8 +192,7 @@ impl ClaudeAutoPlanner {
     ///
     /// Returns `Err(ClaudeError::MissingApiKey)` if the variable is absent.
     pub fn new_from_env(replan_interval_secs: u64) -> Result<Self, ClaudeError> {
-        let key =
-            std::env::var("ANTHROPIC_API_KEY").map_err(|_| ClaudeError::MissingApiKey)?;
+        let key = std::env::var("ANTHROPIC_API_KEY").map_err(|_| ClaudeError::MissingApiKey)?;
         if key.trim().is_empty() {
             return Err(ClaudeError::MissingApiKey);
         }
@@ -356,7 +359,10 @@ impl ClaudeAutoPlanner {
             ]
         });
 
-        let url = self.base_url.as_deref().map(|b| format!("{b}/v1/messages"))
+        let url = self
+            .base_url
+            .as_deref()
+            .map(|b| format!("{b}/v1/messages"))
             .unwrap_or_else(|| ANTHROPIC_API_URL.to_string());
         let client = reqwest::blocking::Client::new();
         let response = client
@@ -377,9 +383,7 @@ impl ClaudeAutoPlanner {
         }
         if !status.is_success() {
             let err_text = response.text().unwrap_or_else(|_| status.to_string());
-            return Err(ClaudeError::Http(format!(
-                "HTTP {status}: {err_text}"
-            )));
+            return Err(ClaudeError::Http(format!("HTTP {status}: {err_text}")));
         }
 
         let resp_json: serde_json::Value = response

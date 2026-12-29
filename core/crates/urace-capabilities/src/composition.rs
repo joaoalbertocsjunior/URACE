@@ -72,11 +72,12 @@ impl CompositionEngine {
             .get(b_id)
             .ok_or_else(|| CompositionError::UnknownCapability(b_id.to_owned()))?;
 
-        let compatible = a
-            .contract
-            .outputs
-            .iter()
-            .any(|out| b.contract.inputs.iter().any(|inp| inp.type_name == out.type_name));
+        let compatible = a.contract.outputs.iter().any(|out| {
+            b.contract
+                .inputs
+                .iter()
+                .any(|inp| inp.type_name == out.type_name)
+        });
 
         let mut errors = vec![];
         if !compatible {
@@ -190,7 +191,10 @@ mod tests {
     fn test_add_dependency_unknown_cap_errors() {
         let mut engine = CompositionEngine::new();
         let result = engine.add_dependency("ghost", "phantom", DependencyKind::RequiredInput);
-        assert!(matches!(result, Err(CompositionError::UnknownCapability(_))));
+        assert!(matches!(
+            result,
+            Err(CompositionError::UnknownCapability(_))
+        ));
     }
 
     #[test]

@@ -30,8 +30,7 @@ pub struct MintRateWindow {
 impl MintRateWindow {
     /// Create a new limiter calibrated to `honest_peers`.
     pub fn new(honest_peers: u64) -> Self {
-        let threshold =
-            ((honest_peers as f64) * HONEST_PEER_FRACTION * RATE_MULTIPLIER) as u64;
+        let threshold = ((honest_peers as f64) * HONEST_PEER_FRACTION * RATE_MULTIPLIER) as u64;
         MintRateWindow {
             windows: HashMap::new(),
             threshold: threshold.max(1),
@@ -40,8 +39,7 @@ impl MintRateWindow {
 
     /// Recompute the threshold after the network-size estimate changes.
     pub fn update_threshold(&mut self, honest_peers: u64) {
-        self.threshold =
-            ((honest_peers as f64) * HONEST_PEER_FRACTION * RATE_MULTIPLIER) as u64;
+        self.threshold = ((honest_peers as f64) * HONEST_PEER_FRACTION * RATE_MULTIPLIER) as u64;
         self.threshold = self.threshold.max(1);
     }
 
@@ -150,9 +148,6 @@ mod tests {
         // entry at (now) expires when query_time - now >= WINDOW_SECS
         // entry at (now+60) expires when query_time - (now+60) >= WINDOW_SECS
         // So both are gone at query_time = now + WINDOW_SECS + 60
-        assert_eq!(
-            limiter.mints_in_window("peer-c", now + WINDOW_SECS + 60),
-            0
-        );
+        assert_eq!(limiter.mints_in_window("peer-c", now + WINDOW_SECS + 60), 0);
     }
 }

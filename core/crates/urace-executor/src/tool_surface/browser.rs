@@ -1,9 +1,9 @@
 //! A10 — Headless browser tool (chromium) for executor use.
 
+use super::{require_allow, ToolKind};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use urace_authority::AuthorizationDecision;
-use super::{require_allow, ToolKind};
 
 #[derive(Debug)]
 pub struct BrowserOutput {
@@ -30,16 +30,10 @@ impl BrowserTool {
         url: &str,
         decision: &AuthorizationDecision,
     ) -> Result<BrowserOutput, BrowserError> {
-        require_allow(decision, ToolKind::Browser)
-            .map_err(BrowserError::AuthDenied)?;
+        require_allow(decision, ToolKind::Browser).map_err(BrowserError::AuthDenied)?;
 
         let out = Command::new("chromium")
-            .args([
-                "--headless",
-                "--no-sandbox",
-                "--dump-dom",
-                url,
-            ])
+            .args(["--headless", "--no-sandbox", "--dump-dom", url])
             .current_dir(sandbox_root)
             .env_clear()
             .stdout(Stdio::piped())

@@ -36,11 +36,17 @@ impl Metrics {
             &["status"],
         )?;
         let claims_accepted_total = IntCounterVec::new(
-            Opts::new("urace_claims_accepted_total", "Claims accepted by gate stack"),
+            Opts::new(
+                "urace_claims_accepted_total",
+                "Claims accepted by gate stack",
+            ),
             &["gate"],
         )?;
         let claims_rejected_total = IntCounterVec::new(
-            Opts::new("urace_claims_rejected_total", "Claims rejected by gate stack"),
+            Opts::new(
+                "urace_claims_rejected_total",
+                "Claims rejected by gate stack",
+            ),
             &["gate", "reason"],
         )?;
         let gate_decision_total = IntCounterVec::new(
@@ -56,10 +62,8 @@ impl Metrics {
             Opts::new("urace_executor_cost_usd_total", "Executor cost in USD"),
             &["executor_class"],
         )?;
-        let mint_units_total = IntCounter::new(
-            "urace_mint_units_total",
-            "Total UCR minted in base units",
-        )?;
+        let mint_units_total =
+            IntCounter::new("urace_mint_units_total", "Total UCR minted in base units")?;
         let epoch_current = IntGauge::new("urace_epoch_current", "Current epoch")?;
         let rag_entries_count = IntGauge::new("urace_rag_entries_count", "RAG index size")?;
 
@@ -101,9 +105,10 @@ pub fn init_otel(endpoint: &str, service_name: &str) -> anyhow::Result<()> {
         .build()
         .map_err(|e| anyhow::anyhow!("OTel exporter build: {e}"))?;
 
-    let resource = opentelemetry_sdk::Resource::new(vec![
-        opentelemetry::KeyValue::new("service.name", service_name.to_string()),
-    ]);
+    let resource = opentelemetry_sdk::Resource::new(vec![opentelemetry::KeyValue::new(
+        "service.name",
+        service_name.to_string(),
+    )]);
 
     let tracer_provider = opentelemetry_sdk::trace::TracerProvider::builder()
         .with_resource(resource)
@@ -123,7 +128,10 @@ mod tests {
         let registry = Registry::new();
         let metrics = Metrics::new(&registry).expect("metrics init must succeed");
         metrics.claims_total.with_label_values(&["accepted"]).inc();
-        assert!(registry.gather().len() > 0, "registry must have metric families");
+        assert!(
+            registry.gather().len() > 0,
+            "registry must have metric families"
+        );
     }
 
     #[test]

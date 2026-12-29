@@ -16,13 +16,13 @@
 //! Compiled when `cfg(test)` or when the `test-utils` Cargo feature is enabled.
 //! Never included in production release builds.
 
-use std::net::SocketAddr;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use axum::extract::{Path, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{json, Value};
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use tokio::sync::oneshot;
 
 /// Configuration for one mock scenario.
@@ -49,11 +49,17 @@ impl Default for MockScenario {
 
 impl MockScenario {
     pub fn with_tokens(tokens: u64) -> Self {
-        Self { tokens_used: tokens, ..Default::default() }
+        Self {
+            tokens_used: tokens,
+            ..Default::default()
+        }
     }
 
     pub fn never_finish() -> Self {
-        Self { never_finish: true, ..Default::default() }
+        Self {
+            never_finish: true,
+            ..Default::default()
+        }
     }
 
     /// Scenario that produces quality ≈ 0.50 (empty output, no test lines, no diff).
@@ -84,7 +90,8 @@ impl MockScenario {
                 "+fn improvement_h() { /* added */ }\n",
                 "+fn improvement_i() { /* added */ }\n",
                 "+fn improvement_j() { /* added */ }\n",
-            ).to_owned(),
+            )
+            .to_owned(),
         }
     }
 }
@@ -138,7 +145,10 @@ impl MockOpenHandsServer {
     /// GET calls for that conversation always use the matching scenario.
     /// After all scenarios are exhausted the last scenario is reused.
     pub async fn start_sequential(scenarios: Vec<MockScenario>) -> Self {
-        assert!(!scenarios.is_empty(), "start_sequential requires at least one scenario");
+        assert!(
+            !scenarios.is_empty(),
+            "start_sequential requires at least one scenario"
+        );
 
         let call_count = Arc::new(AtomicUsize::new(0));
         let state = Arc::new(MockServerState {
@@ -169,7 +179,11 @@ impl MockOpenHandsServer {
                 .ok();
         });
 
-        Self { base_url, _shutdown_tx: shutdown_tx, call_count }
+        Self {
+            base_url,
+            _shutdown_tx: shutdown_tx,
+            call_count,
+        }
     }
 
     /// Returns the base URL, e.g. `"http://127.0.0.1:54321"`.
@@ -185,9 +199,7 @@ impl MockOpenHandsServer {
 
 // ── Axum handlers ─────────────────────────────────────────────────────────────
 
-async fn handle_create_conversation(
-    State(state): State<Arc<MockServerState>>,
-) -> Json<Value> {
+async fn handle_create_conversation(State(state): State<Arc<MockServerState>>) -> Json<Value> {
     // Assign the current scenario index to this conversation, then advance.
     let idx = state.call_count.fetch_add(1, Ordering::SeqCst);
     Json(json!({ "conversation_id": format!("mock-conv-{idx}") }))
@@ -241,7 +253,10 @@ mod inner_tests {
         assert!(resp.status().is_success());
         let body: Value = resp.json().await.expect("json");
         assert!(
-            body["conversation_id"].as_str().unwrap_or("").starts_with("mock-conv-"),
+            body["conversation_id"]
+                .as_str()
+                .unwrap_or("")
+                .starts_with("mock-conv-"),
             "conversation_id must start with mock-conv-"
         );
     }
@@ -260,7 +275,9 @@ mod inner_tests {
             .json()
             .await
             .expect("json");
-        let conv_id = create_resp["conversation_id"].as_str().unwrap_or("mock-conv-0");
+        let conv_id = create_resp["conversation_id"]
+            .as_str()
+            .unwrap_or("mock-conv-0");
         let resp = client
             .get(format!("{}/api/conversations/{conv_id}", srv.base_url()))
             .send()
@@ -285,24 +302,50 @@ mod inner_tests {
         let r0: Value = client
             .post(format!("{}/api/conversations", srv.base_url()))
             .json(&json!({}))
-            .send().await.unwrap().json().await.unwrap();
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
         let id0 = r0["conversation_id"].as_str().unwrap().to_string();
         let s0: Value = client
             .get(format!("{}/api/conversations/{id0}", srv.base_url()))
-            .send().await.unwrap().json().await.unwrap();
-        assert_eq!(s0["last_message"], "", "scenario 0 must return empty output");
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(
+            s0["last_message"], "",
+            "scenario 0 must return empty output"
+        );
 
         // Conv 1 → high quality scenario (10-line diff).
         let r1: Value = client
             .post(format!("{}/api/conversations", srv.base_url()))
             .json(&json!({}))
-            .send().await.unwrap().json().await.unwrap();
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
         let id1 = r1["conversation_id"].as_str().unwrap().to_string();
         let s1: Value = client
             .get(format!("{}/api/conversations/{id1}", srv.base_url()))
-            .send().await.unwrap().json().await.unwrap();
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
         assert!(
-            s1["last_message"].as_str().unwrap_or("").contains("+fn improvement_a"),
+            s1["last_message"]
+                .as_str()
+                .unwrap_or("")
+                .contains("+fn improvement_a"),
             "scenario 1 must return high-quality diff"
         );
 

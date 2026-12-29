@@ -2,7 +2,9 @@
 
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
-use urace_authority::authority::{AuthorityConfig, Autonomy, BudgetWindow, Objective, resolve_with_config};
+use urace_authority::authority::{
+    resolve_with_config, AuthorityConfig, Autonomy, BudgetWindow, Objective,
+};
 use urace_types::AuthorityOutcome;
 
 fn withdraw_objective(amount: u64, to: &str) -> Objective {
@@ -23,7 +25,7 @@ fn withdraw_denied_without_financial_ops_delegation() {
     let obj = withdraw_objective(1_000_000, "0xDEADBEEFDEADBEEFDEADBEEFDEADBEEFDEADBEEF");
     let config = AuthorityConfig {
         autonomy: Autonomy::Full,
-        delegated: vec![],  // no financial_operations
+        delegated: vec![], // no financial_operations
         reserved: vec![],
         policy_version: Arc::new(AtomicU64::new(0)),
     };

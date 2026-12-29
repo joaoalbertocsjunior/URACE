@@ -57,7 +57,9 @@ impl Embedder for HashEmbedder {
         v
     }
 
-    fn dim(&self) -> usize { 8 }
+    fn dim(&self) -> usize {
+        8
+    }
 }
 
 /// Flat cosine-similarity index over ledger claims.
@@ -69,7 +71,10 @@ pub struct RagIndex {
 
 impl RagIndex {
     pub fn new() -> Self {
-        Self { entries: Vec::new(), id_map: HashMap::new() }
+        Self {
+            entries: Vec::new(),
+            id_map: HashMap::new(),
+        }
     }
 
     /// Add or update an entry in the index.
@@ -97,7 +102,13 @@ impl RagIndex {
         for (claim_id, text, authority_scope) in items {
             let mut embedding = embedder.embed(&text);
             normalise(&mut embedding);
-            self.upsert(RagEntry { claim_id, embedding, text, authority_scope, test_body: None });
+            self.upsert(RagEntry {
+                claim_id,
+                embedding,
+                text,
+                authority_scope,
+                test_body: None,
+            });
         }
     }
 
@@ -105,12 +116,7 @@ impl RagIndex {
     ///
     /// `allowed_scopes`: when non-empty, only entries whose `authority_scope` is in
     /// this set are returned (empty = no filtering).
-    pub fn top_k(
-        &self,
-        query: &[f32],
-        k: usize,
-        allowed_scopes: &[&str],
-    ) -> Vec<(&RagEntry, f32)> {
+    pub fn top_k(&self, query: &[f32], k: usize, allowed_scopes: &[&str]) -> Vec<(&RagEntry, f32)> {
         if k == 0 || self.entries.is_empty() {
             return vec![];
         }
@@ -118,8 +124,7 @@ impl RagIndex {
             .entries
             .iter()
             .filter(|e| {
-                allowed_scopes.is_empty()
-                    || allowed_scopes.contains(&e.authority_scope.as_str())
+                allowed_scopes.is_empty() || allowed_scopes.contains(&e.authority_scope.as_str())
             })
             .map(|e| (e, cosine(query, &e.embedding)))
             .collect();
@@ -129,12 +134,18 @@ impl RagIndex {
         scored
     }
 
-    pub fn len(&self) -> usize { self.entries.len() }
-    pub fn is_empty(&self) -> bool { self.entries.is_empty() }
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
 }
 
 impl Default for RagIndex {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 // ── Math helpers ──────────────────────────────────────────────────────────────
@@ -150,17 +161,25 @@ fn norm(v: &[f32]) -> f32 {
 fn normalise(v: &mut Vec<f32>) {
     let n = norm(v);
     if n > 1e-9 {
-        for x in v.iter_mut() { *x /= n; }
+        for x in v.iter_mut() {
+            *x /= n;
+        }
     }
 }
 
 fn cosine(a: &[f32], b: &[f32]) -> f32 {
     let min_len = a.len().min(b.len());
-    if min_len == 0 { return 0.0; }
+    if min_len == 0 {
+        return 0.0;
+    }
     let d = dot(&a[..min_len], &b[..min_len]);
     let na = norm(&a[..min_len]);
     let nb = norm(&b[..min_len]);
-    if na < 1e-9 || nb < 1e-9 { 0.0 } else { d / (na * nb) }
+    if na < 1e-9 || nb < 1e-9 {
+        0.0
+    } else {
+        d / (na * nb)
+    }
 }
 
 /// Materialises the regression suite from accepted claims in the index.
@@ -170,7 +189,9 @@ pub struct RegressionSuite {
 }
 
 impl RegressionSuite {
-    pub fn new(out_dir: std::path::PathBuf) -> Self { Self { out_dir } }
+    pub fn new(out_dir: std::path::PathBuf) -> Self {
+        Self { out_dir }
+    }
 
     /// For each entry with a non-empty test_body, write a test file.
     /// Files are named `urace_regression_<first_8_chars_of_claim_id>.rs`.
@@ -182,7 +203,9 @@ impl RegressionSuite {
         let mut written = Vec::new();
         for entry in entries {
             if let Some(body) = &entry.test_body {
-                if body.is_empty() { continue; }
+                if body.is_empty() {
+                    continue;
+                }
                 let prefix: String = entry.claim_id.chars().take(8).collect();
                 let filename = format!("urace_regression_{}.rs", prefix);
                 let path = self.out_dir.join(&filename);
@@ -197,7 +220,8 @@ impl RegressionSuite {
 
     /// Returns the test bodies of all entries that have them, for running inline.
     pub fn collect_test_bodies(entries: &[RagEntry]) -> Vec<(&str, &str)> {
-        entries.iter()
+        entries
+            .iter()
             .filter_map(|e| e.test_body.as_deref().map(|b| (e.claim_id.as_str(), b)))
             .collect()
     }
@@ -219,7 +243,10 @@ mod tests {
     fn k0_returns_nothing() {
         let mut idx = RagIndex::new();
         let emb = HashEmbedder;
-        idx.rebuild(&emb, vec![("c1".into(), "hello world".into(), "read:*".into())].into_iter());
+        idx.rebuild(
+            &emb,
+            vec![("c1".into(), "hello world".into(), "read:*".into())].into_iter(),
+        );
         let q = emb.embed("hello");
         let hits = idx.top_k(&q, 0, &[]);
         assert!(hits.is_empty());
@@ -229,11 +256,15 @@ mod tests {
     fn top_k_returns_best_match_first() {
         let emb = HashEmbedder;
         let mut idx = RagIndex::new();
-        idx.rebuild(&emb, vec![
-            ("c1".into(), "rust async executor".into(), "*".into()),
-            ("c2".into(), "banana smoothie recipe".into(), "*".into()),
-            ("c3".into(), "tokio runtime async".into(), "*".into()),
-        ].into_iter());
+        idx.rebuild(
+            &emb,
+            vec![
+                ("c1".into(), "rust async executor".into(), "*".into()),
+                ("c2".into(), "banana smoothie recipe".into(), "*".into()),
+                ("c3".into(), "tokio runtime async".into(), "*".into()),
+            ]
+            .into_iter(),
+        );
         let q = emb.embed("async executor tokio");
         let hits = idx.top_k(&q, 1, &[]);
         assert_eq!(hits.len(), 1);
@@ -252,7 +283,11 @@ mod tests {
         assert_eq!(idx1.len(), idx2.len());
         assert_eq!(idx1.entries[0].claim_id, idx2.entries[0].claim_id);
         // Embedding vectors should be identical.
-        for (a, b) in idx1.entries[0].embedding.iter().zip(idx2.entries[0].embedding.iter()) {
+        for (a, b) in idx1.entries[0]
+            .embedding
+            .iter()
+            .zip(idx2.entries[0].embedding.iter())
+        {
             assert!((a - b).abs() < 1e-9);
         }
     }
@@ -261,10 +296,14 @@ mod tests {
     fn authority_scope_filter_excludes_unallowed() {
         let emb = HashEmbedder;
         let mut idx = RagIndex::new();
-        idx.rebuild(&emb, vec![
-            ("c1".into(), "public data".into(), "read:public".into()),
-            ("c2".into(), "private data".into(), "write:private".into()),
-        ].into_iter());
+        idx.rebuild(
+            &emb,
+            vec![
+                ("c1".into(), "public data".into(), "read:public".into()),
+                ("c2".into(), "private data".into(), "write:private".into()),
+            ]
+            .into_iter(),
+        );
         let q = emb.embed("data");
         // Only allow read:public
         let hits = idx.top_k(&q, 2, &["read:public"]);
@@ -293,7 +332,11 @@ mod regression_tests {
         let dir = TempDir::new().unwrap();
         let suite = RegressionSuite::new(dir.path().to_path_buf());
         let entries = vec![
-            make_entry("abc12345", "feature A", Some("#[test] fn test_a() { assert!(true); }")),
+            make_entry(
+                "abc12345",
+                "feature A",
+                Some("#[test] fn test_a() { assert!(true); }"),
+            ),
             make_entry("xyz99999", "feature B", None),
         ];
         let written = suite.materialise(&entries).unwrap();
@@ -361,7 +404,10 @@ impl WalWriter {
             .create(true)
             .append(true)
             .open(path)?;
-        Ok(Self { path: path.to_path_buf(), file })
+        Ok(Self {
+            path: path.to_path_buf(),
+            file,
+        })
     }
 
     /// Append a RagEntry to the WAL and flush.
@@ -378,14 +424,18 @@ impl WalWriter {
 
     /// Replay all entries from the WAL file. Returns them in write order.
     pub fn replay(path: &std::path::Path) -> anyhow::Result<Vec<RagEntry>> {
-        if !path.exists() { return Ok(vec![]); }
+        if !path.exists() {
+            return Ok(vec![]);
+        }
         let data = std::fs::read(path)?;
         let mut entries = Vec::new();
         let mut pos = 0usize;
         while pos + 8 <= data.len() {
             let len = u64::from_le_bytes(data[pos..pos + 8].try_into()?) as usize;
             pos += 8;
-            if pos + len > data.len() { break; }
+            if pos + len > data.len() {
+                break;
+            }
             let record: WalRecord = ciborium::from_reader(&data[pos..pos + len])
                 .map_err(|e| anyhow::anyhow!("CBOR decode: {e}"))?;
             entries.push(record.into_rag_entry());
@@ -464,8 +514,12 @@ impl PersistentRagIndex {
         self.inner.top_k(query, k, allowed_scopes)
     }
 
-    pub fn len(&self) -> usize { self.inner.len() }
-    pub fn is_empty(&self) -> bool { self.inner.is_empty() }
+    pub fn len(&self) -> usize {
+        self.inner.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.inner.is_empty()
+    }
 
     /// Rebuild the index from an iterator of `(claim_id, text, authority_scope)` triples.
     /// Clears sled, WAL, and in-memory state before inserting.
@@ -480,7 +534,13 @@ impl PersistentRagIndex {
         for (claim_id, text, scope) in items {
             let mut embedding = embedder.embed(&text);
             normalise(&mut embedding);
-            let entry = RagEntry { claim_id, embedding, text, authority_scope: scope, test_body: None };
+            let entry = RagEntry {
+                claim_id,
+                embedding,
+                text,
+                authority_scope: scope,
+                test_body: None,
+            };
             self.upsert(entry)?;
         }
         Ok(())
@@ -527,7 +587,9 @@ impl Embedder for FastEmbedder {
             .unwrap_or_else(|| vec![0.0f32; 384])
     }
 
-    fn dim(&self) -> usize { 384 }
+    fn dim(&self) -> usize {
+        384
+    }
 
     fn embed_batch(&self, texts: &[String]) -> anyhow::Result<Vec<Vec<f32>>> {
         let refs: Vec<&str> = texts.iter().map(|s| s.as_str()).collect();
@@ -595,7 +657,8 @@ mod persistent_tests {
                 text: format!("claim {}", i),
                 authority_scope: "write:src".into(),
                 test_body: None,
-            }).unwrap();
+            })
+            .unwrap();
         }
         assert_eq!(idx.len(), 3);
         let emb = HashEmbedder;

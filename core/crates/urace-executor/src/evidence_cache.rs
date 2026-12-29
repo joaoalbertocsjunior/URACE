@@ -95,7 +95,13 @@ impl EvidenceCache {
         let arc = Arc::new(value);
         {
             let mut map = self.inner.lock().unwrap();
-            map.insert(key, Entry { value: Arc::clone(&arc), inserted: Instant::now() });
+            map.insert(
+                key,
+                Entry {
+                    value: Arc::clone(&arc),
+                    inserted: Instant::now(),
+                },
+            );
         }
         self.bump_op_count();
         arc
@@ -113,10 +119,14 @@ impl EvidenceCache {
     /// Return the number of live (non-expired) entries.
     pub fn len(&self) -> usize {
         let map = self.inner.lock().unwrap();
-        map.values().filter(|e| e.inserted.elapsed() <= self.ttl).count()
+        map.values()
+            .filter(|e| e.inserted.elapsed() <= self.ttl)
+            .count()
     }
 
-    pub fn is_empty(&self) -> bool { self.len() == 0 }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
 
     /// Evict all expired entries.
     pub fn evict_expired(&self) {
@@ -162,7 +172,11 @@ mod tests {
             })
             .await;
 
-        assert_eq!(call_count.load(Ordering::SeqCst), 1, "fetch should be called only once");
+        assert_eq!(
+            call_count.load(Ordering::SeqCst),
+            1,
+            "fetch should be called only once"
+        );
         assert_eq!(v1.as_str(), "evidence-a");
         assert_eq!(v2.as_str(), "evidence-a"); // hit returns same value
     }
@@ -176,11 +190,31 @@ mod tests {
         let key_b = EvidenceKey::new("t", "auth-2", "fp");
 
         let cc = Arc::clone(&call_count);
-        cache.get_or_fetch(key_a, || { let c = Arc::clone(&cc); async move { c.fetch_add(1, Ordering::SeqCst); "v1".into() } }).await;
+        cache
+            .get_or_fetch(key_a, || {
+                let c = Arc::clone(&cc);
+                async move {
+                    c.fetch_add(1, Ordering::SeqCst);
+                    "v1".into()
+                }
+            })
+            .await;
         let cc2 = Arc::clone(&call_count);
-        cache.get_or_fetch(key_b, || { let c = Arc::clone(&cc2); async move { c.fetch_add(1, Ordering::SeqCst); "v2".into() } }).await;
+        cache
+            .get_or_fetch(key_b, || {
+                let c = Arc::clone(&cc2);
+                async move {
+                    c.fetch_add(1, Ordering::SeqCst);
+                    "v2".into()
+                }
+            })
+            .await;
 
-        assert_eq!(call_count.load(Ordering::SeqCst), 2, "different auth hash must miss");
+        assert_eq!(
+            call_count.load(Ordering::SeqCst),
+            2,
+            "different auth hash must miss"
+        );
     }
 
     #[tokio::test]
@@ -190,8 +224,19 @@ mod tests {
 
         for _ in 0..3 {
             let cc = Arc::clone(&call_count);
-            cache.get_or_fetch(key("x"), || { let c = Arc::clone(&cc); async move { c.fetch_add(1, Ordering::SeqCst); "v".into() } }).await;
+            cache
+                .get_or_fetch(key("x"), || {
+                    let c = Arc::clone(&cc);
+                    async move {
+                        c.fetch_add(1, Ordering::SeqCst);
+                        "v".into()
+                    }
+                })
+                .await;
         }
-        assert!(call_count.load(Ordering::SeqCst) >= 2, "ttl=0 should refetch");
+        assert!(
+            call_count.load(Ordering::SeqCst) >= 2,
+            "ttl=0 should refetch"
+        );
     }
 }

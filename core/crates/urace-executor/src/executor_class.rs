@@ -84,7 +84,9 @@ pub struct TaskSpec {
     pub prepended_context: Option<String>,
 }
 
-fn default_max_tokens() -> u32 { 4096 }
+fn default_max_tokens() -> u32 {
+    4096
+}
 
 impl TaskSpec {
     pub fn new(goal_id: impl Into<String>, capability_tag: impl Into<String>) -> Self {
@@ -122,7 +124,9 @@ pub struct ExecutorRegistry {
 
 impl ExecutorRegistry {
     pub fn new() -> Self {
-        Self { entries: Vec::new() }
+        Self {
+            entries: Vec::new(),
+        }
     }
 
     pub fn register(&mut self, agent_id: impl Into<String>, class: ExecutorClass) {
@@ -130,7 +134,8 @@ impl ExecutorRegistry {
     }
 
     pub fn class_for(&self, agent_id: &str) -> Option<ExecutorClass> {
-        self.entries.iter()
+        self.entries
+            .iter()
             .find(|(id, _)| id == agent_id)
             .map(|(_, c)| c.clone())
     }

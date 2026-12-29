@@ -10,13 +10,12 @@
 mod real_p2p_savings {
     use std::sync::Arc;
     use tokio::sync::RwLock;
+    use urace_benchmarking::cost_savings::MIN_BORROW_SAVINGS_PCT;
     use urace_cost::{CostLedger, P2pBorrowParams};
     use urace_p2p::{
-        KademliaTable, MIN_COLLATERAL_UCR, NodeInfo,
         p2p_service::{P2PService, P2PServiceConfig},
-        PeerTaskRouter, RoutingDecision,
+        KademliaTable, NodeInfo, PeerTaskRouter, RoutingDecision, MIN_COLLATERAL_UCR,
     };
-    use urace_benchmarking::cost_savings::MIN_BORROW_SAVINGS_PCT;
 
     /// Spin up two real UDP nodes; route 5 tasks through them; assert ≥30% savings.
     #[tokio::test]
@@ -45,7 +44,11 @@ mod real_p2p_savings {
         let local_peer_id = "aaaa-savings-test";
         let async_table = {
             let mut t = KademliaTable::with_min_collateral(local_peer_id, 0);
-            t.add(NodeInfo::with_collateral("bbbb-savings-test", &addr_b, MIN_COLLATERAL_UCR));
+            t.add(NodeInfo::with_collateral(
+                "bbbb-savings-test",
+                &addr_b,
+                MIN_COLLATERAL_UCR,
+            ));
             Arc::new(RwLock::new(t))
         };
 
@@ -66,7 +69,14 @@ mod real_p2p_savings {
         for i in 0..n_tasks {
             let task_id = format!("savings-task-{i}");
             let decision = router
-                .route_with_cost_check(&task_id, "implementation", local_cost_usd, "claude-sonnet-4-5", 1000, 0)
+                .route_with_cost_check(
+                    &task_id,
+                    "implementation",
+                    local_cost_usd,
+                    "claude-sonnet-4-5",
+                    1000,
+                    0,
+                )
                 .await;
 
             if let RoutingDecision::Borrow { peer } = decision {
@@ -108,8 +118,8 @@ mod real_p2p_savings {
 // Always-on smoke test: savings measurement machinery works without network.
 #[test]
 fn p2p_savings_measurement_smoke() {
-    use urace_cost::{CostLedger, P2pBorrowParams};
     use urace_benchmarking::cost_savings::MIN_BORROW_SAVINGS_PCT;
+    use urace_cost::{CostLedger, P2pBorrowParams};
 
     let ledger = CostLedger::new();
     let local_cost = 0.01_f64;
@@ -129,7 +139,9 @@ fn p2p_savings_measurement_smoke() {
         });
     }
 
-    let routed = ledger.p2p_tasks_routed.load(std::sync::atomic::Ordering::Relaxed);
+    let routed = ledger
+        .p2p_tasks_routed
+        .load(std::sync::atomic::Ordering::Relaxed);
     assert_eq!(routed, 10, "10 tasks must be counted as routed");
 
     let total_saving = ledger.p2p_total_saving_usd();

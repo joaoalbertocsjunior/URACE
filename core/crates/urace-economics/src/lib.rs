@@ -15,71 +15,64 @@ pub mod contribution;
 pub mod deprecation_trigger;
 pub mod double_entry;
 pub mod duties;
-pub mod equity_veto;
 pub mod economic_store;
+pub mod equity_veto;
 pub mod fee_distribution;
 pub mod funding;
 pub mod mint_vesting;
+pub mod mutation_gate;
 pub mod pool_scope_gate;
 pub mod pool_shares;
 pub mod quality_dimensions;
-pub mod redemption_queue;
 pub mod reconciliation;
+pub mod redemption_queue;
 pub mod replacement;
 pub mod reserve_oracle;
 pub mod score_decay;
-pub mod sub_pools;
 pub mod settlement_instruction;
+pub mod sub_pools;
 pub mod treasury_breaker;
-pub mod mutation_gate;
-pub use mutation_gate::{EvidenceGrade, MutationGate, MutationGateError, MutationReport, uplift_grade};
+pub use mutation_gate::{
+    uplift_grade, EvidenceGrade, MutationGate, MutationGateError, MutationReport,
+};
 
 pub mod cost_accounting;
-pub use cost_accounting::{CostAccounting, ClaimProjection, CostSnapshot};
+pub use cost_accounting::{ClaimProjection, CostAccounting, CostSnapshot};
 
 pub use economic_store::{EconomicStore, PoolBalanceSnapshot, StoreError};
 pub use quality_dimensions::{DimensionWeights, QualityDimensions};
 pub use replacement::{ChallengeOutcome, ReplacementError, ReplacementRecord, ReplacementRegistry};
 pub use score_decay::{apply_decay, DecayWatcher, ScoreDecayConfig, ScoreTracker};
 
+pub use bootstrap_subsidy::{
+    BackingContext, BackingInvariantCheck, BootstrapConfig, BootstrapExitReason,
+    BootstrapSubsidyLedger, SubsidyError, BOOTSTRAP_MULTIPLIER_START, MAX_CONTRIBUTIONS_PER_EPOCH,
+    MAX_EPOCH_CONTRIBUTION_CAP, MIN_MEANINGFUL_SUBSIDY, MIN_QUALITY_THRESHOLD,
+    RELAY_EPOCH_SUBSIDY_UNITS,
+};
+pub use consumption_rep::{ConsumptionRepError, ConsumptionRepLedger, CONSUMPTION_REP_BASE};
+pub use double_entry::{Account, AccountType, DoubleEntryLedger, LedgerEntry, LedgerError};
 pub use duties::{
     check_contributor_not_verifier, check_funder_not_authorizer,
     check_verifier_not_attributing_own, ClaimStatus, ContributionClaim, ContributionError,
     DutiesError,
 };
-pub use consumption_rep::{
-    ConsumptionRepError, ConsumptionRepLedger, CONSUMPTION_REP_BASE,
-};
-pub use bootstrap_subsidy::{
-    BackingContext, BackingInvariantCheck,
-    BootstrapConfig, BootstrapExitReason, BootstrapSubsidyLedger, SubsidyError,
-    MAX_EPOCH_CONTRIBUTION_CAP, MIN_MEANINGFUL_SUBSIDY, MIN_QUALITY_THRESHOLD,
-    MAX_CONTRIBUTIONS_PER_EPOCH, RELAY_EPOCH_SUBSIDY_UNITS,
-    BOOTSTRAP_MULTIPLIER_START,
-};
 pub use fee_distribution::{distribute_borrow_fee, FeeDistribution};
 pub use funding::{EntitlementFundingSource, FundingError, FundingRegistry, FundingSource};
-pub use reserve_oracle::{BookkeepingReserveOracle, ReserveOracle, ReserveOracleError};
 pub use mint_vesting::{MintVestingLedger, VestingError, VestingPosition};
 pub use pool_shares::{
-    PoolShare, PoolShareRegistry, ShareError,
-    EPOCHS_PER_YEAR, GENESIS_FLOOR_APY_BPS, STANDARD_FLOOR_APY_BPS,
+    PoolShare, PoolShareRegistry, ShareError, EPOCHS_PER_YEAR, GENESIS_FLOOR_APY_BPS,
+    STANDARD_FLOOR_APY_BPS,
 };
-pub use redemption_queue::{
-    QueueError, RedemptionQueue, RedemptionRequest, RedemptionTranche,
-};
-pub use reconciliation::{
-    Dispute, DisputeStatus, ReconciliationError, ReconciliationRegistry,
-};
+pub use reconciliation::{Dispute, DisputeStatus, ReconciliationError, ReconciliationRegistry};
+pub use redemption_queue::{QueueError, RedemptionQueue, RedemptionRequest, RedemptionTranche};
+pub use reserve_oracle::{BookkeepingReserveOracle, ReserveOracle, ReserveOracleError};
 pub use settlement_instruction::{
     InternalSettlementAdapter, SettlementAdapter, SettlementInstruction, SettlementRail,
     SettlementStatus,
 };
-pub use double_entry::{Account, AccountType, DoubleEntryLedger, LedgerEntry, LedgerError};
-pub use treasury_breaker::{
-    EpochFlowSample, TreasuryBreaker, TreasuryBreakerState,
-};
 pub use sub_pools::{SubPool, SubPoolRegistry, YieldPayoutResult};
+pub use treasury_breaker::{EpochFlowSample, TreasuryBreaker, TreasuryBreakerState};
 // contribution re-exports the same types as duties for the ECO-SPEC-3 namespace.
 pub use contribution::{ClaimStatus as ContributionClaimStatus, ContributionClaim as Contribution};
 
@@ -206,7 +199,8 @@ pub fn create_and_fund_entitlement(
     epoch: u64,
     authority_ref: &str,
 ) -> Result<EconomicEntitlement, FundingError> {
-    let entitlement = EconomicEntitlement::new(account_id, amount_units, reason, epoch, authority_ref);
+    let entitlement =
+        EconomicEntitlement::new(account_id, amount_units, reason, epoch, authority_ref);
     registry.balance_entitlement(&entitlement.entitlement_id, amount_units, peg_rate)?;
     Ok(entitlement)
 }
@@ -226,7 +220,10 @@ pub const UNIT: u64 = 100_000_000;
 
 /// Base reward per unit of score delta. Governance may adjust this.
 /// Default: 1 UNIT per point of score improvement.
-#[deprecated(since = "0.11.0", note = "use contribution_reward() with borrow_price × volume")]
+#[deprecated(
+    since = "0.11.0",
+    note = "use contribution_reward() with borrow_price × volume"
+)]
 pub const BASE_REWARD_PER_SCORE_DELTA: u64 = UNIT;
 
 /// Minimum `score_delta` required to trigger a mint.
@@ -239,7 +236,10 @@ pub const MINT_MIN_SCORE_DELTA: f64 = 0.0;
 ///
 /// Used as the default for `log_emission_rate` / `log_emission_amount`.
 /// Governance can override this by passing a different `max_supply_ucr`.
-#[deprecated(since = "0.11.0", note = "use volume_scaled_supply_cap() with actual borrow volume")]
+#[deprecated(
+    since = "0.11.0",
+    note = "use volume_scaled_supply_cap() with actual borrow volume"
+)]
 pub const DEFAULT_MAX_SUPPLY_UCR: u128 = 1_000_000 * UNIT as u128;
 
 /// Contribution reward derived from borrow_price × volume × equity share × quality × rate.
@@ -295,11 +295,7 @@ pub fn log_emission_rate(total_issued_ucr: u128, max_supply_ucr: u128) -> f64 {
 ///
 /// Returns the emission-adjusted UCR amount (base units, non-negative).
 /// Returns 0 when `score_delta ≤ 0` to preserve the mint-only-on-positive-delta invariant.
-pub fn log_emission_amount(
-    score_delta: i64,
-    total_issued_ucr: u128,
-    max_supply_ucr: u128,
-) -> i64 {
+pub fn log_emission_amount(score_delta: i64, total_issued_ucr: u128, max_supply_ucr: u128) -> i64 {
     if score_delta <= 0 {
         return 0;
     }
@@ -465,7 +461,10 @@ pub fn from_display(s: &str) -> Result<u64, UnitsError> {
 /// occur for any valid u64 input (u64::MAX * 10^10 < u128::MAX).
 ///
 /// Deprecated: use `to_chain_units_with_peg` for peg-aware settlement.
-#[deprecated(since = "0.10.0", note = "use to_chain_units_with_peg for peg-aware settlement")]
+#[deprecated(
+    since = "0.10.0",
+    note = "use to_chain_units_with_peg for peg-aware settlement"
+)]
 pub fn to_chain_units(raw: u64) -> Result<u128, &'static str> {
     (raw as u128)
         .checked_mul(10_u128.pow(10))
@@ -475,7 +474,10 @@ pub fn to_chain_units(raw: u64) -> Result<u128, &'static str> {
 /// Convert 18-decimal EVM token units back to internal 8-decimal UCR units (floor division).
 ///
 /// Deprecated: use `from_chain_units_with_peg` for peg-aware settlement.
-#[deprecated(since = "0.10.0", note = "use from_chain_units_with_peg for peg-aware settlement")]
+#[deprecated(
+    since = "0.10.0",
+    note = "use from_chain_units_with_peg for peg-aware settlement"
+)]
 pub fn from_chain_units(chain: u128) -> u64 {
     (chain / 10_u128.pow(10)) as u64
 }
@@ -571,16 +573,25 @@ mod tests {
     fn test_solo_mode_allows_self_attestation() {
         let mut set = AttestationSet::new();
         set.add("self");
-        assert!(set.quorum_met(true), "1 attestation + solo_mode=true must satisfy quorum");
+        assert!(
+            set.quorum_met(true),
+            "1 attestation + solo_mode=true must satisfy quorum"
+        );
     }
 
     #[test]
     fn test_non_solo_requires_two_attestations() {
         let mut set = AttestationSet::new();
         set.add("peer-a");
-        assert!(!set.quorum_met(false), "1 attestation + solo_mode=false must not satisfy quorum");
+        assert!(
+            !set.quorum_met(false),
+            "1 attestation + solo_mode=false must not satisfy quorum"
+        );
         set.add("peer-b");
-        assert!(set.quorum_met(false), "2 distinct attestations + solo_mode=false must satisfy quorum");
+        assert!(
+            set.quorum_met(false),
+            "2 distinct attestations + solo_mode=false must satisfy quorum"
+        );
     }
 
     #[test]
@@ -589,7 +600,10 @@ mod tests {
         set.add("peer-a");
         set.add("peer-a");
         assert_eq!(set.distinct_peer_count(), 1);
-        assert!(!set.quorum_met(false), "duplicate peer must not count twice");
+        assert!(
+            !set.quorum_met(false),
+            "duplicate peer must not count twice"
+        );
     }
 
     // ── should_reward ─────────────────────────────────────────────────────────
@@ -880,7 +894,10 @@ mod tests {
     #[test]
     fn emission_rate_at_half_supply_is_between_zero_and_one() {
         let rate = log_emission_rate(DEFAULT_MAX_SUPPLY_UCR / 2, DEFAULT_MAX_SUPPLY_UCR);
-        assert!(rate > 0.0 && rate < 1.0, "rate at half supply must be in (0,1), got {rate}");
+        assert!(
+            rate > 0.0 && rate < 1.0,
+            "rate at half supply must be in (0,1), got {rate}"
+        );
         // log2(1.5) ≈ 0.585 → rate ≈ 0.415
         assert!((rate - 0.415).abs() < 0.01, "expected ~0.415, got {rate}");
     }
@@ -911,7 +928,10 @@ mod tests {
         let max = DEFAULT_MAX_SUPPLY_UCR;
         let amt_early = log_emission_amount(100, 0, max);
         let amt_late = log_emission_amount(100, max / 2, max);
-        assert!(amt_late < amt_early, "emission must decrease as supply grows");
+        assert!(
+            amt_late < amt_early,
+            "emission must decrease as supply grows"
+        );
     }
 
     // ── contribution_reward ───────────────────────────────────────────────────
@@ -1027,9 +1047,8 @@ mod tests {
 
     #[test]
     fn new_entitlement_has_zero_borrow_trace() {
-        let ent = EconomicEntitlement::new(
-            "bob", UNIT, EntitlementReason::GovernanceReward, 0, "auth",
-        );
+        let ent =
+            EconomicEntitlement::new("bob", UNIT, EntitlementReason::GovernanceReward, 0, "auth");
         assert!(ent.borrow_ref.is_none());
         assert_eq!(ent.borrow_price_ucr_at_creation, 0);
         assert_eq!(ent.peg_rate_at_creation, 0);
@@ -1047,13 +1066,22 @@ mod tests {
     #[test]
     fn entitlement_serialises_with_borrow_fields() {
         let ent = EconomicEntitlement::with_borrow_trace(
-            "carol", UNIT, EntitlementReason::GovernanceReward, 2, "a",
-            "borrow-99", 200, 5,
+            "carol",
+            UNIT,
+            EntitlementReason::GovernanceReward,
+            2,
+            "a",
+            "borrow-99",
+            200,
+            5,
         );
         let json = serde_json::to_string(&ent).unwrap();
         let back: EconomicEntitlement = serde_json::from_str(&json).unwrap();
         assert_eq!(back.borrow_ref, ent.borrow_ref);
-        assert_eq!(back.borrow_price_ucr_at_creation, ent.borrow_price_ucr_at_creation);
+        assert_eq!(
+            back.borrow_price_ucr_at_creation,
+            ent.borrow_price_ucr_at_creation
+        );
         assert_eq!(back.peg_rate_at_creation, ent.peg_rate_at_creation);
     }
 }

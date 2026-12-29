@@ -131,7 +131,10 @@ mod tests {
         // Force registration by touching each static.
         AUTHORITY_RESOLVED.with_label_values(&["authorized"]).inc();
         let output = gather_metrics();
-        assert!(!output.is_empty(), "gather_metrics must return non-empty string");
+        assert!(
+            !output.is_empty(),
+            "gather_metrics must return non-empty string"
+        );
         assert!(
             output.contains("authority_resolved_total"),
             "output must contain 'authority_resolved_total', got:\n{output}"
@@ -143,7 +146,9 @@ mod tests {
         // Verify all expected metric names appear.
         MINT_ATTEMPTS.with_label_values(&["minted"]).inc();
         WASH_TRADE_DETECTIONS.inc();
-        SETTLEMENT_ATTEMPTS.with_label_values(&["lightning", "settled"]).inc();
+        SETTLEMENT_ATTEMPTS
+            .with_label_values(&["lightning", "settled"])
+            .inc();
         ACTIVE_PEERS.set(3.0);
         LEDGER_BLOCK_COUNT.set(100.0);
         CYCLE_NUMBER.set(42.0);
@@ -161,7 +166,10 @@ mod tests {
             "authority_latency_ms",
             "settlement_latency_ms",
         ] {
-            assert!(output.contains(name), "metrics output missing '{name}':\n{output}");
+            assert!(
+                output.contains(name),
+                "metrics output missing '{name}':\n{output}"
+            );
         }
     }
 }

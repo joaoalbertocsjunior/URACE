@@ -251,7 +251,8 @@ impl TokenLedger {
                     }
                 }
                 "TOKEN_BURN" => {
-                    if let Some(amount) = entry.payload.get("amount_units").and_then(|v| v.as_i64()) {
+                    if let Some(amount) = entry.payload.get("amount_units").and_then(|v| v.as_i64())
+                    {
                         supply -= amount;
                     }
                 }

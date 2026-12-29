@@ -11,7 +11,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use urace_authority::authority::{resolve_with_config, AuthorityConfig, Autonomy, Objective};
 use urace_settlement::config_guard::SettlementConfigGuard;
-use urace_settlement::settlement_manager::{SettlementManager, SettlementConfig};
+use urace_settlement::settlement_manager::{SettlementConfig, SettlementManager};
 use urace_settlement::SettlementError;
 use urace_types::AuthorityOutcome;
 
@@ -77,13 +77,23 @@ fn evm_happy_path_authorized() {
     let manager = SettlementManager::from_config(
         &[
             ("settlement_rail".to_string(), serde_json::json!("evm")),
-            ("evm_rpc_url".to_string(), serde_json::json!("http://localhost:9999")),
-            ("evm_contract_address".to_string(), serde_json::json!("0xdeadbeef")),
+            (
+                "evm_rpc_url".to_string(),
+                serde_json::json!("http://localhost:9999"),
+            ),
+            (
+                "evm_contract_address".to_string(),
+                serde_json::json!("0xdeadbeef"),
+            ),
         ]
         .into_iter()
         .collect(),
-    ).unwrap();
-    assert!(manager.evm.is_some(), "evm field must be populated for rail=evm");
+    )
+    .unwrap();
+    assert!(
+        manager.evm.is_some(),
+        "evm field must be populated for rail=evm"
+    );
 }
 
 /// 3. Denial path: no financial_operations delegation → outcome is not AutonomouslyAuthorized.
@@ -125,18 +135,30 @@ fn rail_substitution_fingerprint_abort() {
     let substituted_fp = SettlementManager::runtime_fingerprint(&substituted_cfg);
 
     // check() must detect the mismatch.
-    let err = guard.check(&substituted_fp).expect_err("fingerprint mismatch must return Err");
-    assert_eq!(err.stored, original_fp, "stored fingerprint must match original");
-    assert_eq!(err.current, substituted_fp, "current fingerprint must match substituted");
+    let err = guard
+        .check(&substituted_fp)
+        .expect_err("fingerprint mismatch must return Err");
+    assert_eq!(
+        err.stored, original_fp,
+        "stored fingerprint must match original"
+    );
+    assert_eq!(
+        err.current, substituted_fp,
+        "current fingerprint must match substituted"
+    );
 }
 
 /// 5. Concurrent settlement: 10 threads call try_settle() simultaneously.
 /// Exactly one wins; the rest get AlreadySettling.
 #[test]
 fn concurrent_settlement_one_winner() {
-    use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
 
-    let manager = Arc::new(SettlementManager::from_config(&std::collections::HashMap::new()).unwrap());
+    let manager =
+        Arc::new(SettlementManager::from_config(&std::collections::HashMap::new()).unwrap());
     let winners = Arc::new(AtomicUsize::new(0));
     let already_settling = Arc::new(AtomicUsize::new(0));
 
@@ -147,8 +169,12 @@ fn concurrent_settlement_one_winner() {
         let a = Arc::clone(&already_settling);
         handles.push(std::thread::spawn(move || {
             match m.try_settle(100, "peer-x", "work-concurrent") {
-                Ok(_) => { w.fetch_add(1, Ordering::Relaxed); }
-                Err(SettlementError::AlreadySettling) => { a.fetch_add(1, Ordering::Relaxed); }
+                Ok(_) => {
+                    w.fetch_add(1, Ordering::Relaxed);
+                }
+                Err(SettlementError::AlreadySettling) => {
+                    a.fetch_add(1, Ordering::Relaxed);
+                }
                 Err(e) => panic!("unexpected error: {e}"),
             }
         }));
@@ -157,6 +183,14 @@ fn concurrent_settlement_one_winner() {
         h.join().expect("thread must not panic");
     }
 
-    assert_eq!(winners.load(Ordering::Relaxed), 1, "exactly one thread must win the settlement lock");
-    assert_eq!(already_settling.load(Ordering::Relaxed), 9, "the other 9 must get AlreadySettling");
+    assert_eq!(
+        winners.load(Ordering::Relaxed),
+        1,
+        "exactly one thread must win the settlement lock"
+    );
+    assert_eq!(
+        already_settling.load(Ordering::Relaxed),
+        9,
+        "the other 9 must get AlreadySettling"
+    );
 }

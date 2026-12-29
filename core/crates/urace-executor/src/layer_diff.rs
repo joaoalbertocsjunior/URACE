@@ -76,8 +76,14 @@ mod tests {
     fn enforce_allows_permitted_prefix() {
         let enforcer = LayerDiffEnforcer::new(vec!["src/".into(), "tests/".into()]);
         let changes = vec![
-            FileChange { path: "src/lib.rs".into(), change_type: ChangeType::Modified },
-            FileChange { path: "tests/foo.rs".into(), change_type: ChangeType::Added },
+            FileChange {
+                path: "src/lib.rs".into(),
+                change_type: ChangeType::Modified,
+            },
+            FileChange {
+                path: "tests/foo.rs".into(),
+                change_type: ChangeType::Added,
+            },
         ];
         let result = enforcer.enforce(&changes);
         assert_eq!(result.allowed.len(), 2);
@@ -87,9 +93,10 @@ mod tests {
     #[test]
     fn enforce_rejects_disallowed_prefix() {
         let enforcer = LayerDiffEnforcer::new(vec!["src/".into()]);
-        let changes = vec![
-            FileChange { path: "docs/QUICKSTART.md".into(), change_type: ChangeType::Modified },
-        ];
+        let changes = vec![FileChange {
+            path: "docs/QUICKSTART.md".into(),
+            change_type: ChangeType::Modified,
+        }];
         let result = enforcer.enforce(&changes);
         assert_eq!(result.allowed.len(), 0);
         assert_eq!(result.rejected.len(), 1);
@@ -97,17 +104,19 @@ mod tests {
 
     #[test]
     fn touches_protected_layer_detects_docs() {
-        let changes = vec![
-            FileChange { path: "docs/README.md".into(), change_type: ChangeType::Modified },
-        ];
+        let changes = vec![FileChange {
+            path: "docs/README.md".into(),
+            change_type: ChangeType::Modified,
+        }];
         assert!(LayerDiffEnforcer::touches_protected_layer(&changes));
     }
 
     #[test]
     fn touches_protected_layer_false_for_src() {
-        let changes = vec![
-            FileChange { path: "src/main.rs".into(), change_type: ChangeType::Modified },
-        ];
+        let changes = vec![FileChange {
+            path: "src/main.rs".into(),
+            change_type: ChangeType::Modified,
+        }];
         assert!(!LayerDiffEnforcer::touches_protected_layer(&changes));
     }
 }

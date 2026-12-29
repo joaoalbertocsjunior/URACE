@@ -1,9 +1,7 @@
 //! Integration tests for the Cedar/OPA policy adapter layer (Cycle 33).
 
 use urace_adapters::{
-    CedarPolicyAdapter,
-    OpaDecision, OpaPolicyAdapter, OpaQuery,
-    PolicyBackend, PolicySwitcher,
+    CedarPolicyAdapter, OpaDecision, OpaPolicyAdapter, OpaQuery, PolicyBackend, PolicySwitcher,
 };
 
 // ── CedarPolicyAdapter ────────────────────────────────────────────────────────

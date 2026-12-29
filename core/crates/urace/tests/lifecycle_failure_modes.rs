@@ -1,4 +1,7 @@
-use urace_executor::{LifecycleFailureAction, LifecycleFailureError, LifecycleFailureHandler, LifecycleFailureMode, PauseReason};
+use urace_executor::{
+    LifecycleFailureAction, LifecycleFailureError, LifecycleFailureHandler, LifecycleFailureMode,
+    PauseReason,
+};
 
 fn handler() -> LifecycleFailureHandler {
     LifecycleFailureHandler::default()
@@ -8,14 +11,26 @@ fn handler() -> LifecycleFailureHandler {
 
 #[test]
 fn provider_outage_retries() {
-    let mode = LifecycleFailureMode::ProviderNetworkOutage { provider_id: "p1".into(), attempt: 1 };
-    assert!(matches!(handler().prescribe(&mode).unwrap(), LifecycleFailureAction::RetryWithBackoff { .. }));
+    let mode = LifecycleFailureMode::ProviderNetworkOutage {
+        provider_id: "p1".into(),
+        attempt: 1,
+    };
+    assert!(matches!(
+        handler().prescribe(&mode).unwrap(),
+        LifecycleFailureAction::RetryWithBackoff { .. }
+    ));
 }
 
 #[test]
 fn provider_outage_exceeds_max() {
-    let mode = LifecycleFailureMode::ProviderNetworkOutage { provider_id: "p1".into(), attempt: 5 };
-    assert!(matches!(handler().prescribe(&mode).unwrap_err(), LifecycleFailureError::BackoffExceeded { .. }));
+    let mode = LifecycleFailureMode::ProviderNetworkOutage {
+        provider_id: "p1".into(),
+        attempt: 5,
+    };
+    assert!(matches!(
+        handler().prescribe(&mode).unwrap_err(),
+        LifecycleFailureError::BackoffExceeded { .. }
+    ));
 }
 
 #[test]
@@ -92,7 +107,10 @@ fn content_contamination_block_quarantine_revoke() {
         contamination_type: "prompt_injection".into(),
     };
     match handler().prescribe(&mode).unwrap() {
-        LifecycleFailureAction::BlockQuarantineRevoke { work_id, artifact_hash } => {
+        LifecycleFailureAction::BlockQuarantineRevoke {
+            work_id,
+            artifact_hash,
+        } => {
             assert_eq!(work_id, "w5");
             assert_eq!(artifact_hash, "deadbeef");
         }
@@ -122,7 +140,11 @@ fn governance_violation_block_audit_revoke() {
         protected_path: "/core/crates".into(),
     };
     match handler().prescribe(&mode).unwrap() {
-        LifecycleFailureAction::BlockAuditRevoke { work_id, violated_rule, protected_path } => {
+        LifecycleFailureAction::BlockAuditRevoke {
+            work_id,
+            violated_rule,
+            protected_path,
+        } => {
             assert_eq!(work_id, "w7");
             assert_eq!(violated_rule, "no-write-core");
             assert_eq!(protected_path, "/core/crates");

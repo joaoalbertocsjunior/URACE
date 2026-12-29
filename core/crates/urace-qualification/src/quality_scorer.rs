@@ -68,10 +68,8 @@ impl QualityScorer for HeuristicQualityScorer {
 /// Parses `"test result: ok. N passed; M failed"` from test output.
 /// Returns 0.5 if the line is not found, 1.0 if found with 0 failures.
 fn compute_test_pass_rate(test_output: &str) -> f64 {
-    let re = Regex::new(
-        r"test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed",
-    )
-    .expect("static regex is valid");
+    let re = Regex::new(r"test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed")
+        .expect("static regex is valid");
 
     if let Some(caps) = re.captures(test_output) {
         let passed: u64 = caps[1].parse().unwrap_or(0);
@@ -161,10 +159,7 @@ mod tests {
         let score = scorer().score(&inp).unwrap();
         // Verify test_pass_rate contributed 0.5*0.50 = 0.25
         // With empty diff and 0 tokens: score = 0.50*0.5 + 0.25*0.0 + 0.15*1.0 + 0.10*1.0 = 0.50
-        assert!(
-            (score - 0.50).abs() < 1e-9,
-            "expected 0.50, got {score}"
-        );
+        assert!((score - 0.50).abs() < 1e-9, "expected 0.50, got {score}");
     }
 
     // Test 3: empty diff → diff_coverage == 0.0
@@ -185,7 +180,11 @@ mod tests {
     // Test 5: token efficiency boundary
     #[test]
     fn token_efficiency_boundary() {
-        assert_eq!(compute_efficiency(100_000), 0.0, "100k tokens → efficiency 0.0");
+        assert_eq!(
+            compute_efficiency(100_000),
+            0.0,
+            "100k tokens → efficiency 0.0"
+        );
         assert_eq!(compute_efficiency(0), 1.0, "0 tokens → efficiency 1.0");
     }
 
@@ -208,6 +207,9 @@ mod tests {
     #[test]
     fn no_test_output_defaults_to_half() {
         let tpr = compute_test_pass_rate("");
-        assert_eq!(tpr, 0.5, "empty test_output must default test_pass_rate to 0.5");
+        assert_eq!(
+            tpr, 0.5,
+            "empty test_output must default test_pass_rate to 0.5"
+        );
     }
 }

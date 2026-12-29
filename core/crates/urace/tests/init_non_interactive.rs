@@ -43,7 +43,9 @@ async fn init_non_interactive_safe_mode_writes_config() {
         "safe mode must set max_total_usd=1.0"
     );
     assert!(
-        !loaded["runtime_workflow"]["auto_deploy"].as_bool().unwrap_or(true),
+        !loaded["runtime_workflow"]["auto_deploy"]
+            .as_bool()
+            .unwrap_or(true),
         "safe mode must set auto_deploy=false"
     );
     assert!(
@@ -69,5 +71,7 @@ async fn init_non_interactive_default_mode_no_budget_cap() {
         serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
 
     assert!(!loaded["safe_mode"].as_bool().unwrap_or(true));
-    assert!(loaded["runtime_workflow"]["auto_deploy"].as_bool().unwrap_or(false));
+    assert!(loaded["runtime_workflow"]["auto_deploy"]
+        .as_bool()
+        .unwrap_or(false));
 }

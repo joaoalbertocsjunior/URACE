@@ -20,7 +20,9 @@ impl OpenBaoAdapter {
 
     pub fn from_env() -> Self {
         let endpoint = std::env::var("OPENBAO_ADDR").ok().filter(|s| !s.is_empty());
-        let token = std::env::var("OPENBAO_TOKEN").ok().filter(|s| !s.is_empty());
+        let token = std::env::var("OPENBAO_TOKEN")
+            .ok()
+            .filter(|s| !s.is_empty());
         OpenBaoAdapter { endpoint, token }
     }
 
@@ -29,7 +31,9 @@ impl OpenBaoAdapter {
         if self.endpoint.is_none() {
             None
         } else {
-            Some(SecretData { data: HashMap::new() })
+            Some(SecretData {
+                data: HashMap::new(),
+            })
         }
     }
 

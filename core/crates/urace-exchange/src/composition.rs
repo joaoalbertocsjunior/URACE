@@ -21,9 +21,7 @@ type GraphNodeIndex = pg::graph::NodeIndex;
 use thiserror::Error;
 use urace_types::EconomyScope;
 
-use crate::capability_model::{
-    CapabilityId, DependencyEdge, Fragment, FragmentId,
-};
+use crate::capability_model::{CapabilityId, DependencyEdge, Fragment, FragmentId};
 
 // ── Error ─────────────────────────────────────────────────────────────────────
 
@@ -208,7 +206,10 @@ impl Composer {
             self.graph.add_edge(
                 cap_idx,
                 frag_idx,
-                DependencyEdge { required_contracts: vec![], min_assurance: 0 },
+                DependencyEdge {
+                    required_contracts: vec![],
+                    min_assurance: 0,
+                },
             );
         }
 
@@ -220,8 +221,10 @@ impl Composer {
             return Err(CompositionError::CycleDetected);
         }
 
-        self.composite_authority.insert(cap_id.clone(), authority_ref.to_owned());
-        self.composite_fragments.insert(cap_id.clone(), fragments.to_vec());
+        self.composite_authority
+            .insert(cap_id.clone(), authority_ref.to_owned());
+        self.composite_fragments
+            .insert(cap_id.clone(), fragments.to_vec());
 
         // A4 — scope taint: composite scope = max() of constituent fragment scopes.
         // One Required fragment taints the whole composition.
@@ -230,7 +233,9 @@ impl Composer {
         let scope_provenance: Vec<(FragmentId, EconomyScope)> = fragments
             .iter()
             .filter_map(|fid| {
-                self.fragments.get(fid).map(|f| (fid.clone(), f.economy_scope))
+                self.fragments
+                    .get(fid)
+                    .map(|f| (fid.clone(), f.economy_scope))
             })
             .collect();
         let scope_taint = scope_provenance
@@ -537,10 +542,24 @@ mod tests {
         let fb = make_fragment("fb", &[]);
         let fa_id = c.add_fragment(fa);
         let fb_id = c.add_fragment(fb);
-        c.add_dependency(&fa_id, &fb_id, DependencyEdge { required_contracts: vec![], min_assurance: 0 })
-            .unwrap();
-        c.add_dependency(&fb_id, &fa_id, DependencyEdge { required_contracts: vec![], min_assurance: 0 })
-            .unwrap();
+        c.add_dependency(
+            &fa_id,
+            &fb_id,
+            DependencyEdge {
+                required_contracts: vec![],
+                min_assurance: 0,
+            },
+        )
+        .unwrap();
+        c.add_dependency(
+            &fb_id,
+            &fa_id,
+            DependencyEdge {
+                required_contracts: vec![],
+                min_assurance: 0,
+            },
+        )
+        .unwrap();
         // Cycle now exists; compose should detect it.
         let err = c.compose(&[fa_id, fb_id], "auth", 0).unwrap_err();
         assert!(matches!(err, CompositionError::CycleDetected));
@@ -555,10 +574,11 @@ mod tests {
 
         // Composite authority_ref claims "read,write,admin" — write and admin are absent.
         // compose() now enforces the guard inline; it must return Err directly.
-        let err = c
-            .compose(&[fa_id], "auth:read,write,admin", 0)
-            .unwrap_err();
-        assert!(matches!(err, CompositionError::AuthorityAmplification { .. }));
+        let err = c.compose(&[fa_id], "auth:read,write,admin", 0).unwrap_err();
+        assert!(matches!(
+            err,
+            CompositionError::AuthorityAmplification { .. }
+        ));
     }
 
     #[test]
@@ -579,10 +599,15 @@ mod tests {
         let fa_id = c.add_fragment(fa);
         let fb_id = c.add_fragment(fb);
 
-        let (cap_id, _) = c.compose(&[fa_id.clone(), fb_id.clone()], "auth", 0).unwrap();
+        let (cap_id, _) = c
+            .compose(&[fa_id.clone(), fb_id.clone()], "auth", 0)
+            .unwrap();
 
         let affected = c.invalidate(&fa_id);
-        assert!(affected.contains(&cap_id), "composite must be in affected list");
+        assert!(
+            affected.contains(&cap_id),
+            "composite must be in affected list"
+        );
     }
 
     #[test]
@@ -660,8 +685,14 @@ mod tests {
             .unwrap();
         // One provenance entry per constituent, in input order.
         assert_eq!(rec.scope_provenance.len(), 2);
-        assert_eq!(rec.scope_provenance[0], (fa_id.clone(), EconomyScope::MetaOnly));
-        assert_eq!(rec.scope_provenance[1], (fb_id.clone(), EconomyScope::MetaOnly));
+        assert_eq!(
+            rec.scope_provenance[0],
+            (fa_id.clone(), EconomyScope::MetaOnly)
+        );
+        assert_eq!(
+            rec.scope_provenance[1],
+            (fb_id.clone(), EconomyScope::MetaOnly)
+        );
         // Composer getter mirrors the attestation.
         let stored = c.composite_provenance(&cap_id).unwrap();
         assert_eq!(stored, &rec.scope_provenance);

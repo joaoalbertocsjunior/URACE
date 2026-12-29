@@ -143,18 +143,13 @@ impl OpenHandsAdapter {
             "repository": baseline_state_id,
         });
 
-        let resp = self
-            .client
-            .post(&url)
-            .json(&body)
-            .send()
-            .map_err(|e| {
-                if e.is_connect() {
-                    ExecutorAdapterError::Unavailable(format!("OpenHands server unreachable: {e}"))
-                } else {
-                    ExecutorAdapterError::Internal(e.to_string())
-                }
-            })?;
+        let resp = self.client.post(&url).json(&body).send().map_err(|e| {
+            if e.is_connect() {
+                ExecutorAdapterError::Unavailable(format!("OpenHands server unreachable: {e}"))
+            } else {
+                ExecutorAdapterError::Internal(e.to_string())
+            }
+        })?;
 
         self.check_status(&resp)?;
 
@@ -167,18 +162,12 @@ impl OpenHandsAdapter {
             .and_then(|v| v.as_str())
             .map(|s| s.to_owned())
             .ok_or_else(|| {
-                ExecutorAdapterError::Internal(
-                    "OpenHands response missing conversation_id".into(),
-                )
+                ExecutorAdapterError::Internal("OpenHands response missing conversation_id".into())
             })
     }
 
     /// POST /api/conversations/{id}/events — send the task as a MessageAction.
-    fn send_task(
-        &self,
-        conversation_id: &str,
-        task: &str,
-    ) -> Result<(), ExecutorAdapterError> {
+    fn send_task(&self, conversation_id: &str, task: &str) -> Result<(), ExecutorAdapterError> {
         let url = format!(
             "{}/api/conversations/{}/events",
             self.config.base_url, conversation_id
@@ -191,18 +180,13 @@ impl OpenHandsAdapter {
             },
         });
 
-        let resp = self
-            .client
-            .post(&url)
-            .json(&body)
-            .send()
-            .map_err(|e| {
-                if e.is_connect() {
-                    ExecutorAdapterError::Unavailable(format!("OpenHands server unreachable: {e}"))
-                } else {
-                    ExecutorAdapterError::Internal(e.to_string())
-                }
-            })?;
+        let resp = self.client.post(&url).json(&body).send().map_err(|e| {
+            if e.is_connect() {
+                ExecutorAdapterError::Unavailable(format!("OpenHands server unreachable: {e}"))
+            } else {
+                ExecutorAdapterError::Internal(e.to_string())
+            }
+        })?;
 
         self.check_status(&resp)?;
         Ok(())
@@ -223,46 +207,33 @@ impl OpenHandsAdapter {
             self.config.base_url, conversation_id
         );
         let start = Instant::now();
-        let interval =
-            std::time::Duration::from_millis(self.config.poll_interval_ms);
+        let interval = std::time::Duration::from_millis(self.config.poll_interval_ms);
         let max_polls = self.config.max_polls;
 
         for poll in 0..max_polls {
             // Early exit on cancellation — checked before every HTTP round-trip.
             if cancel_token.is_cancelled() {
-                return Err(ExecutorAdapterError::Internal(
-                    "cancelled".into(),
-                ));
+                return Err(ExecutorAdapterError::Internal("cancelled".into()));
             }
 
             // Respect the per-request timeout_seconds ceiling too.
             if start.elapsed().as_secs() >= timeout_seconds {
-                return Err(ExecutorAdapterError::Internal(
-                    "OpenHands timeout".into(),
-                ));
+                return Err(ExecutorAdapterError::Internal("OpenHands timeout".into()));
             }
 
-            let resp = self
-                .client
-                .get(&url)
-                .send()
-                .map_err(|e| {
-                    if e.is_connect() {
-                        ExecutorAdapterError::Unavailable(format!(
-                            "OpenHands server unreachable: {e}"
-                        ))
-                    } else {
-                        ExecutorAdapterError::Internal(e.to_string())
-                    }
-                })?;
+            let resp = self.client.get(&url).send().map_err(|e| {
+                if e.is_connect() {
+                    ExecutorAdapterError::Unavailable(format!("OpenHands server unreachable: {e}"))
+                } else {
+                    ExecutorAdapterError::Internal(e.to_string())
+                }
+            })?;
 
             self.check_status(&resp)?;
 
             let json: serde_json::Value = resp
                 .json()
-                .map_err(|e| {
-                    ExecutorAdapterError::Internal(format!("parse error: {e}"))
-                })?;
+                .map_err(|e| ExecutorAdapterError::Internal(format!("parse error: {e}")))?;
 
             let state = json
                 .get("state")
@@ -319,7 +290,9 @@ impl OpenHandsAdapter {
         let resp = self
             .client
             .post(&url)
-            .timeout(std::time::Duration::from_secs(self.config.request_timeout_secs))
+            .timeout(std::time::Duration::from_secs(
+                self.config.request_timeout_secs,
+            ))
             .json(&body)
             .send()
             .map_err(|e| format!("http: {e}"))?;
@@ -330,20 +303,15 @@ impl OpenHandsAdapter {
     }
 
     /// Map HTTP status codes to `ExecutorAdapterError` variants.
-    fn check_status(
-        &self,
-        resp: &reqwest::blocking::Response,
-    ) -> Result<(), ExecutorAdapterError> {
+    fn check_status(&self, resp: &reqwest::blocking::Response) -> Result<(), ExecutorAdapterError> {
         match resp.status() {
             s if s.is_success() => Ok(()),
             reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN => {
                 Err(ExecutorAdapterError::AuthorityTokenInvalid)
             }
-            s if s.is_server_error() => {
-                Err(ExecutorAdapterError::Unavailable(format!(
-                    "OpenHands server error: {s}"
-                )))
-            }
+            s if s.is_server_error() => Err(ExecutorAdapterError::Unavailable(format!(
+                "OpenHands server error: {s}"
+            ))),
             s => Err(ExecutorAdapterError::Internal(format!(
                 "unexpected HTTP status: {s}"
             ))),
@@ -367,10 +335,7 @@ impl ExecutorAdapter for OpenHandsAdapter {
     /// Submit a work request synchronously (Phase 4 — blocking).
     ///
     /// Calls `poll_until_done` inline; async polling is Phase 5+.
-    fn submit(
-        &self,
-        request: BoundedWorkRequest,
-    ) -> Result<ExecutionHandle, ExecutorAdapterError> {
+    fn submit(&self, request: BoundedWorkRequest) -> Result<ExecutionHandle, ExecutorAdapterError> {
         crate::ExecutorGate::authorize_bounded_request(&request)?;
         let handle = ExecutionHandle::new(request.request_id.clone());
         let handle_id = handle.handle_id.clone();
@@ -380,10 +345,8 @@ impl ExecutorAdapter for OpenHandsAdapter {
         let cancel_token = CancellationToken::new();
 
         // 1. Create the conversation.
-        let conversation_id = self.start_conversation(
-            &request.baseline_state_id,
-            &request.work_payload,
-        )?;
+        let conversation_id =
+            self.start_conversation(&request.baseline_state_id, &request.work_payload)?;
 
         // 2. Send the task.
         self.send_task(&conversation_id, &request.work_payload)?;
@@ -430,35 +393,25 @@ impl ExecutorAdapter for OpenHandsAdapter {
         Ok(handle)
     }
 
-    fn status(
-        &self,
-        handle: &ExecutionHandle,
-    ) -> Result<ExecutionStatus, ExecutorAdapterError> {
+    fn status(&self, handle: &ExecutionHandle) -> Result<ExecutionStatus, ExecutorAdapterError> {
         let map = self.handles.lock();
         map.get(&handle.handle_id)
             .map(|h| h.status.clone())
-            .ok_or_else(|| {
-                ExecutorAdapterError::HandleNotFound(handle.handle_id.clone())
-            })
+            .ok_or_else(|| ExecutorAdapterError::HandleNotFound(handle.handle_id.clone()))
     }
 
-    fn collect(
-        &self,
-        handle: &ExecutionHandle,
-    ) -> Result<ExecutionResult, ExecutorAdapterError> {
+    fn collect(&self, handle: &ExecutionHandle) -> Result<ExecutionResult, ExecutorAdapterError> {
         let map = self.handles.lock();
-        let entry = map.get(&handle.handle_id).ok_or_else(|| {
-            ExecutorAdapterError::HandleNotFound(handle.handle_id.clone())
-        })?;
+        let entry = map
+            .get(&handle.handle_id)
+            .ok_or_else(|| ExecutorAdapterError::HandleNotFound(handle.handle_id.clone()))?;
 
         // collect() is only valid on terminal handles.
         match &entry.status {
-            ExecutionStatus::Completed | ExecutionStatus::Failed { .. } | ExecutionStatus::TimedOut => {}
-            _ => {
-                return Err(ExecutorAdapterError::NotTerminal(
-                    handle.handle_id.clone(),
-                ))
-            }
+            ExecutionStatus::Completed
+            | ExecutionStatus::Failed { .. }
+            | ExecutionStatus::TimedOut => {}
+            _ => return Err(ExecutorAdapterError::NotTerminal(handle.handle_id.clone())),
         }
 
         let r = entry.result.as_ref();
@@ -470,9 +423,7 @@ impl ExecutorAdapter for OpenHandsAdapter {
             artifact_hashes: Vec::new(),
             raw_logs: Vec::new(),
             tokens_used: r.map(|r| r.tokens_used).unwrap_or(0),
-            actual_cost_usd: r
-                .map(|r| r.actual_cost_usd)
-                .unwrap_or(Decimal::ZERO),
+            actual_cost_usd: r.map(|r| r.actual_cost_usd).unwrap_or(Decimal::ZERO),
             wall_seconds: r.map(|r| r.wall_seconds).unwrap_or(0),
             provenance_metadata: serde_json::json!({
                 "adapter": "openhands",
@@ -486,9 +437,9 @@ impl ExecutorAdapter for OpenHandsAdapter {
         handle: &ExecutionHandle,
     ) -> Result<CancellationReceipt, ExecutorAdapterError> {
         let mut map = self.handles.lock();
-        let entry = map.get_mut(&handle.handle_id).ok_or_else(|| {
-            ExecutorAdapterError::HandleNotFound(handle.handle_id.clone())
-        })?;
+        let entry = map
+            .get_mut(&handle.handle_id)
+            .ok_or_else(|| ExecutorAdapterError::HandleNotFound(handle.handle_id.clone()))?;
 
         // Signal the poll loop to exit early on the next iteration check.
         entry.cancel_token.cancel();
@@ -502,7 +453,6 @@ impl ExecutorAdapter for OpenHandsAdapter {
                 "openhands stop request failed; marking cancelled anyway"
             );
         }
-
 
         entry.status = ExecutionStatus::Cancelled;
 
@@ -662,14 +612,18 @@ mod tests {
         .expect("builder should succeed");
 
         // submit() seeds the handle map with the conversation_id.
-        let handle = adapter.submit(request).expect("submit must succeed against mock server");
+        let handle = adapter
+            .submit(request)
+            .expect("submit must succeed against mock server");
 
         // cancel() stops the remote session then flips status to Cancelled.
         let receipt = adapter.cancel(&handle).expect("cancel must not error");
         assert_eq!(receipt.handle_id, handle.handle_id);
 
         // Status must be Cancelled regardless of the stop-request outcome.
-        let status = adapter.status(&handle).expect("status must be known after cancel");
+        let status = adapter
+            .status(&handle)
+            .expect("status must be known after cancel");
         assert!(
             matches!(status, ExecutionStatus::Cancelled),
             "handle must be Cancelled after cancel(); got {status:?}"

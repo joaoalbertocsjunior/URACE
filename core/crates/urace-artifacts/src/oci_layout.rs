@@ -74,7 +74,10 @@ pub struct OciArtifactBuilder {
 
 impl OciArtifactBuilder {
     pub fn new(config: UraceCapabilityConfig) -> Self {
-        Self { config, layers: vec![] }
+        Self {
+            config,
+            layers: vec![],
+        }
     }
 
     pub fn add_layer(&mut self, content: Vec<u8>, media_type: &str) {
@@ -85,8 +88,8 @@ impl OciArtifactBuilder {
     pub fn build(&self) -> Result<OciArtifact, OciError> {
         use sha2::{Digest, Sha256};
 
-        let config_bytes = serde_json::to_vec(&self.config)
-            .map_err(|e| OciError::Serialization(e.to_string()))?;
+        let config_bytes =
+            serde_json::to_vec(&self.config).map_err(|e| OciError::Serialization(e.to_string()))?;
         let config_digest = format!("sha256:{}", hex::encode(Sha256::digest(&config_bytes)));
         let config_desc = OciDescriptor {
             media_type: MEDIA_TYPE_IMAGE_CONFIG.to_owned(),
@@ -117,8 +120,8 @@ impl OciArtifactBuilder {
             layers: layer_descs,
             annotations: None,
         };
-        let manifest_bytes = serde_json::to_vec(&manifest)
-            .map_err(|e| OciError::Serialization(e.to_string()))?;
+        let manifest_bytes =
+            serde_json::to_vec(&manifest).map_err(|e| OciError::Serialization(e.to_string()))?;
         let manifest_digest = format!("sha256:{}", hex::encode(Sha256::digest(&manifest_bytes)));
         let manifest_size = manifest_bytes.len() as u64;
         blobs.insert(manifest_digest.clone(), manifest_bytes);
@@ -181,9 +184,7 @@ pub use oci_layout_exporter::{OciLayoutError, OciLayoutExporter};
 
 #[cfg(feature = "oci-layout")]
 mod oci_layout_exporter {
-    use oci_spec::image::{
-        DescriptorBuilder, ImageIndexBuilder, MediaType, OciLayoutBuilder,
-    };
+    use oci_spec::image::{DescriptorBuilder, ImageIndexBuilder, MediaType, OciLayoutBuilder};
     use sha2::{Digest, Sha256};
     use std::fs;
     use std::path::Path;
@@ -304,7 +305,10 @@ mod tests {
         builder.add_layer(b"data".to_vec(), MEDIA_TYPE_LAYER);
         let artifact = builder.build().unwrap();
         for digest in artifact.blobs.keys() {
-            assert!(digest.starts_with("sha256:"), "digest must start with sha256:");
+            assert!(
+                digest.starts_with("sha256:"),
+                "digest must start with sha256:"
+            );
         }
     }
 
@@ -316,7 +320,10 @@ mod tests {
         let key = artifact.blobs.keys().next().unwrap().clone();
         artifact.blobs.get_mut(&key).unwrap().push(0xFF);
         assert!(
-            matches!(artifact.verify_integrity(), Err(OciError::DigestMismatch { .. })),
+            matches!(
+                artifact.verify_integrity(),
+                Err(OciError::DigestMismatch { .. })
+            ),
             "tampered blob must be detected"
         );
     }

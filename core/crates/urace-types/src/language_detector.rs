@@ -280,8 +280,12 @@ fn retry_with_exhaustion(
     }
 
     Err(last_err.map_or(
-        DetectionError::Exhausted { attempts: max_attempts },
-        |_| DetectionError::Exhausted { attempts: max_attempts },
+        DetectionError::Exhausted {
+            attempts: max_attempts,
+        },
+        |_| DetectionError::Exhausted {
+            attempts: max_attempts,
+        },
     ))
 }
 
@@ -457,7 +461,11 @@ mod tests {
         // Further calls skip executor entirely
         let budget_before = det.budget_remaining();
         det.detect("more text here to process");
-        assert_eq!(det.budget_remaining(), budget_before, "circuit open: no budget spent");
+        assert_eq!(
+            det.budget_remaining(),
+            budget_before,
+            "circuit open: no budget spent"
+        );
     }
 
     #[test]
@@ -483,7 +491,7 @@ mod tests {
         assert!(is_valid_iso_code("en"));
         assert!(is_valid_iso_code("zh"));
         assert!(is_valid_iso_code("dot")); // constructed lang (3-letter)
-        assert!(!is_valid_iso_code("EN"));  // uppercase rejected
+        assert!(!is_valid_iso_code("EN")); // uppercase rejected
         assert!(!is_valid_iso_code("not-a-code-xxxxxxx"));
         assert!(!is_valid_iso_code(""));
         assert!(!is_valid_iso_code("e"));
@@ -493,9 +501,14 @@ mod tests {
     fn retry_calls_backend_exactly_max_times_on_failure() {
         let backend = StaticBackend::always_fail();
         let result = retry_with_exhaustion(&backend, "text", 3);
-        assert!(matches!(result, Err(DetectionError::Exhausted { attempts: 3 })));
+        assert!(matches!(
+            result,
+            Err(DetectionError::Exhausted { attempts: 3 })
+        ));
         assert_eq!(
-            backend.call_count.load(std::sync::atomic::Ordering::Relaxed),
+            backend
+                .call_count
+                .load(std::sync::atomic::Ordering::Relaxed),
             3
         );
     }

@@ -23,9 +23,7 @@ fn make_config() -> Libp2pConfig {
         libp2p::identity::Keypair::ed25519_from_bytes(&mut bytes).expect("valid ed25519 bytes");
     Libp2pConfig {
         listen_addr: "/ip4/127.0.0.1/tcp/0".parse().expect("multiaddr"),
-        quic_listen_addr: "/ip4/127.0.0.1/udp/0/quic-v1"
-            .parse()
-            .expect("multiaddr"),
+        quic_listen_addr: "/ip4/127.0.0.1/udp/0/quic-v1".parse().expect("multiaddr"),
         bootstrap_peers: vec![],
         keypair: libp2p_key,
         gossipsub_topics: vec!["urace-announcements".to_owned()],
@@ -69,8 +67,16 @@ async fn test_urace_request_has_required_fields() {
     };
 
     assert_eq!(req.message_type, "TestMessage");
-    assert_eq!(req.sender_pubkey.len(), 32, "Ed25519 pubkey must be 32 bytes");
-    assert_eq!(req.signature.len(), 64, "Ed25519 signature must be 64 bytes");
+    assert_eq!(
+        req.sender_pubkey.len(),
+        32,
+        "Ed25519 pubkey must be 32 bytes"
+    );
+    assert_eq!(
+        req.signature.len(),
+        64,
+        "Ed25519 signature must be 64 bytes"
+    );
     assert_ne!(req.nonce, [0u8; 16], "nonce must not be zero");
 }
 
@@ -78,7 +84,10 @@ async fn test_urace_request_has_required_fields() {
 async fn test_allow_all_admission_permits_any_peer() {
     let checker = AllowAllAdmission;
     let peer = PeerId::random();
-    assert!(checker.check_admission(&peer), "AllowAll must permit any peer");
+    assert!(
+        checker.check_admission(&peer),
+        "AllowAll must permit any peer"
+    );
 }
 
 #[tokio::test]

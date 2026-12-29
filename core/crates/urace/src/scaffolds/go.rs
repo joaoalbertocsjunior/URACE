@@ -1,21 +1,27 @@
 //! A12 — Go starter scaffold.
 
+use super::{write_if_absent, Scaffold};
 use std::path::{Path, PathBuf};
-use super::{Scaffold, write_if_absent};
 
 pub struct GoScaffold;
 
 impl Scaffold for GoScaffold {
-    fn lang_name(&self) -> &'static str { "go" }
+    fn lang_name(&self) -> &'static str {
+        "go"
+    }
 
     fn apply(&self, project_dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
         let mut created = Vec::new();
 
         let gomod = project_dir.join("go.mod");
-        if let Some(p) = write_if_absent(&gomod, GO_MOD)? { created.push(p); }
+        if let Some(p) = write_if_absent(&gomod, GO_MOD)? {
+            created.push(p);
+        }
 
         let agent = project_dir.join("agents").join("starter.go");
-        if let Some(p) = write_if_absent(&agent, STARTER_GO)? { created.push(p); }
+        if let Some(p) = write_if_absent(&agent, STARTER_GO)? {
+            created.push(p);
+        }
 
         Ok(created)
     }

@@ -196,18 +196,10 @@ mod tests {
         let ent1 = make_entitlement("ent-ccc");
         let ent2 = make_entitlement("ent-ddd");
         let funding = make_funding();
-        let instr1 = SettlementInstructionBuilder::build(
-            &ent1,
-            &funding,
-            "same-dest",
-            SettlementRail::Bank,
-        );
-        let instr2 = SettlementInstructionBuilder::build(
-            &ent2,
-            &funding,
-            "same-dest",
-            SettlementRail::Bank,
-        );
+        let instr1 =
+            SettlementInstructionBuilder::build(&ent1, &funding, "same-dest", SettlementRail::Bank);
+        let instr2 =
+            SettlementInstructionBuilder::build(&ent2, &funding, "same-dest", SettlementRail::Bank);
         assert_ne!(instr1.instruction_id, instr2.instruction_id);
     }
 
@@ -215,12 +207,8 @@ mod tests {
     fn instruction_status_starts_pending() {
         let ent = make_entitlement("ent-eee");
         let funding = make_funding();
-        let instr = SettlementInstructionBuilder::build(
-            &ent,
-            &funding,
-            "addr",
-            SettlementRail::Lightning,
-        );
+        let instr =
+            SettlementInstructionBuilder::build(&ent, &funding, "addr", SettlementRail::Lightning);
         assert_eq!(instr.status, InstructionStatus::Pending);
     }
 
@@ -228,12 +216,8 @@ mod tests {
     fn instruction_id_equals_idempotency_key() {
         let ent = make_entitlement("ent-fff");
         let funding = make_funding();
-        let instr = SettlementInstructionBuilder::build(
-            &ent,
-            &funding,
-            "addr",
-            SettlementRail::Evm,
-        );
+        let instr =
+            SettlementInstructionBuilder::build(&ent, &funding, "addr", SettlementRail::Evm);
         assert_eq!(instr.instruction_id, instr.idempotency_key);
     }
 
@@ -247,7 +231,10 @@ mod tests {
             "lnbc1...",
             SettlementRail::Lightning,
         );
-        assert_eq!(instr.peg_rate_snapshot, 1, "default peg snapshot must be 1 (identity)");
+        assert_eq!(
+            instr.peg_rate_snapshot, 1,
+            "default peg snapshot must be 1 (identity)"
+        );
     }
 
     #[test]
@@ -269,10 +256,18 @@ mod tests {
         let ent = make_entitlement("ent-peg-3");
         let funding = make_funding();
         let instr1 = SettlementInstructionBuilder::build_with_peg(
-            &ent, &funding, "dest-A", SettlementRail::Lightning, 10,
+            &ent,
+            &funding,
+            "dest-A",
+            SettlementRail::Lightning,
+            10,
         );
         let instr2 = SettlementInstructionBuilder::build_with_peg(
-            &ent, &funding, "dest-B", SettlementRail::Lightning, 10,
+            &ent,
+            &funding,
+            "dest-B",
+            SettlementRail::Lightning,
+            10,
         );
         // Different destinations → different ids, but same frozen rate.
         assert_ne!(instr1.instruction_id, instr2.instruction_id);

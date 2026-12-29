@@ -101,17 +101,30 @@ impl ClaudeIntentParser {
             .timeout(std::time::Duration::from_secs(API_TIMEOUT_SECS))
             .build()?;
         let resp = client.post(&url).json(&body).send().await?;
-        anyhow::ensure!(resp.status().is_success(), "OpenAI-compat error: {}", resp.status());
+        anyhow::ensure!(
+            resp.status().is_success(),
+            "OpenAI-compat error: {}",
+            resp.status()
+        );
 
         #[derive(serde::Deserialize)]
-        struct OaiResp { choices: Vec<OaiChoice> }
+        struct OaiResp {
+            choices: Vec<OaiChoice>,
+        }
         #[derive(serde::Deserialize)]
-        struct OaiChoice { message: OaiMsg }
+        struct OaiChoice {
+            message: OaiMsg,
+        }
         #[derive(serde::Deserialize)]
-        struct OaiMsg { content: String }
+        struct OaiMsg {
+            content: String,
+        }
 
         let oai: OaiResp = resp.json().await?;
-        let raw = oai.choices.into_iter().next()
+        let raw = oai
+            .choices
+            .into_iter()
+            .next()
             .map(|c| c.message.content)
             .unwrap_or_default();
 
@@ -137,7 +150,11 @@ impl ClaudeIntentParser {
             .send()
             .await?;
 
-        anyhow::ensure!(resp.status().is_success(), "Claude API error: {}", resp.status());
+        anyhow::ensure!(
+            resp.status().is_success(),
+            "Claude API error: {}",
+            resp.status()
+        );
 
         let claude_resp: ClaudeResponse = resp.json().await?;
         let raw = claude_resp
@@ -210,7 +227,8 @@ mod tests {
         assert!(
             parsed.confidence < CONFIDENCE_THRESHOLD,
             "heuristic confidence ({}) should be below threshold ({})",
-            parsed.confidence, CONFIDENCE_THRESHOLD
+            parsed.confidence,
+            CONFIDENCE_THRESHOLD
         );
         assert!(
             parsed.clarification_question.is_none(),
@@ -221,7 +239,8 @@ mod tests {
     #[tokio::test]
     async fn intent_heuristic_last_resort() {
         // No API key, no fallback endpoint → heuristic path must succeed.
-        let parsed = ClaudeIntentParser::parse_with_fallback("improve executor coverage", None).await;
+        let parsed =
+            ClaudeIntentParser::parse_with_fallback("improve executor coverage", None).await;
         assert!(!parsed.title.is_empty());
         assert!(!parsed.scope.is_empty());
     }
@@ -234,8 +253,14 @@ mod tests {
             Some("http://127.0.0.1:19999"),
         )
         .await;
-        assert!(!parsed.title.is_empty(), "heuristic fallback must produce a title");
-        assert_eq!(parsed.scope, "memory", "heuristic should detect memory scope");
+        assert!(
+            !parsed.title.is_empty(),
+            "heuristic fallback must produce a title"
+        );
+        assert_eq!(
+            parsed.scope, "memory",
+            "heuristic should detect memory scope"
+        );
     }
 
     /// Requires `ANTHROPIC_API_KEY`. Verifies Claude resolves an ambiguous input
@@ -248,10 +273,8 @@ mod tests {
             return;
         }
 
-        let parsed = ClaudeIntentParser::parse(
-            "my latency is terrible and it's costing me money",
-        )
-        .await;
+        let parsed =
+            ClaudeIntentParser::parse("my latency is terrible and it's costing me money").await;
 
         assert!(!parsed.title.is_empty(), "title must be non-empty");
         assert!(

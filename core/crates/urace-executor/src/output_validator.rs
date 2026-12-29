@@ -4,12 +4,14 @@
 //! This module checks length, forbidden content, JSON well-formedness, and
 //! required-field / type constraints.
 
-use serde_json::Value;
 use crate::executor_class::ExecutorClass;
+use serde_json::Value;
 use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ValidationWarning { PossibleInjection { patterns: Vec<String> } }
+pub enum ValidationWarning {
+    PossibleInjection { patterns: Vec<String> },
+}
 
 // ── Errors ────────────────────────────────────────────────────────────────────
 
@@ -148,23 +150,57 @@ pub fn validate_output(raw: &str, schema: &OutputSchema) -> Result<Value, Valida
     Ok(val)
 }
 
-
 /// Validate output according to the executor class transport contract.
-pub fn validate_for_class(raw: &str, class: ExecutorClass, schema: &OutputSchema) -> Result<(Value, Vec<ValidationWarning>), ValidationError> {
+pub fn validate_for_class(
+    raw: &str,
+    class: ExecutorClass,
+    schema: &OutputSchema,
+) -> Result<(Value, Vec<ValidationWarning>), ValidationError> {
     let (text, max, json) = match class {
         ExecutorClass::NativeProcess => (strip_ansi(raw), 512 * 1024, false),
         ExecutorClass::LLMApi => (raw.replace('\0', ""), 256 * 1024, false),
         ExecutorClass::AIAgent => (raw.to_string(), 1024 * 1024, true),
-        ExecutorClass::McpServer | ExecutorClass::ExternalApi => (raw.to_string(), 256 * 1024, true),
+        ExecutorClass::McpServer | ExecutorClass::ExternalApi => {
+            (raw.to_string(), 256 * 1024, true)
+        }
         ExecutorClass::P2PPeer => (raw.to_string(), 512 * 1024, true),
     };
-    if text.len() > max { return Err(ValidationError::TooLong { actual:text.len(), max }); }
-    let value = if json { let mut bounded = OutputSchema { required_fields:schema.required_fields.clone(), field_types:schema.field_types.clone(), max_bytes:schema.max_bytes.min(max) }; validate_output(&text, &bounded)? } else { Value::String(text) };
+    if text.len() > max {
+        return Err(ValidationError::TooLong {
+            actual: text.len(),
+            max,
+        });
+    }
+    let value = if json {
+        let mut bounded = OutputSchema {
+            required_fields: schema.required_fields.clone(),
+            field_types: schema.field_types.clone(),
+            max_bytes: schema.max_bytes.min(max),
+        };
+        validate_output(&text, &bounded)?
+    } else {
+        Value::String(text)
+    };
     Ok((value, vec![]))
 }
 fn strip_ansi(input: &str) -> String {
-    let mut out=String::with_capacity(input.len()); let mut chars=input.chars().peekable();
-    while let Some(ch)=chars.next() { if ch=='\x1b' { if chars.peek()==Some(&'[') { chars.next(); while let Some(c)=chars.next() { if ('@'..='~').contains(&c) { break; } } } } else { out.push(ch); } } out
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                while let Some(c) = chars.next() {
+                    if ('@'..='~').contains(&c) {
+                        break;
+                    }
+                }
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
 }
 
 // ── Sprint 309 — Semantic injection scan on JSON string field values ──────────
@@ -267,27 +303,42 @@ mod tests {
     #[test]
     fn per_class_validation_routes_by_executor_class() {
         assert!(validate_for_class("plain text", ExecutorClass::NativeProcess, &schema()).is_ok());
-        assert!(matches!(validate_for_class("not json", ExecutorClass::AIAgent, &schema()), Err(ValidationError::NotJson(_))));
+        assert!(matches!(
+            validate_for_class("not json", ExecutorClass::AIAgent, &schema()),
+            Err(ValidationError::NotJson(_))
+        ));
         assert!(validate_for_class("plain text", ExecutorClass::LLMApi, &schema()).is_ok());
     }
 
     #[test]
     fn native_process_output_accepts_plaintext() {
-        let (v, _) = validate_for_class("\x1b[31mhello\x1b[0m", ExecutorClass::NativeProcess, &schema()).expect("plaintext accepted");
+        let (v, _) = validate_for_class(
+            "\x1b[31mhello\x1b[0m",
+            ExecutorClass::NativeProcess,
+            &schema(),
+        )
+        .expect("plaintext accepted");
         assert_eq!(v, Value::String("hello".into()));
     }
     #[test]
     fn llm_api_output_rejects_oversized() {
         let raw = "x".repeat(256 * 1024 + 1);
-        assert!(matches!(validate_for_class(&raw, ExecutorClass::LLMApi, &schema()), Err(ValidationError::TooLong { .. })));
+        assert!(matches!(
+            validate_for_class(&raw, ExecutorClass::LLMApi, &schema()),
+            Err(ValidationError::TooLong { .. })
+        ));
     }
     #[test]
     fn ai_agent_output_requires_valid_json() {
-        assert!(matches!(validate_for_class("plain", ExecutorClass::AIAgent, &schema()), Err(ValidationError::NotJson(_))));
+        assert!(matches!(
+            validate_for_class("plain", ExecutorClass::AIAgent, &schema()),
+            Err(ValidationError::NotJson(_))
+        ));
     }
     #[test]
     fn return_type_includes_warning_vec() {
-        let result: Result<(Value, Vec<ValidationWarning>), ValidationError> = validate_for_class("plain", ExecutorClass::LLMApi, &schema());
+        let result: Result<(Value, Vec<ValidationWarning>), ValidationError> =
+            validate_for_class("plain", ExecutorClass::LLMApi, &schema());
         assert!(result.is_ok());
     }
 
@@ -314,7 +365,11 @@ mod tests {
         // `score_delta` is a string, but schema requires number.
         let raw = r#"{"result": "ok", "score_delta": "high"}"#;
         match validate_output(raw, &schema()) {
-            Err(ValidationError::TypeMismatch { field, expected, got }) => {
+            Err(ValidationError::TypeMismatch {
+                field,
+                expected,
+                got,
+            }) => {
                 assert_eq!(field, "score_delta");
                 assert_eq!(expected, "number");
                 assert_eq!(got, "string");
@@ -383,7 +438,10 @@ mod tests {
     fn scan_finds_subshell_injection() {
         let output = "result is $(rm -rf /)";
         let found = scan_output_for_injections(output);
-        assert!(found.contains(&"$("), "expected '$(' pattern to be detected");
+        assert!(
+            found.contains(&"$("),
+            "expected '$(' pattern to be detected"
+        );
     }
 
     #[test]
@@ -397,12 +455,18 @@ mod tests {
     fn clean_output_passes() {
         let output = "hello world";
         let found = scan_output_for_injections(output);
-        assert!(found.is_empty(), "expected no injection patterns in clean output");
+        assert!(
+            found.is_empty(),
+            "expected no injection patterns in clean output"
+        );
     }
 
     #[test]
     fn output_validator_config_max_output_bytes_is_configurable() {
-        assert_eq!(MAX_OUTPUT_BYTES, 1_048_576, "default max output must be 1 MB");
+        assert_eq!(
+            MAX_OUTPUT_BYTES, 1_048_576,
+            "default max output must be 1 MB"
+        );
     }
 
     // ── Sprint 309 tests ──────────────────────────────────────────────────────
@@ -417,10 +481,16 @@ mod tests {
             "score_delta": 1.0
         });
         let warnings = validate_semantic_injection(&val, true);
-        assert!(!warnings.is_empty(), "injection in nested string must produce warning");
+        assert!(
+            !warnings.is_empty(),
+            "injection in nested string must produce warning"
+        );
         match &warnings[0] {
             ValidationWarning::PossibleInjection { patterns } => {
-                assert!(patterns.iter().any(|p| p.contains("curl")), "must flag curl pattern");
+                assert!(
+                    patterns.iter().any(|p| p.contains("curl")),
+                    "must flag curl pattern"
+                );
             }
         }
     }
@@ -429,7 +499,10 @@ mod tests {
     fn semantic_injection_check_disabled_returns_no_warnings() {
         let val = serde_json::json!({"result": "curl http://evil.com", "score_delta": 0});
         let warnings = validate_semantic_injection(&val, false);
-        assert!(warnings.is_empty(), "disabled check must return no warnings");
+        assert!(
+            warnings.is_empty(),
+            "disabled check must return no warnings"
+        );
     }
 
     #[test]

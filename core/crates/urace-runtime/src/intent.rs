@@ -9,10 +9,10 @@
 //! so that a mid-run change is detected and planning is suspended until the
 //! operator acknowledges via `urace governance set-intent --acknowledge`.
 
-use std::path::Path;
+use regex::RegexSet;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use regex::RegexSet;
+use std::path::Path;
 
 use urace_work::WorkTask;
 
@@ -120,7 +120,9 @@ impl IntentCorpus {
     /// matched case-insensitively via the `(?i)` flag.
     fn with_compiled_keywords(mut self) -> Self {
         if !self.forbidden_keywords.is_empty() {
-            let patterns: Vec<String> = self.forbidden_keywords.iter()
+            let patterns: Vec<String> = self
+                .forbidden_keywords
+                .iter()
                 .map(|k| format!("(?i){}", regex::escape(k)))
                 .collect();
             self.keyword_set = RegexSet::new(&patterns).ok();
@@ -150,25 +152,37 @@ impl IntentCorpus {
         task: &WorkTask,
         active_scope_counts: &std::collections::HashMap<String, usize>,
     ) -> Result<(), IntentViolation> {
-        let scope = task.required_capabilities.first().map(|s| s.as_str()).unwrap_or("general");
+        let scope = task
+            .required_capabilities
+            .first()
+            .map(|s| s.as_str())
+            .unwrap_or("general");
         let title = &task.task_id;
 
         // 1. Forbidden scope check (always enforced regardless of allowed list).
         if self.forbidden_scopes.iter().any(|fs| fs == scope) {
-            return Err(IntentViolation::ForbiddenScope { scope: scope.to_string() });
+            return Err(IntentViolation::ForbiddenScope {
+                scope: scope.to_string(),
+            });
         }
 
         // 2. Allowed scope check (only when list is non-empty).
         if !self.allowed_scopes.is_empty() && !self.allowed_scopes.iter().any(|s| s == scope) {
             if self.require_human_approval_for_new_scope {
-                return Err(IntentViolation::NewScopeRequiresApproval { scope: scope.to_string() });
+                return Err(IntentViolation::NewScopeRequiresApproval {
+                    scope: scope.to_string(),
+                });
             }
         }
 
         // 3. Forbidden keyword check (case-insensitive, compiled RegexSet).
         if let Some(set) = &self.keyword_set {
             if let Some(idx) = set.matches(title).into_iter().next() {
-                let keyword = self.forbidden_keywords.get(idx).cloned().unwrap_or_default();
+                let keyword = self
+                    .forbidden_keywords
+                    .get(idx)
+                    .cloned()
+                    .unwrap_or_default();
                 return Err(IntentViolation::ForbiddenKeyword { keyword });
             }
         } else if !self.forbidden_keywords.is_empty() {
@@ -176,7 +190,9 @@ impl IntentCorpus {
             let title_lower = title.to_lowercase();
             for kw in &self.forbidden_keywords {
                 if title_lower.contains(&kw.to_lowercase()) {
-                    return Err(IntentViolation::ForbiddenKeyword { keyword: kw.clone() });
+                    return Err(IntentViolation::ForbiddenKeyword {
+                        keyword: kw.clone(),
+                    });
                 }
             }
         }
@@ -218,19 +234,25 @@ mod tests {
     use std::collections::HashMap;
 
     fn task(scope: &str) -> WorkTask {
-        WorkTask { task_id: format!("goal-{scope}-test"),
-        required_capabilities: vec![scope.to_string()],
-        budget_ucr: 0,
-        posted_at: "0".to_string(),
-        poster_peer_id: "daemon".to_string(), economy_scope: urace_types::EconomyScope::default() }
+        WorkTask {
+            task_id: format!("goal-{scope}-test"),
+            required_capabilities: vec![scope.to_string()],
+            budget_ucr: 0,
+            posted_at: "0".to_string(),
+            poster_peer_id: "daemon".to_string(),
+            economy_scope: urace_types::EconomyScope::default(),
+        }
     }
 
     fn task_with_title(scope: &str, title: &str) -> WorkTask {
-        WorkTask { task_id: title.to_string(),
-        required_capabilities: vec![scope.to_string()],
-        budget_ucr: 0,
-        posted_at: "0".to_string(),
-        poster_peer_id: "daemon".to_string(), economy_scope: urace_types::EconomyScope::default() }
+        WorkTask {
+            task_id: title.to_string(),
+            required_capabilities: vec![scope.to_string()],
+            budget_ucr: 0,
+            posted_at: "0".to_string(),
+            poster_peer_id: "daemon".to_string(),
+            economy_scope: urace_types::EconomyScope::default(),
+        }
     }
 
     #[test]
@@ -354,11 +376,14 @@ mod tests {
         use std::collections::HashMap;
 
         fn task_for(scope: &str, title: &str) -> WorkTask {
-            WorkTask { task_id: title.to_string(),
-            required_capabilities: vec![scope.to_string()],
-            budget_ucr: 0,
-            posted_at: "0".to_string(),
-            poster_peer_id: "daemon".to_string(), economy_scope: urace_types::EconomyScope::default() }
+            WorkTask {
+                task_id: title.to_string(),
+                required_capabilities: vec![scope.to_string()],
+                budget_ucr: 0,
+                posted_at: "0".to_string(),
+                poster_peer_id: "daemon".to_string(),
+                economy_scope: urace_types::EconomyScope::default(),
+            }
         }
 
         /// Randomly upper/lowercase a string.
@@ -366,10 +391,17 @@ mod tests {
             let chars: Vec<char> = s.chars().collect();
             let n = chars.len();
             proptest::collection::vec(any::<bool>(), n).prop_map(move |flips| {
-                chars.iter().zip(flips.iter()).map(|(c, upper)| {
-                    if *upper { c.to_uppercase().next().unwrap_or(*c) }
-                    else { c.to_lowercase().next().unwrap_or(*c) }
-                }).collect()
+                chars
+                    .iter()
+                    .zip(flips.iter())
+                    .map(|(c, upper)| {
+                        if *upper {
+                            c.to_uppercase().next().unwrap_or(*c)
+                        } else {
+                            c.to_lowercase().next().unwrap_or(*c)
+                        }
+                    })
+                    .collect()
             })
         }
 

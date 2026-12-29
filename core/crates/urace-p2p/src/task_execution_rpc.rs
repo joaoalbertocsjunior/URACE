@@ -15,7 +15,7 @@
 //! within `timeout`.
 
 use crate::peer_task_router::TaskBid;
-use crate::transport::{new_txid, InboundMessage, KademliaMessage, RPC_TIMEOUT_SECS, UdpTransport};
+use crate::transport::{new_txid, InboundMessage, KademliaMessage, UdpTransport, RPC_TIMEOUT_SECS};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
@@ -181,7 +181,15 @@ impl TaskExecutionRpc {
         bid: &TaskBid,
         params: DispatchParams<'_>,
     ) -> Result<RemoteExecutionResult, RpcError> {
-        let DispatchParams { task_id, scope, code, cpu_ms, memory_mb, timeout_secs, local_node_id } = params;
+        let DispatchParams {
+            task_id,
+            scope,
+            code,
+            cpu_ms,
+            memory_mb,
+            timeout_secs,
+            local_node_id,
+        } = params;
         let txid = new_txid();
 
         let req = RemoteExecutionRequest {
@@ -196,8 +204,8 @@ impl TaskExecutionRpc {
             delegation_credential: None,
         };
 
-        let req_value = serde_json::to_value(&req)
-            .map_err(|e| RpcError::Serialise(e.to_string()))?;
+        let req_value =
+            serde_json::to_value(&req).map_err(|e| RpcError::Serialise(e.to_string()))?;
 
         let msg = KademliaMessage::StoreValue {
             node_id: local_node_id.to_owned(),
@@ -332,8 +340,8 @@ pub fn serve_request(
 
     // Step 2: execute via adapter or fall back to echo stub.
     let (success, output, error) = if let Some(adapter) = executor {
-        use urace_types::{BoundedWorkRequestBuilder, ExecutionStatus};
         use secrecy::SecretString;
+        use urace_types::{BoundedWorkRequestBuilder, ExecutionStatus};
         let bwr = BoundedWorkRequestBuilder::new(
             "p2p_serve",
             SecretString::new("internal".to_string()),
@@ -479,7 +487,11 @@ mod tests {
 
         // Also verify new_txid generates UUID-format IDs (not 8-char hex).
         let txid = crate::transport::new_txid();
-        assert_eq!(txid.len(), 36, "new_txid must be UUID v7 (36 chars with hyphens)");
+        assert_eq!(
+            txid.len(),
+            36,
+            "new_txid must be UUID v7 (36 chars with hyphens)"
+        );
         // UUIDs have hyphens at positions 8, 13, 18, 23.
         assert_eq!(txid.chars().nth(8), Some('-'));
         assert_eq!(txid.chars().nth(13), Some('-'));
@@ -512,7 +524,9 @@ mod tests {
             }
         }
 
-        let cache = TestCache { state_advanced: Arc::clone(&state_advanced) };
+        let cache = TestCache {
+            state_advanced: Arc::clone(&state_advanced),
+        };
         let req = RemoteExecutionRequest {
             task_id: "task-cache".into(),
             scope: "test_capability".into(),
@@ -549,7 +563,13 @@ mod tests {
             let (mut rx, _h) = resp_transport.spawn_receive_loop();
             if let Some(InboundMessage {
                 from,
-                message: KademliaMessage::StoreValue { key, value, transaction_id, .. },
+                message:
+                    KademliaMessage::StoreValue {
+                        key,
+                        value,
+                        transaction_id,
+                        ..
+                    },
             }) = rx.recv().await
             {
                 if let Some(req) = parse_task_exec_message(&key, &value) {

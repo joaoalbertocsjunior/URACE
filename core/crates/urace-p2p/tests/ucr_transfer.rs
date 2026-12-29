@@ -17,11 +17,16 @@ struct MockCreditLedger {
 
 impl MockCreditLedger {
     fn new() -> Self {
-        MockCreditLedger { balances: Mutex::new(HashMap::new()) }
+        MockCreditLedger {
+            balances: Mutex::new(HashMap::new()),
+        }
     }
 
     fn set_balance(&self, peer_id: &str, amount: i64) {
-        self.balances.lock().unwrap().insert(peer_id.to_string(), amount);
+        self.balances
+            .lock()
+            .unwrap()
+            .insert(peer_id.to_string(), amount);
     }
 
     fn balance(&self, peer_id: &str) -> i64 {
@@ -79,12 +84,23 @@ async fn ucr_transfer_borrower_pays_lender_earns() {
         task_id: "task-ucr-1".to_string(),
         signature: String::new(),
     };
-    a_transport.send(&b_addr, &credit_msg).await.expect("send LedgerCredit failed");
+    a_transport
+        .send(&b_addr, &credit_msg)
+        .await
+        .expect("send LedgerCredit failed");
 
     // Allow B's inbound loop to process the message.
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 
     // ── Assertions ─────────────────────────────────────────────────────────
-    assert_eq!(a_sink.balance("daemon"), 9_500, "A's balance must decrease by bid_ucr");
-    assert_eq!(b_sink.balance("daemon"), 500, "B's balance must increase by bid_ucr");
+    assert_eq!(
+        a_sink.balance("daemon"),
+        9_500,
+        "A's balance must decrease by bid_ucr"
+    );
+    assert_eq!(
+        b_sink.balance("daemon"),
+        500,
+        "B's balance must increase by bid_ucr"
+    );
 }

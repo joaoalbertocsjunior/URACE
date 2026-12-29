@@ -22,11 +22,16 @@ pub struct EquityVetoRegistry {
 
 impl EquityVetoRegistry {
     pub fn new() -> Self {
-        Self { ballots: HashMap::new() }
+        Self {
+            ballots: HashMap::new(),
+        }
     }
 
     pub fn cast_veto(&mut self, ballot: EquityVetoBallot) {
-        self.ballots.entry(ballot.proposal_id.clone()).or_default().push(ballot);
+        self.ballots
+            .entry(ballot.proposal_id.clone())
+            .or_default()
+            .push(ballot);
     }
 
     /// Returns true if the proposal is blocked by equity veto.
@@ -39,9 +44,12 @@ impl EquityVetoRegistry {
         total_shares: u64,
         total_genesis_shares: u64,
     ) -> bool {
-        let Some(bs) = self.ballots.get(proposal_id) else { return false; };
+        let Some(bs) = self.ballots.get(proposal_id) else {
+            return false;
+        };
         let total_veto: u64 = bs.iter().map(|b| b.shares).sum();
-        let genesis_veto: u64 = bs.iter()
+        let genesis_veto: u64 = bs
+            .iter()
             .filter(|b| b.share_class == ShareClass::Genesis)
             .map(|b| b.shares)
             .sum();

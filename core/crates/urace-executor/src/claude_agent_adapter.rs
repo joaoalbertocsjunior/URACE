@@ -92,7 +92,11 @@ mod tests {
         let decision = AuthorizationDecision::Allow;
         let result = adapter.execute(&spec, &decision).await;
         assert!(!result.success);
-        assert!(result.error_message.as_deref().unwrap_or("").contains("ANTHROPIC_API_KEY"));
+        assert!(result
+            .error_message
+            .as_deref()
+            .unwrap_or("")
+            .contains("ANTHROPIC_API_KEY"));
     }
 
     #[test]

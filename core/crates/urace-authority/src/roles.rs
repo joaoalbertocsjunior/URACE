@@ -149,16 +149,28 @@ mod tests {
 
     #[test]
     fn auto_proposer_allow_list_matches() {
-        assert!(AutoProposer::is_allowed_runtime("governance.emergency.FreezeMinting"));
-        assert!(AutoProposer::is_allowed_runtime("governance.emergency.HaltProtocol"));
-        assert!(!AutoProposer::is_allowed_runtime("governance.emergency.CustodyMigration"));
+        assert!(AutoProposer::is_allowed_runtime(
+            "governance.emergency.FreezeMinting"
+        ));
+        assert!(AutoProposer::is_allowed_runtime(
+            "governance.emergency.HaltProtocol"
+        ));
+        assert!(!AutoProposer::is_allowed_runtime(
+            "governance.emergency.CustodyMigration"
+        ));
     }
 
     #[test]
     fn cross_role_denials() {
-        assert!(!Operator::is_allowed_runtime("governance.signer_set.AddSigner"));
-        assert!(!Signer::is_allowed_runtime("governance.emergency.CustodyMigration"));
-        assert!(!AutoProposer::is_allowed_runtime("governance.emergency.CustodyMigration"));
+        assert!(!Operator::is_allowed_runtime(
+            "governance.signer_set.AddSigner"
+        ));
+        assert!(!Signer::is_allowed_runtime(
+            "governance.emergency.CustodyMigration"
+        ));
+        assert!(!AutoProposer::is_allowed_runtime(
+            "governance.emergency.CustodyMigration"
+        ));
     }
 
     #[test]

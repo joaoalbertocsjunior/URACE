@@ -465,8 +465,8 @@ pub fn verify_with_evaluators(
         };
     }
 
-    let mean: f64 = evaluator_scores.iter().map(|(_, s)| *s).sum::<f64>()
-        / evaluator_scores.len() as f64;
+    let mean: f64 =
+        evaluator_scores.iter().map(|(_, s)| *s).sum::<f64>() / evaluator_scores.len() as f64;
 
     let stat_ok = verification.status.is_verified();
     let eval_ok = mean > min_evaluator_score;
@@ -616,12 +616,8 @@ mod tests {
 
     #[test]
     fn not_jointly_verified_when_too_few_evaluators() {
-        let result = verify_with_evaluators(
-            verified_result(),
-            &[("e1", 0.9), ("e2", 0.9)],
-            3,
-            0.70,
-        );
+        let result =
+            verify_with_evaluators(verified_result(), &[("e1", 0.9), ("e2", 0.9)], 3, 0.70);
         assert!(!result.jointly_verified);
         assert_eq!(result.evaluator_mean_score, None);
     }

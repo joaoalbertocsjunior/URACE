@@ -4,25 +4,28 @@
 //! trip → redemptions across tranches → supply invariant assertions.
 
 use urace_config::{
-    MintVestingConfig, RedemptionQueueConfig, SubPoolConfig,
-    TreasuryBreakerConfig,
+    MintVestingConfig, RedemptionQueueConfig, SubPoolConfig, TreasuryBreakerConfig,
 };
 use urace_economics::{
-    BackingContext, BackingInvariantCheck, BootstrapSubsidyLedger,
-    EpochFlowSample, MintVestingLedger, PoolShareRegistry,
-    RedemptionQueue, RedemptionRequest, RedemptionTranche,
-    SubPoolRegistry, TreasuryBreaker, TreasuryBreakerState,
-    GENESIS_FLOOR_APY_BPS,
+    BackingContext, BackingInvariantCheck, BootstrapSubsidyLedger, EpochFlowSample,
+    MintVestingLedger, PoolShareRegistry, RedemptionQueue, RedemptionRequest, RedemptionTranche,
+    SubPoolRegistry, TreasuryBreaker, TreasuryBreakerState, GENESIS_FLOOR_APY_BPS,
 };
 
 // ── Mock backing invariant ────────────────────────────────────────────────────
 
 struct AlwaysBacked;
 impl BackingInvariantCheck for AlwaysBacked {
-    fn is_backed(&self, _peg_rate: u64, _reserve_ratio: f64) -> bool { true }
+    fn is_backed(&self, _peg_rate: u64, _reserve_ratio: f64) -> bool {
+        true
+    }
 }
 fn ok_ctx(b: &AlwaysBacked) -> BackingContext<'_, AlwaysBacked> {
-    BackingContext { registry: b, peg_rate: 1, reserve_ratio: 1.0 }
+    BackingContext {
+        registry: b,
+        peg_rate: 1,
+        reserve_ratio: 1.0,
+    }
 }
 
 // ── Scenario 1: genesis deposit → shares issued ───────────────────────────────
@@ -41,7 +44,11 @@ fn s01_genesis_deposit_issues_shares() {
 
 #[test]
 fn s02_mint_vesting_and_subsidy_claims() {
-    let vest_config = MintVestingConfig { vest_epochs: 10, cliff_only: false, enabled: true };
+    let vest_config = MintVestingConfig {
+        vest_epochs: 10,
+        cliff_only: false,
+        enabled: true,
+    };
     let mut vesting = MintVestingLedger::new(vest_config);
     let backing = AlwaysBacked;
 
@@ -108,26 +115,30 @@ fn s04_redemption_queue_tranching() {
     let mut queue = RedemptionQueue::new(queue_config);
 
     // Genesis investor redeems 2 UCR
-    queue.submit(RedemptionRequest {
-        request_id: "req-gen-1".to_owned(),
-        holder_id: "gen-1".to_owned(),
-        share_id: Some("share-1".to_owned()),
-        amount_units: 200_000_000,
-        tranche: RedemptionTranche::GenesisFloor,
-        submitted_at_epoch: 0,
-        skip_count: 0,
-    }).unwrap();
+    queue
+        .submit(RedemptionRequest {
+            request_id: "req-gen-1".to_owned(),
+            holder_id: "gen-1".to_owned(),
+            share_id: Some("share-1".to_owned()),
+            amount_units: 200_000_000,
+            tranche: RedemptionTranche::GenesisFloor,
+            submitted_at_epoch: 0,
+            skip_count: 0,
+        })
+        .unwrap();
 
     // Contributor redeems 1 UCR
-    queue.submit(RedemptionRequest {
-        request_id: "req-c-1".to_owned(),
-        holder_id: "c-1".to_owned(),
-        share_id: None,
-        amount_units: 100_000_000,
-        tranche: RedemptionTranche::Contributor,
-        submitted_at_epoch: 0,
-        skip_count: 0,
-    }).unwrap();
+    queue
+        .submit(RedemptionRequest {
+            request_id: "req-c-1".to_owned(),
+            holder_id: "c-1".to_owned(),
+            share_id: None,
+            amount_units: 100_000_000,
+            tranche: RedemptionTranche::Contributor,
+            submitted_at_epoch: 0,
+            skip_count: 0,
+        })
+        .unwrap();
 
     assert_eq!(queue.pending_count(), 2);
 
@@ -136,7 +147,9 @@ fn s04_redemption_queue_tranching() {
     // GenesisFloor should be serviced first, then Contributor
     assert!(!serviced.is_empty(), "expected serviced requests");
 
-    let genesis_serviced = serviced.iter().any(|r| r.tranche == RedemptionTranche::GenesisFloor);
+    let genesis_serviced = serviced
+        .iter()
+        .any(|r| r.tranche == RedemptionTranche::GenesisFloor);
     assert!(genesis_serviced, "genesis tranche should be serviced");
 }
 

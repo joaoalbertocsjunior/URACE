@@ -155,11 +155,7 @@ impl EscrowRegistry {
     /// # Errors
     /// - `NotFound` if no position exists.
     /// - `NotYetUnlockable` if the lock has not yet expired.
-    pub fn unlock(
-        &mut self,
-        peer_id: &str,
-        current_epoch: u64,
-    ) -> Result<u64, EscrowError> {
+    pub fn unlock(&mut self, peer_id: &str, current_epoch: u64) -> Result<u64, EscrowError> {
         let escrow = self
             .positions
             .get(peer_id)
@@ -276,7 +272,10 @@ mod tests {
         reg.lock("peer-a", ONE_UCR, MAX_LOCK_EPOCHS, 0).unwrap();
         // At lock epoch with max duration, voting power = locked_ucr × max/max = locked_ucr.
         let vp = reg.voting_power("peer-a", 0);
-        assert!((vp - ONE_UCR as f64).abs() < 1.0, "vp at creation should equal locked_ucr, got {vp}");
+        assert!(
+            (vp - ONE_UCR as f64).abs() < 1.0,
+            "vp at creation should equal locked_ucr, got {vp}"
+        );
     }
 
     #[test]
@@ -289,7 +288,10 @@ mod tests {
         let remaining = MAX_LOCK_EPOCHS - half_epoch;
         let expected = ONE_UCR as f64 * remaining as f64 / MAX_LOCK_EPOCHS as f64;
         let vp_half = reg.voting_power("peer-b", half_epoch);
-        assert!((vp_half - expected).abs() < 1.0, "half-time vp should be ~{expected}, got {vp_half}");
+        assert!(
+            (vp_half - expected).abs() < 1.0,
+            "half-time vp should be ~{expected}, got {vp_half}"
+        );
         // Also assert it is roughly half — strictly greater than a third, less than two-thirds.
         let one_ucr_f = ONE_UCR as f64;
         assert!(vp_half > one_ucr_f / 3.0 && vp_half < one_ucr_f * 2.0 / 3.0);
@@ -361,14 +363,20 @@ mod tests {
         reg.lock("p2", 2 * ONE_UCR, MAX_LOCK_EPOCHS, 0).unwrap();
         let total = reg.total_voting_power(0);
         // p1: ONE_UCR * 1 + p2: 2*ONE_UCR * 1 = 3 * ONE_UCR
-        assert!((total - 3.0 * ONE_UCR as f64).abs() < 1.0, "total vp = {total}");
+        assert!(
+            (total - 3.0 * ONE_UCR as f64).abs() < 1.0,
+            "total vp = {total}"
+        );
     }
 
     #[test]
     fn checkpoint_recorded_on_lock() {
         let mut reg = EscrowRegistry::new();
         reg.lock("peer-i", ONE_UCR, 10, 0).unwrap();
-        assert!(!reg.checkpoints().is_empty(), "checkpoint should be recorded on first lock");
+        assert!(
+            !reg.checkpoints().is_empty(),
+            "checkpoint should be recorded on first lock"
+        );
     }
 
     #[test]
@@ -384,7 +392,10 @@ mod tests {
         reg.lock("long", ONE_UCR, MAX_LOCK_EPOCHS, 0).unwrap();
         let vp_short = reg.voting_power("short", 0);
         let vp_long = reg.voting_power("long", 0);
-        assert!(vp_short < vp_long, "longer lock must have more voting power");
+        assert!(
+            vp_short < vp_long,
+            "longer lock must have more voting power"
+        );
     }
 
     #[test]

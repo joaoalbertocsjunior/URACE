@@ -6,13 +6,13 @@
 
 use std::sync::Arc;
 use tempfile::TempDir;
+use urace::spec_synthesis::{ClaimId, SynthError};
 use urace_authority::AuthorizationDecision;
 use urace_executor::{
     AcceptanceGate, BoxFuture, ExecutorClass, ExecutorOutput, ExecutorResult, GateOutcome,
     RefineBudget, RefineLoop, TaskSpec,
 };
 use urace_ledger::{Embedder, HashEmbedder, RagEntry, RagIndex, RegressionSuite};
-use urace::spec_synthesis::{ClaimId, SynthError};
 
 // ── Mock executor ─────────────────────────────────────────────────────────────
 
@@ -140,13 +140,12 @@ async fn solo_loop_accepts_passing_implementation_and_curates_regression_suite()
     let _dir = TempDir::new().unwrap();
 
     // Build the in-process synthesiser with the passing executor.
-    let synth = SpecSynthesiserWithGate::new(
-        Arc::new(PassExecutor),
-        AuthorizationDecision::Allow,
-    );
+    let synth = SpecSynthesiserWithGate::new(Arc::new(PassExecutor), AuthorizationDecision::Allow);
 
     // First synthesis: "feature A".
-    let claim_id_a = synth.run("feature A: HTTP rate-limiting").await
+    let claim_id_a = synth
+        .run("feature A: HTTP rate-limiting")
+        .await
         .expect("first synthesis must succeed");
     assert!(
         claim_id_a.starts_with("synth-"),
@@ -154,7 +153,9 @@ async fn solo_loop_accepts_passing_implementation_and_curates_regression_suite()
     );
 
     // Second synthesis: "feature B" — must produce a distinct claim ID.
-    let claim_id_b = synth.run("feature B: response caching").await
+    let claim_id_b = synth
+        .run("feature B: response caching")
+        .await
         .expect("second synthesis must succeed");
     assert!(
         claim_id_b.starts_with("synth-"),
@@ -208,7 +209,11 @@ async fn solo_loop_accepts_passing_implementation_and_curates_regression_suite()
     ];
 
     let written = suite.materialise(&entries).unwrap();
-    assert_eq!(written.len(), 1, "only the entry with a test_body must be written");
+    assert_eq!(
+        written.len(),
+        1,
+        "only the entry with a test_body must be written"
+    );
     assert!(
         written[0]
             .file_name()
@@ -222,20 +227,17 @@ async fn solo_loop_accepts_passing_implementation_and_curates_regression_suite()
     let query = emb.embed("HTTP rate limiting");
     let hits = rag.top_k(&query, 1, &[]);
     assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].0.claim_id, claim_id_a, "RAG must surface the rate-limiting claim first");
+    assert_eq!(
+        hits[0].0.claim_id, claim_id_a,
+        "RAG must surface the rate-limiting claim first"
+    );
 }
 
 #[tokio::test]
 async fn solo_loop_rejects_when_target_test_stays_red() {
-    let synth = SpecSynthesiserWithGate::new(
-        Arc::new(FailExecutor),
-        AuthorizationDecision::Allow,
-    );
+    let synth = SpecSynthesiserWithGate::new(Arc::new(FailExecutor), AuthorizationDecision::Allow);
 
-    let err = synth
-        .run("feature C: persistent queue")
-        .await
-        .unwrap_err();
+    let err = synth.run("feature C: persistent queue").await.unwrap_err();
 
     assert!(
         matches!(err, SynthError::Failed(_)),
@@ -279,7 +281,11 @@ fn rag_index_top_k_filters_by_authority_scope() {
     idx.rebuild(
         &emb,
         vec![
-            ("c1".into(), "async executor feature".into(), "write:src/".into()),
+            (
+                "c1".into(),
+                "async executor feature".into(),
+                "write:src/".into(),
+            ),
             ("c2".into(), "tokio runtime feature".into(), "read:*".into()),
         ]
         .into_iter(),

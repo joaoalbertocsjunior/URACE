@@ -36,7 +36,9 @@ static SOLO_PROOF_COUNTER: AtomicU64 = AtomicU64::new(1);
 /// The proof is a bypass variant — it satisfies the PR-A gate without a real payment rail.
 pub fn generate_solo_borrow_proof() -> PaymentProof {
     let nonce = SOLO_PROOF_COUNTER.fetch_add(1, Ordering::Relaxed);
-    PaymentProof::Solo { nonce: format!("solo-{nonce}") }
+    PaymentProof::Solo {
+        nonce: format!("solo-{nonce}"),
+    }
 }
 
 /// Solo-mode executor — dispatches work locally without P2P network calls.
@@ -63,7 +65,9 @@ impl SoloExecutor {
 
     /// Create a SoloExecutor backed by a `ClaudeAgentAdapter`.
     pub fn with_claude(adapter: ClaudeAgentAdapter) -> Self {
-        Self { inner: Some(adapter) }
+        Self {
+            inner: Some(adapter),
+        }
     }
 
     /// Generate a `PaymentProof::Solo` for a borrow in solo mode.
@@ -116,21 +120,34 @@ mod tests {
     /// Solo peg identity: SOLO_PEG_RATE is 1 so UCR accounting works without a real rail.
     #[test]
     fn solo_peg_rate_is_identity() {
-        assert_eq!(SOLO_PEG_RATE, 1, "solo mode must use identity peg (no real rail needed)");
+        assert_eq!(
+            SOLO_PEG_RATE, 1,
+            "solo mode must use identity peg (no real rail needed)"
+        );
     }
 
     #[test]
     fn generate_solo_borrow_proof_is_bypass() {
         let proof = generate_solo_borrow_proof();
-        assert!(proof.is_bypass(), "solo borrow proof must be a bypass variant");
-        assert!(proof.proof_id().starts_with("solo:"), "proof_id must have solo: prefix");
+        assert!(
+            proof.is_bypass(),
+            "solo borrow proof must be a bypass variant"
+        );
+        assert!(
+            proof.proof_id().starts_with("solo:"),
+            "proof_id must have solo: prefix"
+        );
     }
 
     #[test]
     fn generate_solo_borrow_proof_nonces_are_unique() {
         let p1 = generate_solo_borrow_proof();
         let p2 = generate_solo_borrow_proof();
-        assert_ne!(p1.proof_id(), p2.proof_id(), "consecutive solo proofs must have distinct nonces");
+        assert_ne!(
+            p1.proof_id(),
+            p2.proof_id(),
+            "consecutive solo proofs must have distinct nonces"
+        );
     }
 
     #[cfg(feature = "noop-fallback")]
@@ -165,21 +182,35 @@ mod tests {
             let result = executor.execute(&spec, &decision).await;
             // No API key → ClaudeAgentAdapter returns failure (graceful degradation).
             assert!(!result.success);
-            assert!(result.error_message.as_deref().unwrap_or("").contains("ANTHROPIC_API_KEY"));
+            assert!(result
+                .error_message
+                .as_deref()
+                .unwrap_or("")
+                .contains("ANTHROPIC_API_KEY"));
         }
 
         #[test]
         fn generate_borrow_proof_is_bypass() {
             let proof = SoloExecutor::generate_borrow_proof();
-            assert!(proof.is_bypass(), "solo borrow proof must be a bypass variant");
-            assert!(proof.proof_id().starts_with("solo:"), "proof_id must have solo: prefix");
+            assert!(
+                proof.is_bypass(),
+                "solo borrow proof must be a bypass variant"
+            );
+            assert!(
+                proof.proof_id().starts_with("solo:"),
+                "proof_id must have solo: prefix"
+            );
         }
 
         #[test]
         fn generate_borrow_proof_nonces_are_unique() {
             let p1 = SoloExecutor::generate_borrow_proof();
             let p2 = SoloExecutor::generate_borrow_proof();
-            assert_ne!(p1.proof_id(), p2.proof_id(), "consecutive solo proofs must have distinct nonces");
+            assert_ne!(
+                p1.proof_id(),
+                p2.proof_id(),
+                "consecutive solo proofs must have distinct nonces"
+            );
         }
     }
 }

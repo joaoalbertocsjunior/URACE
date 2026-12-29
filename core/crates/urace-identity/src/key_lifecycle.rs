@@ -348,8 +348,8 @@ impl KeyStore {
         use std::io::Write;
         let guard = self.store.read();
         let tmp = path.with_extension("jsonl.tmp");
-        let mut file = std::fs::File::create(&tmp)
-            .map_err(|e| KeyError::Serialization(e.to_string()))?;
+        let mut file =
+            std::fs::File::create(&tmp).map_err(|e| KeyError::Serialization(e.to_string()))?;
         for (key_id, (record, keypair)) in guard.iter() {
             if matches!(record.state, KeyState::Revoked { .. }) {
                 continue;
@@ -382,41 +382,56 @@ impl KeyStore {
         encryption_key: &[u8; 32],
         policy: Option<RotationPolicy>,
     ) -> Result<Self, KeyError> {
-        let content = std::fs::read_to_string(path)
-            .map_err(|e| KeyError::Serialization(e.to_string()))?;
+        let content =
+            std::fs::read_to_string(path).map_err(|e| KeyError::Serialization(e.to_string()))?;
         let store = KeyStore {
             store: RwLock::new(HashMap::new()),
             rotation_policy: policy,
         };
         for (line_no, line) in content.lines().enumerate() {
             let line = line.trim();
-            if line.is_empty() { continue; }
+            if line.is_empty() {
+                continue;
+            }
             let entry: serde_json::Value = serde_json::from_str(line)
                 .map_err(|e| KeyError::Serialization(format!("line {line_no}: {e}")))?;
-            let key_id = entry["key_id"].as_str()
+            let key_id = entry["key_id"]
+                .as_str()
                 .ok_or_else(|| KeyError::Serialization(format!("line {line_no}: missing key_id")))?
                 .to_owned();
-            let public_key_hex = entry["public_key_hex"].as_str()
-                .ok_or_else(|| KeyError::Serialization(format!("line {line_no}: missing public_key_hex")))?
+            let public_key_hex = entry["public_key_hex"]
+                .as_str()
+                .ok_or_else(|| {
+                    KeyError::Serialization(format!("line {line_no}: missing public_key_hex"))
+                })?
                 .to_owned();
             let state: KeyState = serde_json::from_value(entry["state"].clone())
                 .map_err(|e| KeyError::Serialization(format!("line {line_no}: bad state: {e}")))?;
-            let created_at = entry["created_at"].as_str()
-                .ok_or_else(|| KeyError::Serialization(format!("line {line_no}: missing created_at")))?
+            let created_at = entry["created_at"]
+                .as_str()
+                .ok_or_else(|| {
+                    KeyError::Serialization(format!("line {line_no}: missing created_at"))
+                })?
                 .to_owned();
-            let seed_hex = entry["encrypted_seed_hex"].as_str()
-                .ok_or_else(|| KeyError::Serialization(format!("line {line_no}: missing encrypted_seed_hex")))?;
+            let seed_hex = entry["encrypted_seed_hex"].as_str().ok_or_else(|| {
+                KeyError::Serialization(format!("line {line_no}: missing encrypted_seed_hex"))
+            })?;
             let blob = hex::decode(seed_hex)
                 .map_err(|e| KeyError::Serialization(format!("line {line_no}: bad hex: {e}")))?;
-            let plaintext = aes_decrypt(encryption_key, &blob)
-                .map_err(|_| KeyError::DecryptionFailed)?;
+            let plaintext =
+                aes_decrypt(encryption_key, &blob).map_err(|_| KeyError::DecryptionFailed)?;
             if plaintext.len() != 32 {
                 return Err(KeyError::InvalidSeedLength);
             }
             let mut seed = Zeroizing::new([0u8; 32]);
             seed.copy_from_slice(&plaintext);
             let keypair = Keypair::from_seed(&seed);
-            let record = KeyRecord { key_id: key_id.clone(), public_key_hex, state, created_at };
+            let record = KeyRecord {
+                key_id: key_id.clone(),
+                public_key_hex,
+                state,
+                created_at,
+            };
             store.store.write().insert(key_id, (record, keypair));
         }
         let count = store.store.read().len();
@@ -591,7 +606,9 @@ mod tests {
         let age_secs = DEFAULT_KEY_ROTATION_INTERVAL_SECS - (10 * 86_400);
         let created = (now - age_secs).to_string();
         let r = policy.check(&created, now);
-        assert!(matches!(r, RotationPolicyResult::WarningSoon { days_remaining } if days_remaining <= 14));
+        assert!(
+            matches!(r, RotationPolicyResult::WarningSoon { days_remaining } if days_remaining <= 14)
+        );
     }
 
     #[test]
@@ -603,7 +620,9 @@ mod tests {
         let age_secs = 100 * 86_400u64;
         let created = (now - age_secs).to_string();
         let r = policy.check(&created, now);
-        assert!(matches!(r, RotationPolicyResult::OverdueBlock { days_overdue } if days_overdue >= 10));
+        assert!(
+            matches!(r, RotationPolicyResult::OverdueBlock { days_overdue } if days_overdue >= 10)
+        );
     }
 
     #[test]
@@ -615,7 +634,11 @@ mod tests {
         // Sleep a bit to let key age
         std::thread::sleep(std::time::Duration::from_millis(1100));
         let result = store.sign(&rec.key_id, b"hello");
-        assert!(matches!(result, Err(KeyError::RotationOverdue(_))), "overdue signing should be blocked: {:?}", result);
+        assert!(
+            matches!(result, Err(KeyError::RotationOverdue(_))),
+            "overdue signing should be blocked: {:?}",
+            result
+        );
     }
 
     #[test]
@@ -644,7 +667,10 @@ mod tests {
 
         let loaded = KeyStore::load(&path, enc_key, None).unwrap();
         assert_eq!(loaded.list().len(), 2, "loaded store must contain 2 keys");
-        assert!(loaded.is_valid_key(&rec1.key_id), "key1 must be valid after reload");
+        assert!(
+            loaded.is_valid_key(&rec1.key_id),
+            "key1 must be valid after reload"
+        );
         // Verify signing still works after reload.
         let sig = loaded.sign(&rec1.key_id, b"test").unwrap();
         assert_eq!(sig.len(), 64);

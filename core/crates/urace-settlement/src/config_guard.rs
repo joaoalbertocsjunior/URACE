@@ -37,7 +37,9 @@ pub struct SettlementConfigGuard {
 
 impl SettlementConfigGuard {
     pub fn new(state_dir: &Path) -> Self {
-        Self { state_path: state_dir.join("settlement_config.fingerprint") }
+        Self {
+            state_path: state_dir.join("settlement_config.fingerprint"),
+        }
     }
 
     /// Compare `current` against the stored fingerprint.
@@ -52,7 +54,10 @@ impl SettlementConfigGuard {
                 if stored == current {
                     Ok(())
                 } else {
-                    Err(ConfigChanged { stored, current: current.to_owned() })
+                    Err(ConfigChanged {
+                        stored,
+                        current: current.to_owned(),
+                    })
                 }
             }
         }

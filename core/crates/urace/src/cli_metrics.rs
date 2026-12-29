@@ -108,27 +108,31 @@ pub async fn handle_audit(root: &Path, args: &AuditArgs, json_mode: bool) -> Res
         let hmac_key = crate::runtime_loop::derive_journal_key(root);
         let audit_path = root.join("state").join("audit.jsonl");
         match urace_audit::AuditLedger::open(&audit_path, hmac_key) {
-            Ok(ledger) => {
-                match ledger.verify_chain_raw() {
-                    Ok(n) => {
-                        if json_mode {
-                            println!("{}", serde_json::json!({"status": "ok", "entries": n}));
-                        } else {
-                            println!("Audit log integrity: OK ({n} entries)");
-                        }
-                    }
-                    Err(e) => {
-                        if json_mode {
-                            println!("{}", serde_json::json!({"status": "tampered", "detail": e.to_string()}));
-                        } else {
-                            println!("Audit log integrity: TAMPERED — {e}");
-                        }
+            Ok(ledger) => match ledger.verify_chain_raw() {
+                Ok(n) => {
+                    if json_mode {
+                        println!("{}", serde_json::json!({"status": "ok", "entries": n}));
+                    } else {
+                        println!("Audit log integrity: OK ({n} entries)");
                     }
                 }
-            }
+                Err(e) => {
+                    if json_mode {
+                        println!(
+                            "{}",
+                            serde_json::json!({"status": "tampered", "detail": e.to_string()})
+                        );
+                    } else {
+                        println!("Audit log integrity: TAMPERED — {e}");
+                    }
+                }
+            },
             Err(e) => {
                 if json_mode {
-                    println!("{}", serde_json::json!({"status": "error", "detail": e.to_string()}));
+                    println!(
+                        "{}",
+                        serde_json::json!({"status": "error", "detail": e.to_string()})
+                    );
                 } else {
                     println!("Audit log integrity: ERROR — {e}");
                 }
@@ -160,9 +164,10 @@ pub async fn handle_audit(root: &Path, args: &AuditArgs, json_mode: bool) -> Res
         .collect();
 
     // `filter` action: filter by --kind flag.
-    let kind_filter = args.kind.as_deref().or_else(|| {
-        if action == "filter" { None } else { None }
-    });
+    let kind_filter = args
+        .kind
+        .as_deref()
+        .or_else(|| if action == "filter" { None } else { None });
     if let Some(kf) = kind_filter {
         records.retain(|r| {
             r.get("kind")
@@ -211,12 +216,15 @@ pub async fn handle_audit(root: &Path, args: &AuditArgs, json_mode: bool) -> Res
             let actor = r.get("actor").and_then(|v| v.as_str()).unwrap_or("?");
             let at = r.get("at").and_then(|v| v.as_str()).unwrap_or("?");
             let payload = r.get("payload").cloned().unwrap_or_default();
-            let summary = payload.as_object()
-                .map(|m| m.iter()
-                    .take(3)
-                    .map(|(k, v)| format!("{k}={v}"))
-                    .collect::<Vec<_>>()
-                    .join(" "))
+            let summary = payload
+                .as_object()
+                .map(|m| {
+                    m.iter()
+                        .take(3)
+                        .map(|(k, v)| format!("{k}={v}"))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
                 .unwrap_or_default();
             if summary.is_empty() {
                 println!("  [{at}] {kind} ({actor})");
@@ -306,9 +314,13 @@ pub async fn handle_goals(root: &Path, args: &GoalsArgs, json_mode: bool) -> Res
             }
         }
         "template-add" => {
-            let name = args.template_name.as_deref()
+            let name = args
+                .template_name
+                .as_deref()
                 .ok_or_else(|| anyhow::anyhow!("--template-name required for template-add"))?;
-            let intent = args.intent.as_deref()
+            let intent = args
+                .intent
+                .as_deref()
                 .ok_or_else(|| anyhow::anyhow!("--intent required for template-add"))?;
             let ts = urace_goals::TemplateStore::open(&state_dir);
             ts.add(name, intent)?;
@@ -348,64 +360,91 @@ pub async fn handle_goals(root: &Path, args: &GoalsArgs, json_mode: bool) -> Res
         }
         "trace" => {
             // Sprint 232 + 292: full provenance trace for a goal (trigger_chain, costs, settlements).
-            let goal_id = args.id.as_deref()
+            let goal_id = args
+                .id
+                .as_deref()
                 .or(args.title.as_deref())
                 .ok_or_else(|| anyhow::anyhow!("--id <goal_id> required for 'trace'"))?;
-            let goal = store.get(goal_id)
+            let goal = store
+                .get(goal_id)
                 .ok_or_else(|| anyhow::anyhow!("goal not found: {goal_id}"))?;
 
             // Scan audit journal for provenance events.
             let hmac_key2 = crate::runtime_loop::derive_journal_key(root);
-            let audit = urace_audit::AuditLedger::open(
-                root.join("state").join("audit.jsonl"), hmac_key2
-            ).ok();
+            let audit =
+                urace_audit::AuditLedger::open(root.join("state").join("audit.jsonl"), hmac_key2)
+                    .ok();
 
-            let (created_by_intent_event, accepted_by_evidence_event) = if let Some(ref ledger) = audit {
+            let (created_by_intent_event, accepted_by_evidence_event) = if let Some(ref ledger) =
+                audit
+            {
                 let entries = ledger.all_events().unwrap_or_default();
-                let created = entries.iter().rev().find(|e| {
-                    e.kind == urace_audit::AuditKind::GoalCreatedByIntent
-                        && e.details.get("goal_id").and_then(|v| v.as_str()) == Some(goal_id)
-                }).cloned();
-                let accepted = entries.iter().rev().find(|e| {
-                    e.kind == urace_audit::AuditKind::GoalAcceptedByEvidence
-                        && e.details.get("goal_id").and_then(|v| v.as_str()) == Some(goal_id)
-                }).cloned();
+                let created = entries
+                    .iter()
+                    .rev()
+                    .find(|e| {
+                        e.kind == urace_audit::AuditKind::GoalCreatedByIntent
+                            && e.details.get("goal_id").and_then(|v| v.as_str()) == Some(goal_id)
+                    })
+                    .cloned();
+                let accepted = entries
+                    .iter()
+                    .rev()
+                    .find(|e| {
+                        e.kind == urace_audit::AuditKind::GoalAcceptedByEvidence
+                            && e.details.get("goal_id").and_then(|v| v.as_str()) == Some(goal_id)
+                    })
+                    .cloned();
                 (created, accepted)
             } else {
                 (None, None)
             };
 
             // Sprint 292: load settlements for this goal.
-            let settlement_reader = urace_settlement::SettlementJournalReader::for_state_dir(
-                root.join("state")
-            );
+            let settlement_reader =
+                urace_settlement::SettlementJournalReader::for_state_dir(root.join("state"));
             let settlements = settlement_reader.settlements_for_goal(goal_id);
 
             if json_mode {
-                println!("{}", serde_json::to_string_pretty(&serde_json::json!({
-                    "goal_id": goal.goal_id,
-                    "title": goal.title,
-                    "scope": goal.scope,
-                    "created_by": goal.created_by,
-                    "intent_id": goal.intent_id,
-                    "parent_goal_id": goal.parent_goal_id,
-                    "evidence_record_ids": goal.evidence_record_ids,
-                    "authority_grant_id": goal.authority_grant_id,
-                    "trigger_chain": goal.trigger_chain,
-                    "market_signal_id": goal.market_signal_id,
-                    "settlement_records": settlements.len(),
-                    "created_by_intent_event": created_by_intent_event.as_ref().map(|e| &e.details),
-                    "accepted_by_evidence_event": accepted_by_evidence_event.as_ref().map(|e| &e.details),
-                }))?);
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "goal_id": goal.goal_id,
+                        "title": goal.title,
+                        "scope": goal.scope,
+                        "created_by": goal.created_by,
+                        "intent_id": goal.intent_id,
+                        "parent_goal_id": goal.parent_goal_id,
+                        "evidence_record_ids": goal.evidence_record_ids,
+                        "authority_grant_id": goal.authority_grant_id,
+                        "trigger_chain": goal.trigger_chain,
+                        "market_signal_id": goal.market_signal_id,
+                        "settlement_records": settlements.len(),
+                        "created_by_intent_event": created_by_intent_event.as_ref().map(|e| &e.details),
+                        "accepted_by_evidence_event": accepted_by_evidence_event.as_ref().map(|e| &e.details),
+                    }))?
+                );
             } else {
                 println!("goal:         {}", goal.goal_id);
                 println!("title:        {}", goal.title);
                 println!("scope:        {}", goal.scope);
-                println!("created_by:   {}", goal.created_by.as_deref().unwrap_or("unknown"));
+                println!(
+                    "created_by:   {}",
+                    goal.created_by.as_deref().unwrap_or("unknown")
+                );
                 println!("intent_id:    {}", goal.intent_id.as_deref().unwrap_or("—"));
-                println!("parent:       {}", goal.parent_goal_id.as_deref().unwrap_or("—"));
-                println!("authority:    {}", goal.authority_grant_id.as_deref().unwrap_or("—"));
-                println!("market_sig:   {}", goal.market_signal_id.as_deref().unwrap_or("—"));
+                println!(
+                    "parent:       {}",
+                    goal.parent_goal_id.as_deref().unwrap_or("—")
+                );
+                println!(
+                    "authority:    {}",
+                    goal.authority_grant_id.as_deref().unwrap_or("—")
+                );
+                println!(
+                    "market_sig:   {}",
+                    goal.market_signal_id.as_deref().unwrap_or("—")
+                );
                 if goal.trigger_chain.is_empty() {
                     println!("trigger_chain: (none)");
                 } else {
@@ -419,16 +458,23 @@ pub async fn handle_goals(root: &Path, args: &GoalsArgs, json_mode: bool) -> Res
                 if !settlements.is_empty() {
                     println!("settlements:  {} record(s)", settlements.len());
                     for s in &settlements {
-                        println!("  {} — {} UCR via {} ({})", s.record_id, s.amount_ucr, s.rail, s.status);
+                        println!(
+                            "  {} — {} UCR via {} ({})",
+                            s.record_id, s.amount_ucr, s.rail, s.status
+                        );
                     }
                 }
                 if let Some(ref ev) = created_by_intent_event {
                     println!("intent_event: {:?}", ev.details);
                 }
                 if let Some(ref ev) = accepted_by_evidence_event {
-                    println!("accept_event: quality_score={:?} contribution={}",
+                    println!(
+                        "accept_event: quality_score={:?} contribution={}",
                         ev.details.get("quality_score"),
-                        ev.details.get("accepted_state_contribution_id").and_then(|v| v.as_str()).unwrap_or("—")
+                        ev.details
+                            .get("accepted_state_contribution_id")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("—")
                     );
                 }
             }
@@ -445,19 +491,25 @@ pub async fn handle_goals(root: &Path, args: &GoalsArgs, json_mode: bool) -> Res
                 .unwrap_or_default()
                 .as_secs();
             if json_mode {
-                let enriched: Vec<serde_json::Value> = goals.iter().map(|g| {
-                    let mut v = serde_json::to_value(g).unwrap_or_default();
-                    let age = now.saturating_sub(g.updated_at_secs);
-                    if let Some(obj) = v.as_object_mut() {
-                        obj.insert("age_secs".into(), age.into());
-                    }
-                    v
-                }).collect();
+                let enriched: Vec<serde_json::Value> = goals
+                    .iter()
+                    .map(|g| {
+                        let mut v = serde_json::to_value(g).unwrap_or_default();
+                        let age = now.saturating_sub(g.updated_at_secs);
+                        if let Some(obj) = v.as_object_mut() {
+                            obj.insert("age_secs".into(), age.into());
+                        }
+                        v
+                    })
+                    .collect();
                 println!("{}", serde_json::to_string_pretty(&enriched)?);
             } else if goals.is_empty() {
                 println!("no active goals");
             } else {
-                println!("{:<36} {:<8} {:<10} {:<7} {:<8} title", "id", "status", "scope", "delta", "age");
+                println!(
+                    "{:<36} {:<8} {:<10} {:<7} {:<8} title",
+                    "id", "status", "scope", "delta", "age"
+                );
                 println!("{}", "-".repeat(90));
                 for g in &goals {
                     let age_str = if g.updated_at_secs == 0 {
@@ -973,7 +1025,12 @@ pub async fn handle_trace(root: &Path, args: &TraceArgs, json_mode: bool) -> Res
 
 // ── traces ────────────────────────────────────────────────────────────────────
 
-pub async fn handle_traces(root: &Path, domain_filter: Option<&str>, last: usize, json_out: bool) -> Result<()> {
+pub async fn handle_traces(
+    root: &Path,
+    domain_filter: Option<&str>,
+    last: usize,
+    json_out: bool,
+) -> Result<()> {
     use crate::span_recorder::SpanStore;
     let state_dir = root.join("state");
     let store = SpanStore::open(&state_dir);
@@ -991,14 +1048,20 @@ pub async fn handle_traces(root: &Path, domain_filter: Option<&str>, last: usize
     } else if spans.is_empty() {
         println!("No trace spans recorded.");
     } else {
-        println!("{:<12} {:<10} {:<30} {:<12}", "TRACE_ID", "DOMAIN", "NAME", "DURATION");
+        println!(
+            "{:<12} {:<10} {:<30} {:<12}",
+            "TRACE_ID", "DOMAIN", "NAME", "DURATION"
+        );
         for s in spans {
             let duration = match (s.start_ms, s.end_ms) {
                 (start, Some(end)) => format!("{}ms", end.saturating_sub(start)),
                 _ => "ongoing".to_string(),
             };
             let trace_short = &s.trace_id[..s.trace_id.len().min(10)];
-            println!("{:<12} {:<10} {:<30} {:<12}", trace_short, s.domain, s.name, duration);
+            println!(
+                "{:<12} {:<10} {:<30} {:<12}",
+                trace_short, s.domain, s.name, duration
+            );
         }
     }
     Ok(())
@@ -1051,7 +1114,9 @@ pub async fn handle_inspect(root: &Path, json_out: bool) -> Result<()> {
 // ── kpi ───────────────────────────────────────────────────────────────────────
 
 #[derive(Debug, clap::Args)]
-#[command(about = "KPI and ROI queries from provenance data (roi / savings-by-class / goal-completion-rate / market)")]
+#[command(
+    about = "KPI and ROI queries from provenance data (roi / savings-by-class / goal-completion-rate / market)"
+)]
 pub struct KpiArgs {
     /// Subcommand: roi | savings-by-class | goal-completion-rate | market
     #[arg(default_value = "roi")]
@@ -1086,18 +1151,35 @@ pub async fn handle_kpi(root: &Path, args: &KpiArgs, json_mode: bool) -> Result<
 
             // Group by goal_id: sum savings_pct, count records, sum real money saved.
             // (goal_id, count, total_savings_pct, total_real_sats, total_savings_vs_executor)
-            let mut by_goal: std::collections::HashMap<String, (usize, f64, u64, f64)> = std::collections::HashMap::new();
+            let mut by_goal: std::collections::HashMap<String, (usize, f64, u64, f64)> =
+                std::collections::HashMap::new();
             for r in &records {
-                let gid = r.get("goal_id").and_then(|v| v.as_str()).unwrap_or("unknown");
+                let gid = r
+                    .get("goal_id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("unknown");
                 if let Some(ref scope_filter) = args.scope {
-                    let scope = r.get("executor_class").and_then(|v| v.as_str()).unwrap_or("");
-                    if scope != scope_filter.as_str() { continue; }
+                    let scope = r
+                        .get("executor_class")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    if scope != scope_filter.as_str() {
+                        continue;
+                    }
                 }
-                let pct = r.get("savings_pct").and_then(|v| v.as_f64())
+                let pct = r
+                    .get("savings_pct")
+                    .and_then(|v| v.as_f64())
                     .or_else(|| r.get("total_savings_pct").and_then(|v| v.as_f64()))
                     .unwrap_or(0.0);
-                let sats = r.get("real_money_saved_sats").and_then(|v| v.as_u64()).unwrap_or(0);
-                let vs_exec = r.get("savings_vs_executor_pct").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                let sats = r
+                    .get("real_money_saved_sats")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0);
+                let vs_exec = r
+                    .get("savings_vs_executor_pct")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.0);
                 let e = by_goal.entry(gid.to_string()).or_default();
                 e.0 += 1;
                 e.1 += pct;
@@ -1106,25 +1188,38 @@ pub async fn handle_kpi(root: &Path, args: &KpiArgs, json_mode: bool) -> Result<
             }
 
             if json_mode {
-                let rows: Vec<_> = by_goal.iter().map(|(gid, (count, total_pct, total_sats, vs_exec))| {
-                    let n = (*count as f64).max(1.0);
-                    serde_json::json!({
-                        "goal_id": gid,
-                        "records": count,
-                        "avg_savings_pct": total_pct / n,
-                        "total_real_money_saved_sats": total_sats,
-                        "avg_savings_vs_executor_pct": vs_exec / n,
+                let rows: Vec<_> = by_goal
+                    .iter()
+                    .map(|(gid, (count, total_pct, total_sats, vs_exec))| {
+                        let n = (*count as f64).max(1.0);
+                        serde_json::json!({
+                            "goal_id": gid,
+                            "records": count,
+                            "avg_savings_pct": total_pct / n,
+                            "total_real_money_saved_sats": total_sats,
+                            "avg_savings_vs_executor_pct": vs_exec / n,
+                        })
                     })
-                }).collect();
+                    .collect();
                 println!("{}", serde_json::to_string_pretty(&rows)?);
             } else if by_goal.is_empty() {
                 println!("no provenance data yet (savings_history.jsonl is empty)");
             } else {
-                println!("{:<36} {:>8} {:>12} {:>12} {:>14}", "goal_id", "records", "avg_sav%", "sats_saved", "vs_exec%");
+                println!(
+                    "{:<36} {:>8} {:>12} {:>12} {:>14}",
+                    "goal_id", "records", "avg_sav%", "sats_saved", "vs_exec%"
+                );
                 println!("{}", "-".repeat(86));
                 for (gid, (count, total_pct, total_sats, vs_exec)) in &by_goal {
                     let n = (*count as f64).max(1.0);
-                    println!("{:<36} {:>8} {:>12.2} {:>12} {:>14.2}", gid, count, total_pct / n, total_sats, vs_exec / n);
+                    println!(
+                        "{:<36} {:>8} {:>12.2} {:>12} {:>14.2}",
+                        gid,
+                        count,
+                        total_pct / n,
+                        total_sats,
+                        vs_exec / n
+                    );
                 }
             }
         }
@@ -1132,15 +1227,28 @@ pub async fn handle_kpi(root: &Path, args: &KpiArgs, json_mode: bool) -> Result<
             let savings_path = state_dir.join("savings_history.jsonl");
             let content = std::fs::read_to_string(&savings_path).unwrap_or_default();
             // (count, total_savings_pct, total_sats, total_vs_executor_pct)
-            let mut by_class: std::collections::HashMap<String, (usize, f64, u64, f64)> = std::collections::HashMap::new();
+            let mut by_class: std::collections::HashMap<String, (usize, f64, u64, f64)> =
+                std::collections::HashMap::new();
             for line in content.lines() {
                 if let Ok(r) = serde_json::from_str::<serde_json::Value>(line) {
-                    let class = r.get("executor_class").and_then(|v| v.as_str()).unwrap_or("unknown").to_string();
-                    let pct = r.get("savings_pct").and_then(|v| v.as_f64())
+                    let class = r
+                        .get("executor_class")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("unknown")
+                        .to_string();
+                    let pct = r
+                        .get("savings_pct")
+                        .and_then(|v| v.as_f64())
                         .or_else(|| r.get("total_savings_pct").and_then(|v| v.as_f64()))
                         .unwrap_or(0.0);
-                    let sats = r.get("real_money_saved_sats").and_then(|v| v.as_u64()).unwrap_or(0);
-                    let vs_exec = r.get("savings_vs_executor_pct").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    let sats = r
+                        .get("real_money_saved_sats")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(0);
+                    let vs_exec = r
+                        .get("savings_vs_executor_pct")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(0.0);
                     let e = by_class.entry(class).or_default();
                     e.0 += 1;
                     e.1 += pct;
@@ -1149,25 +1257,38 @@ pub async fn handle_kpi(root: &Path, args: &KpiArgs, json_mode: bool) -> Result<
                 }
             }
             if json_mode {
-                let rows: Vec<_> = by_class.iter().map(|(cls, (count, total, sats, vs_exec))| {
-                    let n = (*count as f64).max(1.0);
-                    serde_json::json!({
-                        "executor_class": cls,
-                        "samples": count,
-                        "avg_savings_pct": total / n,
-                        "total_real_money_saved_sats": sats,
-                        "avg_savings_vs_executor_pct": vs_exec / n,
+                let rows: Vec<_> = by_class
+                    .iter()
+                    .map(|(cls, (count, total, sats, vs_exec))| {
+                        let n = (*count as f64).max(1.0);
+                        serde_json::json!({
+                            "executor_class": cls,
+                            "samples": count,
+                            "avg_savings_pct": total / n,
+                            "total_real_money_saved_sats": sats,
+                            "avg_savings_vs_executor_pct": vs_exec / n,
+                        })
                     })
-                }).collect();
+                    .collect();
                 println!("{}", serde_json::to_string_pretty(&rows)?);
             } else if by_class.is_empty() {
                 println!("no savings data by class yet");
             } else {
-                println!("{:<20} {:>8} {:>12} {:>12} {:>14}", "executor_class", "samples", "avg_sav%", "sats_saved", "vs_exec%");
+                println!(
+                    "{:<20} {:>8} {:>12} {:>12} {:>14}",
+                    "executor_class", "samples", "avg_sav%", "sats_saved", "vs_exec%"
+                );
                 println!("{}", "-".repeat(70));
                 for (cls, (count, total, sats, vs_exec)) in &by_class {
                     let n = (*count as f64).max(1.0);
-                    println!("{:<20} {:>8} {:>12.2} {:>12} {:>14.2}", cls, count, total / n, sats, vs_exec / n);
+                    println!(
+                        "{:<20} {:>8} {:>12.2} {:>12} {:>14.2}",
+                        cls,
+                        count,
+                        total / n,
+                        sats,
+                        vs_exec / n
+                    );
                 }
             }
         }
@@ -1177,10 +1298,13 @@ pub async fn handle_kpi(root: &Path, args: &KpiArgs, json_mode: bool) -> Result<
             let all = goal_store.active_goals();
 
             // Group by scope.
-            let mut by_scope: std::collections::HashMap<String, (usize, usize)> = std::collections::HashMap::new();
+            let mut by_scope: std::collections::HashMap<String, (usize, usize)> =
+                std::collections::HashMap::new();
             for g in &all {
                 if let Some(ref scope_filter) = args.scope {
-                    if &g.scope != scope_filter { continue; }
+                    if &g.scope != scope_filter {
+                        continue;
+                    }
                 }
                 let e = by_scope.entry(g.scope.clone()).or_default();
                 e.0 += 1; // total
@@ -1198,7 +1322,10 @@ pub async fn handle_kpi(root: &Path, args: &KpiArgs, json_mode: bool) -> Result<
             } else if by_scope.is_empty() {
                 println!("no goals found");
             } else {
-                println!("{:<20} {:>8} {:>10} {:>12}", "scope", "total", "completed", "completion%");
+                println!(
+                    "{:<20} {:>8} {:>10} {:>12}",
+                    "scope", "total", "completed", "completion%"
+                );
                 println!("{}", "-".repeat(54));
                 for (scope, (total, done)) in &by_scope {
                     let rate = *done as f64 / (*total as f64).max(1.0) * 100.0;
@@ -1208,7 +1335,10 @@ pub async fn handle_kpi(root: &Path, args: &KpiArgs, json_mode: bool) -> Result<
         }
         other => {
             if json_mode {
-                println!("{}", serde_json::json!({"error": format!("unknown kpi subcommand: {other}")}));
+                println!(
+                    "{}",
+                    serde_json::json!({"error": format!("unknown kpi subcommand: {other}")})
+                );
             } else {
                 eprintln!("unknown kpi subcommand: {other}. Use: roi | savings-by-class | goal-completion-rate");
             }
@@ -1529,19 +1659,21 @@ mod tests {
         let state_dir = dir.path().join("state");
         std::fs::create_dir_all(&state_dir).unwrap();
         let store = urace_goals::GoalStore::open(state_dir.join("goals.jsonl"), hmac_key).unwrap();
-        store.create(urace_goals::Goal {
-            goal_id: "obs-g1".into(),
-            title: "observable goal".into(),
-            scope: "testing".into(),
-            status: urace_goals::GoalStatus::Pending,
-            created_at: "0".into(),
-            completed_at: None,
-            score_delta: Some(7),
-            updated_at_secs: 1000,
-            pass_count: 0,
-            priority: 0,
-            ..Default::default()
-        }).unwrap();
+        store
+            .create(urace_goals::Goal {
+                goal_id: "obs-g1".into(),
+                title: "observable goal".into(),
+                scope: "testing".into(),
+                status: urace_goals::GoalStatus::Pending,
+                created_at: "0".into(),
+                completed_at: None,
+                score_delta: Some(7),
+                updated_at_secs: 1000,
+                pass_count: 0,
+                priority: 0,
+                ..Default::default()
+            })
+            .unwrap();
 
         let args = GoalsArgs {
             action: "list".into(),
@@ -1573,11 +1705,23 @@ mod tests {
         .unwrap();
 
         // tail — last 2 entries
-        let args = AuditArgs { action: Some("tail".into()), since: None, limit: 2, last: Some(2), kind: None };
+        let args = AuditArgs {
+            action: Some("tail".into()),
+            since: None,
+            limit: 2,
+            last: Some(2),
+            kind: None,
+        };
         handle_audit(dir.path(), &args, false).await.unwrap();
 
         // filter — only MintTriggered
-        let args = AuditArgs { action: Some("filter".into()), since: None, limit: 50, last: None, kind: Some("MintTriggered".into()) };
+        let args = AuditArgs {
+            action: Some("filter".into()),
+            since: None,
+            limit: 50,
+            last: None,
+            kind: Some("MintTriggered".into()),
+        };
         handle_audit(dir.path(), &args, true).await.unwrap();
     }
 
@@ -1585,10 +1729,16 @@ mod tests {
     async fn kpi_roi_computable_from_provenance() {
         let dir = TempDir::new().unwrap();
         let hmac_key = crate::runtime_loop::derive_journal_key(dir.path());
-        let store = urace_goals::GoalStore::open(dir.path().join("state").join("goals.jsonl"), hmac_key)
-            .unwrap_or_else(|_| urace_goals::GoalStore::in_memory());
+        let store =
+            urace_goals::GoalStore::open(dir.path().join("state").join("goals.jsonl"), hmac_key)
+                .unwrap_or_else(|_| urace_goals::GoalStore::in_memory());
         // Just verify the KPI command doesn't panic on empty data.
-        let args = KpiArgs { subcommand: "roi".into(), scope: None, capability: None, window_secs: 300 };
+        let args = KpiArgs {
+            subcommand: "roi".into(),
+            scope: None,
+            capability: None,
+            window_secs: 300,
+        };
         handle_kpi(dir.path(), &args, false).await.unwrap();
         let _ = store;
     }
@@ -1596,14 +1746,24 @@ mod tests {
     #[tokio::test]
     async fn savings_by_class_groups_correctly() {
         let dir = TempDir::new().unwrap();
-        let args = KpiArgs { subcommand: "savings-by-class".into(), scope: None, capability: None, window_secs: 300 };
+        let args = KpiArgs {
+            subcommand: "savings-by-class".into(),
+            scope: None,
+            capability: None,
+            window_secs: 300,
+        };
         handle_kpi(dir.path(), &args, false).await.unwrap();
     }
 
     #[tokio::test]
     async fn goal_completion_rate_by_scope() {
         let dir = TempDir::new().unwrap();
-        let args = KpiArgs { subcommand: "goal-completion-rate".into(), scope: None, capability: None, window_secs: 300 };
+        let args = KpiArgs {
+            subcommand: "goal-completion-rate".into(),
+            scope: None,
+            capability: None,
+            window_secs: 300,
+        };
         handle_kpi(dir.path(), &args, false).await.unwrap();
     }
 }

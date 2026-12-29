@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use thiserror::Error;
 
-use crate::sybil_gate::{SybilAdmissionResult, SybilGate};
 use crate::cartel_guard::CartelGuard;
+use crate::sybil_gate::{SybilAdmissionResult, SybilGate};
 
 // ── CollisionDetector ─────────────────────────────────────────────────────────
 
@@ -153,7 +153,9 @@ impl PeerAdmissionContract for SybilGateAdmissionAdapter {
         let is_known = self.known_peers.lock().contains(peer_id);
         let result = if is_known {
             // Reconnecting peer — collateral check only, no subnet quota consumed.
-            self.gate.lock().check_collateral_only(collateral_ucr, self.min_collateral_ucr)
+            self.gate
+                .lock()
+                .check_collateral_only(collateral_ucr, self.min_collateral_ucr)
         } else {
             self.gate.lock().check_and_record_collateral(
                 peer_addr,
@@ -332,10 +334,17 @@ mod tests {
         }
         // Subnet is now full — a new peer from 3.3.3.x would be blocked.
         let d_new = adapter.evaluate("peer-99", "3.3.3.99:9000", 0, now);
-        assert!(matches!(d_new, AdmissionDecision::Denied { .. }), "new peer should be blocked");
+        assert!(
+            matches!(d_new, AdmissionDecision::Denied { .. }),
+            "new peer should be blocked"
+        );
         // peer-1 reconnects from the same subnet — must be admitted without consuming quota.
         let d_reconnect = adapter.evaluate("peer-1", "3.3.3.1:9000", 0, now + 1);
-        assert_eq!(d_reconnect, AdmissionDecision::Admitted, "reconnect must bypass rate limit");
+        assert_eq!(
+            d_reconnect,
+            AdmissionDecision::Admitted,
+            "reconnect must bypass rate limit"
+        );
     }
 
     #[test]

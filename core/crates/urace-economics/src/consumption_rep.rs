@@ -94,7 +94,9 @@ impl ConsumptionRepLedger {
     /// Restore a ledger from a previously snapshotted state.
     pub fn restore(state_json: &str) -> Result<Self, serde_json::Error> {
         let state: LedgerState = serde_json::from_str(state_json)?;
-        Ok(Self { inner: RwLock::new(state) })
+        Ok(Self {
+            inner: RwLock::new(state),
+        })
     }
 }
 
@@ -105,7 +107,9 @@ mod tests {
     #[test]
     fn a5_first_consumer_earns_base() {
         let l = ConsumptionRepLedger::new();
-        let d = l.record_consumption("alice", "feat-1", EconomyScope::Required).unwrap();
+        let d = l
+            .record_consumption("alice", "feat-1", EconomyScope::Required)
+            .unwrap();
         assert!((d - CONSUMPTION_REP_BASE).abs() < 1e-9);
         assert!((l.rep_for("alice", EconomyScope::Required) - CONSUMPTION_REP_BASE).abs() < 1e-9);
     }
@@ -113,9 +117,15 @@ mod tests {
     #[test]
     fn a5_later_consumers_earn_diminishing_rep() {
         let l = ConsumptionRepLedger::new();
-        let d1 = l.record_consumption("alice", "f", EconomyScope::MetaOnly).unwrap();
-        let d2 = l.record_consumption("bob", "f", EconomyScope::MetaOnly).unwrap();
-        let d3 = l.record_consumption("carol", "f", EconomyScope::MetaOnly).unwrap();
+        let d1 = l
+            .record_consumption("alice", "f", EconomyScope::MetaOnly)
+            .unwrap();
+        let d2 = l
+            .record_consumption("bob", "f", EconomyScope::MetaOnly)
+            .unwrap();
+        let d3 = l
+            .record_consumption("carol", "f", EconomyScope::MetaOnly)
+            .unwrap();
         assert!((d1 - 1.0).abs() < 1e-9);
         assert!((d2 - 0.5).abs() < 1e-9);
         assert!((d3 - (1.0 / 3.0)).abs() < 1e-9);
@@ -124,8 +134,12 @@ mod tests {
     #[test]
     fn a5_repeat_consumption_no_recredit() {
         let l = ConsumptionRepLedger::new();
-        let d1 = l.record_consumption("alice", "f", EconomyScope::Required).unwrap();
-        let d2 = l.record_consumption("alice", "f", EconomyScope::Required).unwrap();
+        let d1 = l
+            .record_consumption("alice", "f", EconomyScope::Required)
+            .unwrap();
+        let d2 = l
+            .record_consumption("alice", "f", EconomyScope::Required)
+            .unwrap();
         assert!((d1 - 1.0).abs() < 1e-9);
         assert_eq!(d2, 0.0);
         assert!((l.rep_for("alice", EconomyScope::Required) - 1.0).abs() < 1e-9);
@@ -134,8 +148,10 @@ mod tests {
     #[test]
     fn a5_scope_partitioned_totals() {
         let l = ConsumptionRepLedger::new();
-        l.record_consumption("alice", "f-r", EconomyScope::Required).unwrap();
-        l.record_consumption("alice", "f-m", EconomyScope::MetaOnly).unwrap();
+        l.record_consumption("alice", "f-r", EconomyScope::Required)
+            .unwrap();
+        l.record_consumption("alice", "f-m", EconomyScope::MetaOnly)
+            .unwrap();
         assert!((l.rep_for("alice", EconomyScope::Required) - 1.0).abs() < 1e-9);
         assert!((l.rep_for("alice", EconomyScope::MetaOnly) - 1.0).abs() < 1e-9);
     }
@@ -156,8 +172,10 @@ mod tests {
     #[test]
     fn a5_snapshot_restore_roundtrip() {
         let l = ConsumptionRepLedger::new();
-        l.record_consumption("alice", "f", EconomyScope::Required).unwrap();
-        l.record_consumption("bob", "f", EconomyScope::Required).unwrap();
+        l.record_consumption("alice", "f", EconomyScope::Required)
+            .unwrap();
+        l.record_consumption("bob", "f", EconomyScope::Required)
+            .unwrap();
         let s = serde_json::to_string(&l.snapshot()).unwrap();
         let restored = ConsumptionRepLedger::restore(&s).unwrap();
         assert!((restored.rep_for("alice", EconomyScope::Required) - 1.0).abs() < 1e-9);

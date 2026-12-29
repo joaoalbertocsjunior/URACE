@@ -1,12 +1,12 @@
 pub mod audit;
 pub mod autoapproval;
-pub mod composition;
-pub mod economics;
-pub mod events;
 pub mod compliance;
+pub mod composition;
 pub mod config;
 pub mod cycle;
 pub mod daemon;
+pub mod economics;
+pub mod events;
 pub mod exchange;
 pub mod fleet;
 pub mod github;
@@ -16,18 +16,18 @@ pub mod logs;
 pub mod metrics;
 pub mod onboarding;
 pub mod pages;
-pub mod prom;
 pub mod portfolio;
 pub mod products;
+pub mod prom;
 pub mod reserve;
 pub mod rules;
 pub mod settlement;
 pub mod shell;
 pub mod skills;
+pub mod solo_dashboard;
 pub mod sources;
 pub mod tasks;
 pub mod vitals;
-pub mod solo_dashboard;
 
 // ── Health endpoints (O3) ─────────────────────────────────────────────────────
 

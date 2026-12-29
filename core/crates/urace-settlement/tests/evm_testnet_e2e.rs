@@ -91,8 +91,7 @@ fn evm_testnet_transfer_to_receipt() {
     println!("submitted tx: {tx_hash}");
 
     // Poll for receipt — 500 ms intervals, 30 s timeout.
-    let deadline =
-        std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     let mut receipt = None;
     while std::time::Instant::now() < deadline {
         if let Ok(Some(r)) = adapter.get_receipt_blocking(&tx_hash) {
@@ -107,7 +106,10 @@ fn evm_testnet_transfer_to_receipt() {
         .get("status")
         .and_then(|s| s.as_str())
         .unwrap_or("0x0");
-    assert_eq!(status, "0x1", "receipt status must be 0x1 (success), got: {receipt}");
+    assert_eq!(
+        status, "0x1",
+        "receipt status must be 0x1 (success), got: {receipt}"
+    );
     println!("confirmed: status={status}");
 }
 

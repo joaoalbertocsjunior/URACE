@@ -1,7 +1,7 @@
 //! Signal ingestion — routes externally observed metric signals to goal KPI updates.
 
-use serde::{Deserialize, Serialize};
 use crate::goal::{GoalStatus, GoalStore};
+use serde::{Deserialize, Serialize};
 
 /// A single observed metric event from an external source.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -49,7 +49,10 @@ impl SignalIngester {
 
         let mut updated = 0usize;
         for goal_id in matching {
-            if goal_store.update_kpi_progress(&goal_id, signal.value).is_ok() {
+            if goal_store
+                .update_kpi_progress(&goal_id, signal.value)
+                .is_ok()
+            {
                 updated += 1;
             }
         }

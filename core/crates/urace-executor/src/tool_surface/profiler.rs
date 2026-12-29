@@ -1,9 +1,9 @@
 //! A10 — Profiler tool (cargo flamegraph / perf) for executor use.
 
+use super::{require_allow, ToolKind};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use urace_authority::AuthorizationDecision;
-use super::{require_allow, ToolKind};
 
 #[derive(Debug)]
 pub struct ProfilerOutput {
@@ -31,8 +31,7 @@ impl ProfilerTool {
         binary: &str,
         decision: &AuthorizationDecision,
     ) -> Result<ProfilerOutput, ProfilerError> {
-        require_allow(decision, ToolKind::Profiler)
-            .map_err(ProfilerError::AuthDenied)?;
+        require_allow(decision, ToolKind::Profiler).map_err(ProfilerError::AuthDenied)?;
 
         let out = Command::new("cargo")
             .args(["flamegraph", "--bin", binary, "--output", "flamegraph.svg"])
@@ -44,7 +43,11 @@ impl ProfilerTool {
             .map_err(|e| ProfilerError::Invocation(e.to_string()))?;
 
         let flamegraph_path = sandbox_root.join("flamegraph.svg");
-        let fg_path = if flamegraph_path.exists() { Some(flamegraph_path) } else { None };
+        let fg_path = if flamegraph_path.exists() {
+            Some(flamegraph_path)
+        } else {
+            None
+        };
 
         Ok(ProfilerOutput {
             report: String::from_utf8_lossy(&out.stderr).into_owned(),

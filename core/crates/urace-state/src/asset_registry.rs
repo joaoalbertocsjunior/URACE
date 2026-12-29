@@ -203,9 +203,7 @@ impl AssetRegistry {
         let cutoff = now_unix() - max_age_secs;
         self.assets
             .iter()
-            .filter(|e| {
-                e.capability_tags.iter().any(|t| t == tag) && e.registered_at >= cutoff
-            })
+            .filter(|e| e.capability_tags.iter().any(|t| t == tag) && e.registered_at >= cutoff)
             .map(|e| e.clone())
             .collect()
     }
@@ -323,7 +321,8 @@ mod tests {
     #[test]
     fn register_and_lookup() {
         let (_dir, r) = make_registry();
-        r.register("feat-1", "peer-a", Some("fp1"), None, vec![]).unwrap();
+        r.register("feat-1", "peer-a", Some("fp1"), None, vec![])
+            .unwrap();
         let a = r.get("feat-1").unwrap();
         assert_eq!(a.owner_peer_id, "peer-a");
     }
@@ -341,8 +340,11 @@ mod tests {
     #[test]
     fn duplicate_fingerprint_blocked() {
         let (_dir, r) = make_registry();
-        r.register("feat-1", "peer-a", Some("fp1"), None, vec![]).unwrap();
-        assert!(r.register("feat-2", "peer-b", Some("fp1"), None, vec![]).is_err());
+        r.register("feat-1", "peer-a", Some("fp1"), None, vec![])
+            .unwrap();
+        assert!(r
+            .register("feat-2", "peer-b", Some("fp1"), None, vec![])
+            .is_err());
     }
 
     #[test]
@@ -365,8 +367,10 @@ mod tests {
     #[test]
     fn find_by_capability_returns_match() {
         let (_dir, r) = make_registry();
-        r.register("feat-1", "peer-a", None, None, vec!["code".into()]).unwrap();
-        r.register("feat-2", "peer-a", None, None, vec!["docs".into()]).unwrap();
+        r.register("feat-1", "peer-a", None, None, vec!["code".into()])
+            .unwrap();
+        r.register("feat-2", "peer-a", None, None, vec!["docs".into()])
+            .unwrap();
         let matches = r.find_by_capability("code");
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].feature_id, "feat-1");
@@ -380,7 +384,8 @@ mod tests {
         {
             let j = Journal::open(dir.path().join("assets.jsonl"), key).unwrap();
             let r = AssetRegistry::open(j).unwrap();
-            r.register("feat-1", "peer-a", None, None, vec!["infra".into()]).unwrap();
+            r.register("feat-1", "peer-a", None, None, vec!["infra".into()])
+                .unwrap();
         }
         // Reopen and verify tags survived journal replay.
         let j2 = Journal::open(dir.path().join("assets.jsonl"), key).unwrap();

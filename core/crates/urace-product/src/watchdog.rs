@@ -23,23 +23,16 @@ use std::time::Instant;
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum WatchdogEvent {
     /// A cycle completed normally.
-    CycleCompleted {
-        cycle: u64,
-        duration_ms: u64,
-    },
+    CycleCompleted { cycle: u64, duration_ms: u64 },
     /// No cycle completed within `stall_threshold_secs`.
     StallDetected {
         secs_since_last_cycle: u64,
         stall_count: u64,
     },
     /// Executor supply ratio dropped below `supply_alert_threshold`.
-    SupplyHealthAlert {
-        ratio: f64,
-    },
+    SupplyHealthAlert { ratio: f64 },
     /// The loop recovered after at least one stall event.
-    Recovered {
-        after_stall_count: u64,
-    },
+    Recovered { after_stall_count: u64 },
 }
 
 // ── LoopWatchdog ──────────────────────────────────────────────────────────────

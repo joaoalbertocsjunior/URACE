@@ -71,11 +71,7 @@ impl AuditLedger {
     /// Used for internal system entries (e.g. `"epoch_anchor"`) that do not map
     /// to a typed `AuditEvent`.  The entry is HMAC-signed and append-only like
     /// all other journal entries.
-    pub fn record_raw(
-        &self,
-        kind: &str,
-        payload: serde_json::Value,
-    ) -> Result<(), AuditError> {
+    pub fn record_raw(&self, kind: &str, payload: serde_json::Value) -> Result<(), AuditError> {
         self.journal.append(kind, payload)?;
         Ok(())
     }

@@ -95,7 +95,11 @@ pub enum SubsetGrantError {
     #[error("grant '{0}' has expired at epoch {1}")]
     Expired(String, u64),
     #[error("unauthorized: peer '{requester}' has no active grant for asset '{asset}' subset '{fingerprint}'")]
-    Unauthorized { requester: String, asset: String, fingerprint: String },
+    Unauthorized {
+        requester: String,
+        asset: String,
+        fingerprint: String,
+    },
     #[error("DHT error: {0}")]
     Dht(String),
 }
@@ -244,7 +248,10 @@ impl SubsetGrantLedger {
         current_epoch: u64,
     ) -> Result<(), SubsetGrantError> {
         // Fast path: local index.
-        if self.verify_access(requester_id, asset_id, fingerprint_hex, current_epoch).is_ok() {
+        if self
+            .verify_access(requester_id, asset_id, fingerprint_hex, current_epoch)
+            .is_ok()
+        {
             return Ok(());
         }
         // DHT fallback.
@@ -286,11 +293,7 @@ impl SubsetGrantLedger {
     ///
     /// Uses the asset-level index for O(grants_for_asset) rather than O(total_grants).
     /// Artifact chunks should only be routed to peers in this set.
-    pub fn authorized_peers_for_asset(
-        &self,
-        asset_id: &str,
-        current_epoch: u64,
-    ) -> Vec<&str> {
+    pub fn authorized_peers_for_asset(&self, asset_id: &str, current_epoch: u64) -> Vec<&str> {
         let Some(grant_ids) = self.asset_index.get(asset_id) else {
             return vec![];
         };
@@ -361,7 +364,11 @@ impl Default for SubsetGrantLedger {
 }
 
 fn compound_key(requester: &str, asset: &str, fingerprint: &str) -> (String, String, String) {
-    (requester.to_owned(), asset.to_owned(), fingerprint.to_owned())
+    (
+        requester.to_owned(),
+        asset.to_owned(),
+        fingerprint.to_owned(),
+    )
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -387,14 +394,18 @@ mod tests {
     #[test]
     fn record_and_retrieve() {
         let mut ledger = SubsetGrantLedger::new();
-        ledger.record(make_grant("g1", "peer-a", "asset-1", "fp1", 0)).unwrap();
+        ledger
+            .record(make_grant("g1", "peer-a", "asset-1", "fp1", 0))
+            .unwrap();
         assert!(ledger.get("g1").is_some());
     }
 
     #[test]
     fn duplicate_grant_id_is_error() {
         let mut ledger = SubsetGrantLedger::new();
-        ledger.record(make_grant("g1", "peer-a", "asset-1", "fp1", 0)).unwrap();
+        ledger
+            .record(make_grant("g1", "peer-a", "asset-1", "fp1", 0))
+            .unwrap();
         assert!(matches!(
             ledger.record(make_grant("g1", "peer-b", "asset-2", "fp2", 1)),
             Err(SubsetGrantError::Duplicate(_))
@@ -417,7 +428,9 @@ mod tests {
     #[test]
     fn has_active_grant_matches_fingerprint() {
         let mut ledger = SubsetGrantLedger::new();
-        ledger.record(make_grant("g3", "peer-a", "asset-1", "abc123", 0)).unwrap();
+        ledger
+            .record(make_grant("g3", "peer-a", "asset-1", "abc123", 0))
+            .unwrap();
         assert!(ledger.has_active_grant("peer-a", "asset-1", "abc123", 0));
         assert!(!ledger.has_active_grant("peer-a", "asset-1", "different", 0));
     }
@@ -462,13 +475,18 @@ mod tests {
 
     impl MockDht {
         fn new() -> Arc<Self> {
-            Arc::new(MockDht { store: std::sync::Mutex::new(HashMap::new()) })
+            Arc::new(MockDht {
+                store: std::sync::Mutex::new(HashMap::new()),
+            })
         }
     }
 
     impl GrantDhtBackend for MockDht {
         fn store(&self, grant: &SubsetGrant) -> Result<(), SubsetGrantError> {
-            let key = format!("{}::{}::{}", grant.requester_id, grant.asset_id, grant.fingerprint_hex);
+            let key = format!(
+                "{}::{}::{}",
+                grant.requester_id, grant.asset_id, grant.fingerprint_hex
+            );
             self.store.lock().unwrap().insert(key, grant.clone());
             Ok(())
         }
@@ -482,7 +500,9 @@ mod tests {
     fn record_replicates_to_dht() {
         let dht = MockDht::new();
         let mut ledger = SubsetGrantLedger::new().with_dht(dht.clone());
-        ledger.record(make_grant("g-dht-1", "peer-x", "asset-y", "fp-z", 0)).unwrap();
+        ledger
+            .record(make_grant("g-dht-1", "peer-x", "asset-y", "fp-z", 0))
+            .unwrap();
         // DHT should hold the grant under its compound key.
         let dht_key = "peer-x::asset-y::fp-z";
         let stored = dht.get(dht_key).unwrap();
@@ -503,13 +523,18 @@ mod tests {
         assert!(result.is_ok(), "DHT fallback should find the grant");
 
         // After DHT fallback, the grant should now be in the local index.
-        assert!(ledger.get("g-dht-2").is_some(), "grant should be cached locally after DHT hit");
+        assert!(
+            ledger.get("g-dht-2").is_some(),
+            "grant should be cached locally after DHT hit"
+        );
     }
 
     #[test]
     fn verify_access_with_dht_unauthorized_when_no_dht() {
         let mut ledger = SubsetGrantLedger::new(); // no DHT
-        let err = ledger.verify_access_with_dht("unknown", "asset", "fp", 0).unwrap_err();
+        let err = ledger
+            .verify_access_with_dht("unknown", "asset", "fp", 0)
+            .unwrap_err();
         assert!(matches!(err, SubsetGrantError::Unauthorized { .. }));
     }
 
@@ -517,8 +542,12 @@ mod tests {
     fn with_dht_does_not_affect_non_dht_operations() {
         let dht = MockDht::new();
         let mut ledger = SubsetGrantLedger::new().with_dht(dht);
-        ledger.record(make_grant("g-nd", "peer-nd", "asset-nd", "fp-nd", 0)).unwrap();
+        ledger
+            .record(make_grant("g-nd", "peer-nd", "asset-nd", "fp-nd", 0))
+            .unwrap();
         // Local verify_access still works.
-        assert!(ledger.verify_access("peer-nd", "asset-nd", "fp-nd", 0).is_ok());
+        assert!(ledger
+            .verify_access("peer-nd", "asset-nd", "fp-nd", 0)
+            .is_ok());
     }
 }

@@ -137,9 +137,15 @@ impl SafeHotMultisigAdapter {
         Ok(out)
     }
 
-    pub fn safe_address(&self) -> &Address { &self.safe_address }
-    pub fn usdc_address(&self) -> &Address { &self.usdc_address }
-    pub fn rpc_url(&self) -> &str { &self.rpc_url }
+    pub fn safe_address(&self) -> &Address {
+        &self.safe_address
+    }
+    pub fn usdc_address(&self) -> &Address {
+        &self.usdc_address
+    }
+    pub fn rpc_url(&self) -> &str {
+        &self.rpc_url
+    }
 
     // ── Safe signer-set encoders ────────────────────────────────────────────
     // Each returns the raw `0x`-prefixed ABI-encoded calldata for a Safe
@@ -197,10 +203,7 @@ impl SafeHotMultisigAdapter {
         Ok(format!("0x{}", hex::encode(call.abi_encode())))
     }
 
-    pub fn encode_change_threshold(
-        &self,
-        new_threshold: u64,
-    ) -> Result<String, HotMultisigError> {
+    pub fn encode_change_threshold(&self, new_threshold: u64) -> Result<String, HotMultisigError> {
         let call = ISafe::changeThresholdCall {
             threshold: U256::from(new_threshold),
         };
@@ -219,10 +222,7 @@ pub struct HotColdReserveOracle {
 }
 
 impl HotColdReserveOracle {
-    pub fn new(
-        cold: crate::evm_alloy::ColdReserveClient,
-        hot: SafeHotMultisigAdapter,
-    ) -> Self {
+    pub fn new(cold: crate::evm_alloy::ColdReserveClient, hot: SafeHotMultisigAdapter) -> Self {
         Self { cold, hot }
     }
 }
@@ -272,7 +272,10 @@ mod tests {
         // Address is right-padded in the 32-byte slot: last 40 hex chars of the
         // address slot equal the lower-case hex of the recipient.
         let cold_lower = COLD.trim_start_matches("0x").to_lowercase();
-        assert!(hex.contains(&cold_lower), "calldata must embed cold address");
+        assert!(
+            hex.contains(&cold_lower),
+            "calldata must embed cold address"
+        );
     }
 
     #[test]
@@ -322,8 +325,14 @@ mod tests {
     fn accessors_return_stored_values() {
         let a = adapter();
         assert_eq!(a.rpc_url(), RPC);
-        assert_eq!(&a.usdc_address().to_string().to_lowercase(), &USDC.to_lowercase());
-        assert_eq!(&a.safe_address().to_string().to_lowercase(), &SAFE.to_lowercase());
+        assert_eq!(
+            &a.usdc_address().to_string().to_lowercase(),
+            &USDC.to_lowercase()
+        );
+        assert_eq!(
+            &a.safe_address().to_string().to_lowercase(),
+            &SAFE.to_lowercase()
+        );
     }
 
     #[tokio::test]

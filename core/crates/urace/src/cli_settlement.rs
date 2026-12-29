@@ -17,9 +17,9 @@ pub async fn handle_settle(
     cfg: config::RuntimeConfig,
     json_mode: bool,
 ) -> Result<()> {
+    use std::collections::HashMap;
     use urace_settlement::settlement_manager::{SettlementConfig, SettlementManager};
     use urace_settlement::SettlementRail;
-    use std::collections::HashMap;
 
     match &args.cmd {
         Some(SettleSubcmd::Status) => return handle_settle_status(root, json_mode).await,
@@ -60,12 +60,7 @@ pub async fn handle_settle(
             }
         }
     } else {
-        let result = manager.maybe_auto_settle(
-            args.amount,
-            &settlement_config,
-            "cli",
-            "manual",
-        )?;
+        let result = manager.maybe_auto_settle(args.amount, &settlement_config, "cli", "manual")?;
         match result {
             Some(receipt) => {
                 if json_mode {
@@ -86,7 +81,10 @@ pub async fn handle_settle(
                     args.amount, settlement_config.min_settle_threshold
                 );
                 if json_mode {
-                    println!("{}", serde_json::json!({"status": "below_threshold", "message": msg}));
+                    println!(
+                        "{}",
+                        serde_json::json!({"status": "below_threshold", "message": msg})
+                    );
                 } else {
                     println!("{msg}");
                 }
@@ -134,7 +132,10 @@ async fn handle_settle_lightning(
 
     use urace_settlement::lightning::LightningSettlementAdapter;
     match cmd {
-        LightningSettleSubcmd::GenerateInvoice { amount_sats, description } => {
+        LightningSettleSubcmd::GenerateInvoice {
+            amount_sats,
+            description,
+        } => {
             let adapter = LightningSettlementAdapter::new(node_dir)
                 .map_err(|e| anyhow::anyhow!("failed to start ldk-node: {e}"))?;
             let invoice = adapter
@@ -154,8 +155,7 @@ async fn handle_settle_lightning(
             // Strike sandbox can take up to 45s on first payment in a session.
             const POLL_INTERVAL_MS: u64 = 500;
             const TIMEOUT_SECS: u64 = 60;
-            let deadline = std::time::Instant::now()
-                + std::time::Duration::from_secs(TIMEOUT_SECS);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(TIMEOUT_SECS);
             loop {
                 if adapter.check_payment(&payment_id) {
                     println!("confirmed: {payment_id}");
@@ -190,7 +190,8 @@ pub async fn handle_settle_status(root: &Path, json_mode: bool) -> Result<()> {
     // Read pending UCR balance from the credit ledger.
     let state_dir = root.join("state");
     let hmac_key = runtime_loop::derive_journal_key(root);
-    let credit_ledger_opt = urace_ledger::CreditLedger::open(state_dir.join("credit_ledger.jsonl"), hmac_key).ok();
+    let credit_ledger_opt =
+        urace_ledger::CreditLedger::open(state_dir.join("credit_ledger.jsonl"), hmac_key).ok();
     let pending_ucr = credit_ledger_opt
         .as_ref()
         .and_then(|l| l.balance("daemon").ok())
@@ -250,19 +251,23 @@ pub async fn handle_settle_status(root: &Path, json_mode: bool) -> Result<()> {
     }
     println!("Rail:          {rail_name}");
     println!("Pending UCR:   {pending_ucr} ({pending_unit:.2} UNIT)  (~{pending_sats} sats)");
-    println!("Fingerprint:   {}", if fp_exists { "set" } else { "not set" });
+    println!(
+        "Fingerprint:   {}",
+        if fp_exists { "set" } else { "not set" }
+    );
     if let Some(ratio) = pool_backing_ratio {
         if ratio >= 1.0 {
             println!("Pool backing:  {ratio:.4}  (pool can cover all pending entitlements)");
         } else {
-            let shortfall = pending_ucr.saturating_sub(
-                (pending_ucr as f64 * ratio) as u64
-            );
+            let shortfall = pending_ucr.saturating_sub((pending_ucr as f64 * ratio) as u64);
             println!("Pool backing:  {ratio:.4}  (pool underfunded by ~{shortfall} UCR)");
         }
     }
 
-    if matches!(manager.rail, SettlementRail::None | SettlementRail::NoneConfirmed) {
+    if matches!(
+        manager.rail,
+        SettlementRail::None | SettlementRail::NoneConfirmed
+    ) {
         println!();
         println!("Next step:     Set STRIKE_API_KEY or VOLTAGE_API_KEY and restart to enable");
         println!("               Lightning settlement, or configure evm_rpc_url for EVM.");
@@ -352,7 +357,11 @@ pub async fn handle_settle_configure(
         std::fs::create_dir_all(parent)?;
     }
     crate::config::save(&cfg, &config_path)?;
-    println!("Settlement rail set to '{}' in {}.", selected_rail, config_path.display());
+    println!(
+        "Settlement rail set to '{}' in {}.",
+        selected_rail,
+        config_path.display()
+    );
     println!();
     println!(
         "Config updated. Settlement fingerprint must be acknowledged: \
@@ -364,10 +373,7 @@ pub async fn handle_settle_configure(
 }
 
 /// Non-interactive version for tests: writes config to an explicit path.
-pub fn configure_settlement_rail_to_file(
-    config_path: &Path,
-    rail: &str,
-) -> anyhow::Result<()> {
+pub fn configure_settlement_rail_to_file(config_path: &Path, rail: &str) -> anyhow::Result<()> {
     let valid_rails = ["lightning", "evm", "none", "managed_lightning"];
     if !valid_rails.contains(&rail) {
         anyhow::bail!("unknown rail '{rail}'");
@@ -400,12 +406,15 @@ pub fn handle_balance(root: &Path, json_mode: bool) -> Result<()> {
     #[allow(deprecated)]
     let usd_estimate = balance as f64 * urace_cost::UCR_TO_USD_DEFAULT;
     if json_mode {
-        println!("{}", serde_json::json!({
-            "ucr": balance,
-            "usd_estimate": usd_estimate,
-            "balance_sats": balance_sats,
-            "peg_rate_sats_per_ucr_unit": peg_rate,
-        }));
+        println!(
+            "{}",
+            serde_json::json!({
+                "ucr": balance,
+                "usd_estimate": usd_estimate,
+                "balance_sats": balance_sats,
+                "peg_rate_sats_per_ucr_unit": peg_rate,
+            })
+        );
     } else {
         println!("UCR balance: {balance} UCR  (~${usd_estimate:.6})  (~{balance_sats} sats)");
     }
@@ -423,7 +432,9 @@ pub async fn handle_withdraw(
     network: &str,
     json_mode: bool,
 ) -> Result<()> {
-    use urace_authority::authority::{AuthorityConfig, BudgetWindow, Objective, resolve_with_config};
+    use urace_authority::authority::{
+        resolve_with_config, AuthorityConfig, BudgetWindow, Objective,
+    };
     use urace_types::AuthorityOutcome;
 
     // ── §62z gate ──────────────────────────────────────────────────────────────
@@ -447,19 +458,27 @@ pub async fn handle_withdraw(
             _ => "requires_authoritative_decision",
         };
         if json_mode {
-            println!("{}", serde_json::json!({
-                "status": "denied",
-                "outcome": outcome_str,
-                "gate": resolution.gate,
-            }));
+            println!(
+                "{}",
+                serde_json::json!({
+                    "status": "denied",
+                    "outcome": outcome_str,
+                    "gate": resolution.gate,
+                })
+            );
         } else {
-            eprintln!("[authority-denied] withdraw blocked: outcome={outcome_str} gate={}", resolution.gate);
+            eprintln!(
+                "[authority-denied] withdraw blocked: outcome={outcome_str} gate={}",
+                resolution.gate
+            );
         }
         std::process::exit(1);
     }
 
     // ── EVM config from operator config ───────────────────────────────────────
-    use urace_settlement::evm::{EvmSettlementAdapter, POLYGON_AMOY_RPC, POLYGON_AMOY_CHAIN_ID, POLYGON_CHAIN_ID};
+    use urace_settlement::evm::{
+        EvmSettlementAdapter, POLYGON_AMOY_CHAIN_ID, POLYGON_AMOY_RPC, POLYGON_CHAIN_ID,
+    };
     let (rpc_url, chain_id) = match network {
         "mainnet" => (
             std::env::var("EVM_RPC_URL").unwrap_or_else(|_| "https://polygon-rpc.com".into()),
@@ -480,11 +499,9 @@ pub async fn handle_withdraw(
 
     // ── Debit ledger ──────────────────────────────────────────────────────────
     let hmac_key = crate::runtime_loop::derive_journal_key(root);
-    let ledger = urace_ledger::CreditLedger::open(
-        root.join("state").join("credit_ledger.jsonl"),
-        hmac_key,
-    )
-    .map_err(|e| anyhow::anyhow!("ledger open: {e}"))?;
+    let ledger =
+        urace_ledger::CreditLedger::open(root.join("state").join("credit_ledger.jsonl"), hmac_key)
+            .map_err(|e| anyhow::anyhow!("ledger open: {e}"))?;
 
     let balance = ledger.balance("daemon").unwrap_or(0).max(0) as u64;
     if balance < amount {
@@ -507,13 +524,16 @@ pub async fn handle_withdraw(
     match result.tx_hash {
         Some(tx_hash) => {
             if json_mode {
-                println!("{}", serde_json::json!({
-                    "status": "submitted",
-                    "tx_hash": tx_hash,
-                    "amount": amount,
-                    "to": to,
-                    "network": network,
-                }));
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "status": "submitted",
+                        "tx_hash": tx_hash,
+                        "amount": amount,
+                        "to": to,
+                        "network": network,
+                    })
+                );
             } else {
                 println!("[withdraw] submitted tx={tx_hash}  amount={amount}  to={to}  network={network}");
             }
@@ -521,11 +541,14 @@ pub async fn handle_withdraw(
         None => {
             let err = result.error.unwrap_or_else(|| "unknown error".into());
             if json_mode {
-                println!("{}", serde_json::json!({
-                    "status": result.status,
-                    "error": err,
-                    "note": "ensure EVM_RPC_URL, URACE_EVM_CONTRACT_ADDR, and EVM_DEPLOYER_KEY are set",
-                }));
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "status": result.status,
+                        "error": err,
+                        "note": "ensure EVM_RPC_URL, URACE_EVM_CONTRACT_ADDR, and EVM_DEPLOYER_KEY are set",
+                    })
+                );
             } else {
                 eprintln!("[withdraw] EVM transfer failed: {err}");
                 eprintln!("  Set EVM_RPC_URL, URACE_EVM_CONTRACT_ADDR, EVM_DEPLOYER_KEY to enable withdrawals.");
@@ -586,14 +609,20 @@ pub fn stake_collateral(root: &std::path::Path, amount: u64, json_mode: bool) ->
     let path = state_dir.join("staked_collateral.json");
     let prev = read_staked_collateral(root);
     let new_total = prev.saturating_add(amount);
-    std::fs::write(&path, serde_json::to_string(&serde_json::json!({ "staked_ucr": new_total }))?)?;
+    std::fs::write(
+        &path,
+        serde_json::to_string(&serde_json::json!({ "staked_ucr": new_total }))?,
+    )?;
     if json_mode {
-        println!("{}", serde_json::json!({
-            "status": "staked",
-            "amount_added": amount,
-            "total_staked_ucr": new_total,
-            "note": "collateral enforced by SybilGate at P2P admission",
-        }));
+        println!(
+            "{}",
+            serde_json::json!({
+                "status": "staked",
+                "amount_added": amount,
+                "total_staked_ucr": new_total,
+                "note": "collateral enforced by SybilGate at P2P admission",
+            })
+        );
     } else {
         println!("[stake] +{amount} UCR → total staked: {new_total} UCR");
         println!("  SybilGate uses this collateral at peer admission time.");
@@ -615,7 +644,7 @@ pub fn read_staked_collateral(root: &std::path::Path) -> u64 {
 mod stake_tests {
     use super::*;
     use tempfile::TempDir;
-    use urace_p2p::sybil_gate::{SybilGate, SybilAdmissionResult};
+    use urace_p2p::sybil_gate::{SybilAdmissionResult, SybilGate};
 
     #[test]
     fn stake_increases_routing_priority() {
@@ -625,14 +654,18 @@ mod stake_tests {
         assert_eq!(pre, 0);
         let mut gate = SybilGate::new();
         let result_before = gate.check_and_record_collateral("192.168.1.1", 0, 0, 1_000);
-        assert!(matches!(result_before, SybilAdmissionResult::InsufficientCollateral { .. }));
+        assert!(matches!(
+            result_before,
+            SybilAdmissionResult::InsufficientCollateral { .. }
+        ));
 
         // After stake: collateral meets minimum → gate returns Allowed
         stake_collateral(dir.path(), 1_000, false).unwrap();
         let staked = read_staked_collateral(dir.path());
         assert_eq!(staked, 1_000);
         let mut gate2 = SybilGate::new();
-        let result_after = gate2.check_and_record_collateral("192.168.1.2", 0, staked as u128, 1_000);
+        let result_after =
+            gate2.check_and_record_collateral("192.168.1.2", 0, staked as u128, 1_000);
         assert_eq!(result_after, SybilAdmissionResult::Allowed);
     }
 

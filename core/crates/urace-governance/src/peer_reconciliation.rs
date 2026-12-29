@@ -4,12 +4,14 @@
 //! whose `PeerAdmissionContract::evaluate()` returns `Admitted` can submit
 //! results for reconciliation.
 
+use crate::peer_result::PeerResultSubmission;
+use crate::reconciliation::{
+    ReconciliationEngine, ReconciliationError, ReconciliationInput, ReconciliationVerdict,
+};
 use std::sync::Arc;
 use thiserror::Error;
-use urace_p2p::{PeerAdmissionContract, AdmissionDecision};
+use urace_p2p::{AdmissionDecision, PeerAdmissionContract};
 use urace_state::accepted_state::AcceptedProductState;
-use crate::peer_result::PeerResultSubmission;
-use crate::reconciliation::{ReconciliationEngine, ReconciliationInput, ReconciliationVerdict, ReconciliationError};
 
 #[derive(Debug, Error)]
 pub enum PeerReconciliationError {
@@ -52,20 +54,20 @@ impl PeerReconciliationGateway {
         // 1. Admission check — peer_addr is unknown at gateway level; pass empty string.
         let decision = self.admission.evaluate(
             &submission.submitter_peer_id,
-            "",   // peer_addr — unknown at gateway level
-            0,    // collateral — unknown at gateway level
+            "", // peer_addr — unknown at gateway level
+            0,  // collateral — unknown at gateway level
             now_secs,
         );
         match decision {
-            AdmissionDecision::Admitted => {},
+            AdmissionDecision::Admitted => {}
             AdmissionDecision::Denied { .. } => {
                 return Err(PeerReconciliationError::PeerNotAdmitted(
-                    submission.submitter_peer_id.clone()
+                    submission.submitter_peer_id.clone(),
                 ));
             }
             AdmissionDecision::Quarantined { .. } => {
                 return Err(PeerReconciliationError::PeerQuarantined(
-                    submission.submitter_peer_id.clone()
+                    submission.submitter_peer_id.clone(),
                 ));
             }
         }

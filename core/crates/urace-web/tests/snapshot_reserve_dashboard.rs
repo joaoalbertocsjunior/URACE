@@ -36,8 +36,20 @@ fn reserve_json_required_fields_present() {
         "outstanding_ucr_units": "100000000",
     });
 
-    assert!(summary.get("as_of_epoch").is_some(), "as_of_epoch must be present");
-    assert!(summary.get("cold_balance_usdc").is_some(), "cold_balance_usdc must be present");
-    assert!(summary.get("hot_balance_usdc").is_some(), "hot_balance_usdc must be present");
-    assert!(summary.get("outstanding_ucr_units").is_some(), "outstanding_ucr_units must be present");
+    assert!(
+        summary.get("as_of_epoch").is_some(),
+        "as_of_epoch must be present"
+    );
+    assert!(
+        summary.get("cold_balance_usdc").is_some(),
+        "cold_balance_usdc must be present"
+    );
+    assert!(
+        summary.get("hot_balance_usdc").is_some(),
+        "hot_balance_usdc must be present"
+    );
+    assert!(
+        summary.get("outstanding_ucr_units").is_some(),
+        "outstanding_ucr_units must be present"
+    );
 }

@@ -64,10 +64,12 @@ mod tests {
             self.relay_total.fetch_add(amount_units, Ordering::Relaxed);
         }
         fn on_bootstrap_credited(&self, _peer_id: &str, amount_units: u64) {
-            self.bootstrap_total.fetch_add(amount_units, Ordering::Relaxed);
+            self.bootstrap_total
+                .fetch_add(amount_units, Ordering::Relaxed);
         }
         fn on_entitlement_earned(&self, _peer_id: &str, _entitlement_id: &str, amount_units: u64) {
-            self.entitlement_total.fetch_add(amount_units, Ordering::Relaxed);
+            self.entitlement_total
+                .fetch_add(amount_units, Ordering::Relaxed);
         }
     }
 

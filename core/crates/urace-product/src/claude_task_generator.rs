@@ -58,11 +58,7 @@ impl ClaudeTaskGenerator {
 impl TaskGenerator for ClaudeTaskGenerator {
     fn generate(&self, product_id: &str, goal: &ProductGoal, cycle: u64) -> (String, String) {
         // Read current metric value.
-        let last = self
-            .last_metric
-            .read()
-            .map(|g| *g)
-            .unwrap_or(0.0);
+        let last = self.last_metric.read().map(|g| *g).unwrap_or(0.0);
 
         // Check whether the API key is available; return safe no-op if missing.
         let api_key = match std::env::var("ANTHROPIC_API_KEY") {
@@ -88,7 +84,10 @@ impl TaskGenerator for ClaudeTaskGenerator {
             Ok(h) => h,
             Err(e) => {
                 tracing::warn!(cycle, "failed to write helper script: {e}");
-                return ("claude_generated".into(), fallback_script(product_id, cycle));
+                return (
+                    "claude_generated".into(),
+                    fallback_script(product_id, cycle),
+                );
             }
         };
 
@@ -157,9 +156,7 @@ fn write_helper_script(
     // Escape the prompt for embedding in a Python string literal.
     // We use triple-quoted strings to avoid most escaping, but we still
     // need to handle backslashes and triple-quotes in the prompt itself.
-    let safe_prompt = prompt
-        .replace('\\', "\\\\")
-        .replace("'''", "\\'\\'\\'");
+    let safe_prompt = prompt.replace('\\', "\\\\").replace("'''", "\\'\\'\\'");
 
     let fallback_line = format!(
         "print('# auto-generated improvement'); print(\"print('improvement cycle {cycle} applied')\")"
@@ -195,7 +192,8 @@ mod tests {
         // Ensure the env var is absent.
         std::env::remove_var("ANTHROPIC_API_KEY");
         let gen = ClaudeTaskGenerator::default();
-        let goal = ProductGoal::new("test_pass_rate", GoalDirection::Maximize, None, 0.001).unwrap();
+        let goal =
+            ProductGoal::new("test_pass_rate", GoalDirection::Maximize, None, 0.001).unwrap();
         let (task_type, code) = gen.generate("prod-test", &goal, 1);
         assert_eq!(task_type, "claude_generated");
         assert!(code.contains("improvement cycle 1"));

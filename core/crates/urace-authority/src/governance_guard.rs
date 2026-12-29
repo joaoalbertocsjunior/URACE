@@ -45,9 +45,9 @@ impl GovernanceGuard {
     /// Returns true if the path prefix matches any protected governance path.
     /// e.g. `"authority/policy"` matches `"authority"`.
     pub fn is_protected(path: &str) -> bool {
-        PROTECTED_GOVERNANCE_PATHS.iter().any(|&protected| {
-            path == protected || path.starts_with(&format!("{}/", protected))
-        })
+        PROTECTED_GOVERNANCE_PATHS
+            .iter()
+            .any(|&protected| path == protected || path.starts_with(&format!("{}/", protected)))
     }
 
     /// Check whether an autonomous executor is permitted to modify `path`.
@@ -85,10 +85,14 @@ impl GovernanceGuard {
 
         if let Some(pubkey) = operator_pubkey {
             // message = token_id | path | issued_at_secs | expires_at_secs (pipe-delimited UTF-8)
-            let msg = format!("{}|{}|{}|{}", token.token_id, token.path, token.issued_at_secs, token.expires_at_secs);
+            let msg = format!(
+                "{}|{}|{}|{}",
+                token.token_id, token.path, token.issued_at_secs, token.expires_at_secs
+            );
             let sig_bytes = hex::decode(&token.signature_hex)
                 .map_err(|_| GovernanceGuardError::InvalidOverrideToken)?;
-            let sig_arr: [u8; 64] = sig_bytes.try_into()
+            let sig_arr: [u8; 64] = sig_bytes
+                .try_into()
                 .map_err(|_| GovernanceGuardError::InvalidOverrideToken)?;
             urace_crypto::ed25519::verify(pubkey, msg.as_bytes(), &sig_arr)
                 .map_err(|_| GovernanceGuardError::InvalidOverrideToken)?;

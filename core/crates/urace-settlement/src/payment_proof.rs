@@ -45,7 +45,9 @@ impl PaymentProof {
     pub fn proof_id(&self) -> String {
         match self {
             Self::Lightning { invoice_id, .. } => format!("ln:{invoice_id}"),
-            Self::Evm { tx_hash, block_num, .. } => format!("evm:{tx_hash}:{block_num}"),
+            Self::Evm {
+                tx_hash, block_num, ..
+            } => format!("evm:{tx_hash}:{block_num}"),
             Self::SystemicRelease { nonce } => format!("systemic:{nonce}"),
             Self::Solo { nonce } => format!("solo:{nonce}"),
         }
@@ -104,8 +106,16 @@ mod tests {
     #[test]
     fn proof_round_trips_json() {
         let proofs = vec![
-            PaymentProof::Lightning { invoice_id: "i".into(), amount_sats: 1, settled_at: 2 },
-            PaymentProof::Evm { tx_hash: "0x1".into(), block_num: 10, amount_wei: 20 },
+            PaymentProof::Lightning {
+                invoice_id: "i".into(),
+                amount_sats: 1,
+                settled_at: 2,
+            },
+            PaymentProof::Evm {
+                tx_hash: "0x1".into(),
+                block_num: 10,
+                amount_wei: 20,
+            },
             PaymentProof::SystemicRelease { nonce: "n".into() },
             PaymentProof::Solo { nonce: "s".into() },
         ];

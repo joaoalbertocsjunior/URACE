@@ -26,21 +26,21 @@ use std::path::{Path, PathBuf};
 /// Returns 0.75 for unlisted combinations.
 pub fn static_fit_score(model: &str, task_type: &str) -> f64 {
     match (model, task_type) {
-        ("gpt-4o-mini",      "code")      => 0.87,
-        ("gpt-4o",           "code")      => 0.90,
-        ("claude-sonnet-4-6","code")      => 0.85,
-        ("claude-haiku-4-5", "code")      => 0.72,
-        ("o3-mini",          "reasoning") => 0.93,
-        ("o1-mini",          "reasoning") => 0.90,
-        ("claude-opus-4-7",  "reasoning") => 0.92,
-        ("claude-sonnet-4-6","reasoning") => 0.85,
-        ("gpt-4o-mini",      "reasoning") => 0.78,
-        ("gpt-4o",           "analysis")  => 0.88,
-        ("claude-haiku-4-5", "analysis")  => 0.82,
-        ("gpt-4o-mini",      "analysis")  => 0.84,
-        ("claude-opus-4-7",  "planning")  => 0.92,
-        ("claude-sonnet-4-6","planning")  => 0.87,
-        ("o1-mini",          "planning")  => 0.88,
+        ("gpt-4o-mini", "code") => 0.87,
+        ("gpt-4o", "code") => 0.90,
+        ("claude-sonnet-4-6", "code") => 0.85,
+        ("claude-haiku-4-5", "code") => 0.72,
+        ("o3-mini", "reasoning") => 0.93,
+        ("o1-mini", "reasoning") => 0.90,
+        ("claude-opus-4-7", "reasoning") => 0.92,
+        ("claude-sonnet-4-6", "reasoning") => 0.85,
+        ("gpt-4o-mini", "reasoning") => 0.78,
+        ("gpt-4o", "analysis") => 0.88,
+        ("claude-haiku-4-5", "analysis") => 0.82,
+        ("gpt-4o-mini", "analysis") => 0.84,
+        ("claude-opus-4-7", "planning") => 0.92,
+        ("claude-sonnet-4-6", "planning") => 0.87,
+        ("o1-mini", "planning") => 0.88,
         (_, _) => 0.75,
     }
 }
@@ -72,7 +72,11 @@ struct BetaParams {
 
 impl BetaParams {
     fn new() -> Self {
-        BetaParams { alpha: 1.0, beta: 1.0, observations: 0 }
+        BetaParams {
+            alpha: 1.0,
+            beta: 1.0,
+            observations: 0,
+        }
     }
 
     /// Mean of the Beta distribution.
@@ -183,7 +187,9 @@ impl AutoTuner {
         if let Ok(content) = std::fs::read_to_string(ledger_path) {
             let mut guard = tuner.distributions.lock();
             for line in content.lines() {
-                if line.trim().is_empty() { continue; }
+                if line.trim().is_empty() {
+                    continue;
+                }
                 if let Ok(rec) = serde_json::from_str::<PerformanceRecord>(line) {
                     let key = (rec.model.clone(), rec.task_type.clone());
                     let entry = guard.entry(key).or_insert_with(BetaParams::new);
@@ -273,8 +279,8 @@ impl AutoTuner {
             let total_weight = self.prior_weight + evidence_weight;
 
             // Blend: prior × static + evidence × observed_mean
-            let blended = (self.prior_weight * static_fit + evidence_weight * params.mean())
-                / total_weight;
+            let blended =
+                (self.prior_weight * static_fit + evidence_weight * params.mean()) / total_weight;
 
             // Add Thompson Sampling noise for exploration (seed from timestamp).
             let seed = std::time::SystemTime::now()
@@ -305,7 +311,9 @@ impl AutoTuner {
             .max_by(|(m_a, cost_a), (m_b, cost_b)| {
                 let val_a = self.fit_score(m_a, task_type) / cost_a;
                 let val_b = self.fit_score(m_b, task_type) / cost_b;
-                val_a.partial_cmp(&val_b).unwrap_or(std::cmp::Ordering::Equal)
+                val_a
+                    .partial_cmp(&val_b)
+                    .unwrap_or(std::cmp::Ordering::Equal)
             })
             .map(|(model, _)| *model)
     }
@@ -318,8 +326,7 @@ impl AutoTuner {
             .iter()
             .map(|((m, t), p)| (format!("{m}:{t}"), p.clone()))
             .collect();
-        let json = serde_json::to_string_pretty(&serializable)
-            .map_err(std::io::Error::other)?;
+        let json = serde_json::to_string_pretty(&serializable).map_err(std::io::Error::other)?;
         let tmp = self.state_path.with_extension("json.tmp");
         std::fs::write(&tmp, &json)?;
         std::fs::rename(&tmp, &self.state_path)?;
@@ -419,10 +426,7 @@ mod tests {
             tuner.record("claude-opus-4-7", "code", 1.0, 0.015, 800);
         }
         // gpt-4o-mini is much cheaper; should win on value.
-        let models = vec![
-            ("gpt-4o-mini", 0.00015_f64),
-            ("claude-opus-4-7", 0.015_f64),
-        ];
+        let models = vec![("gpt-4o-mini", 0.00015_f64), ("claude-opus-4-7", 0.015_f64)];
         let rec = tuner.recommend("code", &models);
         // Expect gpt-4o-mini due to much lower cost.
         assert!(rec.is_some());

@@ -1055,7 +1055,10 @@ mod tests {
             buyer_current_bp: 0,
             base_borrow_units: 100,
         };
-        let cfg = AutoBuyConfig { enabled: true, ..Default::default() };
+        let cfg = AutoBuyConfig {
+            enabled: true,
+            ..Default::default()
+        };
         // buyer_id differs from seller_id — should pass all gates.
         assert!(evaluate_auto_buy_listing(&cfg, "buyer", &ctx, 0).is_ok());
     }

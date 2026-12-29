@@ -73,8 +73,7 @@ impl ProvenanceAttestation {
         use ed25519_dalek::Signer;
         use sha2::Digest;
         let bytes = statement.to_bytes();
-        let digest =
-            format!("sha256:{}", hex::encode(sha2::Sha256::digest(&bytes)));
+        let digest = format!("sha256:{}", hex::encode(sha2::Sha256::digest(&bytes)));
         let sig = key.sign(&bytes);
         Self {
             statement,
@@ -119,12 +118,7 @@ mod tests {
 
     #[test]
     fn test_in_toto_statement_acceptance() {
-        let stmt = InTotoStatement::acceptance(
-            "artifact.wasm",
-            "abcdef01",
-            "peer-node-1",
-            42,
-        );
+        let stmt = InTotoStatement::acceptance("artifact.wasm", "abcdef01", "peer-node-1", 42);
         assert_eq!(stmt.subject.len(), 1);
         assert_eq!(stmt.subject[0].name, "artifact.wasm");
         assert!(
@@ -140,7 +134,10 @@ mod tests {
         let key = SigningKey::generate(&mut OsRng);
         let stmt = InTotoStatement::acceptance("cap.wasm", "deadbeef", "verifier-1", 100);
         let attestation = ProvenanceAttestation::sign(stmt, &key);
-        assert!(attestation.verify(), "freshly signed attestation must verify");
+        assert!(
+            attestation.verify(),
+            "freshly signed attestation must verify"
+        );
     }
 
     #[test]

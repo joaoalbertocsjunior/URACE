@@ -56,13 +56,19 @@ mod tests {
 
     #[test]
     fn no_delivery_proof_zeroes_score() {
-        let flags = ScoreDiscountFlags { no_delivery_proof: true, ..Default::default() };
+        let flags = ScoreDiscountFlags {
+            no_delivery_proof: true,
+            ..Default::default()
+        };
         assert_eq!(apply_discounts(1.0, &flags), 0.0);
     }
 
     #[test]
     fn self_reported_applies_70pct_discount() {
-        let flags = ScoreDiscountFlags { self_reported: true, ..Default::default() };
+        let flags = ScoreDiscountFlags {
+            self_reported: true,
+            ..Default::default()
+        };
         let result = apply_discounts(1.0, &flags);
         assert!((result - 0.70).abs() < 1e-9);
     }
@@ -81,7 +87,10 @@ mod tests {
 
     #[test]
     fn under_appeal_halves_score() {
-        let flags = ScoreDiscountFlags { under_appeal: true, ..Default::default() };
+        let flags = ScoreDiscountFlags {
+            under_appeal: true,
+            ..Default::default()
+        };
         let result = apply_discounts(0.8, &flags);
         assert!((result - 0.4).abs() < 1e-9);
     }

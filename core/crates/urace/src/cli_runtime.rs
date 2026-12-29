@@ -10,16 +10,16 @@ use anyhow::Result;
 use serde_json::Value;
 use std::path::Path;
 use std::sync::Arc;
-use urace_upgrade::launcher::{Launcher, LaunchResult, EXIT_REVALIDATE, EXIT_ONE_RETRY};
+use urace_upgrade::launcher::{LaunchResult, Launcher, EXIT_ONE_RETRY, EXIT_REVALIDATE};
 
 use crate::cli::{RunArgs, StatusArgs};
 use crate::cli_governance::load_state_json;
 use crate::config;
 use crate::runtime_loop;
 use crate::state::RuntimeState;
+use urace_mcp::{McpServer, McpServerConfig, RuntimeHandle};
 #[allow(unused_imports)]
 use urace_tui::{App, Panel, SettlementEntry, SourceEntry, WorkTask as TuiWorkTask};
-use urace_mcp::{McpServer, McpServerConfig, RuntimeHandle};
 
 // ── trial ─────────────────────────────────────────────────────────────────────
 
@@ -191,7 +191,9 @@ pub async fn handle_update(root: &Path, args: &UpdateArgs, json_mode: bool) -> R
 // ── features ──────────────────────────────────────────────────────────────────
 
 #[derive(Debug, clap::Args)]
-#[command(about = "Browse runtime features (list / summary / show / compose / borrow-set / fragment-status)")]
+#[command(
+    about = "Browse runtime features (list / summary / show / compose / borrow-set / fragment-status)"
+)]
 pub struct FeaturesArgs {
     /// Sub-action: list | summary | show | search | compose | borrow-set | fragment-status
     #[arg(default_value = "list")]
@@ -313,7 +315,10 @@ pub async fn handle_features(root: &Path, args: &FeaturesArgs, json_mode: bool) 
             let purpose = args.purpose.as_deref().unwrap_or("composed-set");
             let set = urace_exchange::build_set(args.atom_ids.clone(), purpose);
             if json_mode {
-                println!("{}", serde_json::json!({ "set_id": set.id, "atom_ids": set.atom_ids, "purpose": set.declared_purpose }));
+                println!(
+                    "{}",
+                    serde_json::json!({ "set_id": set.id, "atom_ids": set.atom_ids, "purpose": set.declared_purpose })
+                );
             } else {
                 println!("Set composed:");
                 println!("  set_id:  {}", set.id);
@@ -330,7 +335,10 @@ pub async fn handle_features(root: &Path, args: &FeaturesArgs, json_mode: bool) 
             // Without a live runtime, report the set_id received; a live daemon path
             // would route through SetEquityLedger::borrow_set().
             if json_mode {
-                println!("{}", serde_json::json!({ "set_id": set_id, "status": "queued", "note": "borrow_set dispatched to running daemon" }));
+                println!(
+                    "{}",
+                    serde_json::json!({ "set_id": set_id, "status": "queued", "note": "borrow_set dispatched to running daemon" })
+                );
             } else {
                 println!("Borrow request queued for set {set_id}");
                 println!("  Requires running daemon — start with: urace run");
@@ -344,11 +352,14 @@ pub async fn handle_features(root: &Path, args: &FeaturesArgs, json_mode: bool) 
             }
             let total = args.total_shards;
             if json_mode {
-                println!("{}", serde_json::json!({
-                    "atom_id": atom_id,
-                    "total_shards": total,
-                    "note": "live shard count requires FragmentStore backed by running DHT node"
-                }));
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "atom_id": atom_id,
+                        "total_shards": total,
+                        "note": "live shard count requires FragmentStore backed by running DHT node"
+                    })
+                );
             } else {
                 println!("Fragment status for atom: {atom_id}");
                 println!("  Total shards expected: {total}");
@@ -411,7 +422,11 @@ pub async fn handle_features(root: &Path, args: &FeaturesArgs, json_mode: bool) 
     Ok(())
 }
 
-fn handle_features_index(path: &std::path::Path, args: &FeaturesArgs, json_mode: bool) -> Result<()> {
+fn handle_features_index(
+    path: &std::path::Path,
+    args: &FeaturesArgs,
+    json_mode: bool,
+) -> Result<()> {
     use urace_state::feature_index::FeatureIndex;
     let idx = FeatureIndex::open(path.to_path_buf());
     let entries = idx.list();
@@ -445,8 +460,8 @@ fn handle_features_index(path: &std::path::Path, args: &FeaturesArgs, json_mode:
             }
         }
         "search" => {
-            use urace_state::feature_index::dht_key_for_feature;
             use urace_p2p::kademlia::KademliaTable;
+            use urace_state::feature_index::dht_key_for_feature;
             let query = args.query.as_deref().unwrap_or("");
             if query.is_empty() {
                 anyhow::bail!("features search requires --query <feature_id or capability>");
@@ -466,8 +481,14 @@ fn handle_features_index(path: &std::path::Path, args: &FeaturesArgs, json_mode:
                     if json_mode {
                         println!("{raw}");
                     } else {
-                        if let Ok(e) = serde_json::from_str::<urace_state::feature_index::FeatureIndexEntry>(&raw) {
-                            println!("  {:<40} {:<20} {}", e.feature_id, e.capability_tag, e.owner_peer_id);
+                        if let Ok(e) = serde_json::from_str::<
+                            urace_state::feature_index::FeatureIndexEntry,
+                        >(&raw)
+                        {
+                            println!(
+                                "  {:<40} {:<20} {}",
+                                e.feature_id, e.capability_tag, e.owner_peer_id
+                            );
                         } else {
                             println!("{raw}");
                         }
@@ -477,17 +498,25 @@ fn handle_features_index(path: &std::path::Path, args: &FeaturesArgs, json_mode:
                     // Fall back to substring match on capability_tag or feature_id.
                     let matches: Vec<_> = entries
                         .iter()
-                        .filter(|e| e.feature_id.contains(query) || e.capability_tag.contains(query))
+                        .filter(|e| {
+                            e.feature_id.contains(query) || e.capability_tag.contains(query)
+                        })
                         .collect();
                     if json_mode {
                         println!("{}", serde_json::to_string_pretty(&matches)?);
                     } else if matches.is_empty() {
                         println!("No features found matching '{query}'.");
                     } else {
-                        println!("  {:<40} {:<20} {}", "feature_id", "capability", "owner_peer_id");
+                        println!(
+                            "  {:<40} {:<20} {}",
+                            "feature_id", "capability", "owner_peer_id"
+                        );
                         println!("{}", "-".repeat(80));
                         for e in matches {
-                            println!("  {:<40} {:<20} {}", e.feature_id, e.capability_tag, e.owner_peer_id);
+                            println!(
+                                "  {:<40} {:<20} {}",
+                                e.feature_id, e.capability_tag, e.owner_peer_id
+                            );
                         }
                     }
                 }
@@ -505,10 +534,16 @@ fn handle_features_index(path: &std::path::Path, args: &FeaturesArgs, json_mode:
             } else if rows.is_empty() {
                 println!("No published features found in feature_index.jsonl.");
             } else {
-                println!("  {:<40} {:<18} {}", "feature_id", "capability", "borrow_count");
+                println!(
+                    "  {:<40} {:<18} {}",
+                    "feature_id", "capability", "borrow_count"
+                );
                 println!("{}", "-".repeat(72));
                 for e in rows {
-                    println!("  {:<40} {:<18} {}", e.feature_id, e.capability_tag, e.borrow_count);
+                    println!(
+                        "  {:<40} {:<18} {}",
+                        e.feature_id, e.capability_tag, e.borrow_count
+                    );
                 }
             }
         }
@@ -623,15 +658,25 @@ pub async fn handle_status(root: &Path, args: StatusArgs, json_mode: bool) {
     let goal_store = urace_goals::GoalStore::open(state_dir.join("goals.jsonl"), hmac_key)
         .unwrap_or_else(|_| urace_goals::GoalStore::in_memory());
     let all_active = goal_store.active_goals();
-    let goals_pending = all_active.iter().filter(|g| g.status == urace_goals::GoalStatus::Pending).count();
-    let goals_active = all_active.iter().filter(|g| g.status == urace_goals::GoalStatus::Active).count();
-    let pending_mints = goal_store.pending_mint_signals().map(|s| s.len()).unwrap_or(0);
+    let goals_pending = all_active
+        .iter()
+        .filter(|g| g.status == urace_goals::GoalStatus::Pending)
+        .count();
+    let goals_active = all_active
+        .iter()
+        .filter(|g| g.status == urace_goals::GoalStatus::Active)
+        .count();
+    let pending_mints = goal_store
+        .pending_mint_signals()
+        .map(|s| s.len())
+        .unwrap_or(0);
     let fingerprint_ok = state_dir.join("settlement_config.fingerprint").exists();
-    let pending_settlement_ucr = urace_ledger::CreditLedger::open(state_dir.join("credit_ledger.jsonl"), hmac_key)
-        .ok()
-        .and_then(|l| l.balance("daemon").ok())
-        .unwrap_or(0)
-        .max(0) as u64;
+    let pending_settlement_ucr =
+        urace_ledger::CreditLedger::open(state_dir.join("credit_ledger.jsonl"), hmac_key)
+            .ok()
+            .and_then(|l| l.balance("daemon").ok())
+            .unwrap_or(0)
+            .max(0) as u64;
 
     // Yesterday's spend from spend_history.jsonl (last archived daily entry).
     let yesterday_spend_usd: Option<f64> = {
@@ -646,8 +691,11 @@ pub async fn handle_status(root: &Path, args: StatusArgs, json_mode: bool) {
 
     // Extra data needed by --full.
     let cost_totals = urace_web::state_reader::read_cost_totals(root);
-    let (p2p_tasks_routed, p2p_saving_usd, total_spent_usd) =
-        (cost_totals.p2p_tasks_routed, cost_totals.p2p_total_saving_usd, cost_totals.total_actual_usd);
+    let (p2p_tasks_routed, p2p_saving_usd, total_spent_usd) = (
+        cost_totals.p2p_tasks_routed,
+        cost_totals.p2p_total_saving_usd,
+        cost_totals.total_actual_usd,
+    );
     let (features_published, borrows_served) = {
         let idx_path = state_dir.join("feature_index.jsonl");
         let idx = urace_state::feature_index::FeatureIndex::open(idx_path);
@@ -658,32 +706,48 @@ pub async fn handle_status(root: &Path, args: StatusArgs, json_mode: bool) {
     };
     let completed_goals = goal_store.goals_by_status(urace_goals::GoalStatus::Completed);
     let goals_completed = completed_goals.len();
-    let goals_cancelled = goal_store.goals_by_status(urace_goals::GoalStatus::Cancelled).len();
+    let goals_cancelled = goal_store
+        .goals_by_status(urace_goals::GoalStatus::Cancelled)
+        .len();
     let last_completed = completed_goals.last().cloned();
     // Goals requeued = any goal (across all statuses) that has been attempted more than once.
     let goals_requeued = {
-        let all: Vec<_> = goal_store.active_goals().into_iter()
+        let all: Vec<_> = goal_store
+            .active_goals()
+            .into_iter()
             .chain(completed_goals.iter().cloned())
-            .chain(goal_store.goals_by_status(urace_goals::GoalStatus::Cancelled).into_iter())
+            .chain(
+                goal_store
+                    .goals_by_status(urace_goals::GoalStatus::Cancelled)
+                    .into_iter(),
+            )
             .collect();
         all.iter().filter(|g| g.pass_count > 0).count()
     };
     let ucr_mint_count = {
         let path = state_dir.join("credit_journal.jsonl");
-        std::fs::read_to_string(&path).ok()
-            .map(|raw| raw.lines()
-                .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-                .filter(|v| v.get("kind").and_then(|k| k.as_str()) == Some("mint"))
-                .count())
+        std::fs::read_to_string(&path)
+            .ok()
+            .map(|raw| {
+                raw.lines()
+                    .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+                    .filter(|v| v.get("kind").and_then(|k| k.as_str()) == Some("mint"))
+                    .count()
+            })
             .unwrap_or(0)
     };
     let (savings_cache_hits, savings_total_calls) = {
         let path = state_dir.join("savings_history.jsonl");
         if let Ok(raw) = std::fs::read_to_string(&path) {
             let total = raw.lines().count();
-            let hits = raw.lines()
+            let hits = raw
+                .lines()
                 .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-                .filter(|v| v.get("cache_hit").and_then(|c| c.as_bool()).unwrap_or(false))
+                .filter(|v| {
+                    v.get("cache_hit")
+                        .and_then(|c| c.as_bool())
+                        .unwrap_or(false)
+                })
                 .count();
             (hits, total)
         } else {
@@ -719,10 +783,13 @@ pub async fn handle_status(root: &Path, args: StatusArgs, json_mode: bool) {
     }
 
     if args.full {
-        let mode_label = if status.last_cycle_had_real_plan { "real (AI)" } else { "stub (no API key)" };
+        let mode_label = if status.last_cycle_had_real_plan {
+            "real (AI)"
+        } else {
+            "stub (no API key)"
+        };
 
-        let ucr_usd = status.total_ucr_issued as f64
-            / urace_ledger::credit_ledger::UNIT as f64
+        let ucr_usd = status.total_ucr_issued as f64 / urace_ledger::credit_ledger::UNIT as f64
             * urace_cost::UCR_TO_USD_DEFAULT;
 
         let resolved_config_path = config::default_config_path();
@@ -741,58 +808,103 @@ pub async fn handle_status(root: &Path, args: StatusArgs, json_mode: bool) {
         println!();
         println!("Runtime:");
         println!("  Mode:          {mode_label}");
-        println!("  Cycle:         {} completed | last: {}",
+        println!(
+            "  Cycle:         {} completed | last: {}",
             status.cycle_count,
-            status.last_cycle_at.as_deref().unwrap_or("never"));
-        println!("  Outcome:       {}", status.last_cycle_outcome.as_deref().unwrap_or("n/a"));
+            status.last_cycle_at.as_deref().unwrap_or("never")
+        );
+        println!(
+            "  Outcome:       {}",
+            status.last_cycle_outcome.as_deref().unwrap_or("n/a")
+        );
         println!("  APS score:     {:.3}", status.aps_score);
 
         println!();
         let cache_pct = if savings_total_calls > 0 {
             savings_cache_hits as f64 / savings_total_calls as f64 * 100.0
-        } else { 0.0 };
+        } else {
+            0.0
+        };
         println!("Improvement loop:");
         println!("  Goals completed:   {goals_completed}");
         println!("  Goals requeued:    {goals_requeued}");
         println!("  Cache hits:        {savings_cache_hits}  ({cache_pct:.0}%)");
-        println!("  UCR earned:        {} UCR  ({ucr_mint_count} mint events)", status.total_ucr_issued);
+        println!(
+            "  UCR earned:        {} UCR  ({ucr_mint_count} mint events)",
+            status.total_ucr_issued
+        );
 
         println!();
         println!("Goals:");
-        println!("  Active: {}  | Pending: {} | Completed: {} | Cancelled: {}",
-            goals_active, goals_pending, goals_completed, goals_cancelled);
+        println!(
+            "  Active: {}  | Pending: {} | Completed: {} | Cancelled: {}",
+            goals_active, goals_pending, goals_completed, goals_cancelled
+        );
         if let Some(ref g) = last_completed {
-            println!("  Last completed: {} (score: {})",
-                g.goal_id, g.score_delta.unwrap_or(0));
+            println!(
+                "  Last completed: {} (score: {})",
+                g.goal_id,
+                g.score_delta.unwrap_or(0)
+            );
         }
 
         println!();
         println!("Economy:");
-        println!("  UCR balance:   {} UCR  (~${ucr_usd:.6})", status.total_ucr_issued);
-        println!("  P2P routed:    {} tasks saved ~${p2p_saving_usd:.4}", p2p_tasks_routed);
-        println!("  Settlement:    {}", if fingerprint_ok { "fingerprint ok" } else { "not configured" });
+        println!(
+            "  UCR balance:   {} UCR  (~${ucr_usd:.6})",
+            status.total_ucr_issued
+        );
+        println!(
+            "  P2P routed:    {} tasks saved ~${p2p_saving_usd:.4}",
+            p2p_tasks_routed
+        );
+        println!(
+            "  Settlement:    {}",
+            if fingerprint_ok {
+                "fingerprint ok"
+            } else {
+                "not configured"
+            }
+        );
 
         println!();
         println!("Network (P2P):");
-        println!("  Peers:         {} | Port: {}", status.p2p_peer_count, cfg.network.port);
-        println!("  Features:      {} published | {} borrows served", features_published, borrows_served);
-        println!("  Cache hits:    {} / {} calls ({:.0}% free)",
-            savings_cache_hits, savings_total_calls,
-            if savings_total_calls > 0 { savings_cache_hits as f64 / savings_total_calls as f64 * 100.0 } else { 0.0 });
+        println!(
+            "  Peers:         {} | Port: {}",
+            status.p2p_peer_count, cfg.network.port
+        );
+        println!(
+            "  Features:      {} published | {} borrows served",
+            features_published, borrows_served
+        );
+        println!(
+            "  Cache hits:    {} / {} calls ({:.0}% free)",
+            savings_cache_hits,
+            savings_total_calls,
+            if savings_total_calls > 0 {
+                savings_cache_hits as f64 / savings_total_calls as f64 * 100.0
+            } else {
+                0.0
+            }
+        );
 
         // today_start from the spend_history last entry boundary (or midnight fallback).
         let today_spend = total_spent_usd; // best available without a live CostLedger reference
 
         println!();
         println!("Cost:");
-        println!("  Today:         ${today_spend:.4} / {daily_limit_str}  ({pct_str} of daily limit)");
+        println!(
+            "  Today:         ${today_spend:.4} / {daily_limit_str}  ({pct_str} of daily limit)"
+        );
         if let Some(yday) = yesterday_spend_usd {
             println!("  Yesterday:     ${yday:.4}");
         }
         if p2p_tasks_routed > 0 {
             let savings_pct = if total_spent_usd + p2p_saving_usd > 0.0 {
                 (p2p_saving_usd / (total_spent_usd + p2p_saving_usd) * 100.0).min(100.0)
-            } else { 0.0 };
+            } else {
+                0.0
+            };
             println!("  Savings:       {savings_pct:.0}% average ({p2p_tasks_routed} P2P borrows)");
         }
         return;
@@ -801,7 +913,11 @@ pub async fn handle_status(root: &Path, args: StatusArgs, json_mode: bool) {
     if args.network {
         let nat = status.p2p_nat_type.as_deref().unwrap_or("Unknown");
         let ext = status.p2p_external_addr.as_deref().unwrap_or("not probed");
-        let bootstrap = if status.p2p_bootstrap_connected { "connected" } else { "not connected" };
+        let bootstrap = if status.p2p_bootstrap_connected {
+            "connected"
+        } else {
+            "not connected"
+        };
         if json_mode {
             let v = serde_json::json!({
                 "p2p_running": status.running,
@@ -815,7 +931,10 @@ pub async fn handle_status(root: &Path, args: StatusArgs, json_mode: bool) {
             println!("{}", serde_json::to_string_pretty(&v).unwrap());
         } else {
             println!("── URACE Network Status ──────────────────────────────");
-            println!("  P2P status    : {}", if status.running { "running" } else { "stopped" });
+            println!(
+                "  P2P status    : {}",
+                if status.running { "running" } else { "stopped" }
+            );
             println!("  Peers         : {}", status.p2p_peer_count);
             println!("  Bootstrap     : {bootstrap}");
             println!("  NAT type      : {nat}");
@@ -833,8 +952,10 @@ pub async fn handle_status(root: &Path, args: StatusArgs, json_mode: bool) {
                         if !top.is_empty() {
                             println!("  Top peers by reputation:");
                             for p in &top {
-                                println!("    {:<36} score={:.3}  accepted={}  rejected={}",
-                                    p.peer_id, p.score, p.accepted, p.rejected);
+                                println!(
+                                    "    {:<36} score={:.3}  accepted={}  rejected={}",
+                                    p.peer_id, p.score, p.accepted, p.rejected
+                                );
                             }
                         }
                     }
@@ -856,7 +977,14 @@ pub async fn handle_status(root: &Path, args: StatusArgs, json_mode: bool) {
         status.last_cycle_outcome.as_deref().unwrap_or("n/a")
     );
     println!("  UCR issued    : {}", status.total_ucr_issued);
-    println!("  plan mode     : {}", if status.last_cycle_had_real_plan { "real (AI)" } else { "stub (no API key)" });
+    println!(
+        "  plan mode     : {}",
+        if status.last_cycle_had_real_plan {
+            "real (AI)"
+        } else {
+            "stub (no API key)"
+        }
+    );
     println!("  APS score     : {:.3}", status.aps_score);
     println!("  goals pending : {goals_pending}");
     println!("  goals active  : {goals_active}");
@@ -866,7 +994,14 @@ pub async fn handle_status(root: &Path, args: StatusArgs, json_mode: bool) {
     } else {
         println!("  last accepted : (none)");
     }
-    println!("  settlement    : {}", if fingerprint_ok { "fingerprint ok" } else { "no fingerprint" });
+    println!(
+        "  settlement    : {}",
+        if fingerprint_ok {
+            "fingerprint ok"
+        } else {
+            "no fingerprint"
+        }
+    );
 
     if args.verbose && !status.circuit_breakers.is_empty() {
         println!("  circuit breakers:");
@@ -879,11 +1014,7 @@ pub async fn handle_status(root: &Path, args: StatusArgs, json_mode: bool) {
 
 // ── run ───────────────────────────────────────────────────────────────────────
 
-pub async fn handle_run(
-    root: &Path,
-    mut cfg: config::RuntimeConfig,
-    args: RunArgs,
-) -> Result<()> {
+pub async fn handle_run(root: &Path, mut cfg: config::RuntimeConfig, args: RunArgs) -> Result<()> {
     // Apply CLI overrides before passing cfg into LoopContext.
     // --cycles N overrides --max-cycles (both map to runtime_workflow.max_cycles).
     let max_cycles = args.cycles.unwrap_or(args.max_cycles);
@@ -898,7 +1029,9 @@ pub async fn handle_run(
         if let Some(ref url) = args.openhands_url {
             cfg.executor.openhands_base_url = Some(url.clone());
         }
-        tracing::info!("safe mode enabled: Balanced autonomy, $1/day budget ceiling, no auto-deploy");
+        tracing::info!(
+            "safe mode enabled: Balanced autonomy, $1/day budget ceiling, no auto-deploy"
+        );
     }
     if args.solo {
         cfg.solo_mode = true;
@@ -926,11 +1059,9 @@ pub async fn handle_run(
     let mcp_cfg = cfg.mcp.clone();
 
     let ctx = Arc::new(
-        runtime_loop::LoopContext::new(cfg, root.to_path_buf(), runtime_state)
-            .map_err(|e| anyhow::anyhow!(
-                "{}\n  → Fix: Run `urace doctor` to diagnose the issue",
-                e
-            ))?
+        runtime_loop::LoopContext::new(cfg, root.to_path_buf(), runtime_state).map_err(|e| {
+            anyhow::anyhow!("{}\n  → Fix: Run `urace doctor` to diagnose the issue", e)
+        })?,
     );
 
     // TODO(PR-D): Wire DeprecationTrigger as a DecayWatcher on the ScoreTracker held
@@ -1016,7 +1147,10 @@ pub async fn handle_run(
                             .create(true)
                             .append(true)
                             .open(&telemetry_path)
-                            .and_then(|mut f| { use std::io::Write; f.write_all(line.as_bytes()) });
+                            .and_then(|mut f| {
+                                use std::io::Write;
+                                f.write_all(line.as_bytes())
+                            });
                     }
                 }
             }
@@ -1028,7 +1162,9 @@ pub async fn handle_run(
         use crossterm::{
             event::{self, DisableMouseCapture, EnableMouseCapture, Event},
             execute,
-            terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
+            terminal::{
+                disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
+            },
         };
         use ratatui::backend::CrosstermBackend;
         use ratatui::Terminal;
@@ -1144,7 +1280,11 @@ pub async fn handle_run(
             }
 
             disable_raw_mode()?;
-            execute!(terminal.backend_mut(), LeaveAlternateScreen, DisableMouseCapture)?;
+            execute!(
+                terminal.backend_mut(),
+                LeaveAlternateScreen,
+                DisableMouseCapture
+            )?;
             terminal.show_cursor()?;
             Ok(())
         });
@@ -1200,7 +1340,10 @@ pub async fn handle_doctor(
         .map(|p| p.to_path_buf())
         .unwrap_or_else(config::default_config_path);
     if !resolved.exists() {
-        println!("  [!!] config not found at {} — run: urace init", resolved.display());
+        println!(
+            "  [!!] config not found at {} — run: urace init",
+            resolved.display()
+        );
         issues += 1;
     } else {
         println!("  [ok] config: {}", resolved.display());
@@ -1216,17 +1359,21 @@ pub async fn handle_doctor(
     }
 
     // 3. AI providers
-    let has_claude = std::env::var("ANTHROPIC_API_KEY").map(|k| !k.trim().is_empty()).unwrap_or(false);
-    let has_openai = std::env::var("OPENAI_API_KEY").map(|k| !k.trim().is_empty()).unwrap_or(false);
+    let has_claude = std::env::var("ANTHROPIC_API_KEY")
+        .map(|k| !k.trim().is_empty())
+        .unwrap_or(false);
+    let has_openai = std::env::var("OPENAI_API_KEY")
+        .map(|k| !k.trim().is_empty())
+        .unwrap_or(false);
     if !has_claude && !has_openai {
         println!("  [!!] no AI provider key set — planning will use stub mode (no LLM calls)");
         println!("       fix: export ANTHROPIC_API_KEY=... or export OPENAI_API_KEY=...");
         issues += 1;
     } else {
         let label = match (has_claude, has_openai) {
-            (true, true)  => "Claude + Codex",
+            (true, true) => "Claude + Codex",
             (true, false) => "Claude",
-            _             => "Codex",
+            _ => "Codex",
         };
         println!("  [ok] AI provider: {label}");
     }
@@ -1235,7 +1382,8 @@ pub async fn handle_doctor(
     match cfg.executor.openhands_base_url {
         Some(ref url) => {
             let health_url = format!("{}/health", url.trim_end_matches('/'));
-            let reachable = reqwest::get(&health_url).await
+            let reachable = reqwest::get(&health_url)
+                .await
                 .map(|r| r.status().is_success())
                 .unwrap_or(false);
             if reachable {
@@ -1269,7 +1417,9 @@ pub async fn handle_doctor(
         if cfg.auto_goals.enabled {
             println!("  [ok] no goals yet — starter goals will be seeded on first run");
         } else {
-            println!("  [!!] no goals and auto_goals is disabled — daemon will be permanently dormant");
+            println!(
+                "  [!!] no goals and auto_goals is disabled — daemon will be permanently dormant"
+            );
             issues += 1;
         }
     } else {
@@ -1285,13 +1435,21 @@ pub async fn handle_doctor(
 
     // 8. Autonomy / safe mode
     {
-        let autonomy_label = if cfg.safe_mode { "Balanced  [safe mode]" } else { "Full" };
+        let autonomy_label = if cfg.safe_mode {
+            "Balanced  [safe mode]"
+        } else {
+            "Full"
+        };
         let daily_budget = if cfg.resources.max_total_usd > 0.0 {
             format!("${:.2}", cfg.resources.max_total_usd)
         } else {
             "unlimited".to_string()
         };
-        let auto_deploy_label = if cfg.runtime_workflow.auto_deploy { "enabled" } else { "disabled" };
+        let auto_deploy_label = if cfg.runtime_workflow.auto_deploy {
+            "enabled"
+        } else {
+            "disabled"
+        };
         println!();
         println!("  Autonomy:");
         println!("    Mode:         {autonomy_label}");
@@ -1307,7 +1465,9 @@ pub async fn handle_doctor(
         let net = &cfg.network;
         let mode_str = format!("{:?}", net.mode).to_lowercase();
         let status_str = if net.enabled { "enabled" } else { "disabled" };
-        let peer_count = runtime_loop::load_status(root).unwrap_or_default().p2p_peer_count;
+        let peer_count = runtime_loop::load_status(root)
+            .unwrap_or_default()
+            .p2p_peer_count;
         println!();
         println!("  Network:");
         println!("    Mode:    {mode_str}");
@@ -1316,10 +1476,14 @@ pub async fn handle_doctor(
         if net.advertise {
             let external_ip = tokio::task::spawn_blocking({
                 let server = net.stun_server.clone();
-                move || urace_net::probe_external_addr(&server)
-                    .map(|a| a.to_string())
-                    .unwrap_or_else(|_| "unknown (STUN probe failed)".to_owned())
-            }).await.unwrap_or_else(|_| "unknown (STUN probe failed)".to_owned());
+                move || {
+                    urace_net::probe_external_addr(&server)
+                        .map(|a| a.to_string())
+                        .unwrap_or_else(|_| "unknown (STUN probe failed)".to_owned())
+                }
+            })
+            .await
+            .unwrap_or_else(|_| "unknown (STUN probe failed)".to_owned());
             println!("    External IP: {external_ip}  [STUN]");
             let nat = urace_net::nat::check_nat(urace_net::nat::DEFAULT_STUN_SERVERS).await;
             let nat_label = format!("{:?}", nat.nat_type);
@@ -1334,7 +1498,9 @@ pub async fn handle_doctor(
             println!("    NAT type:    Unknown (probe pending)");
         }
         // Warn if the daemon is running but no peers are connected.
-        let p2p_peer_count = runtime_loop::load_status(root).unwrap_or_default().p2p_peer_count;
+        let p2p_peer_count = runtime_loop::load_status(root)
+            .unwrap_or_default()
+            .p2p_peer_count;
         if p2p_peer_count == 0 {
             println!("    [!!] 0 live peers — node is isolated; check bootstrap_peers in config");
             issues += 1;
@@ -1349,7 +1515,8 @@ pub async fn handle_doctor(
         println!();
         println!("  Watchdog:");
         if hb_path.exists() {
-            let age_secs = hb_path.metadata()
+            let age_secs = hb_path
+                .metadata()
                 .and_then(|m| m.modified())
                 .ok()
                 .and_then(|t| t.elapsed().ok())
@@ -1382,12 +1549,16 @@ pub async fn handle_doctor(
                 .ok()
                 .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
                 .and_then(|v| v.as_array().cloned())
-                .map(|arr| arr.iter()
-                    .filter(|p| p.get("capabilities")
-                        .and_then(|c| c.as_array())
-                        .map(|caps| caps.iter().any(|c| c.as_str() == Some("attestation")))
-                        .unwrap_or(false))
-                    .count())
+                .map(|arr| {
+                    arr.iter()
+                        .filter(|p| {
+                            p.get("capabilities")
+                                .and_then(|c| c.as_array())
+                                .map(|caps| caps.iter().any(|c| c.as_str() == Some("attestation")))
+                                .unwrap_or(false)
+                        })
+                        .count()
+                })
                 .unwrap_or(0)
         } else {
             0usize
@@ -1414,10 +1585,13 @@ pub async fn handle_doctor(
         let seed_addr = format!("{seed_host}:80");
         let dns_ok = tokio::time::timeout(
             Duration::from_secs(3),
-            tokio::task::spawn_blocking(move || std::net::ToSocketAddrs::to_socket_addrs(
-                seed_addr.as_str()
-            ).is_ok())
-        ).await.unwrap_or(Ok(false)).unwrap_or(false);
+            tokio::task::spawn_blocking(move || {
+                std::net::ToSocketAddrs::to_socket_addrs(seed_addr.as_str()).is_ok()
+            }),
+        )
+        .await
+        .unwrap_or(Ok(false))
+        .unwrap_or(false);
         if dns_ok {
             println!("  [ok] DNS seed: {seed_host} reachable");
         } else {
@@ -1428,10 +1602,13 @@ pub async fn handle_doctor(
     // 12. Peer count vs required
     {
         use std::time::Duration;
-        let peer_count = tokio::time::timeout(
-            Duration::from_secs(3),
-            async { runtime_loop::load_status(root).unwrap_or_default().p2p_peer_count }
-        ).await.unwrap_or(0);
+        let peer_count = tokio::time::timeout(Duration::from_secs(3), async {
+            runtime_loop::load_status(root)
+                .unwrap_or_default()
+                .p2p_peer_count
+        })
+        .await
+        .unwrap_or(0);
         if cfg.network.enabled && peer_count == 0 {
             println!("  [??] peer count: 0 peers connected — bootstrap may still be in progress");
         } else if cfg.network.enabled {
@@ -1443,18 +1620,28 @@ pub async fn handle_doctor(
 
     // 13. Settlement rail health (inferred from environment)
     {
-        let strike_ok = std::env::var("STRIKE_API_KEY").map(|k| !k.trim().is_empty()).unwrap_or(false);
-        let voltage_ok = std::env::var("VOLTAGE_API_KEY").map(|k| !k.trim().is_empty()).unwrap_or(false);
-        let evm_url = std::env::var("URACE_EVM_RPC_URL").ok().filter(|s| !s.trim().is_empty());
+        let strike_ok = std::env::var("STRIKE_API_KEY")
+            .map(|k| !k.trim().is_empty())
+            .unwrap_or(false);
+        let voltage_ok = std::env::var("VOLTAGE_API_KEY")
+            .map(|k| !k.trim().is_empty())
+            .unwrap_or(false);
+        let evm_url = std::env::var("URACE_EVM_RPC_URL")
+            .ok()
+            .filter(|s| !s.trim().is_empty());
         if strike_ok || voltage_ok {
-            let key_label = if strike_ok { "STRIKE_API_KEY" } else { "VOLTAGE_API_KEY" };
+            let key_label = if strike_ok {
+                "STRIKE_API_KEY"
+            } else {
+                "VOLTAGE_API_KEY"
+            };
             println!("  [ok] settlement: Lightning rail configured ({key_label} present)");
         } else if let Some(ref url) = evm_url {
             use std::time::Duration;
-            let rpc_ok = tokio::time::timeout(
-                Duration::from_secs(3),
-                reqwest::get(url.as_str())
-            ).await.map(|r| r.map(|resp| resp.status().is_success()).unwrap_or(false)).unwrap_or(false);
+            let rpc_ok = tokio::time::timeout(Duration::from_secs(3), reqwest::get(url.as_str()))
+                .await
+                .map(|r| r.map(|resp| resp.status().is_success()).unwrap_or(false))
+                .unwrap_or(false);
             if rpc_ok {
                 println!("  [ok] settlement: EVM rail [RPC reachable]");
             } else {
@@ -1470,10 +1657,10 @@ pub async fn handle_doctor(
         use std::time::Duration;
         if let Some(ref url) = cfg.executor.openhands_base_url {
             let health_url = format!("{}/health", url.trim_end_matches('/'));
-            let reachable = tokio::time::timeout(
-                Duration::from_secs(3),
-                reqwest::get(&health_url)
-            ).await.map(|r| r.map(|resp| resp.status().is_success()).unwrap_or(false)).unwrap_or(false);
+            let reachable = tokio::time::timeout(Duration::from_secs(3), reqwest::get(&health_url))
+                .await
+                .map(|r| r.map(|resp| resp.status().is_success()).unwrap_or(false))
+                .unwrap_or(false);
             if reachable {
                 println!("  [ok] executor health: OpenHands @ {url} [200 OK]");
             } else {
@@ -1675,7 +1862,10 @@ mod tests {
         // Verify the DNS-unreachable path produces a yellow marker, not red.
         let dns_ok = false;
         let marker = if dns_ok { "[ok]" } else { "[??]" };
-        assert_eq!(marker, "[??]", "unreachable DNS seed must be yellow [??] not [!!]");
+        assert_eq!(
+            marker, "[??]",
+            "unreachable DNS seed must be yellow [??] not [!!]"
+        );
     }
 
     /// Doctor reports missing ANTHROPIC_API_KEY with an actionable fix hint.
@@ -1686,14 +1876,21 @@ mod tests {
         let mut issues = 0usize;
         let mut output = String::new();
         if !anthropic_ok {
-            output.push_str("  [!!] ANTHROPIC_API_KEY not set — Claude planner will not function\n");
+            output
+                .push_str("  [!!] ANTHROPIC_API_KEY not set — Claude planner will not function\n");
             output.push_str("       fix: export ANTHROPIC_API_KEY=sk-ant-...\n");
             issues += 1;
         }
         assert_eq!(issues, 1, "missing key must increment issue count");
-        assert!(output.contains("ANTHROPIC_API_KEY"), "output must name the missing key");
+        assert!(
+            output.contains("ANTHROPIC_API_KEY"),
+            "output must name the missing key"
+        );
         assert!(output.contains("fix:"), "output must include a fix hint");
-        assert!(output.contains("[!!]"), "missing key must be a red [!!] marker");
+        assert!(
+            output.contains("[!!]"),
+            "missing key must be a red [!!] marker"
+        );
     }
 
     /// Discovery wait logic: with no P2P service the wait is skipped entirely.
@@ -1704,7 +1901,10 @@ mod tests {
         let no_wait = true;
         let p2p_service: Option<()> = Some(());
         let entered = p2p_service.is_some() && !no_wait;
-        assert!(!entered, "discovery wait must not be entered when --no-wait is set");
+        assert!(
+            !entered,
+            "discovery wait must not be entered when --no-wait is set"
+        );
     }
 
     /// Discovery wait logic: exits when peer threshold is reached.
@@ -1714,11 +1914,17 @@ mod tests {
         // verify they contain the expected substrings.
         let n: usize = 0;
         let discovering = format!("\rDiscovering peers ({n}/3)...");
-        assert!(discovering.contains("Discovering peers"), "must contain 'Discovering peers'");
+        assert!(
+            discovering.contains("Discovering peers"),
+            "must contain 'Discovering peers'"
+        );
         assert!(discovering.contains("(0/3)"), "must contain peer ratio");
 
         let final_n: usize = 3;
         let connected = format!("\rConnected to {final_n} peer(s)        ");
-        assert!(connected.contains("Connected to 3 peer(s)"), "must report final peer count");
+        assert!(
+            connected.contains("Connected to 3 peer(s)"),
+            "must report final peer count"
+        );
     }
 }

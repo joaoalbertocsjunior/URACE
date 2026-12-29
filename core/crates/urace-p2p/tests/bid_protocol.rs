@@ -62,15 +62,19 @@ async fn bid_protocol_real_udp() {
 
     // A routes the task — should get a Borrow decision with B's bid.
     let decision = a_router
-        .route_with_cost_check("task-smoke-1", "planning", 0.01, "claude-sonnet-4-6", 1000, 0)
+        .route_with_cost_check(
+            "task-smoke-1",
+            "planning",
+            0.01,
+            "claude-sonnet-4-6",
+            1000,
+            0,
+        )
         .await;
 
     match decision {
         RoutingDecision::Borrow { ref peer } => {
-            assert_eq!(
-                peer.peer_id, b_peer_id,
-                "winning bid must come from B"
-            );
+            assert_eq!(peer.peer_id, b_peer_id, "winning bid must come from B");
             assert!(
                 peer.bid_usd < 0.01,
                 "B's bid must be cheaper than the direct cost 0.01, got {}",

@@ -24,7 +24,9 @@ async fn two_node_external_borrow_transfers_ucr() {
     let bootstrap_peer = match std::env::var("URACE_BOOTSTRAP_PEER") {
         Ok(v) if !v.trim().is_empty() => v,
         _ => {
-            eprintln!("two_node_external_borrow_transfers_ucr: URACE_BOOTSTRAP_PEER not set — skipping");
+            eprintln!(
+                "two_node_external_borrow_transfers_ucr: URACE_BOOTSTRAP_PEER not set — skipping"
+            );
             return;
         }
     };
@@ -94,7 +96,10 @@ async fn two_node_external_borrow_transfers_ucr() {
     // Verify entry format: each value is (feature_id, owner_peer_id)
     for entry in svc.remote_asset_cache.iter() {
         let (capability_tag, (feature_id, owner_peer_id)) = entry.pair();
-        assert!(!capability_tag.is_empty(), "capability_tag must be non-empty");
+        assert!(
+            !capability_tag.is_empty(),
+            "capability_tag must be non-empty"
+        );
         assert!(!feature_id.is_empty(), "feature_id must be non-empty");
         assert!(!owner_peer_id.is_empty(), "owner_peer_id must be non-empty");
         eprintln!(

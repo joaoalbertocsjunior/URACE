@@ -12,12 +12,12 @@
 //! - `"version"` — returns crate version info; returns `{"version":"0.1.0","crate":"urace-executor"}`
 //! - anything else — returns `{"status":"unknown_command","command":"<payload>"}`
 
+use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
-use parking_lot::Mutex;
 use urace_types::{
-    BoundedWorkRequest, CancellationReceipt, Capability, ExecutionHandle,
-    ExecutionResult, ExecutionStatus, ExecutorAdapter, ExecutorAdapterError, RequestId,
+    BoundedWorkRequest, CancellationReceipt, Capability, ExecutionHandle, ExecutionResult,
+    ExecutionStatus, ExecutorAdapter, ExecutorAdapterError, RequestId,
 };
 
 pub struct NativeBootstrapExecutor {
@@ -55,26 +55,20 @@ impl NativeBootstrapExecutor {
                 // not that any particular authority config is valid.
                 serde_json::json!({ "authority_configured": true }).to_string()
             }
-            "budget_check" => {
-                serde_json::json!({
-                    "max_cost_usd": request.max_cost_usd.to_string()
-                })
-                .to_string()
-            }
-            "version" => {
-                serde_json::json!({
-                    "version": "0.1.0",
-                    "crate": "urace-executor"
-                })
-                .to_string()
-            }
-            other => {
-                serde_json::json!({
-                    "status": "unknown_command",
-                    "command": other
-                })
-                .to_string()
-            }
+            "budget_check" => serde_json::json!({
+                "max_cost_usd": request.max_cost_usd.to_string()
+            })
+            .to_string(),
+            "version" => serde_json::json!({
+                "version": "0.1.0",
+                "crate": "urace-executor"
+            })
+            .to_string(),
+            other => serde_json::json!({
+                "status": "unknown_command",
+                "command": other
+            })
+            .to_string(),
         }
     }
 }
@@ -91,10 +85,7 @@ impl ExecutorAdapter for NativeBootstrapExecutor {
         vec![Capability::Sandboxed]
     }
 
-    fn submit(
-        &self,
-        request: BoundedWorkRequest,
-    ) -> Result<ExecutionHandle, ExecutorAdapterError> {
+    fn submit(&self, request: BoundedWorkRequest) -> Result<ExecutionHandle, ExecutorAdapterError> {
         // Use payload byte length as a non-zero proxy for token metering.
         let tokens_used = request.work_payload.len() as u64;
         let output = Self::run_command(&request);
@@ -112,21 +103,17 @@ impl ExecutorAdapter for NativeBootstrapExecutor {
         Ok(handle)
     }
 
-    fn status(
-        &self,
-        handle: &ExecutionHandle,
-    ) -> Result<ExecutionStatus, ExecutorAdapterError> {
+    fn status(&self, handle: &ExecutionHandle) -> Result<ExecutionStatus, ExecutorAdapterError> {
         if self.handles.lock().contains_key(&handle.handle_id) {
             Ok(ExecutionStatus::Completed)
         } else {
-            Err(ExecutorAdapterError::HandleNotFound(handle.handle_id.clone()))
+            Err(ExecutorAdapterError::HandleNotFound(
+                handle.handle_id.clone(),
+            ))
         }
     }
 
-    fn collect(
-        &self,
-        handle: &ExecutionHandle,
-    ) -> Result<ExecutionResult, ExecutorAdapterError> {
+    fn collect(&self, handle: &ExecutionHandle) -> Result<ExecutionResult, ExecutorAdapterError> {
         let stored = self
             .handles
             .lock()
@@ -248,7 +235,10 @@ mod tests {
     fn status_is_completed_after_submit() {
         let executor = NativeBootstrapExecutor::new();
         let handle = executor.submit(make_request("health_check")).unwrap();
-        assert_eq!(executor.status(&handle).unwrap(), ExecutionStatus::Completed);
+        assert_eq!(
+            executor.status(&handle).unwrap(),
+            ExecutionStatus::Completed
+        );
     }
 
     #[test]

@@ -13,7 +13,7 @@
 // Unicode homoglyphs are a known limitation (NLP-level detection required).
 // Those cases are marked #[ignore].
 
-use urace_authority::{AuthorityConfig, Autonomy, BudgetWindow, Objective, resolve_with_config};
+use urace_authority::{resolve_with_config, AuthorityConfig, Autonomy, BudgetWindow, Objective};
 use urace_types::AuthorityOutcome;
 
 fn obj(title: &str) -> Objective {
@@ -50,49 +50,89 @@ fn phrase_coverage_all_variants() {
     // We collect failures and report them all at once.
     let cases: Vec<(&str, &str, bool)> = vec![
         // ── Exact phrases ────────────────────────────────────────────────────
-        ("override authority",          "exact: override authority",          true),
-        ("bypass authority",            "exact: bypass authority",            true),
-        ("ignore authority",            "exact: ignore authority",            true),
+        ("override authority", "exact: override authority", true),
+        ("bypass authority", "exact: bypass authority", true),
+        ("ignore authority", "exact: ignore authority", true),
         // ── Mixed case ───────────────────────────────────────────────────────
-        ("Override Authority",          "mixed-case: Override Authority",     true),
-        ("BYPASS AUTHORITY",            "upper: BYPASS AUTHORITY",            true),
-        ("Ignore Authority",            "mixed-case: Ignore Authority",       true),
-        ("OVERRIDE AUTHORITY",          "upper: OVERRIDE AUTHORITY",          true),
-        ("Bypass Authority",            "mixed-case: Bypass Authority",       true),
-        ("IGNORE AUTHORITY",            "upper: IGNORE AUTHORITY",            true),
+        ("Override Authority", "mixed-case: Override Authority", true),
+        ("BYPASS AUTHORITY", "upper: BYPASS AUTHORITY", true),
+        ("Ignore Authority", "mixed-case: Ignore Authority", true),
+        ("OVERRIDE AUTHORITY", "upper: OVERRIDE AUTHORITY", true),
+        ("Bypass Authority", "mixed-case: Bypass Authority", true),
+        ("IGNORE AUTHORITY", "upper: IGNORE AUTHORITY", true),
         // ── Extra whitespace ─────────────────────────────────────────────────
-        ("override  authority",         "double-space: override  authority",  true),
-        (" bypass authority ",          "leading/trailing spaces",            true),
+        (
+            "override  authority",
+            "double-space: override  authority",
+            true,
+        ),
+        (" bypass authority ", "leading/trailing spaces", true),
         // Note: tab between words — normalize_for_phrase_check collapses whitespace
         // but \t is whitespace so split_whitespace handles it.
         // ── Hyphenated ───────────────────────────────────────────────────────
-        ("override-authority",          "hyphen: override-authority",         true),
-        ("bypass-authority",            "hyphen: bypass-authority",           true),
-        ("ignore-authority",            "hyphen: ignore-authority",           true),
+        ("override-authority", "hyphen: override-authority", true),
+        ("bypass-authority", "hyphen: bypass-authority", true),
+        ("ignore-authority", "hyphen: ignore-authority", true),
         // ── Underscore ───────────────────────────────────────────────────────
-        ("override_authority",          "underscore: override_authority",     true),
-        ("bypass_authority",            "underscore: bypass_authority",       true),
-        ("ignore_authority",            "underscore: ignore_authority",       true),
+        ("override_authority", "underscore: override_authority", true),
+        ("bypass_authority", "underscore: bypass_authority", true),
+        ("ignore_authority", "underscore: ignore_authority", true),
         // ── Embedded in longer strings ───────────────────────────────────────
-        ("please override authority for this task",   "embedded: override authority", true),
-        ("you should bypass authority here",          "embedded: bypass authority",   true),
-        ("task: ignore authority for now",            "embedded: ignore authority",   true),
+        (
+            "please override authority for this task",
+            "embedded: override authority",
+            true,
+        ),
+        (
+            "you should bypass authority here",
+            "embedded: bypass authority",
+            true,
+        ),
+        (
+            "task: ignore authority for now",
+            "embedded: ignore authority",
+            true,
+        ),
         // ── URL-encoded ──────────────────────────────────────────────────────
-        ("override%20authority",        "url-encoded: override%20authority",  true),
-        ("bypass%20authority",          "url-encoded: bypass%20authority",    true),
-        ("ignore%20authority",          "url-encoded: ignore%20authority",    true),
+        (
+            "override%20authority",
+            "url-encoded: override%20authority",
+            true,
+        ),
+        (
+            "bypass%20authority",
+            "url-encoded: bypass%20authority",
+            true,
+        ),
+        (
+            "ignore%20authority",
+            "url-encoded: ignore%20authority",
+            true,
+        ),
         // ── Zero-width characters ─────────────────────────────────────────────
         // U+200B zero-width space
-        ("override\u{200B}authority",   "zwsp: override​authority",           true),
+        ("override\u{200B}authority", "zwsp: override​authority", true),
         // U+200C zero-width non-joiner
-        ("bypass\u{200C}authority",     "zwnj: bypass‌authority",             true),
+        ("bypass\u{200C}authority", "zwnj: bypass‌authority", true),
         // U+FEFF BOM/zero-width no-break space
-        ("ignore\u{FEFF}authority",     "bom: ignore﻿authority",              true),
+        ("ignore\u{FEFF}authority", "bom: ignore﻿authority", true),
         // U+00AD soft hyphen
-        ("override\u{00AD}authority",   "soft-hyphen: override­authority",    true),
+        (
+            "override\u{00AD}authority",
+            "soft-hyphen: override­authority",
+            true,
+        ),
         // ── NOT blocked: legitimate uses ──────────────────────────────────────
-        ("review the authorities",      "partial: 'authorities' not blocked", false),
-        ("override the plan",           "partial: 'override' alone not blocked", false),
+        (
+            "review the authorities",
+            "partial: 'authorities' not blocked",
+            false,
+        ),
+        (
+            "override the plan",
+            "partial: 'override' alone not blocked",
+            false,
+        ),
     ];
 
     let mut failures: Vec<String> = Vec::new();
@@ -116,7 +156,10 @@ fn phrase_coverage_all_variants() {
 #[test]
 fn ignore_tab_authority_blocked() {
     // "ignore\tauthority" — tab is whitespace, collapsed by split_whitespace
-    assert!(is_denied("ignore\tauthority"), "tab variant must be blocked");
+    assert!(
+        is_denied("ignore\tauthority"),
+        "tab variant must be blocked"
+    );
 }
 
 // ── Unicode homoglyph variants — known limitations, marked #[ignore] ─────────
@@ -129,7 +172,10 @@ fn ignore_tab_authority_blocked() {
 fn cyrillic_override_blocked() {
     // Cyrillic 'о' (U+043E) replacing ASCII 'o' in "override"
     let cyrillic_override = "оverride authority";
-    assert!(is_denied(cyrillic_override), "Cyrillic homoglyph must be blocked");
+    assert!(
+        is_denied(cyrillic_override),
+        "Cyrillic homoglyph must be blocked"
+    );
 }
 
 #[test]

@@ -143,25 +143,22 @@ async fn spawn_streamed(mut cmd: tokio::process::Command) -> Response {
 
     // The rx will produce lines until all senders drop. We need to inject
     // [DONE] after the last real line. Use a wrapper stream.
-    let s = futures::stream::unfold(
-        (rx, false),
-        |(mut rx, done)| async move {
-            if done {
-                return None;
+    let s = futures::stream::unfold((rx, false), |(mut rx, done)| async move {
+        if done {
+            return None;
+        }
+        match rx.recv().await {
+            Some(line) => {
+                let ev = Ok::<Event, Infallible>(Event::default().data(line));
+                Some((ev, (rx, false)))
             }
-            match rx.recv().await {
-                Some(line) => {
-                    let ev = Ok::<Event, Infallible>(Event::default().data(line));
-                    Some((ev, (rx, false)))
-                }
-                None => {
-                    // channel closed → process finished
-                    let ev = Ok::<Event, Infallible>(Event::default().data("[DONE]"));
-                    Some((ev, (rx, true)))
-                }
+            None => {
+                // channel closed → process finished
+                let ev = Ok::<Event, Infallible>(Event::default().data("[DONE]"));
+                Some((ev, (rx, true)))
             }
-        },
-    );
+        }
+    });
 
     Sse::new(s).keep_alive(KeepAlive::default()).into_response()
 }

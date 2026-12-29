@@ -150,7 +150,10 @@ pub struct JurisdictionGuard {
 
 impl JurisdictionGuard {
     pub fn new() -> Self {
-        JurisdictionGuard { counts: std::collections::HashMap::new(), total: 0 }
+        JurisdictionGuard {
+            counts: std::collections::HashMap::new(),
+            total: 0,
+        }
     }
 
     /// Returns `true` if admitting one more peer from `jurisdiction` would not
@@ -177,14 +180,18 @@ impl JurisdictionGuard {
         }
     }
 
-    pub fn total(&self) -> usize { self.total }
+    pub fn total(&self) -> usize {
+        self.total
+    }
     pub fn count_for(&self, j: &JurisdictionCode) -> usize {
         self.counts.get(j).copied().unwrap_or(0)
     }
 }
 
 impl Default for JurisdictionGuard {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 // ── M70 — Peer expiry + re-qualification ─────────────────────────────────────
@@ -390,6 +397,9 @@ mod tests {
         let now = PEER_EXPIRY_SECS + 1.0;
         gate.touch("peer-fresh", now);
         let expired = gate.expire_stale_peers(now + 1.0);
-        assert!(expired.is_empty(), "recently touched peer must not expire immediately");
+        assert!(
+            expired.is_empty(),
+            "recently touched peer must not expire immediately"
+        );
     }
 }

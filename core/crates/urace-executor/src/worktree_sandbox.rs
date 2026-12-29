@@ -49,19 +49,27 @@ impl WorktreeSandbox {
         let worktree_path = sandbox_dir.join(&name);
 
         let status = Command::new("git")
-            .args(["worktree", "add", "--detach",
-                   worktree_path.to_str().unwrap_or(&name)])
+            .args([
+                "worktree",
+                "add",
+                "--detach",
+                worktree_path.to_str().unwrap_or(&name),
+            ])
             .current_dir(repo)
             .status()
             .map_err(|e| SandboxError::Add(e.to_string()))?;
 
         if !status.success() {
             return Err(SandboxError::Add(format!(
-                "git worktree add exited with {}", status
+                "git worktree add exited with {}",
+                status
             )));
         }
 
-        Ok(Self { root: worktree_path, repo: repo.to_path_buf() })
+        Ok(Self {
+            root: worktree_path,
+            repo: repo.to_path_buf(),
+        })
     }
 
     /// Discard this sandbox, removing all uncommitted changes in it.
@@ -70,15 +78,20 @@ impl WorktreeSandbox {
     /// if it has uncommitted modifications.
     pub fn discard(self) -> Result<(), SandboxError> {
         let status = Command::new("git")
-            .args(["worktree", "remove", "--force",
-                   self.root.to_str().unwrap_or("")])
+            .args([
+                "worktree",
+                "remove",
+                "--force",
+                self.root.to_str().unwrap_or(""),
+            ])
             .current_dir(&self.repo)
             .status()
             .map_err(|e| SandboxError::Remove(e.to_string()))?;
 
         if !status.success() {
             return Err(SandboxError::Remove(format!(
-                "git worktree remove exited with {}", status
+                "git worktree remove exited with {}",
+                status
             )));
         }
         Ok(())
@@ -98,16 +111,18 @@ impl WorktreeSandbox {
             .map_err(|e| SandboxError::Promote(e.to_string()))?;
 
         let status = Command::new("git")
-            .args(["commit", "--allow-empty", "-m",
-                   &format!("urace: sandbox promotion to {target_branch}")])
+            .args([
+                "commit",
+                "--allow-empty",
+                "-m",
+                &format!("urace: sandbox promotion to {target_branch}"),
+            ])
             .current_dir(&self.root)
             .status()
             .map_err(|e| SandboxError::Promote(e.to_string()))?;
 
         if !status.success() {
-            return Err(SandboxError::Promote(
-                "sandbox commit failed".into()
-            ));
+            return Err(SandboxError::Promote("sandbox commit failed".into()));
         }
 
         // Capture the commit hash created in the sandbox.
@@ -116,9 +131,7 @@ impl WorktreeSandbox {
             .current_dir(&self.root)
             .output()
             .map_err(|e| SandboxError::Promote(e.to_string()))?;
-        let commit_hash = String::from_utf8_lossy(&hash_out.stdout)
-            .trim()
-            .to_string();
+        let commit_hash = String::from_utf8_lossy(&hash_out.stdout).trim().to_string();
 
         // Ensure the target branch exists in the main repo.
         Command::new("git")
@@ -142,7 +155,7 @@ impl WorktreeSandbox {
 
         if !cp_status.success() {
             return Err(SandboxError::Promote(
-                "cherry-pick onto target branch failed".into()
+                "cherry-pick onto target branch failed".into(),
             ));
         }
 
@@ -231,6 +244,9 @@ mod tests {
         let path = sb.root.clone();
         assert!(path.exists());
         sb.discard().ok();
-        assert!(!path.exists(), "sandbox directory should be gone after discard");
+        assert!(
+            !path.exists(),
+            "sandbox directory should be gone after discard"
+        );
     }
 }

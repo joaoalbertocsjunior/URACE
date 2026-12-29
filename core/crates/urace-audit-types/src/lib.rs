@@ -66,8 +66,12 @@ mod tests {
 
     #[test]
     fn audit_event_roundtrips_via_json() {
-        let original = AuditEvent::new(AuditKind::SettlementCompleted, "settler", json!({"tx": "abc"}))
-            .with_target("peer-99");
+        let original = AuditEvent::new(
+            AuditKind::SettlementCompleted,
+            "settler",
+            json!({"tx": "abc"}),
+        )
+        .with_target("peer-99");
         let serialised = serde_json::to_string(&original).unwrap();
         let restored: AuditEvent = serde_json::from_str(&serialised).unwrap();
         assert_eq!(restored.event_id, original.event_id);
@@ -87,7 +91,10 @@ mod tests {
     fn d8_with_scope_sets_field() {
         let event = AuditEvent::new(AuditKind::LedgerEntry, "actor", json!({}))
             .with_scope(urace_types::EconomyScope::MetaOnly);
-        assert_eq!(event.economy_scope, Some(urace_types::EconomyScope::MetaOnly));
+        assert_eq!(
+            event.economy_scope,
+            Some(urace_types::EconomyScope::MetaOnly)
+        );
     }
 
     #[test]
@@ -96,7 +103,10 @@ mod tests {
             .with_scope(urace_types::EconomyScope::Required);
         let serialised = serde_json::to_string(&original).unwrap();
         let restored: AuditEvent = serde_json::from_str(&serialised).unwrap();
-        assert_eq!(restored.economy_scope, Some(urace_types::EconomyScope::Required));
+        assert_eq!(
+            restored.economy_scope,
+            Some(urace_types::EconomyScope::Required)
+        );
     }
 
     #[test]

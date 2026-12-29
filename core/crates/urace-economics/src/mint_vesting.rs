@@ -30,7 +30,11 @@ impl VestingPosition {
     fn vested_at(&self, current_epoch: u64, vest_epochs: u64, cliff_only: bool) -> u64 {
         let elapsed = current_epoch.saturating_sub(self.minted_at_epoch);
         let gross = if cliff_only {
-            if elapsed >= vest_epochs { self.total_units } else { 0 }
+            if elapsed >= vest_epochs {
+                self.total_units
+            } else {
+                0
+            }
         } else {
             if vest_epochs == 0 {
                 self.total_units
@@ -53,7 +57,10 @@ pub struct MintVestingLedger {
 
 #[derive(Debug, PartialEq)]
 pub enum VestingError {
-    InsufficientVested { requested: u64, available: u64 },
+    InsufficientVested {
+        requested: u64,
+        available: u64,
+    },
     HolderNotFound(String),
     ZeroAmount,
     /// D5 — MetaOnly claims never produce redeemable UCR, so vesting
@@ -64,14 +71,18 @@ pub enum VestingError {
 impl std::fmt::Display for VestingError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::InsufficientVested { requested, available } => write!(
-                f, "insufficient vested balance: requested {requested}, available {available}"
+            Self::InsufficientVested {
+                requested,
+                available,
+            } => write!(
+                f,
+                "insufficient vested balance: requested {requested}, available {available}"
             ),
             Self::HolderNotFound(id) => write!(f, "holder not found: {id}"),
             Self::ZeroAmount => write!(f, "amount must be > 0"),
-            Self::MetaOnlyIneligible => write!(
-                f, "MetaOnly claim cannot produce a mint-vesting position"
-            ),
+            Self::MetaOnlyIneligible => {
+                write!(f, "MetaOnly claim cannot produce a mint-vesting position")
+            }
         }
     }
 }
@@ -87,7 +98,11 @@ pub fn check_vesting_scope(scope: EconomyScope) -> Result<(), VestingError> {
 
 impl MintVestingLedger {
     pub fn new(config: MintVestingConfig) -> Self {
-        Self { positions: Vec::new(), config, mint_frozen: false }
+        Self {
+            positions: Vec::new(),
+            config,
+            mint_frozen: false,
+        }
     }
 
     pub fn set_frozen(&mut self, frozen: bool) {
@@ -97,12 +112,7 @@ impl MintVestingLedger {
     /// Record a new vesting position for `amount_units` minted to `holder_id` at `current_epoch`.
     /// Returns the amount that is immediately redeemable (0 when vesting is enabled).
     /// When `config.enabled == false`, returns the full amount without storing a position.
-    pub fn record_mint(
-        &mut self,
-        holder_id: &str,
-        amount_units: u64,
-        current_epoch: u64,
-    ) -> u64 {
+    pub fn record_mint(&mut self, holder_id: &str, amount_units: u64, current_epoch: u64) -> u64 {
         if self.mint_frozen {
             return 0;
         }
@@ -127,7 +137,13 @@ impl MintVestingLedger {
         self.positions
             .iter()
             .filter(|p| p.holder_id == holder_id)
-            .map(|p| p.vested_at(current_epoch, self.config.vest_epochs, self.config.cliff_only))
+            .map(|p| {
+                p.vested_at(
+                    current_epoch,
+                    self.config.vest_epochs,
+                    self.config.cliff_only,
+                )
+            })
             .fold(0u64, |acc, v| acc.saturating_add(v))
     }
 
@@ -138,7 +154,11 @@ impl MintVestingLedger {
             .iter()
             .filter(|p| p.holder_id == holder_id)
             .map(|p| {
-                let vested = p.vested_at(current_epoch, self.config.vest_epochs, self.config.cliff_only);
+                let vested = p.vested_at(
+                    current_epoch,
+                    self.config.vest_epochs,
+                    self.config.cliff_only,
+                );
                 let remaining_total = p.total_units.saturating_sub(p.consumed_units);
                 remaining_total.saturating_sub(vested)
             })
@@ -165,11 +185,19 @@ impl MintVestingLedger {
         }
         // Holder exists (available > 0 means at least one position).
         let mut remaining = amount_units;
-        for pos in self.positions.iter_mut()
+        for pos in self
+            .positions
+            .iter_mut()
             .filter(|p| p.holder_id == holder_id)
         {
-            if remaining == 0 { break; }
-            let pos_vested = pos.vested_at(current_epoch, self.config.vest_epochs, self.config.cliff_only);
+            if remaining == 0 {
+                break;
+            }
+            let pos_vested = pos.vested_at(
+                current_epoch,
+                self.config.vest_epochs,
+                self.config.cliff_only,
+            );
             let take = remaining.min(pos_vested);
             pos.consumed_units = pos.consumed_units.saturating_add(take);
             remaining -= take;
@@ -227,7 +255,11 @@ mod tests {
 
     #[test]
     fn cliff_only_vesting() {
-        let config = MintVestingConfig { vest_epochs: 72, cliff_only: true, enabled: true };
+        let config = MintVestingConfig {
+            vest_epochs: 72,
+            cliff_only: true,
+            enabled: true,
+        };
         let mut ledger = MintVestingLedger::new(config);
         ledger.record_mint("alice", 100, 0);
         assert_eq!(ledger.vested_units("alice", 71), 0);
@@ -243,16 +275,30 @@ mod tests {
         ledger.consume_vested("alice", 50, 72).unwrap();
         // Try to consume 60 more → only 50 remaining
         let err = ledger.consume_vested("alice", 60, 72).unwrap_err();
-        assert!(matches!(err, VestingError::InsufficientVested { requested: 60, available: 50 }));
+        assert!(matches!(
+            err,
+            VestingError::InsufficientVested {
+                requested: 60,
+                available: 50
+            }
+        ));
     }
 
     #[test]
     fn disabled_config_returns_full_immediately() {
-        let config = MintVestingConfig { vest_epochs: 72, cliff_only: false, enabled: false };
+        let config = MintVestingConfig {
+            vest_epochs: 72,
+            cliff_only: false,
+            enabled: false,
+        };
         let mut ledger = MintVestingLedger::new(config);
         let immediate = ledger.record_mint("alice", 100, 0);
         assert_eq!(immediate, 100, "disabled vesting must return full amount");
-        assert_eq!(ledger.position_count(), 0, "no position stored when disabled");
+        assert_eq!(
+            ledger.position_count(),
+            0,
+            "no position stored when disabled"
+        );
         // vested_units returns 0 since no positions are tracked.
         assert_eq!(ledger.vested_units("alice", 0), 0);
     }
@@ -260,10 +306,10 @@ mod tests {
     #[test]
     fn fifo_consumption_drains_oldest_first() {
         let mut ledger = default_ledger();
-        ledger.record_mint("alice", 100, 0);  // position 0: fully vested at epoch 72
+        ledger.record_mint("alice", 100, 0); // position 0: fully vested at epoch 72
         ledger.record_mint("alice", 200, 36); // position 1: half-vested at epoch 72 (vested 200*36/72=100)
-        // At epoch 72: pos0 vested=100, pos1 vested=100. Total=200.
-        // Consume 100 → drains pos0 entirely.
+                                              // At epoch 72: pos0 vested=100, pos1 vested=100. Total=200.
+                                              // Consume 100 → drains pos0 entirely.
         ledger.consume_vested("alice", 100, 72).unwrap();
         // Remaining: pos0 consumed=100 (all), pos1 vested=100 (untouched).
         assert_eq!(ledger.vested_units("alice", 72), 100);
@@ -288,14 +334,17 @@ mod tests {
     fn unknown_holder_consume_errors() {
         let mut ledger = default_ledger();
         let err = ledger.consume_vested("ghost", 50, 100).unwrap_err();
-        assert!(matches!(err, VestingError::InsufficientVested { available: 0, .. }));
+        assert!(matches!(
+            err,
+            VestingError::InsufficientVested { available: 0, .. }
+        ));
     }
 
     #[test]
     fn elapsed_just_before_fully_vested() {
         let mut ledger = default_ledger();
         ledger.record_mint("alice", 72, 0); // 72 units, vest_epochs=72
-        // At epoch 71: vested = 72 * 71 / 72 = 71 (integer division)
+                                            // At epoch 71: vested = 72 * 71 / 72 = 71 (integer division)
         assert_eq!(ledger.vested_units("alice", 71), 71);
     }
 
@@ -303,7 +352,10 @@ mod tests {
     fn enabled_config_records_position() {
         let mut ledger = default_ledger();
         let immediate = ledger.record_mint("bob", 1000, 10);
-        assert_eq!(immediate, 0, "vesting enabled: nothing immediately redeemable");
+        assert_eq!(
+            immediate, 0,
+            "vesting enabled: nothing immediately redeemable"
+        );
         assert_eq!(ledger.position_count(), 1);
     }
 

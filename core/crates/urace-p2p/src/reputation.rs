@@ -90,7 +90,10 @@ pub struct ReputationLedger {
 
 impl ReputationLedger {
     pub fn new(current_epoch: u64) -> Self {
-        Self { records: HashMap::new(), current_epoch }
+        Self {
+            records: HashMap::new(),
+            current_epoch,
+        }
     }
 
     /// Advance epoch; apply decay to all inactive peers.
@@ -105,7 +108,10 @@ impl ReputationLedger {
 
     pub fn record_correct(&mut self, peer: &str) {
         let epoch = self.current_epoch;
-        let r = self.records.entry(peer.to_string()).or_insert_with(|| PeerRecord::new(peer, epoch));
+        let r = self
+            .records
+            .entry(peer.to_string())
+            .or_insert_with(|| PeerRecord::new(peer, epoch));
         r.correct_attestations += 1;
         r.last_activity_epoch = epoch;
         r.recompute_score();
@@ -113,7 +119,10 @@ impl ReputationLedger {
 
     pub fn record_false(&mut self, peer: &str) {
         let epoch = self.current_epoch;
-        let r = self.records.entry(peer.to_string()).or_insert_with(|| PeerRecord::new(peer, epoch));
+        let r = self
+            .records
+            .entry(peer.to_string())
+            .or_insert_with(|| PeerRecord::new(peer, epoch));
         r.false_attestations += 1;
         r.last_activity_epoch = epoch;
         r.recompute_score();
@@ -121,7 +130,10 @@ impl ReputationLedger {
 
     pub fn record_bad_gossip(&mut self, peer: &str) {
         let epoch = self.current_epoch;
-        let r = self.records.entry(peer.to_string()).or_insert_with(|| PeerRecord::new(peer, epoch));
+        let r = self
+            .records
+            .entry(peer.to_string())
+            .or_insert_with(|| PeerRecord::new(peer, epoch));
         r.bad_gossip_count += 1;
         r.last_activity_epoch = epoch;
         r.recompute_score();
@@ -129,7 +141,10 @@ impl ReputationLedger {
 
     /// Return reputation score for a peer (1.0 if unseen).
     pub fn score(&self, peer: &str) -> f32 {
-        self.records.get(peer).map(|r| r.current_score).unwrap_or(1.0)
+        self.records
+            .get(peer)
+            .map(|r| r.current_score)
+            .unwrap_or(1.0)
     }
 
     /// Returns a SlashAction if the peer's score is below the slash threshold.
@@ -141,13 +156,18 @@ impl ReputationLedger {
         params: &SlashParams,
     ) -> Option<SlashAction> {
         let record = self.records.get_mut(peer)?;
-        if record.current_score > params.slash_threshold { return None; }
+        if record.current_score > params.slash_threshold {
+            return None;
+        }
         let amount = ((params.slash_pct / 100.0) * stake_units as f32) as u64;
         record.stake_slashed_units += amount;
         Some(SlashAction {
             peer: peer.to_string(),
             amount_units: amount,
-            reason: format!("reputation score {:.3} below slash threshold {:.3}", record.current_score, params.slash_threshold),
+            reason: format!(
+                "reputation score {:.3} below slash threshold {:.3}",
+                record.current_score, params.slash_threshold
+            ),
             appeal_deadline_epoch: self.current_epoch + params.slash_appeal_window_epochs,
         })
     }
@@ -189,7 +209,9 @@ mod tests {
     fn score_below_slash_threshold_triggers_slash() {
         let mut ledger = ReputationLedger::new(0);
         // Drive score low
-        for _ in 0..10 { ledger.record_false("p1"); }
+        for _ in 0..10 {
+            ledger.record_false("p1");
+        }
         let params = SlashParams::default();
         let action = ledger.maybe_slash("p1", 1_000_000, &params);
         assert!(action.is_some(), "below-threshold score must trigger slash");
@@ -201,8 +223,16 @@ mod tests {
     fn score_below_ban_threshold_removes_from_gossip() {
         let mut ledger = ReputationLedger::new(0);
         // Drive score near zero
-        for _ in 0..50 { ledger.record_false("p1"); }
-        let params = SlashParams { ban_threshold: 0.3, ..Default::default() };
-        assert!(ledger.is_banned("p1", &params), "very low score must trigger ban");
+        for _ in 0..50 {
+            ledger.record_false("p1");
+        }
+        let params = SlashParams {
+            ban_threshold: 0.3,
+            ..Default::default()
+        };
+        assert!(
+            ledger.is_banned("p1", &params),
+            "very low score must trigger ban"
+        );
     }
 }

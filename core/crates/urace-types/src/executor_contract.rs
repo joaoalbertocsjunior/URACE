@@ -31,12 +31,12 @@ pub struct BoundedWorkRequest {
     pub request_id: RequestId,
     pub intent_ref: String,
     pub authority_token: SecretString,
-    pub allowed_paths: GlobSet,  // empty GlobSet = no restriction
+    pub allowed_paths: GlobSet, // empty GlobSet = no restriction
     pub forbidden_paths: GlobSet,
-    pub max_cost_usd: Decimal,  // exact decimal budget ceiling
+    pub max_cost_usd: Decimal, // exact decimal budget ceiling
     pub timeout_seconds: u64,
     pub baseline_state_id: String,
-    pub work_payload: String,  // opaque task description / prompt
+    pub work_payload: String, // opaque task description / prompt
 }
 
 impl std::fmt::Debug for BoundedWorkRequest {
@@ -118,8 +118,9 @@ impl BoundedWorkRequestBuilder {
 fn compile_globset(patterns: &[String]) -> Result<GlobSet, ExecutorAdapterError> {
     let mut builder = globset::GlobSetBuilder::new();
     for pattern in patterns {
-        let glob = globset::Glob::new(pattern)
-            .map_err(|e| ExecutorAdapterError::Internal(format!("invalid glob pattern {pattern:?}: {e}")))?;
+        let glob = globset::Glob::new(pattern).map_err(|e| {
+            ExecutorAdapterError::Internal(format!("invalid glob pattern {pattern:?}: {e}"))
+        })?;
         builder.add(glob);
     }
     builder
@@ -130,7 +131,7 @@ fn compile_globset(patterns: &[String]) -> Result<GlobSet, ExecutorAdapterError>
 /// Opaque handle returned by ExecutorAdapter::submit().
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ExecutionHandle {
-    pub handle_id: String,  // uuid v7
+    pub handle_id: String, // uuid v7
     pub request_id: RequestId,
 }
 
@@ -160,12 +161,12 @@ pub struct ExecutionResult {
     pub request_id: RequestId,
     pub status: ExecutionStatus,
     pub output: Option<String>,
-    pub artifact_hashes: Vec<String>,  // SHA-256 hex of each produced artifact
+    pub artifact_hashes: Vec<String>, // SHA-256 hex of each produced artifact
     pub raw_logs: Vec<String>,
     pub tokens_used: u64,
     pub actual_cost_usd: Decimal,
     pub wall_seconds: u64,
-    pub provenance_metadata: serde_json::Value,  // executor-specific attestation blob
+    pub provenance_metadata: serde_json::Value, // executor-specific attestation blob
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -216,25 +217,14 @@ pub enum ExecutorAdapterError {
 pub trait ExecutorAdapter: Send + Sync {
     fn capabilities(&self) -> Vec<Capability>;
 
-    fn submit(
-        &self,
-        request: BoundedWorkRequest,
-    ) -> Result<ExecutionHandle, ExecutorAdapterError>;
+    fn submit(&self, request: BoundedWorkRequest) -> Result<ExecutionHandle, ExecutorAdapterError>;
 
-    fn status(
-        &self,
-        handle: &ExecutionHandle,
-    ) -> Result<ExecutionStatus, ExecutorAdapterError>;
+    fn status(&self, handle: &ExecutionHandle) -> Result<ExecutionStatus, ExecutorAdapterError>;
 
-    fn collect(
-        &self,
-        handle: &ExecutionHandle,
-    ) -> Result<ExecutionResult, ExecutorAdapterError>;
+    fn collect(&self, handle: &ExecutionHandle) -> Result<ExecutionResult, ExecutorAdapterError>;
 
-    fn cancel(
-        &self,
-        handle: &ExecutionHandle,
-    ) -> Result<CancellationReceipt, ExecutorAdapterError>;
+    fn cancel(&self, handle: &ExecutionHandle)
+        -> Result<CancellationReceipt, ExecutorAdapterError>;
 }
 
 /// Compare two authority tokens in constant time to prevent timing attacks.
@@ -332,6 +322,9 @@ mod tests {
         .allowed_patterns(vec!["src/**/*.rs".to_string()])
         .build();
 
-        assert!(result.is_ok(), "builder with valid glob should succeed; got: {result:?}");
+        assert!(
+            result.is_ok(),
+            "builder with valid glob should succeed; got: {result:?}"
+        );
     }
 }

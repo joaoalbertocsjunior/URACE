@@ -91,7 +91,10 @@ pub fn read_cost_totals(root: &Path) -> CostTotals {
             if let Some(v) = payload.get("direct_usd").and_then(|v| v.as_f64()) {
                 total_direct += v;
                 if is_p2p {
-                    let actual = payload.get("actual_usd").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    let actual = payload
+                        .get("actual_usd")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(0.0);
                     p2p_total_saving_usd += (v - actual).max(0.0);
                 }
             }
@@ -233,9 +236,18 @@ pub fn read_cost_series(root: &Path, limit: usize) -> Vec<CostPoint> {
             Some(p) => p,
             None => continue,
         };
-        let actual = payload.get("actual_usd").and_then(|v| v.as_f64()).unwrap_or(0.0);
-        let direct = payload.get("direct_usd").and_then(|v| v.as_f64()).unwrap_or(0.0);
-        let savings = payload.get("net_savings_pct").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let actual = payload
+            .get("actual_usd")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
+        let direct = payload
+            .get("direct_usd")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
+        let savings = payload
+            .get("net_savings_pct")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
         cum_actual += actual;
         cum_direct += direct;
         points.push(CostPoint {
@@ -455,7 +467,10 @@ mod financial_tests {
             ],
         );
         let t = read_cost_totals(dir.path());
-        assert!(!t.seq_monotonic, "gap from seq 0 to seq 2 should fail monotonic check");
+        assert!(
+            !t.seq_monotonic,
+            "gap from seq 0 to seq 2 should fail monotonic check"
+        );
     }
 
     #[test]
@@ -597,11 +612,7 @@ mod financial_tests {
     fn read_jsonl_all_skips_corrupt_lines() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("test.jsonl");
-        fs::write(
-            &path,
-            "{\"k\":1}\nnot-json\n{\"k\":2}\n",
-        )
-        .unwrap();
+        fs::write(&path, "{\"k\":1}\nnot-json\n{\"k\":2}\n").unwrap();
         let entries = read_jsonl_all(&path);
         assert_eq!(entries.len(), 2);
     }

@@ -140,8 +140,14 @@ mod tests {
 
     struct Dummy;
     impl Executor for Dummy {
-        fn class(&self) -> ExecutorClass { ExecutorClass::AIAgent }
-        fn execute<'a>(&'a self, _: &'a TaskSpec, _: &'a AuthorizationDecision) -> BoxFuture<'a, ExecutorResult> {
+        fn class(&self) -> ExecutorClass {
+            ExecutorClass::AIAgent
+        }
+        fn execute<'a>(
+            &'a self,
+            _: &'a TaskSpec,
+            _: &'a AuthorizationDecision,
+        ) -> BoxFuture<'a, ExecutorResult> {
             Box::pin(async move {
                 ExecutorResult {
                     output: ExecutorOutput::Empty,
@@ -156,7 +162,8 @@ mod tests {
     #[tokio::test]
     async fn budgeted_is_idempotent() {
         let budget = RuntimeBudget::default();
-        let once: Arc<dyn Executor> = Arc::new(BudgetedExecutor::new(Arc::new(Dummy), budget.clone()));
+        let once: Arc<dyn Executor> =
+            Arc::new(BudgetedExecutor::new(Arc::new(Dummy), budget.clone()));
         // is_budgeted must be true for a BudgetedExecutor.
         assert!(once.is_budgeted());
         // Calling budgeted() again should return the same Arc (no double-wrap).
@@ -169,8 +176,14 @@ mod tests {
 
     struct InstantExecutor;
     impl Executor for InstantExecutor {
-        fn class(&self) -> ExecutorClass { ExecutorClass::AIAgent }
-        fn execute<'a>(&'a self, _: &'a TaskSpec, _: &'a AuthorizationDecision) -> BoxFuture<'a, ExecutorResult> {
+        fn class(&self) -> ExecutorClass {
+            ExecutorClass::AIAgent
+        }
+        fn execute<'a>(
+            &'a self,
+            _: &'a TaskSpec,
+            _: &'a AuthorizationDecision,
+        ) -> BoxFuture<'a, ExecutorResult> {
             Box::pin(async move {
                 ExecutorResult {
                     output: ExecutorOutput::Text("ok".into()),
@@ -184,8 +197,14 @@ mod tests {
 
     struct SlowExecutor;
     impl Executor for SlowExecutor {
-        fn class(&self) -> ExecutorClass { ExecutorClass::AIAgent }
-        fn execute<'a>(&'a self, _: &'a TaskSpec, _: &'a AuthorizationDecision) -> BoxFuture<'a, ExecutorResult> {
+        fn class(&self) -> ExecutorClass {
+            ExecutorClass::AIAgent
+        }
+        fn execute<'a>(
+            &'a self,
+            _: &'a TaskSpec,
+            _: &'a AuthorizationDecision,
+        ) -> BoxFuture<'a, ExecutorResult> {
             Box::pin(async move {
                 tokio::time::sleep(Duration::from_secs(60)).await;
                 ExecutorResult {
@@ -204,27 +223,49 @@ mod tests {
 
     #[tokio::test]
     async fn fast_executor_completes_under_budget() {
-        let budget = RuntimeBudget { wall_ms: 5_000, memory_mb: 512 };
+        let budget = RuntimeBudget {
+            wall_ms: 5_000,
+            memory_mb: 512,
+        };
         let guarded = BudgetedExecutor::new(Arc::new(InstantExecutor), budget);
-        let result = guarded.execute(&dummy_spec(), &AuthorizationDecision::Allow).await;
+        let result = guarded
+            .execute(&dummy_spec(), &AuthorizationDecision::Allow)
+            .await;
         assert!(result.success);
     }
 
     #[tokio::test]
     async fn slow_executor_hits_wall_time() {
-        let budget = RuntimeBudget { wall_ms: 50, memory_mb: 512 };
+        let budget = RuntimeBudget {
+            wall_ms: 50,
+            memory_mb: 512,
+        };
         let guarded = BudgetedExecutor::new(Arc::new(SlowExecutor), budget);
-        let result = guarded.execute(&dummy_spec(), &AuthorizationDecision::Allow).await;
+        let result = guarded
+            .execute(&dummy_spec(), &AuthorizationDecision::Allow)
+            .await;
         assert!(!result.success);
-        assert!(result.error_message.as_deref().unwrap_or("").contains("wall-time"));
+        assert!(result
+            .error_message
+            .as_deref()
+            .unwrap_or("")
+            .contains("wall-time"));
     }
 
     #[tokio::test]
     async fn breach_does_not_set_success() {
-        let budget = RuntimeBudget { wall_ms: 1, memory_mb: 512 };
+        let budget = RuntimeBudget {
+            wall_ms: 1,
+            memory_mb: 512,
+        };
         let guarded = BudgetedExecutor::new(Arc::new(SlowExecutor), budget);
-        let result = guarded.execute(&dummy_spec(), &AuthorizationDecision::Allow).await;
+        let result = guarded
+            .execute(&dummy_spec(), &AuthorizationDecision::Allow)
+            .await;
         // success must be false — mint gate checks success before awarding score_delta
-        assert!(!result.success, "breach must not produce a successful result");
+        assert!(
+            !result.success,
+            "breach must not produce a successful result"
+        );
     }
 }

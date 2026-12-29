@@ -111,8 +111,8 @@ mod tests {
             ParamBound::new("timeout_secs", 1.0, 60.0),
         ];
         let params = make_params(&[
-            ("fee_rate", 5.0),    // out of bounds
-            ("max_peers", 0.0),   // out of bounds
+            ("fee_rate", 5.0),      // out of bounds
+            ("max_peers", 0.0),     // out of bounds
             ("timeout_secs", 30.0), // in bounds
         ]);
         let violations = check_all_params(&params, &bounds);

@@ -14,14 +14,15 @@ pub async fn prometheus_metrics(State(state): State<AppState>) -> Response {
     let credit = state_reader::read_credit_totals(root);
 
     // Read cycle_count, cache_hits, peer_count from state.json (best-effort).
-    let state_json: serde_json::Value = std::fs::read_to_string(root.join("state").join("state.json"))
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or(serde_json::Value::Null);
+    let state_json: serde_json::Value =
+        std::fs::read_to_string(root.join("state").join("state.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or(serde_json::Value::Null);
 
     let cycle_count = state_json["cycle_count"].as_u64().unwrap_or(0);
-    let cache_hits  = state_json["cache_hits"].as_u64().unwrap_or(0);
-    let peer_count  = state_json["peer_count"].as_u64().unwrap_or(0);
+    let cache_hits = state_json["cache_hits"].as_u64().unwrap_or(0);
+    let peer_count = state_json["peer_count"].as_u64().unwrap_or(0);
     let ucr_balance = credit.net_ucr.max(0) as u64;
 
     let body = format!(
@@ -41,7 +42,10 @@ pub async fn prometheus_metrics(State(state): State<AppState>) -> Response {
 
     (
         StatusCode::OK,
-        [(header::CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")],
+        [(
+            header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
         body,
     )
         .into_response()

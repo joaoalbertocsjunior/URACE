@@ -173,21 +173,24 @@ impl GoalStore {
                         }
                     }
                     "GOAL_COMPLETED" => {
-                        if let Some(goal_id) = entry.payload.get("goal_id").and_then(|v| v.as_str()) {
+                        if let Some(goal_id) = entry.payload.get("goal_id").and_then(|v| v.as_str())
+                        {
                             if let Some(mut g) = goals.get_mut(goal_id) {
                                 g.status = GoalStatus::Completed;
                             }
                         }
                     }
                     "GOAL_CANCELLED" => {
-                        if let Some(goal_id) = entry.payload.get("goal_id").and_then(|v| v.as_str()) {
+                        if let Some(goal_id) = entry.payload.get("goal_id").and_then(|v| v.as_str())
+                        {
                             if let Some(mut g) = goals.get_mut(goal_id) {
                                 g.status = GoalStatus::Cancelled;
                             }
                         }
                     }
                     "GOAL_RESET_TO_DORMANT" => {
-                        if let Some(goal_id) = entry.payload.get("goal_id").and_then(|v| v.as_str()) {
+                        if let Some(goal_id) = entry.payload.get("goal_id").and_then(|v| v.as_str())
+                        {
                             if let Some(mut g) = goals.get_mut(goal_id) {
                                 g.status = GoalStatus::Pending;
                             }
@@ -204,10 +207,13 @@ impl GoalStore {
                         }
                     }
                     "GOAL_ACTIVATED" => {
-                        if let Some(goal_id) = entry.payload.get("goal_id").and_then(|v| v.as_str()) {
+                        if let Some(goal_id) = entry.payload.get("goal_id").and_then(|v| v.as_str())
+                        {
                             if let Some(mut g) = goals.get_mut(goal_id) {
                                 g.status = GoalStatus::Active;
-                                if let Some(ts) = entry.payload.get("activated_at").and_then(|v| v.as_u64()) {
+                                if let Some(ts) =
+                                    entry.payload.get("activated_at").and_then(|v| v.as_u64())
+                                {
                                     g.updated_at_secs = ts;
                                 }
                             }
@@ -345,10 +351,17 @@ impl GoalStore {
                         let from = e.payload.get("from_peer")?.as_str()?.to_owned();
                         let to = e.payload.get("to_peer")?.as_str()?.to_owned();
                         let delta = e.payload.get("delta")?.as_f64()?;
-                        let at_unix = e.payload.get("at_unix")
+                        let at_unix = e
+                            .payload
+                            .get("at_unix")
                             .and_then(|v| v.as_u64())
                             .unwrap_or(0);
-                        Some(urace_ledger::ReputationTransfer { from_peer: from, to_peer: to, delta, at_unix })
+                        Some(urace_ledger::ReputationTransfer {
+                            from_peer: from,
+                            to_peer: to,
+                            delta,
+                            at_unix,
+                        })
                     })
                     .collect()
             };
@@ -478,7 +491,10 @@ impl GoalStore {
             .filter(|e| e.kind == "mint_signal" || e.kind == "entitlement_issued")
             .filter_map(|e| {
                 // New entries use `amount_units`; legacy entries use `amount`.
-                let v = e.payload.get("amount_units").or_else(|| e.payload.get("amount"))?;
+                let v = e
+                    .payload
+                    .get("amount_units")
+                    .or_else(|| e.payload.get("amount"))?;
                 v.as_i64().map(|a| a.max(0) as u128)
             })
             .sum()
@@ -548,7 +564,9 @@ impl GoalStore {
                 let mut ent = EconomicEntitlement::new(
                     &executor_id,
                     amount as u64,
-                    EntitlementReason::ContributionReward { score_delta: amount },
+                    EntitlementReason::ContributionReward {
+                        score_delta: amount,
+                    },
                     0,
                     &goal_id,
                 );
@@ -581,10 +599,8 @@ impl GoalStore {
     /// `pending_mint_signals()` excludes confirmed goal IDs, so this prevents
     /// unconfirmed signals from accumulating unboundedly in the journal.
     pub fn confirm_settlement(&self, goal_id: &str) -> Result<(), GoalError> {
-        self.journal.append(
-            "mint_settlement_confirmed",
-            json!({ "goal_id": goal_id }),
-        )?;
+        self.journal
+            .append("mint_settlement_confirmed", json!({ "goal_id": goal_id }))?;
         Ok(())
     }
 
@@ -596,7 +612,9 @@ impl GoalStore {
         let mut goal = self
             .goals
             .get_mut(goal_id)
-            .ok_or_else(|| GoalError::NotFound { goal_id: goal_id.to_owned() })?;
+            .ok_or_else(|| GoalError::NotFound {
+                goal_id: goal_id.to_owned(),
+            })?;
 
         if matches!(goal.status, GoalStatus::Completed | GoalStatus::Cancelled) {
             return Err(GoalError::InvalidTransition {
@@ -646,7 +664,10 @@ impl GoalStore {
                 goal_id: goal_id.to_owned(),
             })?;
 
-        if matches!(goal.status, GoalStatus::Completed | GoalStatus::Cancelled | GoalStatus::Rejected) {
+        if matches!(
+            goal.status,
+            GoalStatus::Completed | GoalStatus::Cancelled | GoalStatus::Rejected
+        ) {
             return Err(GoalError::InvalidTransition {
                 goal_id: goal_id.to_owned(),
                 status: goal.status.clone(),
@@ -673,13 +694,18 @@ impl GoalStore {
         current_value: f64,
     ) -> Result<bool, GoalError> {
         let (target, delta) = {
-            let g = self.goals.get(goal_id)
-                .ok_or_else(|| GoalError::NotFound { goal_id: goal_id.to_owned() })?;
+            let g = self.goals.get(goal_id).ok_or_else(|| GoalError::NotFound {
+                goal_id: goal_id.to_owned(),
+            })?;
             (g.kpi_target, g.score_delta.unwrap_or(0))
         };
         {
-            let mut g = self.goals.get_mut(goal_id)
-                .ok_or_else(|| GoalError::NotFound { goal_id: goal_id.to_owned() })?;
+            let mut g = self
+                .goals
+                .get_mut(goal_id)
+                .ok_or_else(|| GoalError::NotFound {
+                    goal_id: goal_id.to_owned(),
+                })?;
             g.kpi_current = Some(current_value);
         }
         self.journal.append(
@@ -712,7 +738,9 @@ impl GoalStore {
         let mut goal = self
             .goals
             .get_mut(goal_id)
-            .ok_or_else(|| GoalError::NotFound { goal_id: goal_id.to_owned() })?;
+            .ok_or_else(|| GoalError::NotFound {
+                goal_id: goal_id.to_owned(),
+            })?;
         goal.evidence_record_ids = evidence_record_ids.clone();
         self.journal.append(
             "GOAL_EVIDENCE_RECORDS",
@@ -755,7 +783,9 @@ impl GoalStore {
         let mut goal = self
             .goals
             .get_mut(goal_id)
-            .ok_or_else(|| GoalError::NotFound { goal_id: goal_id.to_owned() })?;
+            .ok_or_else(|| GoalError::NotFound {
+                goal_id: goal_id.to_owned(),
+            })?;
         goal.pass_count += 1;
         let count = goal.pass_count;
         self.journal.append(
@@ -771,7 +801,9 @@ impl GoalStore {
         let mut goal = self
             .goals
             .get_mut(goal_id)
-            .ok_or_else(|| GoalError::NotFound { goal_id: goal_id.to_owned() })?;
+            .ok_or_else(|| GoalError::NotFound {
+                goal_id: goal_id.to_owned(),
+            })?;
         if matches!(goal.status, GoalStatus::Completed | GoalStatus::Cancelled) {
             return Err(GoalError::InvalidTransition {
                 goal_id: goal_id.to_owned(),
@@ -797,7 +829,9 @@ impl GoalStore {
         let mut goal = self
             .goals
             .get_mut(goal_id)
-            .ok_or_else(|| GoalError::NotFound { goal_id: goal_id.to_owned() })?;
+            .ok_or_else(|| GoalError::NotFound {
+                goal_id: goal_id.to_owned(),
+            })?;
 
         if matches!(goal.status, GoalStatus::Completed | GoalStatus::Cancelled) {
             return Err(GoalError::InvalidTransition {
@@ -931,7 +965,10 @@ mod tests {
         );
         // Double-cancel must return InvalidTransition.
         let err = store.cancel_max_passes("g-cancel");
-        assert!(err.is_err(), "cancel on already-Cancelled goal must return Err");
+        assert!(
+            err.is_err(),
+            "cancel on already-Cancelled goal must return Err"
+        );
     }
 
     #[test]
@@ -940,7 +977,10 @@ mod tests {
         let store = GoalStore::open(dir.path().join("goals.jsonl"), KEY).unwrap();
         store.create(goal("g1")).unwrap();
         let signal = store.complete("g1", 42).unwrap();
-        assert!(signal.mint_entitlement.is_some(), "positive delta must yield an entitlement");
+        assert!(
+            signal.mint_entitlement.is_some(),
+            "positive delta must yield an entitlement"
+        );
         assert_eq!(signal.amount, 42);
     }
 
@@ -950,7 +990,10 @@ mod tests {
         let store = GoalStore::open(dir.path().join("goals.jsonl"), KEY).unwrap();
         store.create(goal("g2")).unwrap();
         let signal = store.complete("g2", 0).unwrap();
-        assert!(signal.mint_entitlement.is_none(), "zero delta must not yield an entitlement");
+        assert!(
+            signal.mint_entitlement.is_none(),
+            "zero delta must not yield an entitlement"
+        );
         assert_eq!(signal.amount, 0);
     }
 
@@ -960,7 +1003,10 @@ mod tests {
         let store = GoalStore::open(dir.path().join("goals.jsonl"), KEY).unwrap();
         store.create(goal("g3")).unwrap();
         let signal = store.complete("g3", -10).unwrap();
-        assert!(signal.mint_entitlement.is_none(), "negative delta must not yield an entitlement");
+        assert!(
+            signal.mint_entitlement.is_none(),
+            "negative delta must not yield an entitlement"
+        );
     }
 
     #[test]
@@ -1044,6 +1090,10 @@ mod tests {
         }
         let store2 = GoalStore::open(dir.path().join("goals.jsonl"), KEY).unwrap();
         let in_progress = store2.list_in_progress();
-        assert_eq!(in_progress.len(), 1, "Active goal must survive restart via journal replay");
+        assert_eq!(
+            in_progress.len(),
+            1,
+            "Active goal must survive restart via journal replay"
+        );
     }
 }

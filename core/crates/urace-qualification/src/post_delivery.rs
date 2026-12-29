@@ -36,8 +36,6 @@ impl PostDeliveryGate {
             sampling_probability: sampling_probability.clamp(0.0, 1.0),
         }
     }
-
-
 }
 
 impl Default for PostDeliveryGate {

@@ -24,7 +24,9 @@ pub struct BulkSettlementRouter {
 
 impl BulkSettlementRouter {
     pub fn new(lightning_bulk_threshold_units: u64) -> Self {
-        Self { lightning_bulk_threshold_units }
+        Self {
+            lightning_bulk_threshold_units,
+        }
     }
 
     /// Create with the default threshold (1 UCR = 100_000_000 units).
@@ -58,7 +60,9 @@ impl BulkSettlementRouter {
 }
 
 impl Default for BulkSettlementRouter {
-    fn default() -> Self { Self::with_defaults() }
+    fn default() -> Self {
+        Self::with_defaults()
+    }
 }
 
 #[cfg(test)]
@@ -76,11 +80,19 @@ mod tests {
     fn at_threshold_routes_conditionally() {
         let router = BulkSettlementRouter::with_defaults();
         let rail = router.route(100_000_000); // exactly at threshold
-        // Without `lightning` feature, stays on EVM.
+                                              // Without `lightning` feature, stays on EVM.
         #[cfg(not(feature = "lightning"))]
-        assert_eq!(rail, SettlementRail::Evm, "without lightning feature, threshold amount stays on EVM");
+        assert_eq!(
+            rail,
+            SettlementRail::Evm,
+            "without lightning feature, threshold amount stays on EVM"
+        );
         #[cfg(feature = "lightning")]
-        assert_eq!(rail, SettlementRail::Lightning, "with lightning feature, threshold amount routes to Lightning");
+        assert_eq!(
+            rail,
+            SettlementRail::Lightning,
+            "with lightning feature, threshold amount routes to Lightning"
+        );
     }
 
     #[test]

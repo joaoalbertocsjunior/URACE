@@ -140,10 +140,7 @@ fn canonical_pair(a: &str, b: &str) -> (String, String) {
 /// **Time complexity:** O(V + E × MAX_RING_DEPTH) where V = unique peers,
 /// E = unique directed edges in the window.  Practical networks have sparse
 /// transfer graphs so this is fast in practice.
-pub fn detect_collusion_rings(
-    records: &[TransferRecord],
-    now_unix: u64,
-) -> Vec<CollusionRing> {
+pub fn detect_collusion_rings(records: &[TransferRecord], now_unix: u64) -> Vec<CollusionRing> {
     let cutoff = now_unix.saturating_sub(WASH_TRADE_WINDOW_SECS);
 
     // Build directed adjacency list from in-window transfers.
@@ -162,7 +159,14 @@ pub fn detect_collusion_rings(
     for start in adj.keys() {
         let mut path: Vec<&str> = vec![start.as_str()];
         let mut visited: HashSet<&str> = HashSet::from([start.as_str()]);
-        dfs_find_rings(start.as_str(), start.as_str(), &adj, &mut path, &mut visited, &mut rings);
+        dfs_find_rings(
+            start.as_str(),
+            start.as_str(),
+            &adj,
+            &mut path,
+            &mut visited,
+            &mut rings,
+        );
     }
 
     let mut result: Vec<CollusionRing> = rings
@@ -170,7 +174,11 @@ pub fn detect_collusion_rings(
         .filter(|r| r.len() >= 3) // rings of length 2 are bilateral (covered by detect_wash_trades)
         .map(|participants| {
             let len = participants.len();
-            CollusionRing { participants, detected_at_unix: now_unix, ring_length: len }
+            CollusionRing {
+                participants,
+                detected_at_unix: now_unix,
+                ring_length: len,
+            }
         })
         .collect();
 
@@ -194,7 +202,9 @@ fn dfs_find_rings<'a>(
     if path.len() > MAX_RING_DEPTH {
         return;
     }
-    let Some(neighbours) = adj.get(current) else { return };
+    let Some(neighbours) = adj.get(current) else {
+        return;
+    };
     for next in neighbours {
         let next_str: &str = next.as_str();
         if next_str == start && path.len() >= 3 {
@@ -239,8 +249,18 @@ mod tests {
     fn circular_transfer_within_window_is_flagged() {
         let now = 10_000u64;
         let records = vec![
-            TransferRecord { from_peer: "A".into(), to_peer: "B".into(), amount_ucr: BIG, at_unix: 9_000 },
-            TransferRecord { from_peer: "B".into(), to_peer: "A".into(), amount_ucr: BIG, at_unix: 9_500 },
+            TransferRecord {
+                from_peer: "A".into(),
+                to_peer: "B".into(),
+                amount_ucr: BIG,
+                at_unix: 9_000,
+            },
+            TransferRecord {
+                from_peer: "B".into(),
+                to_peer: "A".into(),
+                amount_ucr: BIG,
+                at_unix: 9_500,
+            },
         ];
         let pairs = detect_wash_trades(&records, now);
         assert_eq!(pairs.len(), 1, "one wash-trade pair expected");
@@ -252,11 +272,17 @@ mod tests {
     #[test]
     fn one_way_transfer_is_not_flagged() {
         let now = 10_000u64;
-        let records = vec![
-            TransferRecord { from_peer: "A".into(), to_peer: "B".into(), amount_ucr: BIG, at_unix: 9_000 },
-        ];
+        let records = vec![TransferRecord {
+            from_peer: "A".into(),
+            to_peer: "B".into(),
+            amount_ucr: BIG,
+            at_unix: 9_000,
+        }];
         let pairs = detect_wash_trades(&records, now);
-        assert!(pairs.is_empty(), "one-way transfer must not trigger wash-trade detection");
+        assert!(
+            pairs.is_empty(),
+            "one-way transfer must not trigger wash-trade detection"
+        );
     }
 
     #[test]
@@ -264,11 +290,24 @@ mod tests {
         let now = 10_000u64;
         // Both legs exist but A→B is outside the 1-hour window.
         let records = vec![
-            TransferRecord { from_peer: "A".into(), to_peer: "B".into(), amount_ucr: BIG, at_unix: 1_000 }, // older than cutoff
-            TransferRecord { from_peer: "B".into(), to_peer: "A".into(), amount_ucr: BIG, at_unix: 9_500 },
+            TransferRecord {
+                from_peer: "A".into(),
+                to_peer: "B".into(),
+                amount_ucr: BIG,
+                at_unix: 1_000,
+            }, // older than cutoff
+            TransferRecord {
+                from_peer: "B".into(),
+                to_peer: "A".into(),
+                amount_ucr: BIG,
+                at_unix: 9_500,
+            },
         ];
         let pairs = detect_wash_trades(&records, now);
-        assert!(pairs.is_empty(), "stale first leg must not form a wash-trade cycle");
+        assert!(
+            pairs.is_empty(),
+            "stale first leg must not form a wash-trade cycle"
+        );
     }
 
     #[test]
@@ -276,11 +315,24 @@ mod tests {
         // 1 UCR each direction → combined 2 UNIT < 100 UNIT floor, only 1 tx each → not rate-limited
         let now = 10_000u64;
         let records = vec![
-            TransferRecord { from_peer: "A".into(), to_peer: "B".into(), amount_ucr: UNIT, at_unix: 9_000 },
-            TransferRecord { from_peer: "B".into(), to_peer: "A".into(), amount_ucr: UNIT, at_unix: 9_500 },
+            TransferRecord {
+                from_peer: "A".into(),
+                to_peer: "B".into(),
+                amount_ucr: UNIT,
+                at_unix: 9_000,
+            },
+            TransferRecord {
+                from_peer: "B".into(),
+                to_peer: "A".into(),
+                amount_ucr: UNIT,
+                at_unix: 9_500,
+            },
         ];
         let pairs = detect_wash_trades(&records, now);
-        assert!(pairs.is_empty(), "small bilateral transfer below floor must not be flagged");
+        assert!(
+            pairs.is_empty(),
+            "small bilateral transfer below floor must not be flagged"
+        );
     }
 
     #[test]
@@ -290,12 +342,18 @@ mod tests {
         let mut records = Vec::new();
         for i in 0..6u64 {
             records.push(TransferRecord {
-                from_peer: "A".into(), to_peer: "B".into(), amount_ucr: 1, at_unix: 9_000 + i,
+                from_peer: "A".into(),
+                to_peer: "B".into(),
+                amount_ucr: 1,
+                at_unix: 9_000 + i,
             });
         }
         for i in 0..6u64 {
             records.push(TransferRecord {
-                from_peer: "B".into(), to_peer: "A".into(), amount_ucr: 1, at_unix: 9_100 + i,
+                from_peer: "B".into(),
+                to_peer: "A".into(),
+                amount_ucr: 1,
+                at_unix: 9_100 + i,
             });
         }
         // 12 total transactions > WASH_TRADE_RATE_LIMIT(10)
@@ -311,9 +369,24 @@ mod tests {
         let now = 10_000u64;
         // A→B→C→A
         let records = vec![
-            TransferRecord { from_peer: "A".into(), to_peer: "B".into(), amount_ucr: 100, at_unix: 9_000 },
-            TransferRecord { from_peer: "B".into(), to_peer: "C".into(), amount_ucr: 95,  at_unix: 9_200 },
-            TransferRecord { from_peer: "C".into(), to_peer: "A".into(), amount_ucr: 90,  at_unix: 9_400 },
+            TransferRecord {
+                from_peer: "A".into(),
+                to_peer: "B".into(),
+                amount_ucr: 100,
+                at_unix: 9_000,
+            },
+            TransferRecord {
+                from_peer: "B".into(),
+                to_peer: "C".into(),
+                amount_ucr: 95,
+                at_unix: 9_200,
+            },
+            TransferRecord {
+                from_peer: "C".into(),
+                to_peer: "A".into(),
+                amount_ucr: 90,
+                at_unix: 9_400,
+            },
         ];
         let rings = detect_collusion_rings(&records, now);
         assert_eq!(rings.len(), 1);
@@ -325,10 +398,30 @@ mod tests {
     fn four_party_ring_detected() {
         let now = 10_000u64;
         let records = vec![
-            TransferRecord { from_peer: "A".into(), to_peer: "B".into(), amount_ucr: 100, at_unix: 9_000 },
-            TransferRecord { from_peer: "B".into(), to_peer: "C".into(), amount_ucr: 95,  at_unix: 9_100 },
-            TransferRecord { from_peer: "C".into(), to_peer: "D".into(), amount_ucr: 90,  at_unix: 9_200 },
-            TransferRecord { from_peer: "D".into(), to_peer: "A".into(), amount_ucr: 85,  at_unix: 9_300 },
+            TransferRecord {
+                from_peer: "A".into(),
+                to_peer: "B".into(),
+                amount_ucr: 100,
+                at_unix: 9_000,
+            },
+            TransferRecord {
+                from_peer: "B".into(),
+                to_peer: "C".into(),
+                amount_ucr: 95,
+                at_unix: 9_100,
+            },
+            TransferRecord {
+                from_peer: "C".into(),
+                to_peer: "D".into(),
+                amount_ucr: 90,
+                at_unix: 9_200,
+            },
+            TransferRecord {
+                from_peer: "D".into(),
+                to_peer: "A".into(),
+                amount_ucr: 85,
+                at_unix: 9_300,
+            },
         ];
         let rings = detect_collusion_rings(&records, now);
         assert_eq!(rings.len(), 1);
@@ -342,23 +435,54 @@ mod tests {
         // A↔B bilateral should not appear in detect_collusion_rings (ring_length < 3).
         let now = 10_000u64;
         let records = vec![
-            TransferRecord { from_peer: "A".into(), to_peer: "B".into(), amount_ucr: 100, at_unix: 9_000 },
-            TransferRecord { from_peer: "B".into(), to_peer: "A".into(), amount_ucr: 95,  at_unix: 9_100 },
+            TransferRecord {
+                from_peer: "A".into(),
+                to_peer: "B".into(),
+                amount_ucr: 100,
+                at_unix: 9_000,
+            },
+            TransferRecord {
+                from_peer: "B".into(),
+                to_peer: "A".into(),
+                amount_ucr: 95,
+                at_unix: 9_100,
+            },
         ];
         let rings = detect_collusion_rings(&records, now);
-        assert!(rings.is_empty(), "bilateral ring must not appear in collusion ring output");
+        assert!(
+            rings.is_empty(),
+            "bilateral ring must not appear in collusion ring output"
+        );
     }
 
     #[test]
     fn ring_outside_window_not_detected() {
         let now = 10_000u64;
         let records = vec![
-            TransferRecord { from_peer: "A".into(), to_peer: "B".into(), amount_ucr: 100, at_unix: 1_000 }, // outside window
-            TransferRecord { from_peer: "B".into(), to_peer: "C".into(), amount_ucr: 95,  at_unix: 9_200 },
-            TransferRecord { from_peer: "C".into(), to_peer: "A".into(), amount_ucr: 90,  at_unix: 9_400 },
+            TransferRecord {
+                from_peer: "A".into(),
+                to_peer: "B".into(),
+                amount_ucr: 100,
+                at_unix: 1_000,
+            }, // outside window
+            TransferRecord {
+                from_peer: "B".into(),
+                to_peer: "C".into(),
+                amount_ucr: 95,
+                at_unix: 9_200,
+            },
+            TransferRecord {
+                from_peer: "C".into(),
+                to_peer: "A".into(),
+                amount_ucr: 90,
+                at_unix: 9_400,
+            },
         ];
         let rings = detect_collusion_rings(&records, now);
-        assert!(rings.is_empty(), "partial ring (one leg outside window) must not be flagged");
+        assert!(
+            rings.is_empty(),
+            "partial ring (one leg outside window) must not be flagged"
+        );
     }
 
     #[test]
@@ -366,12 +490,31 @@ mod tests {
         // A→B→C→A and B→C→A→B and C→A→B→C are the same ring — only one result.
         let now = 10_000u64;
         let records = vec![
-            TransferRecord { from_peer: "A".into(), to_peer: "B".into(), amount_ucr: 10, at_unix: 9_000 },
-            TransferRecord { from_peer: "B".into(), to_peer: "C".into(), amount_ucr: 10, at_unix: 9_100 },
-            TransferRecord { from_peer: "C".into(), to_peer: "A".into(), amount_ucr: 10, at_unix: 9_200 },
+            TransferRecord {
+                from_peer: "A".into(),
+                to_peer: "B".into(),
+                amount_ucr: 10,
+                at_unix: 9_000,
+            },
+            TransferRecord {
+                from_peer: "B".into(),
+                to_peer: "C".into(),
+                amount_ucr: 10,
+                at_unix: 9_100,
+            },
+            TransferRecord {
+                from_peer: "C".into(),
+                to_peer: "A".into(),
+                amount_ucr: 10,
+                at_unix: 9_200,
+            },
         ];
         let rings = detect_collusion_rings(&records, now);
-        assert_eq!(rings.len(), 1, "same ring from different start nodes must deduplicate");
+        assert_eq!(
+            rings.len(),
+            1,
+            "same ring from different start nodes must deduplicate"
+        );
     }
 
     #[test]
@@ -379,11 +522,36 @@ mod tests {
         let now = 10_000u64;
         // Both pairs exceed the 100 * UNIT combined floor.
         let records = vec![
-            TransferRecord { from_peer: "A".into(), to_peer: "B".into(), amount_ucr: BIG, at_unix: 9_000 },
-            TransferRecord { from_peer: "B".into(), to_peer: "A".into(), amount_ucr: BIG, at_unix: 9_200 },
-            TransferRecord { from_peer: "C".into(), to_peer: "D".into(), amount_ucr: BIG, at_unix: 9_100 },
-            TransferRecord { from_peer: "D".into(), to_peer: "C".into(), amount_ucr: BIG, at_unix: 9_300 },
-            TransferRecord { from_peer: "E".into(), to_peer: "F".into(), amount_ucr: BIG, at_unix: 9_500 },
+            TransferRecord {
+                from_peer: "A".into(),
+                to_peer: "B".into(),
+                amount_ucr: BIG,
+                at_unix: 9_000,
+            },
+            TransferRecord {
+                from_peer: "B".into(),
+                to_peer: "A".into(),
+                amount_ucr: BIG,
+                at_unix: 9_200,
+            },
+            TransferRecord {
+                from_peer: "C".into(),
+                to_peer: "D".into(),
+                amount_ucr: BIG,
+                at_unix: 9_100,
+            },
+            TransferRecord {
+                from_peer: "D".into(),
+                to_peer: "C".into(),
+                amount_ucr: BIG,
+                at_unix: 9_300,
+            },
+            TransferRecord {
+                from_peer: "E".into(),
+                to_peer: "F".into(),
+                amount_ucr: BIG,
+                at_unix: 9_500,
+            },
             // E→F has no return leg
         ];
         let pairs = detect_wash_trades(&records, now);

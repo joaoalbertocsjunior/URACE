@@ -1,7 +1,9 @@
 //! Integration tests for the OTel-style span recorder (Cycle 31 — Sprint 242–245).
 
 use tempfile::tempdir;
-use urace::span_recorder::{record_lifecycle_span, record_p2p_span, record_settlement_span, SpanStore};
+use urace::span_recorder::{
+    record_lifecycle_span, record_p2p_span, record_settlement_span, SpanStore,
+};
 
 // ── SpanStore empty ───────────────────────────────────────────────────────────
 
@@ -9,7 +11,10 @@ use urace::span_recorder::{record_lifecycle_span, record_p2p_span, record_settle
 fn span_store_empty_returns_empty() {
     let dir = tempdir().unwrap();
     let store = SpanStore::open(dir.path());
-    assert!(store.entries().is_empty(), "empty store must return no entries");
+    assert!(
+        store.entries().is_empty(),
+        "empty store must return no entries"
+    );
 }
 
 // ── lifecycle span ────────────────────────────────────────────────────────────
@@ -34,7 +39,13 @@ fn record_and_read_lifecycle_span() {
 fn record_and_read_p2p_span() {
     let dir = tempdir().unwrap();
     let store = SpanStore::open(dir.path());
-    record_p2p_span(&store, "dht_lookup", "trace-p2p-1", Default::default(), None);
+    record_p2p_span(
+        &store,
+        "dht_lookup",
+        "trace-p2p-1",
+        Default::default(),
+        None,
+    );
     let entries = store.entries();
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].domain, "p2p");
@@ -83,7 +94,13 @@ async fn traces_cli_domain_filter() {
 
     // Write one lifecycle and one p2p span.
     record_lifecycle_span(&store, "boot", "trace-df-1", Default::default(), None);
-    record_p2p_span(&store, "peer_connect", "trace-df-2", Default::default(), None);
+    record_p2p_span(
+        &store,
+        "peer_connect",
+        "trace-df-2",
+        Default::default(),
+        None,
+    );
 
     // Filter to p2p only — must not panic.
     urace::cli_metrics::handle_traces(dir.path(), Some("p2p"), 20, false)

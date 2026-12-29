@@ -17,7 +17,11 @@ fn tui_work_queue_updates_on_event() {
         capability: "rust".to_owned(),
     });
 
-    assert_eq!(app.work_queue.len(), 1, "work queue must have 1 entry after TaskDispatched");
+    assert_eq!(
+        app.work_queue.len(),
+        1,
+        "work queue must have 1 entry after TaskDispatched"
+    );
     assert_eq!(app.work_queue[0].id, "task-tui-1");
     assert_eq!(app.work_queue[0].status, "dispatched");
 }
@@ -30,7 +34,9 @@ fn task_completed_updates_status() {
         task_id: "task-c1".to_owned(),
         capability: "python".to_owned(),
     });
-    app.handle_runtime_event(&TuiEvent::TaskCompleted { task_id: "task-c1".to_owned() });
+    app.handle_runtime_event(&TuiEvent::TaskCompleted {
+        task_id: "task-c1".to_owned(),
+    });
 
     assert_eq!(app.work_queue[0].status, "completed");
 }
@@ -39,11 +45,17 @@ fn task_completed_updates_status() {
 fn peer_events_update_network_count() {
     let mut app = App::new();
 
-    app.handle_runtime_event(&TuiEvent::PeerConnected { peer_id: "peer-1".to_owned() });
-    app.handle_runtime_event(&TuiEvent::PeerConnected { peer_id: "peer-2".to_owned() });
+    app.handle_runtime_event(&TuiEvent::PeerConnected {
+        peer_id: "peer-1".to_owned(),
+    });
+    app.handle_runtime_event(&TuiEvent::PeerConnected {
+        peer_id: "peer-2".to_owned(),
+    });
     assert_eq!(app.network.peer_count, 2);
 
-    app.handle_runtime_event(&TuiEvent::PeerDropped { peer_id: "peer-1".to_owned() });
+    app.handle_runtime_event(&TuiEvent::PeerDropped {
+        peer_id: "peer-1".to_owned(),
+    });
     assert_eq!(app.network.peer_count, 1);
 }
 
@@ -70,7 +82,11 @@ fn work_queue_bounded_at_100() {
         });
     }
 
-    assert_eq!(app.work_queue.len(), 100, "work queue must be capped at 100");
+    assert_eq!(
+        app.work_queue.len(),
+        100,
+        "work queue must be capped at 100"
+    );
     // Oldest entries evicted — first entry should be task-5.
     assert_eq!(app.work_queue[0].id, "task-5");
 }

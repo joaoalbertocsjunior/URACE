@@ -90,11 +90,7 @@ impl<'a> GovernanceAuditor<'a> {
     }
 
     /// M03 — record that a routing attempt was rejected.
-    pub fn record_routing_rejected(
-        &self,
-        job_id: &str,
-        reason: &str,
-    ) -> Result<(), AuditError> {
+    pub fn record_routing_rejected(&self, job_id: &str, reason: &str) -> Result<(), AuditError> {
         let evt = AuditEvent::new(
             AuditKind::RoutingRejected,
             &self.node_id,
@@ -162,18 +158,19 @@ mod tests {
     #[test]
     fn governance_event_appended_to_hmac_chain_verifies() {
         let dir = tempfile::tempdir().unwrap();
-        let mut log =
-            GovernanceAuditLog::open(dir.path().join("gov_chain.jsonl"), KEY).unwrap();
+        let mut log = GovernanceAuditLog::open(dir.path().join("gov_chain.jsonl"), KEY).unwrap();
         log.record(make_test_event()).unwrap();
         log.record(make_test_event()).unwrap();
-        assert!(log.verify_chain(), "HMAC chain must verify after two appends");
+        assert!(
+            log.verify_chain(),
+            "HMAC chain must verify after two appends"
+        );
     }
 
     #[test]
     fn governance_audit_log_empty_journal_verifies() {
         let dir = tempfile::tempdir().unwrap();
-        let log =
-            GovernanceAuditLog::open(dir.path().join("empty.jsonl"), KEY).unwrap();
+        let log = GovernanceAuditLog::open(dir.path().join("empty.jsonl"), KEY).unwrap();
         assert!(log.verify_chain(), "empty journal must verify");
     }
 

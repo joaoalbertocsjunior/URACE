@@ -100,13 +100,28 @@ impl NetworkStats {
 /// Defined here (not in `urace`) to avoid a circular crate dependency.
 #[derive(Debug, Clone)]
 pub enum TuiEvent {
-    TaskDispatched { task_id: String, capability: String },
-    TaskCompleted { task_id: String },
-    PeerConnected { peer_id: String },
-    PeerDropped { peer_id: String },
-    SettlementFailed { reason: String },
+    TaskDispatched {
+        task_id: String,
+        capability: String,
+    },
+    TaskCompleted {
+        task_id: String,
+    },
+    PeerConnected {
+        peer_id: String,
+    },
+    PeerDropped {
+        peer_id: String,
+    },
+    SettlementFailed {
+        reason: String,
+    },
     /// An executor class is unavailable; shown in the error log with retry hint.
-    ExecutorUnavailable { class: String, reason: String, retry_in_secs: u64 },
+    ExecutorUnavailable {
+        class: String,
+        reason: String,
+        retry_in_secs: u64,
+    },
 }
 
 /// Full TUI application state.
@@ -197,14 +212,19 @@ impl App {
     /// - `ExecutorUnavailable` → push per-class status to `error_log` (capped at 50)
     pub fn handle_runtime_event(&mut self, event: &TuiEvent) {
         match event {
-            TuiEvent::TaskDispatched { task_id, capability } => {
+            TuiEvent::TaskDispatched {
+                task_id,
+                capability,
+            } => {
                 if self.work_queue.len() >= 100 {
                     self.work_queue.remove(0);
                 }
-                self.work_queue.push(WorkTask { id: task_id.clone(),
-                description: capability.clone(),
-                status: "dispatched".into(),
-                started_at: None });
+                self.work_queue.push(WorkTask {
+                    id: task_id.clone(),
+                    description: capability.clone(),
+                    status: "dispatched".into(),
+                    started_at: None,
+                });
             }
             TuiEvent::TaskCompleted { task_id } => {
                 if let Some(t) = self.work_queue.iter_mut().find(|t| &t.id == task_id) {
@@ -223,7 +243,11 @@ impl App {
                 }
                 self.error_log.push(format!("settlement failed: {reason}"));
             }
-            TuiEvent::ExecutorUnavailable { class, reason, retry_in_secs } => {
+            TuiEvent::ExecutorUnavailable {
+                class,
+                reason,
+                retry_in_secs,
+            } => {
                 if self.error_log.len() >= 50 {
                     self.error_log.remove(0);
                 }

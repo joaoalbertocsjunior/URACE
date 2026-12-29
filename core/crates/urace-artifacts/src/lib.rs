@@ -1,7 +1,8 @@
 pub mod artifact_store;
 pub mod intoto_verify;
-pub use intoto_verify::{verify_intoto_provenance, InTotoVerifyError2 as InTotoProvenanceVerifyError};
-pub mod subset;
+pub use intoto_verify::{
+    verify_intoto_provenance, InTotoVerifyError2 as InTotoProvenanceVerifyError,
+};
 pub mod chunk_store;
 pub mod content_store;
 pub mod derived_artifacts;
@@ -12,11 +13,14 @@ pub mod oci_layout;
 pub mod provenance;
 pub mod provenance_tier;
 pub mod remote_assets;
+pub mod subset;
 // Wave 6 — AST-2/3/4
-pub mod oci_package;
 pub mod encrypted_artifact;
 pub mod intoto_attestation;
-pub use encrypted_artifact::{AuthorizedKeyBroker, EncryptedArtifact, EncryptionError, KeyBroker, KeyNotFound};
+pub mod oci_package;
+pub use encrypted_artifact::{
+    AuthorizedKeyBroker, EncryptedArtifact, EncryptionError, KeyBroker, KeyNotFound,
+};
 
 pub use artifact_store::{ArtifactError, ArtifactMeta, ArtifactStore};
 pub use chunk_store::{ChunkError, ChunkStore, EncryptedChunk};
@@ -29,14 +33,10 @@ pub use mime::{
     calibrate_mime_priority, get_priority_rank, should_replicate, validate_asset,
     validate_asset_strict, MimeError, MimePriorities,
 };
-pub use subset::{
-    subset_fingerprint, SensitivityTier, SubsetContent, SubsetQuery, SubsetRef,
-    TIER_MULTIPLIER_CONFIDENTIAL, TIER_MULTIPLIER_INTERNAL, TIER_MULTIPLIER_PUBLIC,
-    TIER_MULTIPLIER_RESTRICTED,
-};
+#[cfg(feature = "oci-layout")]
+pub use oci_layout::{OciLayoutError, OciLayoutExporter};
 pub use provenance::{
-    sign_dsse, verify_dsse,
-    InTotoStatement, InTotoSubject, InTotoPredicate,
+    sign_dsse, verify_dsse, InTotoPredicate, InTotoStatement, InTotoSubject,
     ProvenanceCompositionRow, ProvenanceEdge, ProvenanceError, ProvenanceGraph, ProvenanceNode,
     ProvenanceStake, StakeStore,
 };
@@ -44,5 +44,8 @@ pub use provenance_tier::{
     ArtifactAdmissibilityError, ArtifactAdmissibilityGate, InTotoStructuralVerifier,
     InTotoVerificationError, InTotoVerificationResult, ProvenanceTier, TieredArtifact,
 };
-#[cfg(feature = "oci-layout")]
-pub use oci_layout::{OciLayoutError, OciLayoutExporter};
+pub use subset::{
+    subset_fingerprint, SensitivityTier, SubsetContent, SubsetQuery, SubsetRef,
+    TIER_MULTIPLIER_CONFIDENTIAL, TIER_MULTIPLIER_INTERNAL, TIER_MULTIPLIER_PUBLIC,
+    TIER_MULTIPLIER_RESTRICTED,
+};

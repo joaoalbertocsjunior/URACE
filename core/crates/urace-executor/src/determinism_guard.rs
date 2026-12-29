@@ -49,9 +49,13 @@ pub fn check_determinism(output_a: &str, output_b: &str) -> DeterminismResult {
     let divergence = 1.0 - intersection_size as f64 / union_size as f64;
 
     if divergence <= MAX_DIVERGENCE_FRACTION {
-        DeterminismResult::AcceptableDivergence { divergence_fraction: divergence }
+        DeterminismResult::AcceptableDivergence {
+            divergence_fraction: divergence,
+        }
     } else {
-        DeterminismResult::Diverged { divergence_fraction: divergence }
+        DeterminismResult::Diverged {
+            divergence_fraction: divergence,
+        }
     }
 }
 

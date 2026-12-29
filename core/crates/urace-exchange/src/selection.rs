@@ -101,7 +101,12 @@ mod tests {
     use super::*;
 
     fn cand(id: &str, scope: EconomyScope, rep: f64, quality: f64) -> SelectionCandidate {
-        SelectionCandidate { feature_id: id.into(), scope, rep, quality }
+        SelectionCandidate {
+            feature_id: id.into(),
+            scope,
+            rep,
+            quality,
+        }
     }
 
     #[test]

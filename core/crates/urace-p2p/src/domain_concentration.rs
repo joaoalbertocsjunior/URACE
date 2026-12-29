@@ -121,7 +121,9 @@ impl DomainConcentrationGuard {
         // this domain so each peer counts once per cluster search.
         let mut earliest: HashMap<&str, u64> = HashMap::new();
         for slot in entries {
-            let e = earliest.entry(slot.peer_id.as_str()).or_insert(slot.registered_at);
+            let e = earliest
+                .entry(slot.peer_id.as_str())
+                .or_insert(slot.registered_at);
             if slot.registered_at < *e {
                 *e = slot.registered_at;
             }
@@ -183,9 +185,7 @@ impl DomainConcentrationGuard {
     /// Remove slots whose registration timestamp is older than `ttl_secs`.
     pub fn evict_expired(&mut self, now_secs: u64, ttl_secs: u64) {
         for entries in self.slots.values_mut() {
-            entries.retain(|s| {
-                now_secs.saturating_sub(s.registered_at) < ttl_secs
-            });
+            entries.retain(|s| now_secs.saturating_sub(s.registered_at) < ttl_secs);
         }
         self.slots.retain(|_, v| !v.is_empty());
     }
@@ -216,7 +216,11 @@ mod tests {
                 .unwrap();
         }
         let result = guard.check_domain("nlp");
-        assert!(!result.flagged, "diverse peers should not be flagged: {:?}", result.flag_reason);
+        assert!(
+            !result.flagged,
+            "diverse peers should not be flagged: {:?}",
+            result.flag_reason
+        );
     }
 
     // ── correlated cluster exceeds threshold ─────────────────────────────────
@@ -232,8 +236,12 @@ mod tests {
                 .unwrap();
         }
         // 2 more peers register 2 hours later (outside window).
-        guard.register("honest-1", "code-review", base + 7_300).unwrap();
-        guard.register("honest-2", "code-review", base + 7_400).unwrap();
+        guard
+            .register("honest-1", "code-review", base + 7_300)
+            .unwrap();
+        guard
+            .register("honest-2", "code-review", base + 7_400)
+            .unwrap();
         // 7/9 ≈ 77.8 % > 60 %
         let result = guard.check_domain("code-review");
         assert!(result.flagged, "cartel cluster must be flagged");
@@ -252,7 +260,10 @@ mod tests {
         guard.register("peer-x", "math", base + 2).unwrap();
         // 4th slot must fail.
         let err = guard.register("peer-x", "math", base + 3).unwrap_err();
-        assert!(matches!(err, DomainConcentrationError::SlotLimitExceeded { .. }));
+        assert!(matches!(
+            err,
+            DomainConcentrationError::SlotLimitExceeded { .. }
+        ));
     }
 
     // ── empty domain ─────────────────────────────────────────────────────────
@@ -292,7 +303,9 @@ mod tests {
         let base = 6_000_000u64;
         // 3 correlated peers
         for i in 0..3u64 {
-            guard.register(&format!("cluster-{}", i), "vision", base + i * 10).unwrap();
+            guard
+                .register(&format!("cluster-{}", i), "vision", base + i * 10)
+                .unwrap();
         }
         // 2 uncorrelated peers (> 1 h later each)
         guard.register("solo-1", "vision", base + 10_000).unwrap();

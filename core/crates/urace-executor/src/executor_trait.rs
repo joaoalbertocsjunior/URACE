@@ -24,7 +24,11 @@ pub enum ExecutorOutput {
 impl ExecutorOutput {
     /// Return the text content if this is a `Text` variant, otherwise `None`.
     pub fn as_text(&self) -> Option<&str> {
-        if let Self::Text(s) = self { Some(s.as_str()) } else { None }
+        if let Self::Text(s) = self {
+            Some(s.as_str())
+        } else {
+            None
+        }
     }
 }
 
@@ -110,14 +114,22 @@ mod tests {
         // Any type that impls Executor inherits 120_000ms default.
         struct Stub;
         impl Executor for Stub {
-            fn class(&self) -> ExecutorClass { ExecutorClass::AIAgent }
-            fn execute<'a>(&'a self, _spec: &'a TaskSpec, _decision: &'a AuthorizationDecision) -> BoxFuture<'a, ExecutorResult> {
-                Box::pin(async { ExecutorResult {
-                    output: ExecutorOutput::Empty,
-                    class: ExecutorClass::AIAgent,
-                    success: true,
-                    error_message: None,
-                }})
+            fn class(&self) -> ExecutorClass {
+                ExecutorClass::AIAgent
+            }
+            fn execute<'a>(
+                &'a self,
+                _spec: &'a TaskSpec,
+                _decision: &'a AuthorizationDecision,
+            ) -> BoxFuture<'a, ExecutorResult> {
+                Box::pin(async {
+                    ExecutorResult {
+                        output: ExecutorOutput::Empty,
+                        class: ExecutorClass::AIAgent,
+                        success: true,
+                        error_message: None,
+                    }
+                })
             }
         }
         assert_eq!(Stub.default_timeout_ms(), 120_000);

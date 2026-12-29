@@ -15,7 +15,11 @@
 /// Algorithm: sort (score, weight) pairs by score, walk the sorted list
 /// accumulating weight until we cross the 50th percentile of total weight.
 pub fn credibility_weighted_median(scores: &[f64], weights: &[f64]) -> f64 {
-    assert_eq!(scores.len(), weights.len(), "scores and weights must have equal length");
+    assert_eq!(
+        scores.len(),
+        weights.len(),
+        "scores and weights must have equal length"
+    );
     if scores.is_empty() {
         return 0.0;
     }

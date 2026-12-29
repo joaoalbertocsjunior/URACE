@@ -1,8 +1,8 @@
 //! Cycle 30 — Sprints 237-240: Autonomous Product Intelligence tests.
 use std::collections::HashMap;
 use urace_goals::{
-    AcceptedStateFeedback, AutoGoalEngine, Goal, GoalStatus, GoalStore,
-    ProductStateInspector, ProductStateSnapshot, ProductSignal, SignalIngester,
+    AcceptedStateFeedback, AutoGoalEngine, Goal, GoalStatus, GoalStore, ProductSignal,
+    ProductStateInspector, ProductStateSnapshot, SignalIngester,
 };
 
 fn open_store(dir: &tempfile::TempDir) -> GoalStore {
@@ -27,7 +27,8 @@ fn make_pending_goal(id: &str, scope: &str, kpi_target: Option<f64>) -> Goal {
 fn inspect_empty_store_returns_zeros() {
     let dir = tempfile::tempdir().unwrap();
     let store = open_store(&dir);
-    let snap = ProductStateInspector::inspect(&store, HashMap::new(), &dir.path().join("roi.jsonl"));
+    let snap =
+        ProductStateInspector::inspect(&store, HashMap::new(), &dir.path().join("roi.jsonl"));
     assert_eq!(snap.active_goals, 0);
     assert_eq!(snap.completed_goals, 0);
     assert_eq!(snap.total_roi, None);
@@ -42,7 +43,8 @@ fn inspect_counts_pending_and_completed() {
     store.create(make_pending_goal("g2", "test", None)).unwrap();
     store.complete("g1", 1).unwrap();
 
-    let snap = ProductStateInspector::inspect(&store, HashMap::new(), &dir.path().join("roi.jsonl"));
+    let snap =
+        ProductStateInspector::inspect(&store, HashMap::new(), &dir.path().join("roi.jsonl"));
     assert_eq!(snap.active_goals, 1);
     assert_eq!(snap.completed_goals, 1);
 }
@@ -62,7 +64,9 @@ fn inspect_surfaces_kpi_metrics() {
 fn signal_ingester_updates_matching_goal() {
     let dir = tempfile::tempdir().unwrap();
     let store = open_store(&dir);
-    store.create(make_pending_goal("g1", "test_pass_rate", Some(0.95))).unwrap();
+    store
+        .create(make_pending_goal("g1", "test_pass_rate", Some(0.95)))
+        .unwrap();
 
     let signal = ProductSignal::new("test_pass_rate", 0.95, "ci");
     let updated = SignalIngester::ingest(&signal, &store);
@@ -77,7 +81,9 @@ fn signal_ingester_updates_matching_goal() {
 fn signal_ingester_ignores_unrelated_goals() {
     let dir = tempfile::tempdir().unwrap();
     let store = open_store(&dir);
-    store.create(make_pending_goal("g1", "latency_ms", Some(50.0))).unwrap();
+    store
+        .create(make_pending_goal("g1", "latency_ms", Some(50.0)))
+        .unwrap();
 
     let signal = ProductSignal::new("test_pass_rate", 0.95, "ci");
     let updated = SignalIngester::ingest(&signal, &store);
@@ -88,7 +94,9 @@ fn signal_ingester_ignores_unrelated_goals() {
 fn signal_ingester_skips_goals_without_kpi_target() {
     let dir = tempfile::tempdir().unwrap();
     let store = open_store(&dir);
-    store.create(make_pending_goal("g1", "test_pass_rate", None)).unwrap();
+    store
+        .create(make_pending_goal("g1", "test_pass_rate", None))
+        .unwrap();
 
     let signal = ProductSignal::new("test_pass_rate", 0.95, "ci");
     let updated = SignalIngester::ingest(&signal, &store);
@@ -128,7 +136,7 @@ fn feedback_on_contribution_without_completion_creates_debug_goal() {
     };
     let after = ProductStateSnapshot {
         active_goals: 1,
-        completed_goals: 1, // no new completions
+        completed_goals: 1,    // no new completions
         contribution_count: 6, // but new contribution
         ..Default::default()
     };

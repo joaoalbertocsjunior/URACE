@@ -246,7 +246,10 @@ mod tests {
             "the quick brown fox jumps over the lazy dog and the sun shines brightly",
         );
         // Either detected EN (contains "the") or fell back to all (also contains "the")
-        assert!(sw.contains("the"), "should contain 'the' regardless of detection path");
+        assert!(
+            sw.contains("the"),
+            "should contain 'the' regardless of detection path"
+        );
         assert!(!sw.is_empty());
     }
 
@@ -254,7 +257,10 @@ mod tests {
     fn detect_from_short_text_falls_back_safely() {
         // Very short text — detection likely unreliable, should fall back to all_languages
         let sw = Stopwords::detect_from("hi");
-        assert!(!sw.is_empty(), "fallback should still produce a non-empty set");
+        assert!(
+            !sw.is_empty(),
+            "fallback should still produce a non-empty set"
+        );
     }
 
     #[test]

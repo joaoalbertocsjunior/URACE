@@ -1,6 +1,5 @@
 /// Sprint 86 — peer reputation is recorded after a borrow outcome.
 /// Tests the ImprovementLoop API used in work_dispatch.
-
 use urace_p2p::peer_improvement::{ImprovementLoop, PeerImprovementRecord};
 
 fn make_record(peer_id: &str, task_id: &str, score: f64) -> PeerImprovementRecord {

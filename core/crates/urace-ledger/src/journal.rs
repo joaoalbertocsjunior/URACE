@@ -44,11 +44,17 @@ pub struct CheckpointConfig {
 
 impl CheckpointConfig {
     pub fn local(path: impl Into<PathBuf>) -> Self {
-        CheckpointConfig { local_path: path.into(), http_url: None }
+        CheckpointConfig {
+            local_path: path.into(),
+            http_url: None,
+        }
     }
 
     pub fn with_http(path: impl Into<PathBuf>, url: impl Into<String>) -> Self {
-        CheckpointConfig { local_path: path.into(), http_url: Some(url.into()) }
+        CheckpointConfig {
+            local_path: path.into(),
+            http_url: Some(url.into()),
+        }
     }
 }
 
@@ -62,21 +68,60 @@ pub const EPOCH_ANCHOR_INTERVAL: u64 = 100;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "event_kind", content = "event_data")]
 pub enum JournalEventKind {
-    ActionEmitted { cycle: u64, task_type: String, code_hash: String },
-    ObservationRecorded { action_id: String, success: bool, output_hash: String },
-    ImprovementAccepted { action_id: String, delta: f64, metric: String },
-    SecurityRisk { action_id: String, level: String, reason: String },
+    ActionEmitted {
+        cycle: u64,
+        task_type: String,
+        code_hash: String,
+    },
+    ObservationRecorded {
+        action_id: String,
+        success: bool,
+        output_hash: String,
+    },
+    ImprovementAccepted {
+        action_id: String,
+        delta: f64,
+        metric: String,
+    },
+    SecurityRisk {
+        action_id: String,
+        level: String,
+        reason: String,
+    },
     /// Retained for reading legacy journal entries.
     /// New code should write `entitlement_issued` entries via `GoalStore::complete`.
     #[deprecated(since = "0.10.0", note = "write `entitlement_issued` entries instead")]
-    MintSignal { goal_id: String, executor_id: String, amount_ucr: u128 },
-    ReputationUpdate { peer: String, global_delta: i64, product_id: Option<String> },
-    CollateralLocked { peer: String, amount_ucr: u128 },
-    CollateralReleased { peer: String, amount_ucr: u128 },
-    EpochAnchorEvent { epoch: u64, chain_hash: String },
-    WatchdogFired { kind: String, payload: serde_json::Value },
+    MintSignal {
+        goal_id: String,
+        executor_id: String,
+        amount_ucr: u128,
+    },
+    ReputationUpdate {
+        peer: String,
+        global_delta: i64,
+        product_id: Option<String>,
+    },
+    CollateralLocked {
+        peer: String,
+        amount_ucr: u128,
+    },
+    CollateralReleased {
+        peer: String,
+        amount_ucr: u128,
+    },
+    EpochAnchorEvent {
+        epoch: u64,
+        chain_hash: String,
+    },
+    WatchdogFired {
+        kind: String,
+        payload: serde_json::Value,
+    },
     /// An atom's semantic fingerprint was registered (emitted at declare time).
-    SemanticFingerprintRegistered { atom_id: String, fingerprint_hex: String },
+    SemanticFingerprintRegistered {
+        atom_id: String,
+        fingerprint_hex: String,
+    },
     /// Meta-logic proof evidence was recorded for a feature atom.
     MetaLogicProof {
         atom_id: String,
@@ -142,7 +187,10 @@ pub enum JournalEventKind {
         /// (challenger_id, basis_points_received) pairs.
         allocations: Vec<(String, u64)>,
     },
-    Raw { kind: String, payload: serde_json::Value },
+    Raw {
+        kind: String,
+        payload: serde_json::Value,
+    },
 }
 
 type HmacSha256 = Hmac<Sha256>;
@@ -272,7 +320,9 @@ impl Journal {
     }
 
     fn write_checkpoint(&self, epoch: u64, chain_hash: &str) {
-        let Some(ref cfg) = self.checkpoint else { return };
+        let Some(ref cfg) = self.checkpoint else {
+            return;
+        };
 
         let now_secs = {
             use std::time::{SystemTime, UNIX_EPOCH};
@@ -309,25 +359,29 @@ impl Journal {
                 .build();
 
             match client {
-                Ok(client) => match client.post(url).json(&checkpoint_json).send() {
-                    Ok(resp) => {
-                        let status = resp.status().as_u16();
-                        if resp.status().is_success() {
-                            checkpoint_json["http_published"] = serde_json::json!(true);
-                            checkpoint_json["http_status_code"] = serde_json::json!(status);
-                        } else {
-                            let msg = format!("HTTP {status}");
-                            eprintln!("[urace-ledger] checkpoint HTTP non-2xx epoch={epoch} url={url} status={status}");
-                            checkpoint_json["http_error"] = serde_json::json!(msg);
+                Ok(client) => {
+                    match client.post(url).json(&checkpoint_json).send() {
+                        Ok(resp) => {
+                            let status = resp.status().as_u16();
+                            if resp.status().is_success() {
+                                checkpoint_json["http_published"] = serde_json::json!(true);
+                                checkpoint_json["http_status_code"] = serde_json::json!(status);
+                            } else {
+                                let msg = format!("HTTP {status}");
+                                eprintln!("[urace-ledger] checkpoint HTTP non-2xx epoch={epoch} url={url} status={status}");
+                                checkpoint_json["http_error"] = serde_json::json!(msg);
+                            }
+                        }
+                        Err(e) => {
+                            eprintln!("[urace-ledger] checkpoint HTTP failed epoch={epoch} url={url} err={e}");
+                            checkpoint_json["http_error"] = serde_json::json!(e.to_string());
                         }
                     }
-                    Err(e) => {
-                        eprintln!("[urace-ledger] checkpoint HTTP failed epoch={epoch} url={url} err={e}");
-                        checkpoint_json["http_error"] = serde_json::json!(e.to_string());
-                    }
-                },
+                }
                 Err(e) => {
-                    eprintln!("[urace-ledger] checkpoint HTTP client build failed epoch={epoch} err={e}");
+                    eprintln!(
+                        "[urace-ledger] checkpoint HTTP client build failed epoch={epoch} err={e}"
+                    );
                     checkpoint_json["http_error"] = serde_json::json!(e.to_string());
                 }
             }
@@ -384,7 +438,10 @@ impl Journal {
         } else {
             // HMAC path (bare hex or "hmac:" prefix for backward compat).
             let bare = entry.hmac.strip_prefix("hmac:").unwrap_or(&entry.hmac);
-            constant_time_eq(&self.compute_hmac(entry.seq, &entry.kind, &entry.payload), bare)
+            constant_time_eq(
+                &self.compute_hmac(entry.seq, &entry.kind, &entry.payload),
+                bare,
+            )
         }
     }
 
@@ -705,7 +762,8 @@ mod tests {
             goal_id: "g1".into(),
             executor_id: "e1".into(),
             amount_ucr: 1_000_000,
-        }).unwrap();
+        })
+        .unwrap();
         let entries = j.verify_integrity().unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].kind, "MintSignal");
@@ -730,11 +788,17 @@ mod tests {
         let path = dir.path().join("mint.jsonl");
         let j = Journal::open(&path, KEY).unwrap();
         j.append_typed(JournalEventKind::MintSignal {
-            goal_id: "g1".into(), executor_id: "e1".into(), amount_ucr: 500,
-        }).unwrap();
+            goal_id: "g1".into(),
+            executor_id: "e1".into(),
+            amount_ucr: 500,
+        })
+        .unwrap();
         j.append_typed(JournalEventKind::MintSignal {
-            goal_id: "g2".into(), executor_id: "e2".into(), amount_ucr: 300,
-        }).unwrap();
+            goal_id: "g2".into(),
+            executor_id: "e2".into(),
+            amount_ucr: 300,
+        })
+        .unwrap();
         j.append("OTHER_EVENT", json!({"x": 1})).unwrap();
         assert_eq!(j.total_ucr_issued().unwrap(), 800);
     }
@@ -769,8 +833,14 @@ mod tests {
         let anchor = entries.iter().find(|e| e.kind == "EpochAnchorEvent");
         assert!(anchor.is_some(), "EpochAnchorEvent must be present");
         let anchor_payload = &anchor.unwrap().payload;
-        assert_eq!(anchor_payload["epoch"], 1, "epoch must be 1 (seq=2 / interval=3 … rounded down)");
-        assert!(anchor_payload["chain_hash"].as_str().unwrap().len() == 64, "chain_hash must be 64-char hex");
+        assert_eq!(
+            anchor_payload["epoch"], 1,
+            "epoch must be 1 (seq=2 / interval=3 … rounded down)"
+        );
+        assert!(
+            anchor_payload["chain_hash"].as_str().unwrap().len() == 64,
+            "chain_hash must be 64-char hex"
+        );
     }
 
     #[test]
@@ -786,9 +856,26 @@ mod tests {
         }
         let e1 = j1.verify_integrity().unwrap();
         let e2 = j2.verify_integrity().unwrap();
-        let h1 = e1.iter().find(|e| e.kind == "EpochAnchorEvent").unwrap().payload["chain_hash"].as_str().unwrap().to_owned();
-        let h2 = e2.iter().find(|e| e.kind == "EpochAnchorEvent").unwrap().payload["chain_hash"].as_str().unwrap().to_owned();
-        assert_eq!(h1, h2, "identical journals must produce identical chain hashes");
+        let h1 = e1
+            .iter()
+            .find(|e| e.kind == "EpochAnchorEvent")
+            .unwrap()
+            .payload["chain_hash"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let h2 = e2
+            .iter()
+            .find(|e| e.kind == "EpochAnchorEvent")
+            .unwrap()
+            .payload["chain_hash"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(
+            h1, h2,
+            "identical journals must produce identical chain hashes"
+        );
     }
 
     #[test]
@@ -814,8 +901,15 @@ mod tests {
             j.append("EVT", json!({"i": i})).unwrap();
         }
         let entries = j.verify_integrity().unwrap();
-        let anchors: Vec<_> = entries.iter().filter(|e| e.kind == "EpochAnchorEvent").collect();
-        assert_eq!(anchors.len(), 2, "two anchor events expected for 6 entries at interval=3");
+        let anchors: Vec<_> = entries
+            .iter()
+            .filter(|e| e.kind == "EpochAnchorEvent")
+            .collect();
+        assert_eq!(
+            anchors.len(),
+            2,
+            "two anchor events expected for 6 entries at interval=3"
+        );
         assert_eq!(anchors[0].payload["epoch"], 1);
         assert_eq!(anchors[1].payload["epoch"], 2);
     }
@@ -834,7 +928,10 @@ mod tests {
             j.append("EVT", json!({"i": i})).unwrap();
         }
         // After 3 entries an anchor fires, checkpoint should exist.
-        assert!(checkpoint_path.exists(), "checkpoint file must be written after anchor");
+        assert!(
+            checkpoint_path.exists(),
+            "checkpoint file must be written after anchor"
+        );
         let content = std::fs::read_to_string(&checkpoint_path).unwrap();
         let v: serde_json::Value = serde_json::from_str(&content).unwrap();
         assert_eq!(v["epoch"], 1, "checkpoint epoch must match anchor epoch");
@@ -872,7 +969,11 @@ mod tests {
         assert_eq!(entries.len(), 2);
         // Entries must carry ed25519: prefix.
         for e in &entries {
-            assert!(e.hmac.starts_with("ed25519:"), "expected ed25519: prefix, got {}", e.hmac);
+            assert!(
+                e.hmac.starts_with("ed25519:"),
+                "expected ed25519: prefix, got {}",
+                e.hmac
+            );
         }
     }
 
@@ -908,7 +1009,10 @@ mod tests {
         let entries = j.verify_integrity().unwrap();
         assert_eq!(entries.len(), 2);
         for e in &entries {
-            assert!(!e.hmac.starts_with("ed25519:"), "HMAC mode must not emit ed25519: prefix");
+            assert!(
+                !e.hmac.starts_with("ed25519:"),
+                "HMAC mode must not emit ed25519: prefix"
+            );
         }
     }
 
@@ -927,8 +1031,12 @@ mod tests {
             "savings_pct": 50.0,
             "recorded_at_secs": 1700000000
         }"#;
-        let record: BorrowRecord = serde_json::from_str(json).expect("v1 borrow row must deserialise");
-        assert!(record.payment_proof_id.is_none(), "missing payment_proof_id must default to None");
+        let record: BorrowRecord =
+            serde_json::from_str(json).expect("v1 borrow row must deserialise");
+        assert!(
+            record.payment_proof_id.is_none(),
+            "missing payment_proof_id must default to None"
+        );
     }
 
     /// v1 settlement row (no peg_rate) must deserialise; peg_rate defaults to 1 (identity).
@@ -947,10 +1055,13 @@ mod tests {
             "status": "Pending",
             "created_at_ms": 0
         }"#;
-        let instr: SettlementInstruction = serde_json::from_str(json)
-            .expect("v1 settlement row must deserialise");
+        let instr: SettlementInstruction =
+            serde_json::from_str(json).expect("v1 settlement row must deserialise");
         assert_eq!(instr.peg_rate, 1, "missing peg_rate must default to 1");
-        assert!(instr.pool_backing_oracle_id.is_none(), "missing pool_backing_oracle_id must default to None");
+        assert!(
+            instr.pool_backing_oracle_id.is_none(),
+            "missing pool_backing_oracle_id must default to None"
+        );
     }
 
     /// A fully-populated v2 row round-trips through serde without field loss.

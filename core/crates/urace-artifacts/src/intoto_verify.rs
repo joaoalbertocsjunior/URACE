@@ -47,20 +47,24 @@ pub fn verify_provenance(
         .map_err(InTotoVerifyError::DsseVerificationFailed)?;
 
     // 2. Parse as in-toto statement
-    let statement: InTotoStatement = serde_json::from_slice(&payload)
-        .map_err(|_| InTotoVerifyError::InvalidStatementType)?;
+    let statement: InTotoStatement =
+        serde_json::from_slice(&payload).map_err(|_| InTotoVerifyError::InvalidStatementType)?;
 
     if statement.statement_type != INTOTO_STATEMENT_TYPE {
         return Err(InTotoVerifyError::InvalidStatementType);
     }
 
     // 3. Find subject
-    let subject = statement.subject.iter()
+    let subject = statement
+        .subject
+        .iter()
         .find(|s| s.name == expected_artifact_name)
         .ok_or(InTotoVerifyError::MissingSubject)?;
 
     // 4. Verify digest
-    let got_sha256 = subject.digest.get("sha256")
+    let got_sha256 = subject
+        .digest
+        .get("sha256")
         .ok_or(InTotoVerifyError::MissingDigest)?;
     if got_sha256 != expected_sha256 {
         return Err(InTotoVerifyError::TamperedArtifact {
@@ -100,11 +104,15 @@ pub fn verify_intoto_provenance(
     // 3. Check predicateType
     let predicate_type = stmt["predicateType"].as_str().unwrap_or("");
     if predicate_type != SLSA_PROVENANCE_PREDICATE {
-        return Err(InTotoVerifyError2::UnknownPredicateType(predicate_type.to_owned()));
+        return Err(InTotoVerifyError2::UnknownPredicateType(
+            predicate_type.to_owned(),
+        ));
     }
 
     // 4. Check subject digest
-    let subjects = stmt["subject"].as_array().ok_or(InTotoVerifyError2::MissingSubject)?;
+    let subjects = stmt["subject"]
+        .as_array()
+        .ok_or(InTotoVerifyError2::MissingSubject)?;
     if subjects.is_empty() {
         return Err(InTotoVerifyError2::MissingSubject);
     }
@@ -114,7 +122,9 @@ pub fn verify_intoto_provenance(
         let digest_bytes = hex::decode(digest_hex)
             .map_err(|e| InTotoVerifyError2::InvalidEnvelope(e.to_string()))?;
         if digest_bytes.len() != 32 {
-            return Err(InTotoVerifyError2::InvalidEnvelope("digest not 32 bytes".into()));
+            return Err(InTotoVerifyError2::InvalidEnvelope(
+                "digest not 32 bytes".into(),
+            ));
         }
         let mut got = [0u8; 32];
         got.copy_from_slice(&digest_bytes);
@@ -172,7 +182,10 @@ mod tests {
         let payload = serde_json::to_vec(&statement).unwrap();
         let env = crate::provenance::sign_dsse(&payload, "application/vnd.in-toto+json", &key);
         let result = verify_provenance(&env, &key.verifying_key(), "artifact", "wrong_hash");
-        assert!(matches!(result, Err(InTotoVerifyError::TamperedArtifact { .. })));
+        assert!(matches!(
+            result,
+            Err(InTotoVerifyError::TamperedArtifact { .. })
+        ));
     }
 
     #[test]
@@ -190,7 +203,10 @@ mod tests {
         let payload = serde_json::to_vec(&statement).unwrap();
         let env = crate::provenance::sign_dsse(&payload, "application/vnd.in-toto+json", &key1);
         let result = verify_provenance(&env, &key2.verifying_key(), "a", "h");
-        assert!(matches!(result, Err(InTotoVerifyError::DsseVerificationFailed(_))));
+        assert!(matches!(
+            result,
+            Err(InTotoVerifyError::DsseVerificationFailed(_))
+        ));
     }
 
     // Wave 10 tests — verify_intoto_provenance
@@ -255,6 +271,9 @@ mod tests {
         let envelope = crate::provenance::sign_dsse(&payload, "https://unknown.example/v1", &key);
 
         let result = verify_intoto_provenance(&envelope, &key.verifying_key(), &digest);
-        assert!(matches!(result, Err(InTotoVerifyError2::UnknownPredicateType(_))));
+        assert!(matches!(
+            result,
+            Err(InTotoVerifyError2::UnknownPredicateType(_))
+        ));
     }
 }

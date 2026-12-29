@@ -306,7 +306,9 @@ impl MeshLlmPassthrough {
         // If payment was not confirmed after all polls, return pending.
         if !payment_confirmed {
             return SettlementResult {
-                status: PassthroughSettlementStatus::PassthroughPending.as_str().into(),
+                status: PassthroughSettlementStatus::PassthroughPending
+                    .as_str()
+                    .into(),
                 tx_hash: None,
                 error: Some(format!(
                     "payment {payment_id} not confirmed after {POLL_MAX_ATTEMPTS} polls"
@@ -316,8 +318,7 @@ impl MeshLlmPassthrough {
         }
 
         // Step 3: post-settlement attestation fetch.
-        let attestation_url =
-            format!("{}/attestation/{payment_id}", self.executor_endpoint);
+        let attestation_url = format!("{}/attestation/{payment_id}", self.executor_endpoint);
         let attest_result = tokio::time::timeout(
             Duration::from_secs(ATTESTATION_TIMEOUT_SECS),
             self.client.get(&attestation_url).send(),
@@ -361,19 +362,31 @@ impl MeshLlmPassthrough {
                 }
             }
             Ok(Ok(r)) if r.status().as_u16() == 404 => {
-                warn!(payment_id, "attestation endpoint returned 404 — marking CompletedUnattested");
+                warn!(
+                    payment_id,
+                    "attestation endpoint returned 404 — marking CompletedUnattested"
+                );
                 SettlementResult {
-                    status: PassthroughSettlementStatus::CompletedUnattested.as_str().into(),
+                    status: PassthroughSettlementStatus::CompletedUnattested
+                        .as_str()
+                        .into(),
                     tx_hash: confirmed_tx_hash,
-                    error: Some(format!("attestation not found (404) for payment {payment_id}")),
+                    error: Some(format!(
+                        "attestation not found (404) for payment {payment_id}"
+                    )),
                     rail: SettlementRail::Lightning,
                 }
             }
             Ok(Ok(r)) => {
                 let code = r.status().as_u16();
-                warn!(payment_id, code, "attestation endpoint non-2xx — marking CompletedUnattested");
+                warn!(
+                    payment_id,
+                    code, "attestation endpoint non-2xx — marking CompletedUnattested"
+                );
                 SettlementResult {
-                    status: PassthroughSettlementStatus::CompletedUnattested.as_str().into(),
+                    status: PassthroughSettlementStatus::CompletedUnattested
+                        .as_str()
+                        .into(),
                     tx_hash: confirmed_tx_hash,
                     error: Some(format!("attestation HTTP {code}")),
                     rail: SettlementRail::Lightning,
@@ -382,16 +395,23 @@ impl MeshLlmPassthrough {
             Ok(Err(e)) => {
                 warn!(payment_id, error = %e, "attestation request failed — marking CompletedUnattested");
                 SettlementResult {
-                    status: PassthroughSettlementStatus::CompletedUnattested.as_str().into(),
+                    status: PassthroughSettlementStatus::CompletedUnattested
+                        .as_str()
+                        .into(),
                     tx_hash: confirmed_tx_hash,
                     error: Some(format!("attestation request error: {e}")),
                     rail: SettlementRail::Lightning,
                 }
             }
             Err(_timeout) => {
-                warn!(payment_id, "attestation fetch timed out — marking CompletedUnattested");
+                warn!(
+                    payment_id,
+                    "attestation fetch timed out — marking CompletedUnattested"
+                );
                 SettlementResult {
-                    status: PassthroughSettlementStatus::CompletedUnattested.as_str().into(),
+                    status: PassthroughSettlementStatus::CompletedUnattested
+                        .as_str()
+                        .into(),
                     tx_hash: confirmed_tx_hash,
                     error: Some(format!(
                         "attestation timed out after {}s for payment {payment_id}",
@@ -402,7 +422,6 @@ impl MeshLlmPassthrough {
             }
         }
     }
-
 }
 
 #[cfg(test)]
@@ -413,7 +432,10 @@ mod tests {
     fn http_endpoint_rejected() {
         let result = MeshLlmPassthrough::new("http://executor:8080/");
         assert!(result.is_err(), "HTTP endpoint must be rejected");
-        assert_eq!(result.unwrap_err(), "mesh-llm executor endpoint must use HTTPS");
+        assert_eq!(
+            result.unwrap_err(),
+            "mesh-llm executor endpoint must use HTTPS"
+        );
     }
 
     #[test]
@@ -434,7 +456,10 @@ mod tests {
 
     #[test]
     fn passthrough_status_serialises_correctly() {
-        assert_eq!(PassthroughSettlementStatus::CompletedUnattested.as_str(), "completed_unattested");
+        assert_eq!(
+            PassthroughSettlementStatus::CompletedUnattested.as_str(),
+            "completed_unattested"
+        );
         assert_eq!(PassthroughSettlementStatus::Settled.as_str(), "settled");
         assert_eq!(PassthroughSettlementStatus::Error.as_str(), "error");
     }

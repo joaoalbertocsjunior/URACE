@@ -79,8 +79,14 @@ mod tests {
 
     #[test]
     fn subnet24_from_endpoint_valid() {
-        assert_eq!(subnet24_from_endpoint("1.2.3.4:9000"), Some(Subnet24([1, 2, 3])));
-        assert_eq!(subnet24_from_endpoint("10.0.0.1:8080"), Some(Subnet24([10, 0, 0])));
+        assert_eq!(
+            subnet24_from_endpoint("1.2.3.4:9000"),
+            Some(Subnet24([1, 2, 3]))
+        );
+        assert_eq!(
+            subnet24_from_endpoint("10.0.0.1:8080"),
+            Some(Subnet24([10, 0, 0]))
+        );
     }
 
     #[test]
@@ -91,9 +97,6 @@ mod tests {
 
     #[test]
     fn ipv6_bare() {
-        assert_eq!(
-            subnet_prefix_str("2001:db8::1"),
-            Some("2001:db8:".into())
-        );
+        assert_eq!(subnet_prefix_str("2001:db8::1"), Some("2001:db8:".into()));
     }
 }

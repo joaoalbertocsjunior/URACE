@@ -17,14 +17,20 @@ fn credit_ledger_borrow_proof() {
     // Set up A with initial balance then debit for borrow.
     {
         let ledger_a = CreditLedger::open(&path_a, KEY).unwrap();
-        ledger_a.credit("daemon", INITIAL_BALANCE, "initial", None).unwrap();
-        ledger_a.debit("daemon", BORROW_AMOUNT, "p2p_borrow", Some("task-1")).unwrap();
+        ledger_a
+            .credit("daemon", INITIAL_BALANCE, "initial", None)
+            .unwrap();
+        ledger_a
+            .debit("daemon", BORROW_AMOUNT, "p2p_borrow", Some("task-1"))
+            .unwrap();
     }
 
     // B earns from the borrow.
     {
         let ledger_b = CreditLedger::open(&path_b, KEY).unwrap();
-        ledger_b.credit("daemon", BORROW_AMOUNT, "p2p_earn", Some("task-1")).unwrap();
+        ledger_b
+            .credit("daemon", BORROW_AMOUNT, "p2p_earn", Some("task-1"))
+            .unwrap();
     }
 
     // Re-open (replay from journal) and verify balances.
@@ -43,8 +49,14 @@ fn credit_ledger_borrow_proof() {
     );
 
     // Both journals must have clean sequence integrity.
-    assert!(ledger_a2.verify_sequence_integrity(), "A's ledger must have clean seq integrity");
-    assert!(ledger_b2.verify_sequence_integrity(), "B's ledger must have clean seq integrity");
+    assert!(
+        ledger_a2.verify_sequence_integrity(),
+        "A's ledger must have clean seq integrity"
+    );
+    assert!(
+        ledger_b2.verify_sequence_integrity(),
+        "B's ledger must have clean seq integrity"
+    );
 }
 
 #[test]
@@ -61,7 +73,10 @@ fn ledger_sequence_integrity_tampered_journal() {
 
     // Inject a fake entry with a gap (seq skips from 0 to 5).
     let fake_entry = r#"{"kind":"CREDIT","payload":{"amount_ucr":100,"peer_id":"daemon","reason":"fake","reference_id":null,"at":"0","entry_id":"fake-id"},"seq":5,"hmac":"deadbeef"}"#;
-    let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap();
     writeln!(file, "{fake_entry}").unwrap();
     drop(file);
 

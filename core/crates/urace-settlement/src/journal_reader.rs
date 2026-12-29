@@ -12,7 +12,9 @@ pub struct SettlementJournalReader {
 impl SettlementJournalReader {
     /// Open a reader for the given JSONL file path.
     pub fn new(path: impl AsRef<Path>) -> Self {
-        SettlementJournalReader { jsonl_path: path.as_ref().to_owned() }
+        SettlementJournalReader {
+            jsonl_path: path.as_ref().to_owned(),
+        }
     }
 
     /// Open a reader at the default path under `state_dir`.
@@ -87,7 +89,9 @@ mod tests {
 
         let matches = reader.settlements_for_goal("goal-1");
         assert_eq!(matches.len(), 2);
-        assert!(matches.iter().all(|r| r.goal_id.as_deref() == Some("goal-1")));
+        assert!(matches
+            .iter()
+            .all(|r| r.goal_id.as_deref() == Some("goal-1")));
     }
 
     #[test]

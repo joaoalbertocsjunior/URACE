@@ -14,7 +14,10 @@ use urace_config::PegConfig;
 /// Deprecated: peg is now defined by `PegConfig::lightning_sats_per_ucr_unit` and
 /// `PegConfig::stablecoin_units_per_ucr_unit`. This constant is kept only for
 /// USD-denominated cost display paths that have not yet been migrated.
-#[deprecated(since = "0.10.0", note = "use PegConfig fields via ucr_unit_to_sats / ucr_unit_to_stablecoin")]
+#[deprecated(
+    since = "0.10.0",
+    note = "use PegConfig fields via ucr_unit_to_sats / ucr_unit_to_stablecoin"
+)]
 pub const UCR_TO_USD_DEFAULT: f64 = 0.001;
 
 /// UCR↔USD exchange rate holder.
@@ -198,7 +201,10 @@ mod tests {
 
     #[test]
     fn ucr_unit_to_sats_uses_peg_config() {
-        let peg = PegConfig { lightning_sats_per_ucr_unit: 5, ..PegConfig::default() };
+        let peg = PegConfig {
+            lightning_sats_per_ucr_unit: 5,
+            ..PegConfig::default()
+        };
         assert_eq!(ucr_unit_to_sats(&peg), 5);
     }
 
@@ -209,7 +215,10 @@ mod tests {
 
     #[test]
     fn ucr_unit_to_stablecoin_uses_peg_config() {
-        let peg = PegConfig { stablecoin_units_per_ucr_unit: 100, ..PegConfig::default() };
+        let peg = PegConfig {
+            stablecoin_units_per_ucr_unit: 100,
+            ..PegConfig::default()
+        };
         assert_eq!(ucr_unit_to_stablecoin(&peg), 100);
     }
 
@@ -220,7 +229,10 @@ mod tests {
 
     #[test]
     fn peg_config_preferred_rail_both() {
-        let peg = PegConfig { preferred_rail: PegRail::Both, ..PegConfig::default() };
+        let peg = PegConfig {
+            preferred_rail: PegRail::Both,
+            ..PegConfig::default()
+        };
         assert_eq!(peg.preferred_rail, PegRail::Both);
     }
 }

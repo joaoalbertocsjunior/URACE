@@ -115,11 +115,8 @@ mod tests {
     #[test]
     fn mdns_discovery_start_and_stop_no_panic() {
         // Pick a high ephemeral port to avoid conflicts.
-        let discovery = MdnsDiscovery::start(
-            54321,
-            "test-peer-unit".to_string(),
-            |_addr, _name| {},
-        );
+        let discovery =
+            MdnsDiscovery::start(54321, "test-peer-unit".to_string(), |_addr, _name| {});
         // On CI environments without multicast, start may return an error — that's acceptable.
         // What we must NOT do is panic.
         match discovery {

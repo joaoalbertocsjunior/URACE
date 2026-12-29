@@ -27,7 +27,9 @@ impl MeshLlmAdapter {
     }
 
     pub fn from_env() -> Self {
-        let endpoint = std::env::var("MESH_LLM_ENDPOINT").ok().filter(|s| !s.is_empty());
+        let endpoint = std::env::var("MESH_LLM_ENDPOINT")
+            .ok()
+            .filter(|s| !s.is_empty());
         MeshLlmAdapter { endpoint }
     }
 

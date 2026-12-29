@@ -113,7 +113,8 @@ impl ReconciliationCoordinator {
             divergence_point: None,
             status: ReconciliationSessionStatus::Initiated,
         };
-        self.sessions.insert(session.session_id.clone(), session.clone());
+        self.sessions
+            .insert(session.session_id.clone(), session.clone());
         session
     }
 
@@ -177,8 +178,7 @@ mod tests {
         for i in 0..n {
             let payload = format!("payload-{}", i);
             let entry = SignedLedgerEntry::new(&prev_hash, payload.as_bytes(), i as u64, key);
-            prev_hash =
-                hex::encode(sha2::Sha256::digest(&serde_json::to_vec(&entry).unwrap()));
+            prev_hash = hex::encode(sha2::Sha256::digest(&serde_json::to_vec(&entry).unwrap()));
             entries.push(entry);
         }
         entries

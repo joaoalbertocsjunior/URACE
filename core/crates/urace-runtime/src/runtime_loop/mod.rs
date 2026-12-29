@@ -18,9 +18,9 @@ use std::time::Duration;
 use tokio::time::interval;
 use tracing::{debug, error, info, warn, Instrument as _};
 use urace_audit::{AuditEvent, AuditKind, AuditLedger};
-use urace_upgrade::launcher::{EXIT_REVALIDATE, EXIT_ONE_RETRY};
-use urace_goals::GoalStore;
 use urace_cost::SavingsStack;
+use urace_goals::GoalStore;
+use urace_upgrade::launcher::{EXIT_ONE_RETRY, EXIT_REVALIDATE};
 use urace_work::WorkTask;
 // Re-exported for tests in this module that use `use super::*`.
 #[allow(unused_imports)]
@@ -28,26 +28,28 @@ use crate::config::RuntimeConfig;
 #[allow(unused_imports)]
 use crate::state::RuntimeState;
 
-mod work_dispatch;
-mod openhands_dispatch;
-mod settlement_trigger;
 mod cycle;
-mod p2p_routing;
-mod p2p_dispatch;
 pub mod mint_pause_hook;
+mod openhands_dispatch;
 pub mod oracles;
-pub mod runtime_event;
-pub mod unattended_loop;
+mod p2p_dispatch;
+mod p2p_routing;
 pub mod panic_shield;
+pub mod runtime_event;
+mod settlement_trigger;
+pub mod unattended_loop;
+mod work_dispatch;
+use cycle::{check_intent_mismatch, check_stuck_goals, goal_score_delta, run_one_cycle};
+pub use oracles::{
+    ConstantPoolBalanceOracle, NoopPaymentProofVerifier, PaymentProofVerifier, PoolBalanceOracle,
+};
+use runtime_event::RuntimeEvent;
+use settlement_trigger::handle_mint_signal;
 pub use unattended_loop::{
     AlwaysEpochZero, AuthorityResolver, CapabilityDetector, CapabilityGap, EpochSource,
     UnattendedLoop, UnattendedLoopConfig,
 };
-pub use oracles::{PaymentProofVerifier, PoolBalanceOracle, NoopPaymentProofVerifier, ConstantPoolBalanceOracle};
-use runtime_event::RuntimeEvent;
-use cycle::{run_one_cycle, check_intent_mismatch, check_stuck_goals, goal_score_delta};
 use work_dispatch::dispatch_work;
-use settlement_trigger::handle_mint_signal;
 
 /// Observable metrics captured at the end of each cycle.
 ///
@@ -162,9 +164,11 @@ pub enum LoopEvent {
 }
 
 mod loop_context;
-pub use loop_context::LoopContext;
-pub(crate) use loop_context::{sanitise_goal_id, derive_peer_id, compute_midnight_utc, archive_daily_spend};
 pub use loop_context::derive_journal_key;
+pub use loop_context::LoopContext;
+pub(crate) use loop_context::{
+    archive_daily_spend, compute_midnight_utc, derive_peer_id, sanitise_goal_id,
+};
 
 /// Run the main daemon loop.
 ///
@@ -183,7 +187,9 @@ pub async fn run_loop(
 
     // 21-D: start health server.
     {
-        let health_state = Arc::new(std::sync::Mutex::new(crate::health_server::HealthState::new()));
+        let health_state = Arc::new(std::sync::Mutex::new(
+            crate::health_server::HealthState::new(),
+        ));
         crate::health_server::start_health_server(health_state, 9090);
     }
 
@@ -226,7 +232,10 @@ pub async fn run_loop(
                 if let Ok(raw) = std::fs::read_to_string(&ab_path) {
                     if let Ok(entries) = serde_json::from_str::<Vec<serde_json::Value>>(&raw) {
                         let n = entries.len();
-                        info!(entries = n, "[warm-start] Loaded address book with N entries");
+                        info!(
+                            entries = n,
+                            "[warm-start] Loaded address book with N entries"
+                        );
                     }
                 }
             }
@@ -246,7 +255,8 @@ pub async fn run_loop(
         exit_revalidate = EXIT_REVALIDATE,
         exit_one_retry = EXIT_ONE_RETRY,
         "two-phase upgrade active: exit {} = re-validate candidate, exit {} = retry",
-        EXIT_REVALIDATE, EXIT_ONE_RETRY,
+        EXIT_REVALIDATE,
+        EXIT_ONE_RETRY,
     );
 
     let max_cycles = ctx.config.runtime_workflow.max_cycles;
@@ -403,7 +413,12 @@ pub(crate) async fn attempt_single_node_acceptance(
         .unwrap_or_default()
         .as_secs();
 
-    let evidence = EvidenceRecord::new(work_id, SourceType::DeterministicTest, result_hash, issued_at);
+    let evidence = EvidenceRecord::new(
+        work_id,
+        SourceType::DeterministicTest,
+        result_hash,
+        issued_at,
+    );
 
     // Deterministic fingerprint used as a stable payload_hash for this acceptance event.
     let _payload_fingerprint = {
@@ -447,11 +462,13 @@ pub(crate) async fn attempt_single_node_acceptance(
 /// token accumulation (abuse vector: fake-work mint via stub executor).
 pub(crate) async fn advance_goal_from_task(ctx: &Arc<LoopContext>, task_id: &str, real_work: bool) {
     // Handle both prefixes: "goal-" (run_auto_plan) and "auto-goal-" (derive_work_from_goals).
-    let goal_id_opt = task_id.strip_prefix("auto-goal-")
+    let goal_id_opt = task_id
+        .strip_prefix("auto-goal-")
         .or_else(|| task_id.strip_prefix("goal-"));
     if let Some(goal_id) = goal_id_opt {
         if !real_work {
-            ctx.stub_mint_suppressed_total.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            ctx.stub_mint_suppressed_total
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             warn!(
                 goal_id = %goal_id,
                 "stub planner active — mint suppressed (no real AI work performed)"
@@ -467,7 +484,6 @@ pub(crate) async fn advance_goal_from_task(ctx: &Arc<LoopContext>, task_id: &str
         }
     }
 }
-
 
 /// Append a `SavingsStack` record to `state/savings_history.jsonl` atomically.
 ///
@@ -536,11 +552,7 @@ pub(crate) async fn append_savings_record(ctx: &Arc<LoopContext>, savings: &Savi
 /// A goal is considered stuck when `updated_at_secs < now - timeout_secs`.
 /// Stuck goals are reset to Pending (dormant) so the daemon loop can
 /// re-assign them. Each reset is journalled as `GOAL_RESET_TO_DORMANT`.
-pub fn recover_stuck_goals(
-    goal_store: &GoalStore,
-    audit: &AuditLedger,
-    timeout_secs: u64,
-) {
+pub fn recover_stuck_goals(goal_store: &GoalStore, audit: &AuditLedger, timeout_secs: u64) {
     use std::time::{SystemTime, UNIX_EPOCH};
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)

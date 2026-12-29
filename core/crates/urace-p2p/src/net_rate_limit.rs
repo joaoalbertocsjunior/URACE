@@ -42,8 +42,14 @@ pub struct NetRateLimiter {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NetRateResult {
     Allowed,
-    RateLimited { peer_id: String, messages_in_window: usize },
-    BandwidthLimited { peer_id: String, bytes_in_window: usize },
+    RateLimited {
+        peer_id: String,
+        messages_in_window: usize,
+    },
+    BandwidthLimited {
+        peer_id: String,
+        bytes_in_window: usize,
+    },
 }
 
 impl NetRateLimiter {
@@ -111,7 +117,10 @@ impl NetRateLimiter {
             };
         }
 
-        window.push_back(WindowEntry { timestamp_ms: now_ms, byte_len });
+        window.push_back(WindowEntry {
+            timestamp_ms: now_ms,
+            byte_len,
+        });
         NetRateResult::Allowed
     }
 
@@ -137,7 +146,12 @@ mod tests {
         let now = 1_000_000u64;
         for i in 0..5 {
             let r = limiter.check_and_record("peer-A", now + i as u64);
-            assert_eq!(r, NetRateResult::Allowed, "message {} should be allowed", i + 1);
+            assert_eq!(
+                r,
+                NetRateResult::Allowed,
+                "message {} should be allowed",
+                i + 1
+            );
         }
     }
 
@@ -150,7 +164,10 @@ mod tests {
         }
         let r = limiter.check_and_record("peer-B", now);
         match r {
-            NetRateResult::RateLimited { peer_id, messages_in_window } => {
+            NetRateResult::RateLimited {
+                peer_id,
+                messages_in_window,
+            } => {
                 assert_eq!(peer_id, "peer-B");
                 assert_eq!(messages_in_window, 3);
             }
@@ -207,7 +224,11 @@ mod tests {
         assert_eq!(r, NetRateResult::Allowed);
         // Second 600-byte message: total 1200 > 1000 → bandwidth limited
         let r = limiter.check_and_record_bytes("peer-G", now + 1, 600);
-        assert!(matches!(r, NetRateResult::BandwidthLimited { .. }), "should be bandwidth limited: {:?}", r);
+        assert!(
+            matches!(r, NetRateResult::BandwidthLimited { .. }),
+            "should be bandwidth limited: {:?}",
+            r
+        );
     }
 
     #[test]

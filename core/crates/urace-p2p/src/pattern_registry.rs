@@ -9,7 +9,7 @@
 //! from the network, populating the local cache before the first task runs.
 
 use crate::kademlia::{peer_id_to_node_id, KademliaTable};
-use crate::transport::{new_txid, KademliaMessage, RPC_TIMEOUT_SECS, UdpTransport};
+use crate::transport::{new_txid, KademliaMessage, UdpTransport, RPC_TIMEOUT_SECS};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -481,8 +481,11 @@ mod tests {
         // The distribution_anomaly formula checks (rate - 0.5).abs() > 2.5 * stddev.
         // With 200/250 approvals, rate ≈ 0.82, stddev ≈ 0.38 → 0.32 > 0.95? No.
         // This test verifies anomaly does NOT fire for plausible data.
-        assert!(!rec2.anomalous || rec2.sample_count <= ANOMALY_MIN_SAMPLES,
-            "anomaly should not fire for gradual drift: rate={}", rec2.network_approval_rate);
+        assert!(
+            !rec2.anomalous || rec2.sample_count <= ANOMALY_MIN_SAMPLES,
+            "anomaly should not fire for gradual drift: rate={}",
+            rec2.network_approval_rate
+        );
     }
 
     #[test]
@@ -493,7 +496,10 @@ mod tests {
         for i in 0..40_u32 {
             rec.observe(i < 24, 100, 0.01); // 24/40 = 60%
         }
-        assert!(rec.anomalous, "floor anomaly must trigger when rate < min_approval_rate");
+        assert!(
+            rec.anomalous,
+            "floor anomaly must trigger when rate < min_approval_rate"
+        );
     }
 
     #[test]

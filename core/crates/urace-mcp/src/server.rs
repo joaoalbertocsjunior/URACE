@@ -19,13 +19,17 @@ use axum::{
     Router,
 };
 use serde_json::{json, Value};
-use std::{collections::HashMap, sync::Arc, time::{SystemTime, UNIX_EPOCH}};
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
 use tracing::{info, warn};
 
 use urace_authority::authority::{resolve as authority_resolve, Objective};
 use urace_authority::{
-    AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest,
-    AuthorityRef, Operation as AuthOperation, PipelineConfig, PrincipalId, Resource,
+    AuthorityRef, AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest,
+    Operation as AuthOperation, PipelineConfig, PrincipalId, Resource,
 };
 use urace_types::AuthorityOutcome;
 
@@ -58,17 +62,37 @@ pub struct RuntimeHandle {
 /// Typed requests that can be dispatched to the in-process daemon via `handle_daemon_request`.
 #[derive(Debug, Clone)]
 pub enum DaemonRequest {
-    ProductCreate { name: String, description: String },
-    ProductActivate { product_id: String },
-    ProductSwitch { product_id: String },
-    BlockerResolve { blocker_id: String },
-    MilestoneAdd { goal_id: String, title: String, due_date: Option<String> },
+    ProductCreate {
+        name: String,
+        description: String,
+    },
+    ProductActivate {
+        product_id: String,
+    },
+    ProductSwitch {
+        product_id: String,
+    },
+    BlockerResolve {
+        blocker_id: String,
+    },
+    MilestoneAdd {
+        goal_id: String,
+        title: String,
+        due_date: Option<String>,
+    },
     InboxList,
-    WorkList { capability: Option<String> },
-    WorkBid { task_id: String, price_ucr: u64 },
+    WorkList {
+        capability: Option<String>,
+    },
+    WorkBid {
+        task_id: String,
+        price_ucr: u64,
+    },
     VitalsQuery,
     GoalList,
-    TelemetryTail { n: usize },
+    TelemetryTail {
+        n: usize,
+    },
 }
 
 /// Response from an in-process daemon request.
@@ -81,50 +105,58 @@ pub enum DaemonResponse {
 
 fn dispatch_work_request(handle: &RuntimeHandle, req: DaemonRequest) -> DaemonResponse {
     match req {
-        DaemonRequest::WorkList { capability } => {
-            match &handle.work_market {
-                None => DaemonResponse::NotAvailable {
-                    reason: "work market not available; start urace with --mcp to wire it".into(),
-                },
-                Some(market) => {
-                    let tasks = market.list_open_tasks(capability.as_deref());
-                    let items: Vec<serde_json::Value> = tasks.iter().map(|t| serde_json::json!({
-                        "task_id": t.task_id,
-                        "required_capabilities": t.required_capabilities,
-                        "budget_ucr": t.budget_ucr,
-                        "posted_at": t.posted_at,
-                    })).collect();
-                    DaemonResponse::Ok { data: serde_json::json!(items) }
+        DaemonRequest::WorkList { capability } => match &handle.work_market {
+            None => DaemonResponse::NotAvailable {
+                reason: "work market not available; start urace with --mcp to wire it".into(),
+            },
+            Some(market) => {
+                let tasks = market.list_open_tasks(capability.as_deref());
+                let items: Vec<serde_json::Value> = tasks
+                    .iter()
+                    .map(|t| {
+                        serde_json::json!({
+                            "task_id": t.task_id,
+                            "required_capabilities": t.required_capabilities,
+                            "budget_ucr": t.budget_ucr,
+                            "posted_at": t.posted_at,
+                        })
+                    })
+                    .collect();
+                DaemonResponse::Ok {
+                    data: serde_json::json!(items),
                 }
             }
-        }
-        DaemonRequest::WorkBid { task_id, price_ucr } => {
-            match &handle.work_market {
-                None => DaemonResponse::NotAvailable {
-                    reason: "work market not available; start urace with --mcp to wire it".into(),
-                },
-                Some(market) => {
-                    let bid = urace_work::WorkBid {
-                        bid_id: format!("bid-{}-{}", task_id, uuid::Uuid::new_v4()),
-                        executor_peer_id: "cli-operator".to_owned(),
-                        task_id: task_id.clone(),
-                        bid_price_ucr: price_ucr as i64,
-                        capabilities: vec![],
-                        submitted_at: format!("epoch-{}", std::time::SystemTime::now()
+        },
+        DaemonRequest::WorkBid { task_id, price_ucr } => match &handle.work_market {
+            None => DaemonResponse::NotAvailable {
+                reason: "work market not available; start urace with --mcp to wire it".into(),
+            },
+            Some(market) => {
+                let bid = urace_work::WorkBid {
+                    bid_id: format!("bid-{}-{}", task_id, uuid::Uuid::new_v4()),
+                    executor_peer_id: "cli-operator".to_owned(),
+                    task_id: task_id.clone(),
+                    bid_price_ucr: price_ucr as i64,
+                    capabilities: vec![],
+                    submitted_at: format!(
+                        "epoch-{}",
+                        std::time::SystemTime::now()
                             .duration_since(std::time::UNIX_EPOCH)
                             .unwrap_or_default()
-                            .as_secs()),
-                        economy_scope: urace_types::EconomyScope::default(),
-                    };
-                    match market.submit_bid(bid) {
-                        Ok(()) => DaemonResponse::Ok {
-                            data: serde_json::json!({ "task_id": task_id, "price_ucr": price_ucr, "status": "bid_submitted" }),
-                        },
-                        Err(e) => DaemonResponse::Error { reason: e.to_string() },
-                    }
+                            .as_secs()
+                    ),
+                    economy_scope: urace_types::EconomyScope::default(),
+                };
+                match market.submit_bid(bid) {
+                    Ok(()) => DaemonResponse::Ok {
+                        data: serde_json::json!({ "task_id": task_id, "price_ucr": price_ucr, "status": "bid_submitted" }),
+                    },
+                    Err(e) => DaemonResponse::Error {
+                        reason: e.to_string(),
+                    },
                 }
             }
-        }
+        },
         _ => unreachable!("dispatch_work_request called with non-work request"),
     }
 }
@@ -133,7 +165,7 @@ fn dispatch_work_request(handle: &RuntimeHandle, req: DaemonRequest) -> DaemonRe
 ///
 /// Returns `NotAvailable` when the required store is absent (CLI running without daemon).
 pub fn handle_daemon_request(handle: &RuntimeHandle, req: DaemonRequest) -> DaemonResponse {
-    use urace_goals::goal::{Goal, GoalStatus, current_unix_secs};
+    use urace_goals::goal::{current_unix_secs, Goal, GoalStatus};
 
     // Work-market requests don't require goal_store — handle them first.
     match &req {
@@ -145,19 +177,28 @@ pub fn handle_daemon_request(handle: &RuntimeHandle, req: DaemonRequest) -> Daem
 
     // TelemetryTail can run without goal_store (returns empty).
     if let DaemonRequest::TelemetryTail { .. } = &req {
-        return DaemonResponse::Ok { data: serde_json::json!([]) };
+        return DaemonResponse::Ok {
+            data: serde_json::json!([]),
+        };
     }
 
     let store = match &handle.goal_store {
         Some(s) => s,
-        None => return DaemonResponse::NotAvailable {
-            reason: "goal store not available; start urace with --mcp to enable mutations".into(),
-        },
+        None => {
+            return DaemonResponse::NotAvailable {
+                reason: "goal store not available; start urace with --mcp to enable mutations"
+                    .into(),
+            }
+        }
     };
 
     match req {
         DaemonRequest::ProductCreate { name, description } => {
-            let goal_id = format!("product-{}-{}", name.replace(' ', "-"), uuid::Uuid::new_v4());
+            let goal_id = format!(
+                "product-{}-{}",
+                name.replace(' ', "-"),
+                uuid::Uuid::new_v4()
+            );
             let goal = Goal {
                 goal_id: goal_id.clone(),
                 title: format!("product: {name}"),
@@ -175,18 +216,20 @@ pub fn handle_daemon_request(handle: &RuntimeHandle, req: DaemonRequest) -> Daem
                 Ok(()) => DaemonResponse::Ok {
                     data: serde_json::json!({ "goal_id": goal_id, "name": name, "description": description, "status": "created" }),
                 },
-                Err(e) => DaemonResponse::Error { reason: e.to_string() },
+                Err(e) => DaemonResponse::Error {
+                    reason: e.to_string(),
+                },
             }
         }
 
-        DaemonRequest::ProductActivate { product_id } => {
-            match store.mark_active(&product_id) {
-                Ok(()) => DaemonResponse::Ok {
-                    data: serde_json::json!({ "product_id": product_id, "status": "activated" }),
-                },
-                Err(e) => DaemonResponse::Error { reason: e.to_string() },
-            }
-        }
+        DaemonRequest::ProductActivate { product_id } => match store.mark_active(&product_id) {
+            Ok(()) => DaemonResponse::Ok {
+                data: serde_json::json!({ "product_id": product_id, "status": "activated" }),
+            },
+            Err(e) => DaemonResponse::Error {
+                reason: e.to_string(),
+            },
+        },
 
         DaemonRequest::ProductSwitch { product_id } => {
             // Deactivate any currently active product goals, then activate the target.
@@ -199,20 +242,26 @@ pub fn handle_daemon_request(handle: &RuntimeHandle, req: DaemonRequest) -> Daem
                 Ok(()) => DaemonResponse::Ok {
                     data: serde_json::json!({ "product_id": product_id, "status": "switched" }),
                 },
-                Err(e) => DaemonResponse::Error { reason: e.to_string() },
-            }
-        }
-
-        DaemonRequest::BlockerResolve { blocker_id } => {
-            match store.cancel(&blocker_id) {
-                Ok(()) => DaemonResponse::Ok {
-                    data: serde_json::json!({ "blocker_id": blocker_id, "status": "resolved" }),
+                Err(e) => DaemonResponse::Error {
+                    reason: e.to_string(),
                 },
-                Err(e) => DaemonResponse::Error { reason: e.to_string() },
             }
         }
 
-        DaemonRequest::MilestoneAdd { goal_id, title, due_date } => {
+        DaemonRequest::BlockerResolve { blocker_id } => match store.cancel(&blocker_id) {
+            Ok(()) => DaemonResponse::Ok {
+                data: serde_json::json!({ "blocker_id": blocker_id, "status": "resolved" }),
+            },
+            Err(e) => DaemonResponse::Error {
+                reason: e.to_string(),
+            },
+        },
+
+        DaemonRequest::MilestoneAdd {
+            goal_id,
+            title,
+            due_date,
+        } => {
             let new_id = format!("milestone-{}-{}", goal_id, uuid::Uuid::new_v4());
             let goal = Goal {
                 goal_id: new_id.clone(),
@@ -231,7 +280,9 @@ pub fn handle_daemon_request(handle: &RuntimeHandle, req: DaemonRequest) -> Daem
                 Ok(()) => DaemonResponse::Ok {
                     data: serde_json::json!({ "milestone_id": new_id, "goal_id": goal_id, "title": title, "status": "added" }),
                 },
-                Err(e) => DaemonResponse::Error { reason: e.to_string() },
+                Err(e) => DaemonResponse::Error {
+                    reason: e.to_string(),
+                },
             }
         }
 
@@ -242,33 +293,45 @@ pub fn handle_daemon_request(handle: &RuntimeHandle, req: DaemonRequest) -> Daem
                 .filter(|g| g.scope == "inbox")
                 .map(|g| serde_json::json!({ "goal_id": g.goal_id, "title": g.title, "scope": g.scope }))
                 .collect();
-            DaemonResponse::Ok { data: serde_json::json!(inbox) }
+            DaemonResponse::Ok {
+                data: serde_json::json!(inbox),
+            }
         }
 
         DaemonRequest::VitalsQuery => {
             let pending = store.goals_by_status(GoalStatus::Pending).len();
-            let active  = store.active_goals().len();
-            DaemonResponse::Ok { data: serde_json::json!({
-                "goal_count": pending + active,
-                "pending_goals": pending,
-                "active_goals": active,
-                "live": true,
-            }) }
+            let active = store.active_goals().len();
+            DaemonResponse::Ok {
+                data: serde_json::json!({
+                    "goal_count": pending + active,
+                    "pending_goals": pending,
+                    "active_goals": active,
+                    "live": true,
+                }),
+            }
         }
 
         DaemonRequest::GoalList => {
             let goals = store.goals_by_status(GoalStatus::Pending);
-            let items: Vec<serde_json::Value> = goals.iter().map(|g| serde_json::json!({
-                "goal_id": g.goal_id,
-                "title": g.title,
-                "scope": g.scope,
-                "status": "pending",
-            })).collect();
-            DaemonResponse::Ok { data: serde_json::json!(items) }
+            let items: Vec<serde_json::Value> = goals
+                .iter()
+                .map(|g| {
+                    serde_json::json!({
+                        "goal_id": g.goal_id,
+                        "title": g.title,
+                        "scope": g.scope,
+                        "status": "pending",
+                    })
+                })
+                .collect();
+            DaemonResponse::Ok {
+                data: serde_json::json!(items),
+            }
         }
 
         // WorkList, WorkBid, and TelemetryTail are routed before this match.
-        DaemonRequest::WorkList { .. } | DaemonRequest::WorkBid { .. }
+        DaemonRequest::WorkList { .. }
+        | DaemonRequest::WorkBid { .. }
         | DaemonRequest::TelemetryTail { .. } => unreachable!(),
     }
 }
@@ -302,13 +365,42 @@ impl std::fmt::Debug for McpServerConfig {
             .field("authority_config", &self.authority_config)
             .field("self_evolution_policy", &self.self_evolution_policy)
             .field("constraints", &self.constraints)
-            .field("goal_store", &self.goal_store.as_ref().map(|_| "<GoalStore>"))
-            .field("runtime.goal_store", &self.runtime.goal_store.as_ref().map(|_| "<GoalStore>"))
-            .field("runtime.credit_ledger", &self.runtime.credit_ledger.as_ref().map(|_| "<CreditLedger>"))
-            .field("runtime.audit", &self.runtime.audit.as_ref().map(|_| "<AuditLedger>"))
-            .field("runtime.work_market", &self.runtime.work_market.as_ref().map(|_| "<WorkMarket>"))
-            .field("runtime.executor_pool", &self.runtime.executor_pool.as_ref().map(|_| "<ExecutorPool>"))
-            .field("bearer_token", &self.bearer_token.as_ref().map(|_| "<redacted>"))
+            .field(
+                "goal_store",
+                &self.goal_store.as_ref().map(|_| "<GoalStore>"),
+            )
+            .field(
+                "runtime.goal_store",
+                &self.runtime.goal_store.as_ref().map(|_| "<GoalStore>"),
+            )
+            .field(
+                "runtime.credit_ledger",
+                &self
+                    .runtime
+                    .credit_ledger
+                    .as_ref()
+                    .map(|_| "<CreditLedger>"),
+            )
+            .field(
+                "runtime.audit",
+                &self.runtime.audit.as_ref().map(|_| "<AuditLedger>"),
+            )
+            .field(
+                "runtime.work_market",
+                &self.runtime.work_market.as_ref().map(|_| "<WorkMarket>"),
+            )
+            .field(
+                "runtime.executor_pool",
+                &self
+                    .runtime
+                    .executor_pool
+                    .as_ref()
+                    .map(|_| "<ExecutorPool>"),
+            )
+            .field(
+                "bearer_token",
+                &self.bearer_token.as_ref().map(|_| "<redacted>"),
+            )
             .finish()
     }
 }
@@ -404,7 +496,11 @@ impl McpServer {
     /// Build the axum `Router`.  Useful for testing without binding a port.
     pub fn router(&self) -> Router {
         // Merge: runtime.goal_store takes priority over the legacy goal_store field.
-        let merged_goal_store = self.config.runtime.goal_store.clone()
+        let merged_goal_store = self
+            .config
+            .runtime
+            .goal_store
+            .clone()
             .or_else(|| self.config.goal_store.clone());
         let mut runtime = self.config.runtime.clone();
         if runtime.goal_store.is_none() {
@@ -461,10 +557,13 @@ async fn handle_github_webhook(
 ) -> impl IntoResponse {
     let goal_store = match &state.goal_store {
         Some(gs) => Arc::clone(gs),
-        None => return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({"error": "goal store not wired"})),
-        ).into_response(),
+        None => {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({"error": "goal store not wired"})),
+            )
+                .into_response()
+        }
     };
 
     let event_type = headers
@@ -478,10 +577,13 @@ async fn handle_github_webhook(
 
     let goal = match maybe_goal {
         Some(g) => g,
-        None => return (
-            StatusCode::OK,
-            Json(json!({"status": "skipped", "reason": "event type not mapped"})),
-        ).into_response(),
+        None => {
+            return (
+                StatusCode::OK,
+                Json(json!({"status": "skipped", "reason": "event type not mapped"})),
+            )
+                .into_response()
+        }
     };
 
     // §62z authority gate before creating any goal
@@ -509,18 +611,17 @@ async fn handle_github_webhook(
                 "outcome": format!("{:?}", resolution.outcome),
                 "basis": resolution.basis,
             })),
-        ).into_response();
+        )
+            .into_response();
     }
 
     match goal_store.create(goal) {
-        Ok(()) => (
-            StatusCode::OK,
-            Json(json!({"status": "goal_created"})),
-        ).into_response(),
+        Ok(()) => (StatusCode::OK, Json(json!({"status": "goal_created"}))).into_response(),
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({"error": e.to_string()})),
-        ).into_response(),
+        )
+            .into_response(),
     }
 }
 
@@ -532,7 +633,9 @@ fn github_event_to_goal(event_type: &str, payload: &Value) -> Option<urace_goals
     match event_type {
         "issues" => {
             let action = payload["action"].as_str()?;
-            if action != "opened" { return None; }
+            if action != "opened" {
+                return None;
+            }
             let number = payload["issue"]["number"].as_u64()?;
             let title = payload["issue"]["title"].as_str().unwrap_or("untitled");
             Some(Goal {
@@ -554,7 +657,9 @@ fn github_event_to_goal(event_type: &str, payload: &Value) -> Option<urace_goals
             match action {
                 "opened" => {
                     let number = payload["pull_request"]["number"].as_u64()?;
-                    let title = payload["pull_request"]["title"].as_str().unwrap_or("untitled");
+                    let title = payload["pull_request"]["title"]
+                        .as_str()
+                        .unwrap_or("untitled");
                     Some(Goal {
                         goal_id: id,
                         title: format!("Review PR #{number}: {title}"),
@@ -566,7 +671,7 @@ fn github_event_to_goal(event_type: &str, payload: &Value) -> Option<urace_goals
                         updated_at_secs: urace_goals::current_unix_secs(),
                         pass_count: 0,
                         priority: 0,
-                ..Default::default()
+                        ..Default::default()
                     })
                 }
                 _ => None,
@@ -574,13 +679,20 @@ fn github_event_to_goal(event_type: &str, payload: &Value) -> Option<urace_goals
         }
         "push" => {
             let commits = payload["commits"].as_array()?;
-            if commits.is_empty() { return None; }
+            if commits.is_empty() {
+                return None;
+            }
             let msg = commits[0]["message"].as_str().unwrap_or("commit");
             let branch = payload["ref"].as_str().unwrap_or("unknown");
-            if !branch.ends_with("main") && !branch.ends_with("master") { return None; }
+            if !branch.ends_with("main") && !branch.ends_with("master") {
+                return None;
+            }
             Some(Goal {
                 goal_id: id,
-                title: format!("Assess push impact on {branch}: {}", &msg[..msg.len().min(60)]),
+                title: format!(
+                    "Assess push impact on {branch}: {}",
+                    &msg[..msg.len().min(60)]
+                ),
                 scope: "metrics".into(),
                 status: GoalStatus::Pending,
                 created_at: now,
@@ -594,10 +706,16 @@ fn github_event_to_goal(event_type: &str, payload: &Value) -> Option<urace_goals
         }
         "workflow_run" => {
             let action = payload["action"].as_str()?;
-            if action != "completed" { return None; }
+            if action != "completed" {
+                return None;
+            }
             let conclusion = payload["workflow_run"]["conclusion"].as_str()?;
-            if conclusion == "success" { return None; }
-            let name = payload["workflow_run"]["name"].as_str().unwrap_or("workflow");
+            if conclusion == "success" {
+                return None;
+            }
+            let name = payload["workflow_run"]["name"]
+                .as_str()
+                .unwrap_or("workflow");
             Some(Goal {
                 goal_id: id,
                 title: format!("Fix failed workflow: {name} ({conclusion})"),
@@ -673,7 +791,10 @@ async fn tools_call_handler(
                     -32602,
                     format!("tool '{}' has no registered §62z scope — add it to authority_scope_for_tool()", params.name),
                 );
-                return (StatusCode::BAD_REQUEST, Json(serde_json::to_value(err).unwrap()));
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::to_value(err).unwrap()),
+                );
             }
         };
         let objective = Objective {
@@ -735,14 +856,17 @@ async fn dispatch_tool(name: &str, args: Value, state: &AppState) -> Value {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let auth_req = AuthorizationRequest { principal_id: PrincipalId("mcp-caller".to_owned()),
-    operation: AuthOperation(name.to_owned()),
-    resource: Resource(name.to_owned()),
-    authority_ref: AuthorityRef("mcp-chain".to_owned()),
-    nonce: [0u8; 16],
-    timestamp: now_secs,
-    delegation_ref: None,
-    grant_epoch: None, economy_scope: None };
+    let auth_req = AuthorizationRequest {
+        principal_id: PrincipalId("mcp-caller".to_owned()),
+        operation: AuthOperation(name.to_owned()),
+        resource: Resource(name.to_owned()),
+        authority_ref: AuthorityRef("mcp-chain".to_owned()),
+        nonce: [0u8; 16],
+        timestamp: now_secs,
+        delegation_ref: None,
+        grant_epoch: None,
+        economy_scope: None,
+    };
     match state.pipeline.evaluate(&auth_req) {
         AuthorizationDecision::Allow => {}
         AuthorizationDecision::AllowBounded { .. } => {}
@@ -776,21 +900,14 @@ async fn dispatch_tool(name: &str, args: Value, state: &AppState) -> Value {
         "list_sources" => {
             // Query sources-lib HTTP control server for the registered sources.
             let client = reqwest::Client::new();
-            match client
-                .get(format!("{sources_url}/sources"))
-                .send()
-                .await
-            {
-                Ok(resp) => resp
-                    .json::<Value>()
-                    .await
-                    .unwrap_or_else(|_| {
-                        serde_json::to_value(ListSourcesResponse {
-                            schema_version: "1.0".into(),
-                            sources: vec![],
-                        })
-                        .unwrap_or(Value::Null)
-                    }),
+            match client.get(format!("{sources_url}/sources")).send().await {
+                Ok(resp) => resp.json::<Value>().await.unwrap_or_else(|_| {
+                    serde_json::to_value(ListSourcesResponse {
+                        schema_version: "1.0".into(),
+                        sources: vec![],
+                    })
+                    .unwrap_or(Value::Null)
+                }),
                 Err(e) => {
                     warn!(error = %e, "sources-lib unreachable for list_sources");
                     serde_json::to_value(ListSourcesResponse {
@@ -814,15 +931,13 @@ async fn dispatch_tool(name: &str, args: Value, state: &AppState) -> Value {
                 .send()
                 .await
             {
-                Ok(_) => {
-                    serde_json::to_value(SyncSourceResponse {
-                        schema_version: "1.0".into(),
-                        name: source_name.into(),
-                        status: "queued".into(),
-                        message: "Sync request forwarded to sources-lib".into(),
-                    })
-                    .unwrap_or(Value::Null)
-                }
+                Ok(_) => serde_json::to_value(SyncSourceResponse {
+                    schema_version: "1.0".into(),
+                    name: source_name.into(),
+                    status: "queued".into(),
+                    message: "Sync request forwarded to sources-lib".into(),
+                })
+                .unwrap_or(Value::Null),
                 Err(e) => {
                     warn!(error = %e, "sources-lib unreachable for sync_source");
                     serde_json::to_value(SyncSourceResponse {
@@ -837,17 +952,21 @@ async fn dispatch_tool(name: &str, args: Value, state: &AppState) -> Value {
         }
 
         "get_work_queue" => {
-            let tasks: Vec<_> = state.runtime.work_market
+            let tasks: Vec<_> = state
+                .runtime
+                .work_market
                 .as_ref()
-                .map(|wm| wm.list_active()
-                    .into_iter()
-                    .map(|t| crate::api_interface::WorkTaskInfo {
-                        id: t.task_id,
-                        description: t.required_capabilities.join(", "),
-                        status: "pending".into(),
-                        started_at: Some(t.posted_at),
-                    })
-                    .collect())
+                .map(|wm| {
+                    wm.list_active()
+                        .into_iter()
+                        .map(|t| crate::api_interface::WorkTaskInfo {
+                            id: t.task_id,
+                            description: t.required_capabilities.join(", "),
+                            status: "pending".into(),
+                            started_at: Some(t.posted_at),
+                        })
+                        .collect()
+                })
                 .unwrap_or_default();
             let total = tasks.len();
             serde_json::to_value(GetWorkQueueResponse {
@@ -888,7 +1007,9 @@ async fn dispatch_tool(name: &str, args: Value, state: &AppState) -> Value {
         }
 
         "get_goals" => {
-            let goals = state.runtime.goal_store
+            let goals = state
+                .runtime
+                .goal_store
                 .as_ref()
                 .map(|gs| gs.active_goals())
                 .unwrap_or_default();
@@ -914,7 +1035,9 @@ async fn dispatch_tool(name: &str, args: Value, state: &AppState) -> Value {
         }
 
         "get_audit_events" => {
-            let events = state.runtime.audit
+            let events = state
+                .runtime
+                .audit
                 .as_ref()
                 .and_then(|al| al.all_events().ok())
                 .unwrap_or_default();
@@ -942,10 +1065,12 @@ async fn dispatch_tool(name: &str, args: Value, state: &AppState) -> Value {
 
             let pool = match state.runtime.executor_pool.as_ref() {
                 Some(p) => Arc::clone(p),
-                None => return json!({
-                    "error": "executor pool not wired",
-                    "detail": "RuntimeHandle.executor_pool is None; start urace with --mcp to wire the pool"
-                }),
+                None => {
+                    return json!({
+                        "error": "executor pool not wired",
+                        "detail": "RuntimeHandle.executor_pool is None; start urace with --mcp to wire the pool"
+                    })
+                }
             };
 
             let request = urace_executor::ExecutionRequest {
@@ -956,7 +1081,10 @@ async fn dispatch_tool(name: &str, args: Value, state: &AppState) -> Value {
                 context_source: None,
             };
 
-            let exec_result = pool.lock().unwrap_or_else(|e| e.into_inner()).submit(request);
+            let exec_result = pool
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .submit(request);
             match exec_result {
                 Ok(result) => json!({
                     "schema_version": "1.0",
@@ -979,20 +1107,14 @@ async fn dispatch_tool(name: &str, args: Value, state: &AppState) -> Value {
         }
 
         // ── GitHub tools — forwarded to sources-lib MCP ───────────────────────
-        name if name.starts_with("github_") => {
-            forward_to_sources(&sources_url, name, args).await
-        }
+        name if name.starts_with("github_") => forward_to_sources(&sources_url, name, args).await,
 
         _ => json!({ "error": "unknown tool" }),
     }
 }
 
 /// Forward a tool call to the sources-lib MCP server via HTTP JSON-RPC.
-async fn forward_to_sources(
-    sources_url: &str,
-    tool_name: &str,
-    args: Value,
-) -> Value {
+async fn forward_to_sources(sources_url: &str, tool_name: &str, args: Value) -> Value {
     let client = reqwest::Client::new();
     let body = json!({
         "jsonrpc": "2.0",
@@ -1143,7 +1265,9 @@ mod tests {
 
         let req = if let Some(body) = body {
             req_builder
-                .body(axum::body::Body::from(serde_json::to_string(&body).unwrap()))
+                .body(axum::body::Body::from(
+                    serde_json::to_string(&body).unwrap(),
+                ))
                 .unwrap()
         } else {
             req_builder.body(axum::body::Body::empty()).unwrap()
@@ -1172,14 +1296,36 @@ mod tests {
 
         // No token → 401.
         let resp = send_with_token(router.clone(), Method::GET, "/mcp/health", None, None).await;
-        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "missing token must return 401");
+        assert_eq!(
+            resp.status(),
+            StatusCode::UNAUTHORIZED,
+            "missing token must return 401"
+        );
 
         // Wrong token → 401.
-        let resp = send_with_token(router.clone(), Method::GET, "/mcp/health", None, Some("wrong")).await;
-        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "wrong token must return 401");
+        let resp = send_with_token(
+            router.clone(),
+            Method::GET,
+            "/mcp/health",
+            None,
+            Some("wrong"),
+        )
+        .await;
+        assert_eq!(
+            resp.status(),
+            StatusCode::UNAUTHORIZED,
+            "wrong token must return 401"
+        );
 
         // Correct token → 200.
-        let resp = send_with_token(router.clone(), Method::GET, "/mcp/health", None, Some("secret-token")).await;
+        let resp = send_with_token(
+            router.clone(),
+            Method::GET,
+            "/mcp/health",
+            None,
+            Some("secret-token"),
+        )
+        .await;
         assert_eq!(resp.status(), StatusCode::OK, "valid token must return 200");
     }
 
@@ -1189,7 +1335,14 @@ mod tests {
         let server = make_server_with_token("my-mcp-secret");
         let router = server.router();
 
-        let resp = send_with_token(router, Method::POST, "/mcp/tools/list", Some(json!({})), None).await;
+        let resp = send_with_token(
+            router,
+            Method::POST,
+            "/mcp/tools/list",
+            Some(json!({})),
+            None,
+        )
+        .await;
         assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     }
 

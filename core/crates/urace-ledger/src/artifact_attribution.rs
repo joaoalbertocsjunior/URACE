@@ -56,7 +56,8 @@ impl ArtifactAttributionLedger {
                 original_epoch: *original_epoch,
             });
         }
-        self.attributed.insert(digest_hex, (rec.contributor, rec.acceptance_epoch));
+        self.attributed
+            .insert(digest_hex, (rec.contributor, rec.acceptance_epoch));
         Ok(())
     }
 
@@ -74,7 +75,12 @@ mod tests {
         [byte; 32]
     }
 
-    fn rec(artifact_id: &str, contributor: &str, digest: [u8; 32], epoch: u64) -> ArtifactAttributionRecord {
+    fn rec(
+        artifact_id: &str,
+        contributor: &str,
+        digest: [u8; 32],
+        epoch: u64,
+    ) -> ArtifactAttributionRecord {
         ArtifactAttributionRecord {
             artifact_id: artifact_id.to_owned(),
             contributor: contributor.to_owned(),
@@ -86,14 +92,20 @@ mod tests {
     #[test]
     fn test_record_new_attribution_accepted() {
         let mut ledger = ArtifactAttributionLedger::new();
-        assert!(ledger.record(rec("cap-1", "alice", digest(0xAA), 1)).is_ok());
+        assert!(ledger
+            .record(rec("cap-1", "alice", digest(0xAA), 1))
+            .is_ok());
     }
 
     #[test]
     fn test_duplicate_digest_rejected() {
         let mut ledger = ArtifactAttributionLedger::new();
-        ledger.record(rec("cap-1", "alice", digest(0xBB), 1)).unwrap();
-        let err = ledger.record(rec("cap-2", "bob", digest(0xBB), 2)).unwrap_err();
+        ledger
+            .record(rec("cap-1", "alice", digest(0xBB), 1))
+            .unwrap();
+        let err = ledger
+            .record(rec("cap-2", "bob", digest(0xBB), 2))
+            .unwrap_err();
         assert!(
             matches!(err, AttributionError::AlreadyAttributed { ref original_contributor, .. }
                 if original_contributor == "alice"),
@@ -104,7 +116,9 @@ mod tests {
     #[test]
     fn test_different_digests_both_accepted() {
         let mut ledger = ArtifactAttributionLedger::new();
-        ledger.record(rec("cap-1", "alice", digest(0x01), 1)).unwrap();
+        ledger
+            .record(rec("cap-1", "alice", digest(0x01), 1))
+            .unwrap();
         ledger.record(rec("cap-2", "bob", digest(0x02), 2)).unwrap();
         assert!(ledger.already_attributed(&digest(0x01)));
         assert!(ledger.already_attributed(&digest(0x02)));
@@ -119,7 +133,9 @@ mod tests {
     #[test]
     fn test_already_attributed_true_after_record() {
         let mut ledger = ArtifactAttributionLedger::new();
-        ledger.record(rec("cap-3", "carol", digest(0xCC), 5)).unwrap();
+        ledger
+            .record(rec("cap-3", "carol", digest(0xCC), 5))
+            .unwrap();
         assert!(ledger.already_attributed(&digest(0xCC)));
     }
 

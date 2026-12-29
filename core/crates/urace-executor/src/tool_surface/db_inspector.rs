@@ -3,10 +3,10 @@
 //! Runs read-only SQL queries against a SQLite database inside the sandbox.
 //! Other DB backends can be added by extending `DbBackend`.
 
+use super::{require_allow, ToolKind};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use urace_authority::AuthorizationDecision;
-use super::{require_allow, ToolKind};
 
 #[derive(Debug)]
 pub struct DbInspectorOutput {
@@ -34,8 +34,7 @@ impl DbInspectorTool {
         sql: &str,
         decision: &AuthorizationDecision,
     ) -> Result<DbInspectorOutput, DbInspectorError> {
-        require_allow(decision, ToolKind::DbInspector)
-            .map_err(DbInspectorError::AuthDenied)?;
+        require_allow(decision, ToolKind::DbInspector).map_err(DbInspectorError::AuthDenied)?;
 
         let full_db = sandbox_root.join(db_path);
         let out = Command::new("sqlite3")

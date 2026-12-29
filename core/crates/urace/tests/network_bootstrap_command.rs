@@ -68,6 +68,11 @@ fn network_bootstrap_deduplicates() {
     add_bootstrap_peer(&config_path, addr);
 
     let reloaded = load_config(&config_path);
-    let count = reloaded.network.bootstrap_peers.iter().filter(|p| *p == addr).count();
+    let count = reloaded
+        .network
+        .bootstrap_peers
+        .iter()
+        .filter(|p| *p == addr)
+        .count();
     assert_eq!(count, 1, "duplicate bootstrap peer must not be added");
 }

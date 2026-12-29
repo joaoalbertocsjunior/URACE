@@ -23,7 +23,11 @@ pub fn compute_merkle_root(leaf_digests: &[String]) -> Option<MerkleRoot> {
         let mut next = Vec::new();
         for chunk in level.chunks(2) {
             let left = &chunk[0];
-            let right = if chunk.len() == 2 { &chunk[1] } else { &chunk[0] };
+            let right = if chunk.len() == 2 {
+                &chunk[1]
+            } else {
+                &chunk[0]
+            };
             let mut h = sha2::Sha256::new();
             h.update(left);
             h.update(right);
@@ -96,7 +100,11 @@ impl MerkleAuditTree {
         let leaves: Vec<[u8; 32]> = self.entries.iter().map(|(_, d)| *d).collect();
         let siblings = compute_proof_siblings(&leaves, leaf_index);
         let root = merkle_root_from_leaves(&leaves);
-        Some(MerkleProof { leaf_index, siblings, root })
+        Some(MerkleProof {
+            leaf_index,
+            siblings,
+            root,
+        })
     }
 }
 
@@ -254,7 +262,7 @@ mod tests {
         let tree_a = build_tree_4();
         let mut tree_b = MerkleAuditTree::new();
         tree_b.add_entry("alpha", &digest_arr("alpha"));
-        tree_b.add_entry("beta", &digest_arr("TAMPERED"));  // different
+        tree_b.add_entry("beta", &digest_arr("TAMPERED")); // different
         tree_b.add_entry("gamma", &digest_arr("gamma"));
         tree_b.add_entry("delta", &digest_arr("delta"));
         assert_ne!(tree_a.root(), tree_b.root());

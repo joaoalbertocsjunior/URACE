@@ -119,7 +119,10 @@ impl GovernanceVoteGate {
 
     /// Record an approval. Deduplicates by `approver_id` per version.
     pub fn approve(&mut self, approval: GovernanceApproval) {
-        let list = self.approvals.entry(approval.upgrade_version.clone()).or_default();
+        let list = self
+            .approvals
+            .entry(approval.upgrade_version.clone())
+            .or_default();
         if !list.iter().any(|a| a.approver_id == approval.approver_id) {
             list.push(approval);
         }
@@ -170,7 +173,10 @@ impl GovernanceVoteGate {
     }
 
     pub fn approval_count(&self, upgrade_version: &str) -> usize {
-        self.approvals.get(upgrade_version).map(|a| a.len()).unwrap_or(0)
+        self.approvals
+            .get(upgrade_version)
+            .map(|a| a.len())
+            .unwrap_or(0)
     }
 
     /// Returns `Ok(())` iff `binary_hash` has sufficient governance approvals.
@@ -246,7 +252,10 @@ mod tests {
                 approved_at: "2026-01-01T00:00:00Z".into(),
             });
         }
-        assert!(!gate.is_approved("v2.0.0"), "2 approvals < 3 — not yet approved");
+        assert!(
+            !gate.is_approved("v2.0.0"),
+            "2 approvals < 3 — not yet approved"
+        );
 
         gate.approve(GovernanceApproval {
             approver_id: "approver-2".into(),
@@ -274,16 +283,20 @@ mod tests {
 
     #[test]
     fn weighted_approval_uses_escrow_power() {
-        use urace_governance::{EscrowRegistry, MAX_LOCK_EPOCHS};
         use urace_economics::UNIT;
+        use urace_governance::{EscrowRegistry, MAX_LOCK_EPOCHS};
 
         let mut escrow = EscrowRegistry::new();
         // peer-a locks 60 UCR, peer-b locks 40 UCR — total = 100 UCR at epoch 0
-        escrow.lock("peer-a", 60 * UNIT, MAX_LOCK_EPOCHS, 0).unwrap();
-        escrow.lock("peer-b", 40 * UNIT, MAX_LOCK_EPOCHS, 0).unwrap();
+        escrow
+            .lock("peer-a", 60 * UNIT, MAX_LOCK_EPOCHS, 0)
+            .unwrap();
+        escrow
+            .lock("peer-b", 40 * UNIT, MAX_LOCK_EPOCHS, 0)
+            .unwrap();
 
-        let mut gate = GovernanceVoteGate::new(MIN_GOVERNANCE_APPROVALS)
-            .with_escrow_registry(escrow);
+        let mut gate =
+            GovernanceVoteGate::new(MIN_GOVERNANCE_APPROVALS).with_escrow_registry(escrow);
 
         // peer-a approves: power = 60 UCR → 60/100 = 60% >= 50% threshold
         gate.approve(GovernanceApproval {
@@ -291,20 +304,27 @@ mod tests {
             upgrade_version: "v4.0.0".into(),
             approved_at: "2026-01-01".into(),
         });
-        assert!(gate.is_approved_weighted("v4.0.0", 0), "60% >= 50% — should pass");
+        assert!(
+            gate.is_approved_weighted("v4.0.0", 0),
+            "60% >= 50% — should pass"
+        );
     }
 
     #[test]
     fn weighted_approval_below_threshold_fails() {
-        use urace_governance::{EscrowRegistry, MAX_LOCK_EPOCHS};
         use urace_economics::UNIT;
+        use urace_governance::{EscrowRegistry, MAX_LOCK_EPOCHS};
 
         let mut escrow = EscrowRegistry::new();
-        escrow.lock("peer-a", 30 * UNIT, MAX_LOCK_EPOCHS, 0).unwrap();
-        escrow.lock("peer-b", 70 * UNIT, MAX_LOCK_EPOCHS, 0).unwrap();
+        escrow
+            .lock("peer-a", 30 * UNIT, MAX_LOCK_EPOCHS, 0)
+            .unwrap();
+        escrow
+            .lock("peer-b", 70 * UNIT, MAX_LOCK_EPOCHS, 0)
+            .unwrap();
 
-        let mut gate = GovernanceVoteGate::new(MIN_GOVERNANCE_APPROVALS)
-            .with_escrow_registry(escrow);
+        let mut gate =
+            GovernanceVoteGate::new(MIN_GOVERNANCE_APPROVALS).with_escrow_registry(escrow);
 
         // only peer-a approves: 30/100 = 30% < 50%
         gate.approve(GovernanceApproval {
@@ -312,7 +332,10 @@ mod tests {
             upgrade_version: "v5.0.0".into(),
             approved_at: "2026-01-01".into(),
         });
-        assert!(!gate.is_approved_weighted("v5.0.0", 0), "30% < 50% — should not pass");
+        assert!(
+            !gate.is_approved_weighted("v5.0.0", 0),
+            "30% < 50% — should not pass"
+        );
     }
 
     #[test]

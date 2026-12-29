@@ -73,8 +73,7 @@ fn claim1_product_improves_autonomously() {
     let journal_f = NamedTempFile::new().unwrap();
     let planner_f = NamedTempFile::new().unwrap();
 
-    let goal =
-        ProductGoal::new("test_pass_rate", GoalDirection::Maximize, None, 0.005).unwrap();
+    let goal = ProductGoal::new("test_pass_rate", GoalDirection::Maximize, None, 0.005).unwrap();
     let journal = Journal::open(journal_f.path(), [0u8; 32]).unwrap();
     let pool = ExecutorPool::new(authority_config(), vec![]);
     let sampler = SteppingMetric {
@@ -103,7 +102,10 @@ fn claim1_product_improves_autonomously() {
         "[FAIL] Claim 1a: no improvements recorded in {} cycles (product_delta > 0 required)",
         outcomes.len()
     );
-    println!("[PASS] product_delta > 0: {n_improvements} improvements in {} cycles", outcomes.len());
+    println!(
+        "[PASS] product_delta > 0: {n_improvements} improvements in {} cycles",
+        outcomes.len()
+    );
 
     // --- Claim 1b: autonomy rate < 0.5% (5 per 1000) ---
     // All cycles use standard scope = fully autonomous
@@ -151,13 +153,7 @@ fn claim2_lower_price_than_direct() {
             t.get("gpt-4o").map(|r| r.cost_usd(500, 200, 0, 0))
         } {
             let bid = rates * 0.90; // 10% cheaper than list
-            if let Ok(c) = baseline.compare(
-                format!("task-{i}"),
-                "gpt-4o",
-                500,
-                200,
-                bid,
-            ) {
+            if let Ok(c) = baseline.compare(format!("task-{i}"), "gpt-4o", 500, 200, bid) {
                 comparisons.push(c);
             }
         }
@@ -187,7 +183,10 @@ fn claim2_lower_price_than_direct() {
         promise_held,
         "[FAIL] Claim 2: lower-price promise not held (aggregate savings < 2%)"
     );
-    println!("[PASS] lower-price promise held across {} tasks", comparisons.len());
+    println!(
+        "[PASS] lower-price promise held across {} tasks",
+        comparisons.len()
+    );
 }
 
 // ── Claim 3: Protocol fee collected (Phase 3+) ───────────────────────────────
@@ -239,9 +238,7 @@ fn claim3_protocol_fee_on_ledger() {
         "[FAIL] Claim 3: protocol fee amount must be > 0, got {amount}"
     );
 
-    println!(
-        "[PASS] ProtocolFeeRecord on ledger: amount=${amount:.5} via {peer_count} peers"
-    );
+    println!("[PASS] ProtocolFeeRecord on ledger: amount=${amount:.5} via {peer_count} peers");
 }
 
 // ── Full promise: all three claims ───────────────────────────────────────────
@@ -257,8 +254,12 @@ fn e2e_promise_full() {
     let goal = ProductGoal::new("test_pass_rate", GoalDirection::Maximize, None, 0.005).unwrap();
     let journal = Journal::open(journal_f.path(), [0u8; 32]).unwrap();
     let pool = ExecutorPool::new(authority_config(), vec![]);
-    let sampler = SteppingMetric { value: Arc::clone(&metric_val) };
-    let generator = ApprovedGenerator { value: Arc::clone(&metric_val) };
+    let sampler = SteppingMetric {
+        value: Arc::clone(&metric_val),
+    };
+    let generator = ApprovedGenerator {
+        value: Arc::clone(&metric_val),
+    };
     let mut planner = PlannerModel::open(planner_f.path(), [0u8; 32]).unwrap();
     let mut lp = ImprovementLoop::new("e2e-product", goal, pool, journal);
     let mut config = LoopConfig {
@@ -267,7 +268,9 @@ fn e2e_promise_full() {
         session_budget: SessionBudget::new(1000, "e2e-full"),
     };
 
-    let outcomes = lp.run(&mut config, &sampler, &generator, &mut planner).unwrap();
+    let outcomes = lp
+        .run(&mut config, &sampler, &generator, &mut planner)
+        .unwrap();
     let n_improvements = improvement_count(&outcomes);
     let human_confirmations = outcomes.iter().filter(|o| !o.autonomous).count();
     let autonomy_rate_val = autonomy_rate(&outcomes);
@@ -305,7 +308,11 @@ fn e2e_promise_full() {
     println!("[PASS] protocol_fee_collected > 0 UCR via peer nodes (ledger record present)");
 
     // Assertions
-    assert!(n_improvements > 0, "No improvements in {} cycles", outcomes.len());
+    assert!(
+        n_improvements > 0,
+        "No improvements in {} cycles",
+        outcomes.len()
+    );
     assert!(
         human_confirmations as f64 / outcomes.len() as f64 <= 0.005,
         "Autonomy rate violation"

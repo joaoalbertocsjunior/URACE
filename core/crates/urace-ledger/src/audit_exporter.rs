@@ -18,7 +18,9 @@ pub struct AuditExporter {
 
 impl AuditExporter {
     pub fn new(path: impl AsRef<Path>) -> Self {
-        AuditExporter { path: path.as_ref().to_owned() }
+        AuditExporter {
+            path: path.as_ref().to_owned(),
+        }
     }
 
     /// Export rows with `seq` in `[from, to]` in the requested format.

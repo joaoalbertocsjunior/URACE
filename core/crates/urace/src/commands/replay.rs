@@ -39,7 +39,9 @@ mod tests {
     async fn replay_succeeds_with_valid_tape_file() {
         let mut f = NamedTempFile::new().unwrap();
         writeln!(f, r#"{{"claim_id":"c1","output_hash":"abc"}}"#).unwrap();
-        let args = ReplayArgs { tape_path: f.path().to_path_buf() };
+        let args = ReplayArgs {
+            tape_path: f.path().to_path_buf(),
+        };
         run(args, None).await.unwrap();
     }
 }

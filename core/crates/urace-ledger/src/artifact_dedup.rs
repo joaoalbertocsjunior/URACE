@@ -21,9 +21,7 @@ impl ArtifactAttributionTracker {
         contributor: &str,
         epoch: u64,
     ) -> Result<(), DuplicateArtifactError> {
-        if let Some((existing_contributor, existing_epoch)) =
-            self.attributed.get(content_digest)
-        {
+        if let Some((existing_contributor, existing_epoch)) = self.attributed.get(content_digest) {
             return Err(DuplicateArtifactError {
                 digest: content_digest.to_owned(),
                 original_contributor: existing_contributor.clone(),
@@ -61,7 +59,9 @@ mod tests {
     fn test_duplicate_attribution_rejected() {
         let mut tracker = ArtifactAttributionTracker::new();
         tracker.try_attribute("sha256:aabbcc", "alice", 1).unwrap();
-        let err = tracker.try_attribute("sha256:aabbcc", "bob", 2).unwrap_err();
+        let err = tracker
+            .try_attribute("sha256:aabbcc", "bob", 2)
+            .unwrap_err();
         assert_eq!(err.digest, "sha256:aabbcc");
         assert_eq!(err.original_contributor, "alice");
         assert_eq!(err.original_epoch, 1);

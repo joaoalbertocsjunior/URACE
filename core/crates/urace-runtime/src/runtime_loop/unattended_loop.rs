@@ -41,9 +41,7 @@ pub struct CapabilityGap {
 
 /// Thin trait so the unattended loop does not depend on the full capability crate.
 pub trait CapabilityDetector: Send + Sync {
-    fn detect_gaps<'a>(
-        &'a self,
-    ) -> Pin<Box<dyn Future<Output = Vec<CapabilityGap>> + Send + 'a>>;
+    fn detect_gaps<'a>(&'a self) -> Pin<Box<dyn Future<Output = Vec<CapabilityGap>> + Send + 'a>>;
 }
 
 /// Thin authority resolution trait (matches `AuthorizationPipeline::resolve` shape).
@@ -64,7 +62,9 @@ pub trait EpochSource: Send + Sync {
 /// Always returns epoch zero — for tests only.
 pub struct AlwaysEpochZero;
 impl EpochSource for AlwaysEpochZero {
-    fn current_epoch(&self) -> u64 { 0 }
+    fn current_epoch(&self) -> u64 {
+        0
+    }
 }
 
 // ── Config ────────────────────────────────────────────────────────────────────
@@ -137,13 +137,19 @@ impl UnattendedLoop {
     ) -> Self {
         let permits = config.max_concurrent_dispatches.max(1) as usize;
         let semaphore = Arc::new(tokio::sync::Semaphore::new(permits));
-        Self { config, executor, detector, authority, semaphore, epoch_source }
+        Self {
+            config,
+            executor,
+            detector,
+            authority,
+            semaphore,
+            epoch_source,
+        }
     }
 
     /// Run the unattended loop until `shutdown` fires.
     pub async fn run(self, mut shutdown: tokio::sync::watch::Receiver<bool>) {
-        let mut tick =
-            tokio::time::interval(Duration::from_secs(self.config.period_secs));
+        let mut tick = tokio::time::interval(Duration::from_secs(self.config.period_secs));
         loop {
             tokio::select! {
                 _ = tick.tick() => {
@@ -214,7 +220,9 @@ impl UnattendedLoop {
     /// Remove sandbox directories whose last-modified time is older than `sandbox_ttl_secs`.
     fn sweep_stale_sandboxes(&self) {
         let sandbox_root = self.config.sandbox_root.clone();
-        if !sandbox_root.exists() { return; }
+        if !sandbox_root.exists() {
+            return;
+        }
         let ttl = std::time::Duration::from_secs(self.config.sandbox_ttl_secs);
         let cutoff = std::time::SystemTime::now()
             .checked_sub(ttl)
@@ -242,14 +250,18 @@ mod tests {
 
     struct NoGapDetector;
     impl CapabilityDetector for NoGapDetector {
-        fn detect_gaps<'a>(&'a self) -> Pin<Box<dyn Future<Output = Vec<CapabilityGap>> + Send + 'a>> {
+        fn detect_gaps<'a>(
+            &'a self,
+        ) -> Pin<Box<dyn Future<Output = Vec<CapabilityGap>> + Send + 'a>> {
             Box::pin(async { vec![] })
         }
     }
 
     struct FixedGapDetector(Vec<CapabilityGap>);
     impl CapabilityDetector for FixedGapDetector {
-        fn detect_gaps<'a>(&'a self) -> Pin<Box<dyn Future<Output = Vec<CapabilityGap>> + Send + 'a>> {
+        fn detect_gaps<'a>(
+            &'a self,
+        ) -> Pin<Box<dyn Future<Output = Vec<CapabilityGap>> + Send + 'a>> {
             let gaps = self.0.clone();
             Box::pin(async move { gaps })
         }
@@ -257,36 +269,60 @@ mod tests {
 
     struct AllowAuthority;
     impl AuthorityResolver for AllowAuthority {
-        fn resolve<'a>(&'a self, _: &'a str) -> Pin<Box<dyn Future<Output = AuthorizationDecision> + Send + 'a>> {
+        fn resolve<'a>(
+            &'a self,
+            _: &'a str,
+        ) -> Pin<Box<dyn Future<Output = AuthorizationDecision> + Send + 'a>> {
             Box::pin(async { AuthorizationDecision::Allow })
         }
     }
 
     struct CountingExecutor(Arc<AtomicU32>);
     impl Executor for CountingExecutor {
-        fn class(&self) -> ExecutorClass { ExecutorClass::AIAgent }
-        fn execute<'a>(&'a self, _: &'a TaskSpec, _: &'a AuthorizationDecision) -> BoxFuture<'a, ExecutorResult> {
+        fn class(&self) -> ExecutorClass {
+            ExecutorClass::AIAgent
+        }
+        fn execute<'a>(
+            &'a self,
+            _: &'a TaskSpec,
+            _: &'a AuthorizationDecision,
+        ) -> BoxFuture<'a, ExecutorResult> {
             let ctr = Arc::clone(&self.0);
             Box::pin(async move {
                 ctr.fetch_add(1, Ordering::SeqCst);
-                ExecutorResult { output: ExecutorOutput::Text("ok".into()), class: ExecutorClass::AIAgent, success: true, error_message: None }
+                ExecutorResult {
+                    output: ExecutorOutput::Text("ok".into()),
+                    class: ExecutorClass::AIAgent,
+                    success: true,
+                    error_message: None,
+                }
             })
         }
     }
 
     fn make_gaps(n: usize) -> Vec<CapabilityGap> {
-        (0..n).map(|i| CapabilityGap {
-            id: format!("gap-{i}"),
-            description: format!("gap description {i}"),
-            scope: "write:src".into(),
-        }).collect()
+        (0..n)
+            .map(|i| CapabilityGap {
+                id: format!("gap-{i}"),
+                description: format!("gap description {i}"),
+                scope: "write:src".into(),
+            })
+            .collect()
     }
 
     #[tokio::test]
     async fn no_gaps_no_dispatches() {
         let ctr = Arc::new(AtomicU32::new(0));
         let lp = UnattendedLoop::new(
-            UnattendedLoopConfig { period_secs: 60, max_dispatches_per_period: 10, budget: RuntimeBudget::default(), max_concurrent_dispatches: 1, sandbox_ttl_secs: 3600, sandbox_root: std::path::PathBuf::from(".urace/sandboxes"), attacker: None },
+            UnattendedLoopConfig {
+                period_secs: 60,
+                max_dispatches_per_period: 10,
+                budget: RuntimeBudget::default(),
+                max_concurrent_dispatches: 1,
+                sandbox_ttl_secs: 3600,
+                sandbox_root: std::path::PathBuf::from(".urace/sandboxes"),
+                attacker: None,
+            },
             Arc::new(CountingExecutor(Arc::clone(&ctr))),
             Arc::new(NoGapDetector),
             Arc::new(AllowAuthority),
@@ -300,21 +336,41 @@ mod tests {
     async fn dispatch_cap_honoured() {
         let ctr = Arc::new(AtomicU32::new(0));
         let lp = UnattendedLoop::new(
-            UnattendedLoopConfig { period_secs: 60, max_dispatches_per_period: 2, budget: RuntimeBudget::default(), max_concurrent_dispatches: 1, sandbox_ttl_secs: 3600, sandbox_root: std::path::PathBuf::from(".urace/sandboxes"), attacker: None },
+            UnattendedLoopConfig {
+                period_secs: 60,
+                max_dispatches_per_period: 2,
+                budget: RuntimeBudget::default(),
+                max_concurrent_dispatches: 1,
+                sandbox_ttl_secs: 3600,
+                sandbox_root: std::path::PathBuf::from(".urace/sandboxes"),
+                attacker: None,
+            },
             Arc::new(CountingExecutor(Arc::clone(&ctr))),
             Arc::new(FixedGapDetector(make_gaps(10))),
             Arc::new(AllowAuthority),
             Arc::new(AlwaysEpochZero),
         );
         lp.one_pass().await.unwrap();
-        assert_eq!(ctr.load(Ordering::SeqCst), 2, "cap=2 should limit to 2 dispatches");
+        assert_eq!(
+            ctr.load(Ordering::SeqCst),
+            2,
+            "cap=2 should limit to 2 dispatches"
+        );
     }
 
     #[tokio::test]
     async fn shutdown_stops_loop() {
         let (tx, rx) = tokio::sync::watch::channel(false);
         let lp = UnattendedLoop::new(
-            UnattendedLoopConfig { period_secs: 3600, max_dispatches_per_period: 0, budget: RuntimeBudget::default(), max_concurrent_dispatches: 1, sandbox_ttl_secs: 3600, sandbox_root: std::path::PathBuf::from(".urace/sandboxes"), attacker: None },
+            UnattendedLoopConfig {
+                period_secs: 3600,
+                max_dispatches_per_period: 0,
+                budget: RuntimeBudget::default(),
+                max_concurrent_dispatches: 1,
+                sandbox_ttl_secs: 3600,
+                sandbox_root: std::path::PathBuf::from(".urace/sandboxes"),
+                attacker: None,
+            },
             Arc::new(CountingExecutor(Arc::new(AtomicU32::new(0)))),
             Arc::new(NoGapDetector),
             Arc::new(AllowAuthority),
@@ -323,7 +379,8 @@ mod tests {
         // Send shutdown immediately.
         let _ = tx.send(true);
         // Loop should exit quickly.
-        tokio::time::timeout(Duration::from_secs(2), lp.run(rx)).await
+        tokio::time::timeout(Duration::from_secs(2), lp.run(rx))
+            .await
             .expect("loop should exit on shutdown within 2 seconds");
     }
 }
@@ -333,28 +390,61 @@ mod semaphore_tests {
     use super::*;
     struct ZeroGapDetector;
     impl CapabilityDetector for ZeroGapDetector {
-        fn detect_gaps<'a>(&'a self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Vec<CapabilityGap>> + Send + 'a>> {
+        fn detect_gaps<'a>(
+            &'a self,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Vec<CapabilityGap>> + Send + 'a>>
+        {
             Box::pin(async { vec![] })
         }
     }
     struct AlwaysDenyResolver;
     impl AuthorityResolver for AlwaysDenyResolver {
-        fn resolve<'a>(&'a self, _scope: &'a str) -> std::pin::Pin<Box<dyn std::future::Future<Output = urace_authority::AuthorizationDecision> + Send + 'a>> {
+        fn resolve<'a>(
+            &'a self,
+            _scope: &'a str,
+        ) -> std::pin::Pin<
+            Box<
+                dyn std::future::Future<Output = urace_authority::AuthorizationDecision>
+                    + Send
+                    + 'a,
+            >,
+        > {
             Box::pin(async { urace_authority::AuthorizationDecision::Deny("test deny".into()) })
         }
     }
     struct NoopExecutor;
     impl urace_executor::Executor for NoopExecutor {
-        fn class(&self) -> urace_executor::ExecutorClass { urace_executor::ExecutorClass::AIAgent }
-        fn execute<'a>(&'a self, _: &'a urace_executor::TaskSpec, _: &'a urace_authority::AuthorizationDecision) -> urace_executor::BoxFuture<'a, urace_executor::ExecutorResult> {
-            Box::pin(async move { urace_executor::ExecutorResult { output: urace_executor::ExecutorOutput::Empty, class: urace_executor::ExecutorClass::AIAgent, success: false, error_message: None } })
+        fn class(&self) -> urace_executor::ExecutorClass {
+            urace_executor::ExecutorClass::AIAgent
+        }
+        fn execute<'a>(
+            &'a self,
+            _: &'a urace_executor::TaskSpec,
+            _: &'a urace_authority::AuthorizationDecision,
+        ) -> urace_executor::BoxFuture<'a, urace_executor::ExecutorResult> {
+            Box::pin(async move {
+                urace_executor::ExecutorResult {
+                    output: urace_executor::ExecutorOutput::Empty,
+                    class: urace_executor::ExecutorClass::AIAgent,
+                    success: false,
+                    error_message: None,
+                }
+            })
         }
     }
     #[tokio::test]
     async fn expired_decision_is_skipped() {
         // With AlwaysEpochZero source and AllowBounded expired at epoch 0, dispatch should be skipped.
         // This test just verifies the loop compiles and runs with the new types.
-        let config = UnattendedLoopConfig { period_secs: 1, max_dispatches_per_period: 1, max_concurrent_dispatches: 1, budget: urace_executor::resource_budget::RuntimeBudget::default(), sandbox_ttl_secs: 3600, sandbox_root: std::path::PathBuf::from(".urace/sandboxes"), attacker: None };
+        let config = UnattendedLoopConfig {
+            period_secs: 1,
+            max_dispatches_per_period: 1,
+            max_concurrent_dispatches: 1,
+            budget: urace_executor::resource_budget::RuntimeBudget::default(),
+            sandbox_ttl_secs: 3600,
+            sandbox_root: std::path::PathBuf::from(".urace/sandboxes"),
+            attacker: None,
+        };
         let _loop = UnattendedLoop::new(
             config,
             std::sync::Arc::new(NoopExecutor),

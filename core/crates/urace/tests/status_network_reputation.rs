@@ -12,19 +12,35 @@ fn status_network_shows_peer_reputation() {
     let store = ReputationStore::open(&rep_path, hmac_key).unwrap();
 
     // Seed 3 peers with known scores.
-    store.update_reputation_from_outcome("peer-alpha", true, 2.5).unwrap();
-    store.update_reputation_from_outcome("peer-alpha", true, 1.0).unwrap();
-    store.update_reputation_from_outcome("peer-beta", true, 1.5).unwrap();
-    store.update_reputation_from_outcome("peer-beta", false, 0.3).unwrap();
-    store.update_reputation_from_outcome("peer-gamma", true, 4.0).unwrap();
+    store
+        .update_reputation_from_outcome("peer-alpha", true, 2.5)
+        .unwrap();
+    store
+        .update_reputation_from_outcome("peer-alpha", true, 1.0)
+        .unwrap();
+    store
+        .update_reputation_from_outcome("peer-beta", true, 1.5)
+        .unwrap();
+    store
+        .update_reputation_from_outcome("peer-beta", false, 0.3)
+        .unwrap();
+    store
+        .update_reputation_from_outcome("peer-gamma", true, 4.0)
+        .unwrap();
 
     let top = store.top_n_peers(5).unwrap();
 
     // All three peers must appear.
     let ids: Vec<&str> = top.iter().map(|p| p.peer_id.as_str()).collect();
-    assert!(ids.contains(&"peer-alpha"), "peer-alpha must be in top peers");
+    assert!(
+        ids.contains(&"peer-alpha"),
+        "peer-alpha must be in top peers"
+    );
     assert!(ids.contains(&"peer-beta"), "peer-beta must be in top peers");
-    assert!(ids.contains(&"peer-gamma"), "peer-gamma must be in top peers");
+    assert!(
+        ids.contains(&"peer-gamma"),
+        "peer-gamma must be in top peers"
+    );
 
     // Ordered by score descending: gamma (4.0) > alpha (3.5) > beta (1.2).
     assert_eq!(top[0].peer_id, "peer-gamma");

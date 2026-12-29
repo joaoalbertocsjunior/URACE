@@ -127,8 +127,7 @@ impl request_response::Codec for UraceCodec {
         T: futures::AsyncRead + Unpin + Send,
     {
         let bytes = read_length_prefixed(io, MAX_WIRE_BYTES).await?;
-        serde_json::from_slice(&bytes)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+        serde_json::from_slice(&bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
     }
 
     async fn read_response<T>(
@@ -140,8 +139,7 @@ impl request_response::Codec for UraceCodec {
         T: futures::AsyncRead + Unpin + Send,
     {
         let bytes = read_length_prefixed(io, MAX_WIRE_BYTES).await?;
-        serde_json::from_slice(&bytes)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+        serde_json::from_slice(&bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
     }
 
     async fn write_request<T>(
@@ -153,8 +151,8 @@ impl request_response::Codec for UraceCodec {
     where
         T: futures::AsyncWrite + Unpin + Send,
     {
-        let bytes = serde_json::to_vec(&req)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        let bytes =
+            serde_json::to_vec(&req).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         write_length_prefixed(io, &bytes).await
     }
 
@@ -167,8 +165,8 @@ impl request_response::Codec for UraceCodec {
     where
         T: futures::AsyncWrite + Unpin + Send,
     {
-        let bytes = serde_json::to_vec(&resp)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        let bytes =
+            serde_json::to_vec(&resp).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         write_length_prefixed(io, &bytes).await
     }
 }
@@ -235,14 +233,12 @@ impl UraceBehaviour {
             .validation_mode(gossipsub::ValidationMode::Strict)
             .max_transmit_size(256 * 1024)
             .build()?;
-        let gossipsub = gossipsub::Behaviour::new(
-            MessageAuthenticity::Signed(keypair.clone()),
-            gossipsub_cfg,
-        )?;
+        let gossipsub =
+            gossipsub::Behaviour::new(MessageAuthenticity::Signed(keypair.clone()), gossipsub_cfg)?;
 
         // ── request-response ──────────────────────────────────────────────────
-        let rr_cfg = request_response::Config::default()
-            .with_request_timeout(Duration::from_secs(30));
+        let rr_cfg =
+            request_response::Config::default().with_request_timeout(Duration::from_secs(30));
         let request_response = request_response::Behaviour::with_codec(
             UraceCodec,
             std::iter::once((
@@ -259,8 +255,7 @@ impl UraceBehaviour {
         ));
 
         // ── mDNS ──────────────────────────────────────────────────────────────
-        let mdns =
-            mdns::tokio::Behaviour::new(mdns::Config::default(), local_peer_id)?;
+        let mdns = mdns::tokio::Behaviour::new(mdns::Config::default(), local_peer_id)?;
 
         Ok(UraceBehaviour {
             kademlia,
@@ -335,9 +330,7 @@ impl Libp2pTransport {
     /// and begins listening on both the TCP and QUIC multiaddrs. Bootstrap
     /// peers are dialed immediately so Kademlia starts filling the routing
     /// table.
-    pub fn new(
-        config: Libp2pConfig,
-    ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+    pub fn new(config: Libp2pConfig) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let local_peer_id = PeerId::from(config.keypair.public());
 
         // ── Transport stack: TCP + Noise + Yamux, in parallel with QUIC. ──────
@@ -347,16 +340,18 @@ impl Libp2pTransport {
             .multiplex(yamux::Config::default())
             .boxed();
 
-        let quic_transport = libp2p::quic::tokio::Transport::new(
-            libp2p::quic::Config::new(&config.keypair),
-        )
-        .map(|(peer, muxer), _| (peer, StreamMuxerBox::new(muxer)))
-        .boxed();
+        let quic_transport =
+            libp2p::quic::tokio::Transport::new(libp2p::quic::Config::new(&config.keypair))
+                .map(|(peer, muxer), _| (peer, StreamMuxerBox::new(muxer)))
+                .boxed();
 
-        let transport = tcp_transport.or_transport(quic_transport).map(|out, _| match out {
-            futures::future::Either::Left(v) => v,
-            futures::future::Either::Right(v) => v,
-        }).boxed();
+        let transport = tcp_transport
+            .or_transport(quic_transport)
+            .map(|out, _| match out {
+                futures::future::Either::Left(v) => v,
+                futures::future::Either::Right(v) => v,
+            })
+            .boxed();
 
         let behaviour = UraceBehaviour::new(local_peer_id, &config.keypair)
             .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { e })?;
@@ -436,18 +431,14 @@ impl Libp2pTransport {
                 }
                 tracing::info!(%peer_id, "libp2p: peer admitted");
             }
-            SwarmEvent::Behaviour(UraceBehaviourEvent::Mdns(
-                mdns::Event::Discovered(list),
-            )) => {
+            SwarmEvent::Behaviour(UraceBehaviourEvent::Mdns(mdns::Event::Discovered(list))) => {
                 for (peer, addr) in list {
                     tracing::debug!(%peer, %addr, "mdns: discovered");
                     swarm.behaviour_mut().kademlia.add_address(&peer, addr);
                     swarm.behaviour_mut().gossipsub.add_explicit_peer(&peer);
                 }
             }
-            SwarmEvent::Behaviour(UraceBehaviourEvent::Mdns(
-                mdns::Event::Expired(list),
-            )) => {
+            SwarmEvent::Behaviour(UraceBehaviourEvent::Mdns(mdns::Event::Expired(list))) => {
                 for (peer, _addr) in list {
                     swarm.behaviour_mut().gossipsub.remove_explicit_peer(&peer);
                 }
@@ -455,13 +446,11 @@ impl Libp2pTransport {
             SwarmEvent::Behaviour(UraceBehaviourEvent::Kademlia(ev)) => {
                 tracing::trace!(?ev, "kad event");
             }
-            SwarmEvent::Behaviour(UraceBehaviourEvent::Gossipsub(
-                gossipsub::Event::Message {
-                    propagation_source,
-                    message_id,
-                    message,
-                },
-            )) => {
+            SwarmEvent::Behaviour(UraceBehaviourEvent::Gossipsub(gossipsub::Event::Message {
+                propagation_source,
+                message_id,
+                message,
+            })) => {
                 tracing::debug!(
                     %propagation_source,
                     ?message_id,
@@ -500,14 +489,13 @@ impl Libp2pTransport {
                     tracing::debug!(%peer, success = response.success, "request-response: response");
                 }
             },
-            SwarmEvent::Behaviour(UraceBehaviourEvent::Identify(
-                identify::Event::Received { peer_id, info, .. },
-            )) => {
+            SwarmEvent::Behaviour(UraceBehaviourEvent::Identify(identify::Event::Received {
+                peer_id,
+                info,
+                ..
+            })) => {
                 for addr in info.listen_addrs {
-                    swarm
-                        .behaviour_mut()
-                        .kademlia
-                        .add_address(&peer_id, addr);
+                    swarm.behaviour_mut().kademlia.add_address(&peer_id, addr);
                 }
             }
             _ => {}
@@ -598,8 +586,7 @@ impl Libp2pGossipBridge {
             signature_hex: hex::encode(sig.to_bytes()),
             signed_at_secs: timestamp,
         };
-        let data = serde_json::to_vec(&envelope)
-            .map_err(|e| format!("gossip encode: {e}"))?;
+        let data = serde_json::to_vec(&envelope).map_err(|e| format!("gossip encode: {e}"))?;
         self.tx
             .send(OutboundMessage::Gossip {
                 topic: self.topic.clone(),

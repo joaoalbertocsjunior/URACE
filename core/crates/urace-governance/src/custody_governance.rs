@@ -19,11 +19,22 @@ pub struct SignerSetChangeProposal {
 /// The specific change to the signer set.
 #[derive(Debug, Clone)]
 pub enum SignerSetAction {
-    AddSigner { peer_id: String, evm_address: String },
-    RemoveSigner { peer_id: String },
-    RotateSigner { from_peer_id: String, to_peer_id: String, to_evm_address: String },
+    AddSigner {
+        peer_id: String,
+        evm_address: String,
+    },
+    RemoveSigner {
+        peer_id: String,
+    },
+    RotateSigner {
+        from_peer_id: String,
+        to_peer_id: String,
+        to_evm_address: String,
+    },
     /// Change the threshold. Must satisfy 1 <= new_threshold <= signer_count after the change.
-    ChangeThreshold { new_threshold: usize },
+    ChangeThreshold {
+        new_threshold: usize,
+    },
 }
 
 impl SignerSetAction {
@@ -56,10 +67,20 @@ pub struct CustodySignerSet {
 #[derive(Debug, PartialEq)]
 pub enum CustodyGovernanceError {
     TimelockNotMet(PegTimelockError),
-    DuplicateSigner { peer_id: String },
-    SignerNotFound { peer_id: String },
-    WouldDropBelowThreshold { current: usize, threshold: usize },
-    InvalidThreshold { requested: usize, signer_count: usize },
+    DuplicateSigner {
+        peer_id: String,
+    },
+    SignerNotFound {
+        peer_id: String,
+    },
+    WouldDropBelowThreshold {
+        current: usize,
+        threshold: usize,
+    },
+    InvalidThreshold {
+        requested: usize,
+        signer_count: usize,
+    },
     EmptySignerSet,
 }
 
@@ -88,10 +109,19 @@ impl std::error::Error for CustodyGovernanceError {}
 impl CustodySignerSet {
     /// Create a new signer set. Panics if initial list is empty or threshold is invalid.
     pub fn new(initial: Vec<CustodySigner>, threshold: usize) -> Self {
-        assert!(!initial.is_empty(), "signer set must have at least one signer");
-        assert!(threshold >= 1 && threshold <= initial.len(),
-            "threshold {threshold} out of range [1, {}]", initial.len());
-        Self { signers: initial, threshold }
+        assert!(
+            !initial.is_empty(),
+            "signer set must have at least one signer"
+        );
+        assert!(
+            threshold >= 1 && threshold <= initial.len(),
+            "threshold {threshold} out of range [1, {}]",
+            initial.len()
+        );
+        Self {
+            signers: initial,
+            threshold,
+        }
     }
 
     /// Apply a signer-set change action at the given epoch.
@@ -101,7 +131,10 @@ impl CustodySignerSet {
         current_epoch: u64,
     ) -> Result<(), CustodyGovernanceError> {
         match action {
-            SignerSetAction::AddSigner { peer_id, evm_address } => {
+            SignerSetAction::AddSigner {
+                peer_id,
+                evm_address,
+            } => {
                 if self.signers.iter().any(|s| s.peer_id == *peer_id) {
                     return Err(CustodyGovernanceError::DuplicateSigner {
                         peer_id: peer_id.clone(),
@@ -116,7 +149,10 @@ impl CustodySignerSet {
             }
 
             SignerSetAction::RemoveSigner { peer_id } => {
-                let idx = self.signers.iter().position(|s| s.peer_id == *peer_id)
+                let idx = self
+                    .signers
+                    .iter()
+                    .position(|s| s.peer_id == *peer_id)
                     .ok_or_else(|| CustodyGovernanceError::SignerNotFound {
                         peer_id: peer_id.clone(),
                     })?;
@@ -130,7 +166,11 @@ impl CustodySignerSet {
                 Ok(())
             }
 
-            SignerSetAction::RotateSigner { from_peer_id, to_peer_id, to_evm_address } => {
+            SignerSetAction::RotateSigner {
+                from_peer_id,
+                to_peer_id,
+                to_evm_address,
+            } => {
                 // Check destination doesn't already exist (unless same peer rotating address).
                 if from_peer_id != to_peer_id
                     && self.signers.iter().any(|s| s.peer_id == *to_peer_id)
@@ -139,7 +179,9 @@ impl CustodySignerSet {
                         peer_id: to_peer_id.clone(),
                     });
                 }
-                let signer = self.signers.iter_mut()
+                let signer = self
+                    .signers
+                    .iter_mut()
                     .find(|s| s.peer_id == *from_peer_id)
                     .ok_or_else(|| CustodyGovernanceError::SignerNotFound {
                         peer_id: from_peer_id.clone(),
@@ -163,12 +205,18 @@ impl CustodySignerSet {
         }
     }
 
-    pub fn signer_count(&self) -> usize { self.signers.len() }
-    pub fn threshold(&self) -> usize { self.threshold }
+    pub fn signer_count(&self) -> usize {
+        self.signers.len()
+    }
+    pub fn threshold(&self) -> usize {
+        self.threshold
+    }
     pub fn signer_addresses(&self) -> Vec<String> {
         self.signers.iter().map(|s| s.evm_address.clone()).collect()
     }
-    pub fn signers(&self) -> &[CustodySigner] { &self.signers }
+    pub fn signers(&self) -> &[CustodySigner] {
+        &self.signers
+    }
 }
 
 /// Validate that a signer-set change proposal respects the governance timelock.
@@ -199,11 +247,31 @@ mod tests {
     fn default_set() -> CustodySignerSet {
         CustodySignerSet::new(
             vec![
-                CustodySigner { peer_id: "p1".into(), evm_address: "0xA1".into(), added_at_epoch: 0 },
-                CustodySigner { peer_id: "p2".into(), evm_address: "0xA2".into(), added_at_epoch: 0 },
-                CustodySigner { peer_id: "p3".into(), evm_address: "0xA3".into(), added_at_epoch: 0 },
-                CustodySigner { peer_id: "p4".into(), evm_address: "0xA4".into(), added_at_epoch: 0 },
-                CustodySigner { peer_id: "p5".into(), evm_address: "0xA5".into(), added_at_epoch: 0 },
+                CustodySigner {
+                    peer_id: "p1".into(),
+                    evm_address: "0xA1".into(),
+                    added_at_epoch: 0,
+                },
+                CustodySigner {
+                    peer_id: "p2".into(),
+                    evm_address: "0xA2".into(),
+                    added_at_epoch: 0,
+                },
+                CustodySigner {
+                    peer_id: "p3".into(),
+                    evm_address: "0xA3".into(),
+                    added_at_epoch: 0,
+                },
+                CustodySigner {
+                    peer_id: "p4".into(),
+                    evm_address: "0xA4".into(),
+                    added_at_epoch: 0,
+                },
+                CustodySigner {
+                    peer_id: "p5".into(),
+                    evm_address: "0xA5".into(),
+                    added_at_epoch: 0,
+                },
             ],
             3,
         )
@@ -212,7 +280,10 @@ mod tests {
     fn proposal_at(epoch: u64) -> SignerSetChangeProposal {
         SignerSetChangeProposal {
             proposal_id: "prop-1".into(),
-            action: SignerSetAction::AddSigner { peer_id: "new".into(), evm_address: "0xNew".into() },
+            action: SignerSetAction::AddSigner {
+                peer_id: "new".into(),
+                evm_address: "0xNew".into(),
+            },
             activation_epoch: epoch,
             proposed_at_epoch: 0,
         }
@@ -243,21 +314,40 @@ mod tests {
     fn remove_signer_that_would_drop_below_threshold_fails() {
         let mut set = CustodySignerSet::new(
             vec![
-                CustodySigner { peer_id: "p1".into(), evm_address: "0xA1".into(), added_at_epoch: 0 },
-                CustodySigner { peer_id: "p2".into(), evm_address: "0xA2".into(), added_at_epoch: 0 },
-                CustodySigner { peer_id: "p3".into(), evm_address: "0xA3".into(), added_at_epoch: 0 },
+                CustodySigner {
+                    peer_id: "p1".into(),
+                    evm_address: "0xA1".into(),
+                    added_at_epoch: 0,
+                },
+                CustodySigner {
+                    peer_id: "p2".into(),
+                    evm_address: "0xA2".into(),
+                    added_at_epoch: 0,
+                },
+                CustodySigner {
+                    peer_id: "p3".into(),
+                    evm_address: "0xA3".into(),
+                    added_at_epoch: 0,
+                },
             ],
             3, // threshold == count; removing any signer would drop below
         );
-        let action = SignerSetAction::RemoveSigner { peer_id: "p1".into() };
+        let action = SignerSetAction::RemoveSigner {
+            peer_id: "p1".into(),
+        };
         let err = set.apply(&action, 200).unwrap_err();
-        assert!(matches!(err, CustodyGovernanceError::WouldDropBelowThreshold { .. }));
+        assert!(matches!(
+            err,
+            CustodyGovernanceError::WouldDropBelowThreshold { .. }
+        ));
     }
 
     #[test]
     fn remove_signer_above_threshold_succeeds() {
         let mut set = default_set(); // 5 signers, threshold 3; removing 1 leaves 4 >= 3
-        let action = SignerSetAction::RemoveSigner { peer_id: "p5".into() };
+        let action = SignerSetAction::RemoveSigner {
+            peer_id: "p5".into(),
+        };
         set.apply(&action, 200).unwrap();
         assert_eq!(set.signer_count(), 4);
     }
@@ -265,9 +355,15 @@ mod tests {
     #[test]
     fn add_duplicate_signer_fails() {
         let mut set = default_set();
-        let action = SignerSetAction::AddSigner { peer_id: "p1".into(), evm_address: "0xNew".into() };
+        let action = SignerSetAction::AddSigner {
+            peer_id: "p1".into(),
+            evm_address: "0xNew".into(),
+        };
         let err = set.apply(&action, 200).unwrap_err();
-        assert!(matches!(err, CustodyGovernanceError::DuplicateSigner { .. }));
+        assert!(matches!(
+            err,
+            CustodyGovernanceError::DuplicateSigner { .. }
+        ));
     }
 
     #[test]
@@ -282,13 +378,20 @@ mod tests {
         let mut set = default_set(); // 5 signers
         let action = SignerSetAction::ChangeThreshold { new_threshold: 6 };
         let err = set.apply(&action, 200).unwrap_err();
-        assert!(matches!(err, CustodyGovernanceError::InvalidThreshold { requested: 6, signer_count: 5 }));
+        assert!(matches!(
+            err,
+            CustodyGovernanceError::InvalidThreshold {
+                requested: 6,
+                signer_count: 5
+            }
+        ));
     }
 
     #[test]
     fn change_threshold_valid_range_succeeds() {
         let mut set = default_set();
-        set.apply(&SignerSetAction::ChangeThreshold { new_threshold: 4 }, 200).unwrap();
+        set.apply(&SignerSetAction::ChangeThreshold { new_threshold: 4 }, 200)
+            .unwrap();
         assert_eq!(set.threshold(), 4);
     }
 
@@ -302,8 +405,8 @@ mod tests {
         };
         set.apply(&action, 200).unwrap();
         assert_eq!(set.signer_count(), 5); // count unchanged
-        assert_eq!(set.threshold(), 3);    // threshold unchanged
-        // Old peer gone, new peer present
+        assert_eq!(set.threshold(), 3); // threshold unchanged
+                                        // Old peer gone, new peer present
         assert!(!set.signers().iter().any(|s| s.peer_id == "p3"));
         assert!(set.signers().iter().any(|s| s.peer_id == "p3-new"));
     }
@@ -316,14 +419,22 @@ mod tests {
             to_peer_id: "p2".into(), // already exists
             to_evm_address: "0xNew".into(),
         };
-        assert!(matches!(set.apply(&action, 200), Err(CustodyGovernanceError::DuplicateSigner { .. })));
+        assert!(matches!(
+            set.apply(&action, 200),
+            Err(CustodyGovernanceError::DuplicateSigner { .. })
+        ));
     }
 
     #[test]
     fn remove_nonexistent_signer_fails() {
         let mut set = default_set();
-        let action = SignerSetAction::RemoveSigner { peer_id: "ghost".into() };
-        assert!(matches!(set.apply(&action, 200), Err(CustodyGovernanceError::SignerNotFound { .. })));
+        let action = SignerSetAction::RemoveSigner {
+            peer_id: "ghost".into(),
+        };
+        assert!(matches!(
+            set.apply(&action, 200),
+            Err(CustodyGovernanceError::SignerNotFound { .. })
+        ));
     }
 
     #[test]
@@ -337,11 +448,18 @@ mod tests {
     #[test]
     fn pdp_operation_strings_cover_all_variants() {
         assert_eq!(
-            SignerSetAction::AddSigner { peer_id: "p".into(), evm_address: "0x".into() }.pdp_operation(),
+            SignerSetAction::AddSigner {
+                peer_id: "p".into(),
+                evm_address: "0x".into()
+            }
+            .pdp_operation(),
             "governance.signer_set.AddSigner"
         );
         assert_eq!(
-            SignerSetAction::RemoveSigner { peer_id: "p".into() }.pdp_operation(),
+            SignerSetAction::RemoveSigner {
+                peer_id: "p".into()
+            }
+            .pdp_operation(),
             "governance.signer_set.RemoveSigner"
         );
         assert_eq!(
@@ -349,7 +467,8 @@ mod tests {
                 from_peer_id: "a".into(),
                 to_peer_id: "b".into(),
                 to_evm_address: "0x".into(),
-            }.pdp_operation(),
+            }
+            .pdp_operation(),
             "governance.signer_set.RotateSigner"
         );
         assert_eq!(

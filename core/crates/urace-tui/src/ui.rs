@@ -356,7 +356,10 @@ mod tests {
     fn network_panel_renders_peer_count() {
         let mut app = App::new();
         app.network.apply_peer_connected("peer-abc");
-        assert_eq!(app.network.peer_count, 1, "peer count must be 1 after PeerConnected");
+        assert_eq!(
+            app.network.peer_count, 1,
+            "peer count must be 1 after PeerConnected"
+        );
 
         // Render must not panic and the network state is reflected in app.
         let mut terminal = make_terminal(120, 40);
@@ -370,7 +373,10 @@ mod tests {
         let mut app = App::new();
         assert_eq!(app.network.cache_hits, 0);
         app.network.apply_cache_hit();
-        assert_eq!(app.network.cache_hits, 1, "cache_hits must increment on CacheHit");
+        assert_eq!(
+            app.network.cache_hits, 1,
+            "cache_hits must increment on CacheHit"
+        );
         app.network.apply_cache_hit();
         assert_eq!(app.network.cache_hits, 2, "cache_hits must increment again");
 

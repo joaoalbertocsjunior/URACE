@@ -6,9 +6,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use urace_p2p::p2p_service::{P2PService, P2PServiceConfig};
-use urace_p2p::task_execution_rpc::{
-    CapabilityCache, DispatchParams, TaskExecutionRpc,
-};
+use urace_p2p::task_execution_rpc::{CapabilityCache, DispatchParams, TaskExecutionRpc};
 use urace_p2p::transport::UdpTransport;
 
 // ── Mock capability cache ─────────────────────────────────────────────────────
@@ -21,11 +19,15 @@ struct MockCache {
 
 impl MockCache {
     fn new() -> Self {
-        MockCache { entries: HashMap::new(), lookup_count: Mutex::new(0) }
+        MockCache {
+            entries: HashMap::new(),
+            lookup_count: Mutex::new(0),
+        }
     }
 
     fn insert(&mut self, capability: &str, fingerprint: &str) {
-        self.entries.insert(capability.to_owned(), fingerprint.to_owned());
+        self.entries
+            .insert(capability.to_owned(), fingerprint.to_owned());
     }
 
     fn lookup_count(&self) -> usize {

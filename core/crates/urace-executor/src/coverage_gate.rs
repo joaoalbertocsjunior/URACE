@@ -20,16 +20,31 @@ pub struct CoverageGateParams {
     #[serde(default = "default_required_for_e3")]
     pub required_for_e3: bool,
 }
-fn default_tolerance_pct() -> f32 { 0.5 }
-fn default_overall_tolerance_pct() -> f32 { 0.2 }
-fn default_min_new_file_pct() -> f32 { 60.0 }
-fn default_timeout_secs() -> u64 { 600 }
-fn default_required_for_e3() -> bool { true }
+fn default_tolerance_pct() -> f32 {
+    0.5
+}
+fn default_overall_tolerance_pct() -> f32 {
+    0.2
+}
+fn default_min_new_file_pct() -> f32 {
+    60.0
+}
+fn default_timeout_secs() -> u64 {
+    600
+}
+fn default_required_for_e3() -> bool {
+    true
+}
 impl Default for CoverageGateParams {
-    fn default() -> Self { Self {
-        tolerance_pct: 0.5, overall_tolerance_pct: 0.2,
-        min_new_file_pct: 60.0, timeout_secs: 600, required_for_e3: true,
-    } }
+    fn default() -> Self {
+        Self {
+            tolerance_pct: 0.5,
+            overall_tolerance_pct: 0.2,
+            min_new_file_pct: 60.0,
+            timeout_secs: 600,
+            required_for_e3: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -59,7 +74,10 @@ pub struct CoverageGate {
 
 impl CoverageGate {
     pub fn new(sandbox_root: PathBuf, params: CoverageGateParams) -> Self {
-        Self { params, sandbox_root }
+        Self {
+            params,
+            sandbox_root,
+        }
     }
 
     /// Capture coverage report by running cargo llvm-cov in the sandbox.
@@ -73,7 +91,10 @@ impl CoverageGate {
         _spec: &crate::executor_class::TaskSpec,
         baseline: &CoverageReport,
     ) -> anyhow::Result<GateOutcome> {
-        let post = self.run_llvm_cov().await.map_err(|e| anyhow::anyhow!("{e}"))?;
+        let post = self
+            .run_llvm_cov()
+            .await
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
         // Check overall regression
         if post.overall < baseline.overall - self.params.overall_tolerance_pct {
             return Ok(GateOutcome::Fail {
@@ -101,7 +122,10 @@ impl CoverageGate {
         for (file, &cov) in &post.per_file {
             if !baseline.per_file.contains_key(file) && cov < self.params.min_new_file_pct {
                 return Ok(GateOutcome::Fail {
-                    reason: format!("new file {file} has {cov:.1}% coverage (min {:.1}%)", self.params.min_new_file_pct),
+                    reason: format!(
+                        "new file {file} has {cov:.1}% coverage (min {:.1}%)",
+                        self.params.min_new_file_pct
+                    ),
                     score: 0.0,
                 });
             }
@@ -133,15 +157,24 @@ impl CoverageGate {
         let out = tokio::time::timeout(
             std::time::Duration::from_secs(self.params.timeout_secs),
             tokio::process::Command::new("cargo")
-                .args(["llvm-cov", "--json", "--output-path", tmp.to_str().unwrap_or("/tmp/cov.json")])
+                .args([
+                    "llvm-cov",
+                    "--json",
+                    "--output-path",
+                    tmp.to_str().unwrap_or("/tmp/cov.json"),
+                ])
                 .current_dir(&self.sandbox_root)
-                .output()
-        ).await
-            .map_err(|_| CoverageGateError::Timeout(self.params.timeout_secs))?
-            .map_err(CoverageGateError::Io)?;
+                .output(),
+        )
+        .await
+        .map_err(|_| CoverageGateError::Timeout(self.params.timeout_secs))?
+        .map_err(CoverageGateError::Io)?;
         if !out.status.success() {
             return Err(CoverageGateError::ParseError(
-                String::from_utf8_lossy(&out.stderr).chars().take(300).collect()
+                String::from_utf8_lossy(&out.stderr)
+                    .chars()
+                    .take(300)
+                    .collect(),
             ));
         }
         let json_text = std::fs::read_to_string(&tmp).map_err(CoverageGateError::Io)?;
@@ -174,25 +207,43 @@ mod tests {
 
     #[test]
     fn pass_when_coverage_unchanged() {
-        let baseline = CoverageReport { per_file: [("lib.rs".into(), 85.0)].into(), overall: 85.0 };
+        let baseline = CoverageReport {
+            per_file: [("lib.rs".into(), 85.0)].into(),
+            overall: 85.0,
+        };
         let gate = CoverageGate::new("/tmp".into(), CoverageGateParams::default());
-        let post = CoverageReport { per_file: [("lib.rs".into(), 85.0)].into(), overall: 85.0 };
+        let post = CoverageReport {
+            per_file: [("lib.rs".into(), 85.0)].into(),
+            overall: 85.0,
+        };
         // overall not regressed by more than 0.2%
         assert!(post.overall >= baseline.overall - gate.params.overall_tolerance_pct);
     }
 
     #[test]
     fn fail_when_touched_file_drops_more_than_tolerance() {
-        let baseline = CoverageReport { per_file: [("lib.rs".into(), 80.0)].into(), overall: 80.0 };
-        let post = CoverageReport { per_file: [("lib.rs".into(), 70.0)].into(), overall: 70.0 }; // 10% drop
-        let p = CoverageGateParams { tolerance_pct: 2.0, ..CoverageGateParams::default() };
+        let baseline = CoverageReport {
+            per_file: [("lib.rs".into(), 80.0)].into(),
+            overall: 80.0,
+        };
+        let post = CoverageReport {
+            per_file: [("lib.rs".into(), 70.0)].into(),
+            overall: 70.0,
+        }; // 10% drop
+        let p = CoverageGateParams {
+            tolerance_pct: 2.0,
+            ..CoverageGateParams::default()
+        };
         // 70.0 < 80.0 - 2.0 = 78.0 → should fail
         assert!(post.per_file["lib.rs"] < baseline.per_file["lib.rs"] - p.tolerance_pct);
     }
 
     #[test]
     fn tool_missing_returns_fail_decision_when_required() {
-        let p = CoverageGateParams { required_for_e3: true, ..CoverageGateParams::default() };
+        let p = CoverageGateParams {
+            required_for_e3: true,
+            ..CoverageGateParams::default()
+        };
         assert!(p.required_for_e3);
     }
 }

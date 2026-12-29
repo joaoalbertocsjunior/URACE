@@ -61,7 +61,11 @@ mod tests {
 
     #[test]
     fn link_record_includes_trigger_chain() {
-        let chain = vec!["goal-1".to_string(), "goal-2".to_string(), "goal-3".to_string()];
+        let chain = vec![
+            "goal-1".to_string(),
+            "goal-2".to_string(),
+            "goal-3".to_string(),
+        ];
         let record = generate_link_record("impl-step", &chain, "executor-openh");
         let val: Value = serde_json::from_str(&record).unwrap();
 

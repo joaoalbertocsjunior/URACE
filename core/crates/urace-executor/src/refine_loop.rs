@@ -21,8 +21,8 @@ use std::time::Instant;
 use crate::ensemble::AdversarialResult;
 use crate::executor_class::{ExecutorClass, TaskSpec};
 use crate::executor_trait::{Executor, ExecutorOutput, ExecutorResult};
-use urace_authority::AuthorizationDecision;
 use tracing;
+use urace_authority::AuthorizationDecision;
 
 // ── AcceptanceGate trait ──────────────────────────────────────────────────────
 
@@ -113,18 +113,18 @@ impl RefineLoop {
         gate: Arc<dyn AcceptanceGate>,
         budget: RefineBudget,
     ) -> Self {
-        Self { executor, gate, budget }
+        Self {
+            executor,
+            gate,
+            budget,
+        }
     }
 
     /// Run the refine loop for `spec` under `decision`.
     ///
     /// Returns the first gate-passing `ExecutorResult`, or the last result
     /// produced before budget exhaustion (with `success = false`).
-    pub async fn run(
-        &self,
-        spec: &TaskSpec,
-        decision: &AuthorizationDecision,
-    ) -> ExecutorResult {
+    pub async fn run(&self, spec: &TaskSpec, decision: &AuthorizationDecision) -> ExecutorResult {
         let start = Instant::now();
         let mut last: Option<ExecutorResult> = None;
         let mut tokens_used: u64 = 0;
@@ -140,9 +140,7 @@ impl RefineLoop {
             let spec_this_iter = match &last {
                 None => spec.clone(),
                 Some(prev) => {
-                    if let GateOutcome::Fail { reason, score } =
-                        self.gate.evaluate(prev).await
-                    {
+                    if let GateOutcome::Fail { reason, score } = self.gate.evaluate(prev).await {
                         spec.with_prepended_critique(&format!(
                             "Prior attempt failed gate (score {score:.2}): {reason}. Revise."
                         ))
@@ -224,7 +222,8 @@ impl RefineLoop {
                 Arc::clone(&attacker),
                 spec,
                 decision,
-            ).await;
+            )
+            .await;
 
             let (candidate, attacker_won) = match adv {
                 AdversarialResult::DefenderWins(r) => (r, false),
@@ -237,7 +236,10 @@ impl RefineLoop {
                 let gate_outcome = self.gate.evaluate(&candidate).await;
                 match gate_outcome {
                     GateOutcome::Pass => {
-                        last = ExecutorResult { success: true, ..candidate };
+                        last = ExecutorResult {
+                            success: true,
+                            ..candidate
+                        };
                         break;
                     }
                     GateOutcome::Fail { reason, .. } => {
@@ -266,15 +268,21 @@ mod tests {
     use super::*;
     use crate::executor_class::{ExecutorClass, TaskSpec};
     use crate::executor_trait::{BoxFuture, Executor, ExecutorOutput, ExecutorResult};
-    use urace_authority::AuthorizationDecision;
     use std::sync::atomic::{AtomicU32, Ordering};
+    use urace_authority::AuthorizationDecision;
 
     struct CountingExecutor {
         calls: Arc<AtomicU32>,
     }
     impl Executor for CountingExecutor {
-        fn class(&self) -> ExecutorClass { ExecutorClass::AIAgent }
-        fn execute<'a>(&'a self, _: &'a TaskSpec, _: &'a AuthorizationDecision) -> BoxFuture<'a, ExecutorResult> {
+        fn class(&self) -> ExecutorClass {
+            ExecutorClass::AIAgent
+        }
+        fn execute<'a>(
+            &'a self,
+            _: &'a TaskSpec,
+            _: &'a AuthorizationDecision,
+        ) -> BoxFuture<'a, ExecutorResult> {
             let calls = Arc::clone(&self.calls);
             Box::pin(async move {
                 calls.fetch_add(1, Ordering::SeqCst);
@@ -290,8 +298,14 @@ mod tests {
 
     struct FailExecutor;
     impl Executor for FailExecutor {
-        fn class(&self) -> ExecutorClass { ExecutorClass::AIAgent }
-        fn execute<'a>(&'a self, _: &'a TaskSpec, _: &'a AuthorizationDecision) -> BoxFuture<'a, ExecutorResult> {
+        fn class(&self) -> ExecutorClass {
+            ExecutorClass::AIAgent
+        }
+        fn execute<'a>(
+            &'a self,
+            _: &'a TaskSpec,
+            _: &'a AuthorizationDecision,
+        ) -> BoxFuture<'a, ExecutorResult> {
             Box::pin(async move {
                 ExecutorResult {
                     output: ExecutorOutput::Empty,
@@ -303,26 +317,44 @@ mod tests {
         }
     }
 
-    fn spec() -> TaskSpec { TaskSpec::new("g", "cap") }
-    fn decision() -> AuthorizationDecision { AuthorizationDecision::Allow }
+    fn spec() -> TaskSpec {
+        TaskSpec::new("g", "cap")
+    }
+    fn decision() -> AuthorizationDecision {
+        AuthorizationDecision::Allow
+    }
 
     #[tokio::test]
     async fn pass_on_first_iter() {
         let calls = Arc::new(AtomicU32::new(0));
-        let exec = Arc::new(CountingExecutor { calls: Arc::clone(&calls) });
+        let exec = Arc::new(CountingExecutor {
+            calls: Arc::clone(&calls),
+        });
         let gate = Arc::new(AlwaysPassGate);
         let lp = RefineLoop::new(exec, gate, RefineBudget::default());
         let result = lp.run(&spec(), &decision()).await;
         assert!(result.success);
-        assert_eq!(calls.load(Ordering::SeqCst), 1, "should call executor exactly once");
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            1,
+            "should call executor exactly once"
+        );
     }
 
     #[tokio::test]
     async fn budget_exhaustion_returns_failure() {
         let calls = Arc::new(AtomicU32::new(0));
-        let exec = Arc::new(CountingExecutor { calls: Arc::clone(&calls) });
-        let gate = Arc::new(AlwaysFailGate { reason: "bad output".into() });
-        let budget = RefineBudget { max_iterations: 3, max_wall_ms: 60_000, max_tokens: 100_000 };
+        let exec = Arc::new(CountingExecutor {
+            calls: Arc::clone(&calls),
+        });
+        let gate = Arc::new(AlwaysFailGate {
+            reason: "bad output".into(),
+        });
+        let budget = RefineBudget {
+            max_iterations: 3,
+            max_wall_ms: 60_000,
+            max_tokens: 100_000,
+        };
         let lp = RefineLoop::new(exec, gate, budget);
         let result = lp.run(&spec(), &decision()).await;
         assert!(!result.success);
@@ -342,10 +374,18 @@ mod tests {
     #[tokio::test]
     async fn wall_time_cap_stops_loop() {
         let calls = Arc::new(AtomicU32::new(0));
-        let exec = Arc::new(CountingExecutor { calls: Arc::clone(&calls) });
-        let gate = Arc::new(AlwaysFailGate { reason: "fail".into() });
+        let exec = Arc::new(CountingExecutor {
+            calls: Arc::clone(&calls),
+        });
+        let gate = Arc::new(AlwaysFailGate {
+            reason: "fail".into(),
+        });
         // Tiny wall budget — loop exits after first iteration due to time check.
-        let budget = RefineBudget { max_iterations: 100, max_wall_ms: 0, max_tokens: 999_999 };
+        let budget = RefineBudget {
+            max_iterations: 100,
+            max_wall_ms: 0,
+            max_tokens: 999_999,
+        };
         let lp = RefineLoop::new(exec, gate, budget);
         let result = lp.run(&spec(), &decision()).await;
         assert!(!result.success);

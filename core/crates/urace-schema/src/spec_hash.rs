@@ -27,8 +27,8 @@ impl SpecHash {
 
     /// Compute from a JSON-serializable spec value.
     pub fn from_json<T: serde::Serialize>(spec: &T) -> Result<Self, SpecHashError> {
-        let bytes = serde_json::to_vec(spec)
-            .map_err(|e| SpecHashError::Serialization(e.to_string()))?;
+        let bytes =
+            serde_json::to_vec(spec).map_err(|e| SpecHashError::Serialization(e.to_string()))?;
         Ok(Self::compute(&bytes))
     }
 

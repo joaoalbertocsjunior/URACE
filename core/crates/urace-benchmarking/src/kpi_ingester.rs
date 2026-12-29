@@ -59,7 +59,11 @@ impl KpiIngester {
             .unwrap_or_default()
             .as_secs();
 
-        KpiDashboard { metrics, sources_ingested, ingested_at_secs }
+        KpiDashboard {
+            metrics,
+            sources_ingested,
+            ingested_at_secs,
+        }
     }
 }
 
@@ -73,5 +77,9 @@ fn read_kpi_file(path: &Path) -> Option<HashMap<String, f64>> {
             out.insert(k.clone(), f);
         }
     }
-    if out.is_empty() { None } else { Some(out) }
+    if out.is_empty() {
+        None
+    } else {
+        Some(out)
+    }
 }

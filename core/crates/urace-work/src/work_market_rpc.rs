@@ -40,7 +40,10 @@ pub struct DeliveryAck {
 
 impl DeliveryAck {
     pub fn ok(request_id: impl Into<String>) -> Self {
-        DeliveryAck { status: "ok".to_string(), request_id: request_id.into() }
+        DeliveryAck {
+            status: "ok".to_string(),
+            request_id: request_id.into(),
+        }
     }
 }
 
@@ -79,11 +82,7 @@ pub fn notify_work_accepted(
 /// re-fetching the full payload.
 ///
 /// Corresponds to `submit_delivery_rpc()` in the Python module.
-pub fn notify_work_delivered(
-    peer_id: &str,
-    task_id: &str,
-    result_digest: &str,
-) -> Value {
+pub fn notify_work_delivered(peer_id: &str, task_id: &str, result_digest: &str) -> Value {
     json!({
         "jsonrpc": "2.0",
         "method": "exchange.work_delivery",
@@ -108,15 +107,17 @@ pub fn handle_work_delivery_notification(payload: &Value) -> Result<DeliveryAck,
     let params = payload.get("params").unwrap_or(payload);
 
     for field in ["request_id", "delivery_hash", "hired_peer_id"] {
-        if params.get(field).and_then(|v| v.as_str()).unwrap_or("").is_empty() {
+        if params
+            .get(field)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .is_empty()
+        {
             return Err(RpcError::MissingField(field.to_string()));
         }
     }
 
-    let request_id = params["request_id"]
-        .as_str()
-        .unwrap_or("")
-        .to_string();
+    let request_id = params["request_id"].as_str().unwrap_or("").to_string();
 
     Ok(DeliveryAck::ok(request_id))
 }
@@ -148,10 +149,7 @@ pub fn handle_work_accepted_notification(
         });
     }
 
-    let request_id = params["request_id"]
-        .as_str()
-        .unwrap_or("")
-        .to_string();
+    let request_id = params["request_id"].as_str().unwrap_or("").to_string();
 
     Ok(DeliveryAck::ok(request_id))
 }
@@ -174,8 +172,11 @@ impl SellSideRpc {
     /// Price is `direct_cost * (1.0 - discount_pct)` — always cheaper than direct call.
     pub fn compute_bid(&self, task_type: &str, estimated_tokens: u64) -> f64 {
         let _ = task_type; // reserved for future per-scope pricing
-        let direct = urace_cost::DirectCallBaseline::new()
-            .estimate_direct_cost("claude-sonnet-4-6", estimated_tokens, 0);
+        let direct = urace_cost::DirectCallBaseline::new().estimate_direct_cost(
+            "claude-sonnet-4-6",
+            estimated_tokens,
+            0,
+        );
         (direct * (1.0 - self.discount_pct)).max(0.0)
     }
 

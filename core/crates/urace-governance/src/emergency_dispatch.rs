@@ -2,8 +2,8 @@ use serde_json::json;
 use tracing::warn;
 use urace_audit_types::{AuditEvent, AuditKind};
 use urace_schema::emergency_vote::{
-    validate_activation_timelock, AUTO_PROPOSER_ID, EmergencyAction, EmergencyProposal,
-    EmergencyProposalKind, TimelockError,
+    validate_activation_timelock, EmergencyAction, EmergencyProposal, EmergencyProposalKind,
+    TimelockError, AUTO_PROPOSER_ID,
 };
 use urace_types::EconomyScope;
 use uuid::Uuid;
@@ -40,25 +40,35 @@ pub struct StubTreasuryPauseHook {
 }
 
 impl StubTreasuryPauseHook {
-    pub fn new() -> Self { Self { paused: false } }
+    pub fn new() -> Self {
+        Self { paused: false }
+    }
 }
 
 impl Default for StubTreasuryPauseHook {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl TreasuryPauseHook for StubTreasuryPauseHook {
     fn pause(&mut self) -> Result<(), PauseError> {
-        if self.paused { return Err(PauseError::AlreadyPaused); }
+        if self.paused {
+            return Err(PauseError::AlreadyPaused);
+        }
         self.paused = true;
         Ok(())
     }
     fn unpause(&mut self) -> Result<(), PauseError> {
-        if !self.paused { return Err(PauseError::NotPaused); }
+        if !self.paused {
+            return Err(PauseError::NotPaused);
+        }
         self.paused = false;
         Ok(())
     }
-    fn is_paused(&self) -> bool { self.paused }
+    fn is_paused(&self) -> bool {
+        self.paused
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -181,10 +191,18 @@ impl<P: TreasuryPauseHook> EmergencyDispatcher<P> {
         Ok(())
     }
 
-    pub fn is_mint_frozen(&self) -> bool { self.mint_frozen }
-    pub fn pause_hook(&self) -> &P { &self.pause_hook }
-    pub fn proposals(&self) -> &[EmergencyProposal] { &self.proposals }
-    pub fn applied(&self) -> &[String] { &self.applied }
+    pub fn is_mint_frozen(&self) -> bool {
+        self.mint_frozen
+    }
+    pub fn pause_hook(&self) -> &P {
+        &self.pause_hook
+    }
+    pub fn proposals(&self) -> &[EmergencyProposal] {
+        &self.proposals
+    }
+    pub fn applied(&self) -> &[String] {
+        &self.applied
+    }
 
     /// Drain buffered audit events for persistence by the caller.
     pub fn drain_audit_events(&mut self) -> Vec<AuditEvent> {
@@ -195,9 +213,7 @@ impl<P: TreasuryPauseHook> EmergencyDispatcher<P> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use urace_schema::emergency_vote::{
-        EmergencyAction, CUSTODY_MIGRATION_MIN_TIMELOCK_EPOCHS,
-    };
+    use urace_schema::emergency_vote::{EmergencyAction, CUSTODY_MIGRATION_MIN_TIMELOCK_EPOCHS};
 
     fn make_dispatcher() -> EmergencyDispatcher<StubTreasuryPauseHook> {
         EmergencyDispatcher::new(StubTreasuryPauseHook::new())
@@ -207,10 +223,17 @@ mod tests {
     fn on_breaker_trip_creates_freeze_proposal() {
         let mut d = make_dispatcher();
         let proposal_id = d.on_breaker_trip("breaker-1", 10);
-        let p = d.proposals().iter().find(|p| p.proposal_id == proposal_id).unwrap();
+        let p = d
+            .proposals()
+            .iter()
+            .find(|p| p.proposal_id == proposal_id)
+            .unwrap();
         assert_eq!(p.action, EmergencyAction::FreezeMinting);
         assert_eq!(p.proposer_id, AUTO_PROPOSER_ID);
-        assert!(matches!(p.kind, EmergencyProposalKind::AutomaticFromBreaker { .. }));
+        assert!(matches!(
+            p.kind,
+            EmergencyProposalKind::AutomaticFromBreaker { .. }
+        ));
     }
 
     #[test]
@@ -252,7 +275,9 @@ mod tests {
         let proposal_id = Uuid::new_v4().to_string();
         d.proposals.push(EmergencyProposal::new_auto(
             proposal_id.clone(),
-            EmergencyAction::QuarantinePeerList { peers: vec!["peer-x".to_owned()] },
+            EmergencyAction::QuarantinePeerList {
+                peers: vec!["peer-x".to_owned()],
+            },
             0,
             "governance",
             "n/a",
@@ -269,12 +294,15 @@ mod tests {
             "operator".to_owned(),
             "0xCOLD".to_owned(),
             "0xHOT".to_owned(),
-            50,  // activation
-            0,   // current
+            50, // activation
+            0,  // current
             "test".to_owned(),
         );
         assert!(matches!(result, Err(DispatchError::TimelockViolation(_))));
-        assert!(d.proposals().is_empty(), "rejected proposal must not be enqueued");
+        assert!(
+            d.proposals().is_empty(),
+            "rejected proposal must not be enqueued"
+        );
     }
 
     #[test]

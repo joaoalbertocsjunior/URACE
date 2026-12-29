@@ -141,8 +141,7 @@ fn canonical_json(
     authority_config: &HashMap<String, serde_json::Value>,
 ) -> String {
     // Sort authority_config keys.
-    let mut sorted_config: serde_json::Map<String, serde_json::Value> =
-        serde_json::Map::new();
+    let mut sorted_config: serde_json::Map<String, serde_json::Value> = serde_json::Map::new();
     let mut keys: Vec<&String> = authority_config.keys().collect();
     keys.sort();
     for k in keys {
@@ -246,7 +245,10 @@ pub fn validate_signed_authority_proof(proof: &str) -> bool {
     let signature = Signature::from_bytes(&sig_bytes);
 
     let canonical = canonical_json(&bundle.objective, &authority_config);
-    if verifying_key.verify(canonical.as_bytes(), &signature).is_err() {
+    if verifying_key
+        .verify(canonical.as_bytes(), &signature)
+        .is_err()
+    {
         return false;
     }
 

@@ -15,13 +15,20 @@ fn onchain_transfer_boosts_reputation() {
     let peer = "peer-with-onchain-transfer";
 
     let before = store.score(peer).unwrap_or(0.0);
-    store.update_reputation_from_onchain_transfer(peer, 5_000_000)
+    store
+        .update_reputation_from_onchain_transfer(peer, 5_000_000)
         .expect("reputation update must succeed");
     let after = store.score(peer).unwrap_or(0.0);
 
-    assert!(after > before, "reputation must increase after on-chain transfer");
+    assert!(
+        after > before,
+        "reputation must increase after on-chain transfer"
+    );
     // 5_000_000 / 1_000_000 = 5.0 boost; capped at 10.0
-    assert!((after - before - 5.0).abs() < 0.01, "boost should be ~5.0 for 5M UCR");
+    assert!(
+        (after - before - 5.0).abs() < 0.01,
+        "boost should be ~5.0 for 5M UCR"
+    );
 }
 
 /// Large transfers are capped at 10.0 boost.
@@ -30,10 +37,14 @@ fn onchain_transfer_boost_is_capped() {
     let (store, _dir) = open_store();
     let peer = "whale-peer";
 
-    store.update_reputation_from_onchain_transfer(peer, 1_000_000_000)
+    store
+        .update_reputation_from_onchain_transfer(peer, 1_000_000_000)
         .expect("reputation update must succeed");
     let score = store.score(peer).unwrap_or(0.0);
-    assert!(score <= 10.0 + f64::EPSILON, "boost must be capped at 10.0; got {score}");
+    assert!(
+        score <= 10.0 + f64::EPSILON,
+        "boost must be capped at 10.0; got {score}"
+    );
 }
 
 /// When no RPC is configured, `poll_transfer_events` returns empty without error.
@@ -50,6 +61,8 @@ fn poll_transfer_events_no_rpc_returns_empty() {
         default_gas_limit: 300_000,
     };
     let adapter = EvmSettlementAdapter::new(cfg);
-    let events = adapter.poll_transfer_events(0).expect("must not error without RPC");
+    let events = adapter
+        .poll_transfer_events(0)
+        .expect("must not error without RPC");
     assert!(events.is_empty(), "must return empty vec without RPC");
 }

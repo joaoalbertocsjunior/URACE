@@ -121,11 +121,7 @@ impl ReplacementRegistry {
 
     /// Returns the current aggregate outcome for a (challenger, incumbent) pair, if any
     /// records exist for that pair.
-    pub fn comparative_score(
-        &self,
-        feature_a: &str,
-        feature_b: &str,
-    ) -> Option<ChallengeOutcome> {
+    pub fn comparative_score(&self, feature_a: &str, feature_b: &str) -> Option<ChallengeOutcome> {
         let has_records = self.records.iter().any(|r| {
             (r.challenger_id == feature_a && r.incumbent_id == feature_b)
                 || (r.challenger_id == feature_b && r.incumbent_id == feature_a)
@@ -227,8 +223,15 @@ mod tests {
         let mut reg = ReplacementRegistry::new(3);
         reg.record_epoch("challenger", "incumbent", 0.9, 0.5, 1);
         reg.force_deprecate_incumbent("incumbent").unwrap();
-        let record = reg.records.iter().find(|r| r.incumbent_id == "incumbent").unwrap();
-        assert!(record.force_deprecated, "force_deprecated must be true after force_deprecate_incumbent");
+        let record = reg
+            .records
+            .iter()
+            .find(|r| r.incumbent_id == "incumbent")
+            .unwrap();
+        assert!(
+            record.force_deprecated,
+            "force_deprecated must be true after force_deprecate_incumbent"
+        );
     }
 
     #[test]

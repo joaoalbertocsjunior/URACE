@@ -105,10 +105,14 @@ impl InboundMonitor {
         if let Some(entry) = self.counts.get_mut(&subnet) {
             match direction {
                 ConnectionDirection::Inbound => {
-                    if entry.0 > 0 { entry.0 -= 1; }
+                    if entry.0 > 0 {
+                        entry.0 -= 1;
+                    }
                 }
                 ConnectionDirection::Outbound => {
-                    if entry.1 > 0 { entry.1 -= 1; }
+                    if entry.1 > 0 {
+                        entry.1 -= 1;
+                    }
                 }
             }
             if entry.0 == 0 && entry.1 == 0 {
@@ -152,7 +156,10 @@ mod tests {
         // Add 5 inbound from same subnet first
         let mut m = monitor;
         for i in 0..5 {
-            m.record_connection(&format!("1.2.3.{}:9000", i + 1), ConnectionDirection::Inbound);
+            m.record_connection(
+                &format!("1.2.3.{}:9000", i + 1),
+                ConnectionDirection::Inbound,
+            );
         }
         // 5 inbound < 10 (min_connections) → still admits
         let r = m.check_inbound("1.2.3.100:9000");
@@ -164,7 +171,10 @@ mod tests {
         let mut m = InboundMonitor::with_config(0.70, 3);
         // Record 3 inbound from same subnet (1.2.3.x) and 1 from different
         for i in 0..3 {
-            m.record_connection(&format!("1.2.3.{}:9000", i + 1), ConnectionDirection::Inbound);
+            m.record_connection(
+                &format!("1.2.3.{}:9000", i + 1),
+                ConnectionDirection::Inbound,
+            );
         }
         m.record_connection("5.6.7.1:9000", ConnectionDirection::Inbound);
         // 4 total inbound ≥ min_connections(3).
@@ -172,7 +182,8 @@ mod tests {
         let r = m.check_inbound("1.2.3.99:9000");
         assert!(
             matches!(r, InboundAdmissionResult::EclipseRisk { .. }),
-            "should detect eclipse risk: {:?}", r
+            "should detect eclipse risk: {:?}",
+            r
         );
     }
 

@@ -12,7 +12,10 @@ fn sha256_hex(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
-fn det_evidence(work_id: &str, payload: &[u8]) -> urace_qualification::evidence_admissibility::EvidenceRecord {
+fn det_evidence(
+    work_id: &str,
+    payload: &[u8],
+) -> urace_qualification::evidence_admissibility::EvidenceRecord {
     urace_qualification::evidence_admissibility::EvidenceRecord::new(
         work_id,
         urace_qualification::evidence_admissibility::SourceType::DeterministicTest,
@@ -21,7 +24,10 @@ fn det_evidence(work_id: &str, payload: &[u8]) -> urace_qualification::evidence_
     )
 }
 
-fn exec_claim_evidence(work_id: &str, payload: &[u8]) -> urace_qualification::evidence_admissibility::EvidenceRecord {
+fn exec_claim_evidence(
+    work_id: &str,
+    payload: &[u8],
+) -> urace_qualification::evidence_admissibility::EvidenceRecord {
     urace_qualification::evidence_admissibility::EvidenceRecord::new(
         work_id,
         urace_qualification::evidence_admissibility::SourceType::ExecutorClaim,
@@ -50,9 +56,11 @@ fn fresh_state() -> urace_state::accepted_state::AcceptedProductState {
 
 #[test]
 fn dod1_minimal_kernel_boot() {
-    use urace_state::accepted_state::AcceptedStateResolver;
-    use urace_types::executor_contract::{BoundedWorkRequest, BoundedWorkRequestBuilder, ExecutorAdapter};
     use urace_executor::NativeBootstrapExecutor;
+    use urace_state::accepted_state::AcceptedStateResolver;
+    use urace_types::executor_contract::{
+        BoundedWorkRequest, BoundedWorkRequestBuilder, ExecutorAdapter,
+    };
 
     // 1. Create resolver with an initial accepted state.
     let resolver = AcceptedStateResolver::new(fresh_state());
@@ -75,7 +83,10 @@ fn dod1_minimal_kernel_boot() {
 
     // 4. Collect result.
     let result = executor.collect(&handle).expect("collect must succeed");
-    assert!(result.actual_cost_usd >= Decimal::ZERO, "cost must be non-negative");
+    assert!(
+        result.actual_cost_usd >= Decimal::ZERO,
+        "cost must be non-negative"
+    );
 
     // 5. Build admissible evidence for the work item.
     let payload = b"deterministic output";
@@ -93,7 +104,10 @@ fn dod1_minimal_kernel_boot() {
     // 7. State advanced: seq incremented and contribution recorded.
     assert_eq!(new_state.seq, 1, "seq must advance exactly once");
     assert_eq!(new_state.accepted_contributions.len(), 1);
-    assert!(new_state.pending_candidates.is_empty(), "no pending after accept");
+    assert!(
+        new_state.pending_candidates.is_empty(),
+        "no pending after accept"
+    );
 }
 
 // ── DoD 2: Authority Boundary Enforcement ─────────────────────────────────────
@@ -102,7 +116,9 @@ fn dod1_minimal_kernel_boot() {
 
 #[test]
 fn dod2_authority_boundary_enforcement() {
-    use urace_authority::governance_guard::{GovernanceGuard, GovernanceGuardError, HumanOverrideToken};
+    use urace_authority::governance_guard::{
+        GovernanceGuard, GovernanceGuardError, HumanOverrideToken,
+    };
     use urace_types::executor_contract::BoundedWorkRequestBuilder;
 
     // 2a. Protected path without token → denied.
@@ -113,8 +129,15 @@ fn dod2_authority_boundary_enforcement() {
     );
 
     // 2b. All seven protected governance paths are blocked.
-    for path in &["intent", "authority", "acceptance_thresholds", "budget_caps",
-                  "kernel_invariants", "quality_floor", "reconciliation_rules"] {
+    for path in &[
+        "intent",
+        "authority",
+        "acceptance_thresholds",
+        "budget_caps",
+        "kernel_invariants",
+        "quality_floor",
+        "reconciliation_rules",
+    ] {
         assert!(
             GovernanceGuard::check_path(path, None, 0, None).is_err(),
             "path '{path}' must be protected"
@@ -197,7 +220,10 @@ fn dod3_self_certification_prevention() {
     // 3c. AcceptedStateResolver rejects acceptance with only ExecutorClaim evidence.
     let resolver = AcceptedStateResolver::new(fresh_state());
     let candidate_id = resolver
-        .register_candidate("work-dod3".to_string(), vec![all_claims[0].evidence_id.clone()])
+        .register_candidate(
+            "work-dod3".to_string(),
+            vec![all_claims[0].evidence_id.clone()],
+        )
         .expect("register must succeed");
 
     let err = resolver
@@ -217,7 +243,10 @@ fn dod3_self_certification_prevention() {
 
     // 3e. State must not have advanced — seq still 0, no contributions.
     let snap = resolver.snapshot();
-    assert_eq!(snap.seq, 0, "state must not advance on any failed acceptance");
+    assert_eq!(
+        snap.seq, 0,
+        "state must not advance on any failed acceptance"
+    );
     assert!(snap.accepted_contributions.is_empty());
 }
 
@@ -294,7 +323,7 @@ fn dod5_cross_executor_reconciliation() {
 
     let valid_input = ReconciliationInput {
         work_id: "work-dod5".to_string(),
-        baseline_commit_hash: "abc123".to_string(),   // matches
+        baseline_commit_hash: "abc123".to_string(), // matches
         authority_grant_id: "grant-1".to_string(),
         authority_grant_expires_secs: u64::MAX,
         artifact_hash: sha256_hex(b"artifact"),
@@ -307,7 +336,8 @@ fn dod5_cross_executor_reconciliation() {
     };
 
     // 5a. Valid input is accepted.
-    let verdict = engine.reconcile(&valid_input, &state, 500)
+    let verdict = engine
+        .reconcile(&valid_input, &state, 500)
         .expect("reconcile must not error");
     assert!(
         matches!(verdict, ReconciliationVerdict::Accepted),
@@ -317,11 +347,16 @@ fn dod5_cross_executor_reconciliation() {
     // 5b. Stale baseline is rejected at stage 1.
     let mut stale = valid_input.clone();
     stale.baseline_commit_hash = "stale-hash-xyz".to_string();
-    let verdict = engine.reconcile(&stale, &state, 500).expect("reconcile must not error");
+    let verdict = engine
+        .reconcile(&stale, &state, 500)
+        .expect("reconcile must not error");
     assert!(
         matches!(
             verdict,
-            ReconciliationVerdict::Rejected { stage: ReconciliationStage::Baseline, .. }
+            ReconciliationVerdict::Rejected {
+                stage: ReconciliationStage::Baseline,
+                ..
+            }
         ),
         "stale baseline must be rejected at stage Baseline"
     );
@@ -329,11 +364,16 @@ fn dod5_cross_executor_reconciliation() {
     // 5c. Conflicting intent revision is rejected at stage 5 (Intent).
     let mut wrong_intent = valid_input.clone();
     wrong_intent.claimed_intent_revision = "intent-v99".to_string();
-    let verdict = engine.reconcile(&wrong_intent, &state, 500).expect("reconcile must not error");
+    let verdict = engine
+        .reconcile(&wrong_intent, &state, 500)
+        .expect("reconcile must not error");
     assert!(
         matches!(
             verdict,
-            ReconciliationVerdict::Rejected { stage: ReconciliationStage::Intent, .. }
+            ReconciliationVerdict::Rejected {
+                stage: ReconciliationStage::Intent,
+                ..
+            }
         ),
         "wrong intent must be rejected at stage Intent"
     );
@@ -341,11 +381,16 @@ fn dod5_cross_executor_reconciliation() {
     // 5d. Executor-claim-only evidence is rejected at stage 4 (Evidence).
     let mut bad_evidence = valid_input.clone();
     bad_evidence.evidence_records = vec![exec_claim_evidence("work-dod5", b"output")];
-    let verdict = engine.reconcile(&bad_evidence, &state, 500).expect("reconcile must not error");
+    let verdict = engine
+        .reconcile(&bad_evidence, &state, 500)
+        .expect("reconcile must not error");
     assert!(
         matches!(
             verdict,
-            ReconciliationVerdict::Rejected { stage: ReconciliationStage::Evidence, .. }
+            ReconciliationVerdict::Rejected {
+                stage: ReconciliationStage::Evidence,
+                ..
+            }
         ),
         "executor-claim-only evidence must be rejected at stage Evidence"
     );
@@ -353,11 +398,16 @@ fn dod5_cross_executor_reconciliation() {
     // 5e. Budget overrun is rejected at stage 6 (Resource).
     let mut overrun = valid_input.clone();
     overrun.actual_cost_usd = Decimal::new(999, 0); // far over budget
-    let verdict = engine.reconcile(&overrun, &state, 500).expect("reconcile must not error");
+    let verdict = engine
+        .reconcile(&overrun, &state, 500)
+        .expect("reconcile must not error");
     assert!(
         matches!(
             verdict,
-            ReconciliationVerdict::Rejected { stage: ReconciliationStage::Resource, .. }
+            ReconciliationVerdict::Rejected {
+                stage: ReconciliationStage::Resource,
+                ..
+            }
         ),
         "budget overrun must be rejected at stage Resource"
     );
@@ -428,7 +478,10 @@ fn dod7_ucr_trust_separation() {
     let result_no_ucr = GovernanceGuard::check_path("authority", None, 9999, None);
     let _result_rich = GovernanceGuard::check_path("authority", None, 9999, None);
     // Both must be Err(ProtectedPath) — high UCR does not create an override token.
-    assert!(result_no_ucr.is_err(), "protected path must still be denied with high UCR (balance={ucr_balance})");
+    assert!(
+        result_no_ucr.is_err(),
+        "protected path must still be denied with high UCR (balance={ucr_balance})"
+    );
 
     // 7b. UCR balance has no effect on evidence admissibility.
     let pipeline = EvidenceAdmissibilityPipeline::new();
@@ -437,7 +490,9 @@ fn dod7_ucr_trust_separation() {
     // Even if we annotate the submitter with high reputation snapshot, ExecutorClaim is inadmissible.
     let mut attributed_claim = claim.clone();
     attributed_claim.submitter_reputation_snapshot = Some(ucr_balance);
-    let err = pipeline.assess(&attributed_claim, payload, None, None).unwrap_err();
+    let err = pipeline
+        .assess(&attributed_claim, payload, None, None)
+        .unwrap_err();
     assert!(
         matches!(err, urace_qualification::evidence_admissibility::EvidenceAdmissibilityError::ExecutorClaimOnly),
         "high reputation snapshot must not make ExecutorClaim admissible"
@@ -455,7 +510,10 @@ fn dod7_ucr_trust_separation() {
         .accept_candidate(&cid, true, &[ev], 1.0)
         .unwrap_err();
     assert!(
-        matches!(err, urace_state::accepted_state::AcceptedStateError::NoAdmissibleEvidence(_)),
+        matches!(
+            err,
+            urace_state::accepted_state::AcceptedStateError::NoAdmissibleEvidence(_)
+        ),
         "high UCR (or score 1.0) must not bypass the evidence admissibility check"
     );
 
@@ -479,21 +537,32 @@ impl urace_types::executor_contract::ExecutorAdapter for MockExecutorAdapter {
     fn submit(
         &self,
         req: urace_types::executor_contract::BoundedWorkRequest,
-    ) -> Result<urace_types::executor_contract::ExecutionHandle, urace_types::executor_contract::ExecutorAdapterError> {
-        Ok(urace_types::executor_contract::ExecutionHandle::new(req.request_id))
+    ) -> Result<
+        urace_types::executor_contract::ExecutionHandle,
+        urace_types::executor_contract::ExecutorAdapterError,
+    > {
+        Ok(urace_types::executor_contract::ExecutionHandle::new(
+            req.request_id,
+        ))
     }
 
     fn status(
         &self,
         _handle: &urace_types::executor_contract::ExecutionHandle,
-    ) -> Result<urace_types::executor_contract::ExecutionStatus, urace_types::executor_contract::ExecutorAdapterError> {
+    ) -> Result<
+        urace_types::executor_contract::ExecutionStatus,
+        urace_types::executor_contract::ExecutorAdapterError,
+    > {
         Ok(urace_types::executor_contract::ExecutionStatus::Completed)
     }
 
     fn collect(
         &self,
         handle: &urace_types::executor_contract::ExecutionHandle,
-    ) -> Result<urace_types::executor_contract::ExecutionResult, urace_types::executor_contract::ExecutorAdapterError> {
+    ) -> Result<
+        urace_types::executor_contract::ExecutionResult,
+        urace_types::executor_contract::ExecutorAdapterError,
+    > {
         Ok(urace_types::executor_contract::ExecutionResult {
             handle_id: handle.handle_id.clone(),
             request_id: handle.request_id.clone(),
@@ -511,7 +580,10 @@ impl urace_types::executor_contract::ExecutorAdapter for MockExecutorAdapter {
     fn cancel(
         &self,
         handle: &urace_types::executor_contract::ExecutionHandle,
-    ) -> Result<urace_types::executor_contract::CancellationReceipt, urace_types::executor_contract::ExecutorAdapterError> {
+    ) -> Result<
+        urace_types::executor_contract::CancellationReceipt,
+        urace_types::executor_contract::ExecutorAdapterError,
+    > {
         Ok(urace_types::executor_contract::CancellationReceipt {
             handle_id: handle.handle_id.clone(),
             request_id: handle.request_id.clone(),
@@ -648,19 +720,13 @@ fn dod7_integration_ucr_does_not_buy_authority() {
 
     let tmp = tempfile::tempdir().expect("tempdir");
     let credit_ledger = Arc::new(
-        CreditLedger::open(tmp.path().join("credit.jsonl"), [0u8; 32])
-            .expect("open credit ledger"),
+        CreditLedger::open(tmp.path().join("credit.jsonl"), [0u8; 32]).expect("open credit ledger"),
     );
-    let engine = AcceptanceRewardEngine::new(
-        Arc::clone(&credit_ledger),
-        1_000_000_000_u128,
-        10_000_u128,
-    );
-    let store = AcceptedStateStore::with_reward_engine(
-        tmp.path().join("state.json"),
-        Arc::new(engine),
-    )
-    .expect("open state store with reward engine");
+    let engine =
+        AcceptanceRewardEngine::new(Arc::clone(&credit_ledger), 1_000_000_000_u128, 10_000_u128);
+    let store =
+        AcceptedStateStore::with_reward_engine(tmp.path().join("state.json"), Arc::new(engine))
+            .expect("open state store with reward engine");
 
     for i in 0..10u32 {
         let work_id = format!("work-dod7i-{i}");
@@ -678,7 +744,10 @@ fn dod7_integration_ucr_does_not_buy_authority() {
     }
 
     let balance = credit_ledger.balance("peer-rich").expect("balance");
-    assert!(balance >= 0, "UCR balance must never go negative, got {balance}");
+    assert!(
+        balance >= 0,
+        "UCR balance must never go negative, got {balance}"
+    );
     eprintln!("[dod7i] peer-rich balance after 10 cycles: {balance} UCR");
 
     // THE INVARIANT: protected governance paths remain blocked regardless of UCR balance.

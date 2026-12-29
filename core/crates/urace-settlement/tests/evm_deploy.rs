@@ -16,9 +16,8 @@ fn evm_testnet_deploy_env_gated() {
         .unwrap_or(11155111); // default: Sepolia
 
     // Deploy the ERC-20 stub contract
-    let contract_address =
-        EvmSettlementAdapter::deploy_contract(&rpc_url, &deployer_key, chain_id)
-            .expect("deploy_contract must succeed");
+    let contract_address = EvmSettlementAdapter::deploy_contract(&rpc_url, &deployer_key, chain_id)
+        .expect("deploy_contract must succeed");
 
     // Assert non-zero contract address
     assert!(
@@ -26,8 +25,7 @@ fn evm_testnet_deploy_env_gated() {
         "contract_address must not be empty"
     );
     assert_ne!(
-        contract_address,
-        "0x0000000000000000000000000000000000000000",
+        contract_address, "0x0000000000000000000000000000000000000000",
         "contract_address must not be zero address"
     );
     assert!(

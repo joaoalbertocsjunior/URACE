@@ -55,7 +55,10 @@ impl LlmApiAdapter {
 
     /// Send a single-turn chat completion request.
     pub async fn complete(&self, system: &str, user: &str) -> Result<String> {
-        let url = format!("{}/v1/chat/completions", self.endpoint.trim_end_matches('/'));
+        let url = format!(
+            "{}/v1/chat/completions",
+            self.endpoint.trim_end_matches('/')
+        );
         let body = serde_json::json!({
             "model": DEFAULT_MODEL,
             "max_tokens": 512,
@@ -76,7 +79,11 @@ impl LlmApiAdapter {
         }
 
         let resp = req.send().await?;
-        anyhow::ensure!(resp.status().is_success(), "LLM API error: {}", resp.status());
+        anyhow::ensure!(
+            resp.status().is_success(),
+            "LLM API error: {}",
+            resp.status()
+        );
 
         let oai: OaiResponse = resp.json().await?;
         oai.choices
@@ -149,6 +156,9 @@ mod tests {
     async fn llm_api_adapter_complete_returns_err_on_connection_refused() {
         let adapter = LlmApiAdapter::new("http://127.0.0.1:19998", None, 1);
         let result = adapter.complete("sys", "user msg").await;
-        assert!(result.is_err(), "connection-refused endpoint must return Err");
+        assert!(
+            result.is_err(),
+            "connection-refused endpoint must return Err"
+        );
     }
 }

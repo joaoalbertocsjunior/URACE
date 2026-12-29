@@ -64,7 +64,9 @@ impl AnyPlanner {
                 Some(p)
             }
             Err(_) => {
-                tracing::info!("AnyPlanner: Codex provider not available (OPENAI_API_KEY missing or invalid)");
+                tracing::info!(
+                    "AnyPlanner: Codex provider not available (OPENAI_API_KEY missing or invalid)"
+                );
                 None
             }
         };
@@ -78,7 +80,10 @@ impl AnyPlanner {
 
     /// Construct with an explicit Claude provider (useful for testing with a mock URL).
     pub fn with_claude(claude: ClaudeAutoPlanner) -> Self {
-        AnyPlanner { claude: Some(claude), codex: None }
+        AnyPlanner {
+            claude: Some(claude),
+            codex: None,
+        }
     }
 
     /// Generate a plan using the most suitable available provider.
@@ -163,9 +168,7 @@ impl AnyPlanner {
         match (claude_result, codex_result) {
             (None, None) => Ok(None),
             (Some(p), None) | (None, Some(p)) => Ok(Some(p)),
-            (Some(claude_plan), Some(codex_plan)) => {
-                Ok(Some(merge_plans(claude_plan, codex_plan)))
-            }
+            (Some(claude_plan), Some(codex_plan)) => Ok(Some(merge_plans(claude_plan, codex_plan))),
         }
     }
 
@@ -251,17 +254,24 @@ fn claude_plan_with_intent(
     intent_constraint: Option<&str>,
 ) -> Result<Option<Value>, PlannerError> {
     use crate::implementation_sequence::PlanningContext;
-    match claude.maybe_plan_with_intent(goals, metrics, &PlanningContext::default(), intent_constraint) {
+    match claude.maybe_plan_with_intent(
+        goals,
+        metrics,
+        &PlanningContext::default(),
+        intent_constraint,
+    ) {
         Ok(Some(seq_plan)) => {
             let arr: Vec<Value> = seq_plan
                 .tasks
                 .into_iter()
-                .map(|t| serde_json::json!({
-                    "id": t.id,
-                    "status": format!("{:?}", t.status).to_lowercase(),
-                    "dependencies": t.dependencies,
-                    "action_recommendation": t.action_recommendation,
-                }))
+                .map(|t| {
+                    serde_json::json!({
+                        "id": t.id,
+                        "status": format!("{:?}", t.status).to_lowercase(),
+                        "dependencies": t.dependencies,
+                        "action_recommendation": t.action_recommendation,
+                    })
+                })
                 .collect();
             Ok(Some(Value::Array(arr)))
         }
@@ -409,8 +419,12 @@ mod tests {
         assert!(matches!(result, Ok(None)));
 
         // Restore
-        if let Some(v) = old_ant { std::env::set_var("ANTHROPIC_API_KEY", v); }
-        if let Some(v) = old_oai { std::env::set_var("OPENAI_API_KEY", v); }
+        if let Some(v) = old_ant {
+            std::env::set_var("ANTHROPIC_API_KEY", v);
+        }
+        if let Some(v) = old_oai {
+            std::env::set_var("OPENAI_API_KEY", v);
+        }
     }
 
     #[test]
@@ -452,7 +466,10 @@ mod tests {
 
     #[test]
     fn active_planners_stub_when_no_providers() {
-        let planner = AnyPlanner { claude: None, codex: None };
+        let planner = AnyPlanner {
+            claude: None,
+            codex: None,
+        };
         assert_eq!(planner.active_planners(), vec![PlannerKind::Stub]);
     }
 

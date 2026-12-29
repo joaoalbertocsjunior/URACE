@@ -31,7 +31,10 @@ impl DispatchSpan {
         attributes.insert(ATTR_GOAL_ID.into(), goal_id.into());
         attributes.insert(ATTR_COST_TYPE.into(), cost_type.into());
         attributes.insert(ATTR_EXECUTOR_CLASS.into(), executor_class.into());
-        attributes.insert(ATTR_TRIGGER_CHAIN_DEPTH.into(), trigger_chain_depth.to_string());
+        attributes.insert(
+            ATTR_TRIGGER_CHAIN_DEPTH.into(),
+            trigger_chain_depth.to_string(),
+        );
         attributes.insert(ATTR_AUTHORITY_GRANT_ID.into(), authority_grant_id.into());
         DispatchSpan { attributes }
     }
@@ -55,11 +58,26 @@ mod tests {
     fn dispatch_span_carries_goal_id() {
         let span = DispatchSpan::new("goal-123", "Inference", "AIAgent", 2, "grant-456");
         let attrs = span.attributes();
-        assert_eq!(attrs.get(ATTR_GOAL_ID).map(String::as_str), Some("goal-123"));
-        assert_eq!(attrs.get(ATTR_COST_TYPE).map(String::as_str), Some("Inference"));
-        assert_eq!(attrs.get(ATTR_EXECUTOR_CLASS).map(String::as_str), Some("AIAgent"));
-        assert_eq!(attrs.get(ATTR_TRIGGER_CHAIN_DEPTH).map(String::as_str), Some("2"));
-        assert_eq!(attrs.get(ATTR_AUTHORITY_GRANT_ID).map(String::as_str), Some("grant-456"));
+        assert_eq!(
+            attrs.get(ATTR_GOAL_ID).map(String::as_str),
+            Some("goal-123")
+        );
+        assert_eq!(
+            attrs.get(ATTR_COST_TYPE).map(String::as_str),
+            Some("Inference")
+        );
+        assert_eq!(
+            attrs.get(ATTR_EXECUTOR_CLASS).map(String::as_str),
+            Some("AIAgent")
+        );
+        assert_eq!(
+            attrs.get(ATTR_TRIGGER_CHAIN_DEPTH).map(String::as_str),
+            Some("2")
+        );
+        assert_eq!(
+            attrs.get(ATTR_AUTHORITY_GRANT_ID).map(String::as_str),
+            Some("grant-456")
+        );
     }
 
     #[test]

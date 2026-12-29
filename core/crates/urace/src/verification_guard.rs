@@ -6,7 +6,10 @@
 use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum VerificationMode { Required, Skipped }
+pub enum VerificationMode {
+    Required,
+    Skipped,
+}
 
 pub struct VerificationGuard;
 
@@ -34,6 +37,8 @@ pub fn has_in_flight_checkpoint(state_dir: &Path) -> bool {
 /// Clears the crash-recovery checkpoint if present.
 pub fn clear_checkpoint(state_dir: &Path) -> std::io::Result<()> {
     let path = state_dir.join("cycle_in_flight.json");
-    if path.exists() { std::fs::remove_file(path)?; }
+    if path.exists() {
+        std::fs::remove_file(path)?;
+    }
     Ok(())
 }

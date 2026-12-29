@@ -31,8 +31,11 @@ struct MockCache {
 
 impl MockCache {
     fn with_entry(capability: &str, fingerprint: &str) -> Self {
-        let mut m = MockCache { entries: HashMap::new() };
-        m.entries.insert(capability.to_owned(), fingerprint.to_owned());
+        let mut m = MockCache {
+            entries: HashMap::new(),
+        };
+        m.entries
+            .insert(capability.to_owned(), fingerprint.to_owned());
         m
     }
 }
@@ -49,7 +52,9 @@ struct MockCreditLedger {
 
 impl MockCreditLedger {
     fn new() -> Self {
-        MockCreditLedger { balances: Mutex::new(HashMap::new()) }
+        MockCreditLedger {
+            balances: Mutex::new(HashMap::new()),
+        }
     }
 
     fn set_balance(&self, id: &str, v: i64) {
@@ -120,7 +125,14 @@ async fn two_node_full_borrow_cycle() {
 
     // ── Step 1: routing decision ───────────────────────────────────────────
     let decision = a_router
-        .route_with_cost_check("node-a-goal-1", "planning", 0.01, "claude-sonnet-4-6", 500, 0)
+        .route_with_cost_check(
+            "node-a-goal-1",
+            "planning",
+            0.01,
+            "claude-sonnet-4-6",
+            500,
+            0,
+        )
         .await;
 
     let peer = match decision {
@@ -170,7 +182,10 @@ async fn two_node_full_borrow_cycle() {
         task_id: "node-a-goal-1".to_string(),
         signature: String::new(),
     };
-    a_transport.send(&b_addr, &credit_msg).await.expect("LedgerCredit send failed");
+    a_transport
+        .send(&b_addr, &credit_msg)
+        .await
+        .expect("LedgerCredit send failed");
 
     // Allow B to process the credit message.
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -180,11 +195,19 @@ async fn two_node_full_borrow_cycle() {
         a_sink.balance("daemon") < 10_000,
         "A's balance must have decreased (debit applied)"
     );
-    assert_eq!(a_sink.balance("daemon"), 9_900, "A debited exactly bid_ucr=100");
+    assert_eq!(
+        a_sink.balance("daemon"),
+        9_900,
+        "A debited exactly bid_ucr=100"
+    );
     // B's service credits local_id (= b_peer_id) when it handles LedgerCredit.
     assert!(
         b_sink.balance(b_peer_id) > 0,
         "B's balance must have increased (LedgerCredit applied)"
     );
-    assert_eq!(b_sink.balance(b_peer_id), 100, "B credited exactly bid_ucr=100");
+    assert_eq!(
+        b_sink.balance(b_peer_id),
+        100,
+        "B credited exactly bid_ucr=100"
+    );
 }

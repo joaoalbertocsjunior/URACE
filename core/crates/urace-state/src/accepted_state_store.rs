@@ -9,9 +9,7 @@ use std::sync::Arc;
 use urace_ledger::acceptance_reward::AcceptanceRewardEngine;
 use urace_qualification::evidence_admissibility::EvidenceRecord;
 
-use crate::accepted_state::{
-    AcceptedProductState, AcceptedStateError, AcceptedStateResolver,
-};
+use crate::accepted_state::{AcceptedProductState, AcceptedStateError, AcceptedStateResolver};
 
 // ── Error ─────────────────────────────────────────────────────────────────────
 
@@ -107,7 +105,8 @@ impl AcceptedStateStore {
         evidence_ids: Vec<String>,
     ) -> Result<String, AcceptedStateError> {
         let id = self.resolver.register_candidate(work_id, evidence_ids)?;
-        self.persist().map_err(|e| AcceptedStateError::Io(e.to_string()))?;
+        self.persist()
+            .map_err(|e| AcceptedStateError::Io(e.to_string()))?;
         Ok(id)
     }
 
@@ -121,10 +120,14 @@ impl AcceptedStateStore {
         peer_id: Option<&str>,
         baseline_score: f64,
     ) -> Result<AcceptedProductState, AcceptedStateError> {
-        let new_state = self
-            .resolver
-            .accept_candidate(candidate_id, quality_gate_passed, evidence_records, quality_score)?;
-        self.persist().map_err(|e| AcceptedStateError::Io(e.to_string()))?;
+        let new_state = self.resolver.accept_candidate(
+            candidate_id,
+            quality_gate_passed,
+            evidence_records,
+            quality_score,
+        )?;
+        self.persist()
+            .map_err(|e| AcceptedStateError::Io(e.to_string()))?;
 
         if let Some(engine) = &self.reward_engine {
             let pid = peer_id.unwrap_or("local");
@@ -243,8 +246,14 @@ mod tests {
         let snap = store2.snapshot();
 
         assert_eq!(snap.seq, 1, "seq must survive reload");
-        assert_eq!(snap.product_state_id, cid, "product_state_id must survive reload");
-        assert_eq!(snap.baseline_commit_hash, "genesis", "baseline_commit_hash must survive reload");
+        assert_eq!(
+            snap.product_state_id, cid,
+            "product_state_id must survive reload"
+        );
+        assert_eq!(
+            snap.baseline_commit_hash, "genesis",
+            "baseline_commit_hash must survive reload"
+        );
     }
 
     #[test]

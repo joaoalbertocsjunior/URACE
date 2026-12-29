@@ -1,8 +1,8 @@
+use urace_qualification::{reputation_delta_from_signal, validate_signal};
 use urace_qualification::{
     FastPathError, FastPathRegistry, OutcomeKind, OutcomeSignal, OutcomeSignalError,
     FAST_PATH_MAX_CHAIN_DEPTH, FAST_PATH_MAX_DIFF_BYTES,
 };
-use urace_qualification::{validate_signal, reputation_delta_from_signal};
 
 fn valid_signal(score_delta: f64, peers: Vec<String>) -> OutcomeSignal {
     OutcomeSignal {
@@ -19,8 +19,13 @@ fn valid_signal(score_delta: f64, peers: Vec<String>) -> OutcomeSignal {
 #[test]
 fn fast_path_allowed_for_small_diff() {
     let mut registry = FastPathRegistry::new();
-    let decision = registry.decide("executor-1", FAST_PATH_MAX_DIFF_BYTES - 1, 1_000_000).unwrap();
-    assert_eq!(decision.path, urace_qualification::QualificationPathKind::FastPath);
+    let decision = registry
+        .decide("executor-1", FAST_PATH_MAX_DIFF_BYTES - 1, 1_000_000)
+        .unwrap();
+    assert_eq!(
+        decision.path,
+        urace_qualification::QualificationPathKind::FastPath
+    );
 }
 
 #[test]

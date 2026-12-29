@@ -44,7 +44,9 @@ impl LangGraphAdapter {
     }
 
     pub fn from_env() -> Self {
-        let endpoint = std::env::var("LANGGRAPH_ENDPOINT").ok().filter(|s| !s.is_empty());
+        let endpoint = std::env::var("LANGGRAPH_ENDPOINT")
+            .ok()
+            .filter(|s| !s.is_empty());
         LangGraphAdapter { endpoint }
     }
 

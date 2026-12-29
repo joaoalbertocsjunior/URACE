@@ -4,8 +4,8 @@
 //! `GoalSuggestion` that callers should pass to `AutoGoalEngine::suggest_from_outcomes`.
 //! The count is reset after escalation to avoid duplicate meta-goals.
 
-use dashmap::DashMap;
 use crate::outcome_miner::GoalSuggestion;
+use dashmap::DashMap;
 
 /// Default consecutive-failure threshold before a debug goal is created.
 pub const DEFAULT_THRESHOLD: u32 = 3;
@@ -95,7 +95,9 @@ mod tests {
     #[test]
     fn count_resets_after_escalation() {
         let d = FailurePatternDetector::new();
-        for _ in 0..3 { d.record_failure("executor"); }
+        for _ in 0..3 {
+            d.record_failure("executor");
+        }
         // count is reset to 0; next 2 failures should not trigger
         assert!(d.record_failure("executor").is_none());
         assert!(d.record_failure("executor").is_none());

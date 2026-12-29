@@ -2,10 +2,7 @@
 //! Each handler renders its template with `active` and `token` context variables.
 
 use crate::AppState;
-use axum::{
-    extract::State,
-    response::Html,
-};
+use axum::{extract::State, response::Html};
 use minijinja::context;
 
 fn render(state: &AppState, template: &str, active: &str) -> Html<String> {

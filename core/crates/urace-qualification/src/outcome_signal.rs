@@ -81,7 +81,10 @@ pub enum OutcomeSignalError {
     #[error("insufficient corroboration: got {got}, need {need}")]
     InsufficientCorroboration { got: usize, need: usize },
 
-    #[error("stale signal: age {age_secs}s exceeds maximum {}", OUTCOME_SIGNAL_MAX_AGE_SECS)]
+    #[error(
+        "stale signal: age {age_secs}s exceeds maximum {}",
+        OUTCOME_SIGNAL_MAX_AGE_SECS
+    )]
     StaleSignal { age_secs: u64 },
 
     #[error("self-corroboration: executor peer '{peer_id}' cannot corroborate their own signal")]
@@ -305,7 +308,9 @@ mod tests {
         let sig = make_signal(
             "exec-1",
             vec!["peer-a", "peer-b", "peer-c"],
-            OutcomeKind::Regression { score_delta: -100.0 },
+            OutcomeKind::Regression {
+                score_delta: -100.0,
+            },
             NOW,
             &valid_hash(),
         );

@@ -76,10 +76,7 @@ mod tests {
     fn wrong_binary_hash_returns_binary_tampered() {
         let record = make_record("binhash-abc", "cfghash-xyz");
         let status = verify_runtime_integrity(&record, "binhash-EVIL", "cfghash-xyz");
-        assert!(matches!(
-            status,
-            IntegrityStatus::BinaryTampered { .. }
-        ));
+        assert!(matches!(status, IntegrityStatus::BinaryTampered { .. }));
         if let IntegrityStatus::BinaryTampered { expected, actual } = status {
             assert_eq!(expected, "binhash-abc");
             assert_eq!(actual, "binhash-EVIL");
@@ -90,10 +87,7 @@ mod tests {
     fn wrong_config_hash_returns_config_tampered() {
         let record = make_record("binhash-abc", "cfghash-xyz");
         let status = verify_runtime_integrity(&record, "binhash-abc", "cfghash-EVIL");
-        assert!(matches!(
-            status,
-            IntegrityStatus::ConfigTampered { .. }
-        ));
+        assert!(matches!(status, IntegrityStatus::ConfigTampered { .. }));
         if let IntegrityStatus::ConfigTampered { expected, actual } = status {
             assert_eq!(expected, "cfghash-xyz");
             assert_eq!(actual, "cfghash-EVIL");
@@ -110,7 +104,11 @@ mod tests {
         assert_eq!(hash_a, hash_b);
 
         // Different values should produce different hashes
-        let pairs_c = vec![("key_a", "DIFFERENT"), ("key_b", "val_b"), ("key_c", "val_c")];
+        let pairs_c = vec![
+            ("key_a", "DIFFERENT"),
+            ("key_b", "val_b"),
+            ("key_c", "val_c"),
+        ];
         let hash_c = compute_config_hash(&pairs_c);
         assert_ne!(hash_a, hash_c);
     }

@@ -66,40 +66,82 @@ mod tests {
 
     #[test]
     fn allowed_actions_pass() {
-        assert_eq!(SourceBoundary::check("urace.feed.goals"), ProtectedScope::Allowed);
-        assert_eq!(SourceBoundary::check("urace.feed.reputation"), ProtectedScope::Allowed);
-        assert_eq!(SourceBoundary::check("urace.feed.epochs"), ProtectedScope::Allowed);
-        assert_eq!(SourceBoundary::check("metrics.read"), ProtectedScope::Allowed);
+        assert_eq!(
+            SourceBoundary::check("urace.feed.goals"),
+            ProtectedScope::Allowed
+        );
+        assert_eq!(
+            SourceBoundary::check("urace.feed.reputation"),
+            ProtectedScope::Allowed
+        );
+        assert_eq!(
+            SourceBoundary::check("urace.feed.epochs"),
+            ProtectedScope::Allowed
+        );
+        assert_eq!(
+            SourceBoundary::check("metrics.read"),
+            ProtectedScope::Allowed
+        );
     }
 
     #[test]
     fn authority_prefix_is_blocked() {
-        assert_eq!(SourceBoundary::check("authority.resolve"), ProtectedScope::Blocked);
-        assert_eq!(SourceBoundary::check("authority.override"), ProtectedScope::Blocked);
+        assert_eq!(
+            SourceBoundary::check("authority.resolve"),
+            ProtectedScope::Blocked
+        );
+        assert_eq!(
+            SourceBoundary::check("authority.override"),
+            ProtectedScope::Blocked
+        );
     }
 
     #[test]
     fn ledger_mint_is_blocked() {
-        assert_eq!(SourceBoundary::check("ledger.mint.emit"), ProtectedScope::Blocked);
-        assert_eq!(SourceBoundary::check("ledger.mint.qualified_acceptance"), ProtectedScope::Blocked);
+        assert_eq!(
+            SourceBoundary::check("ledger.mint.emit"),
+            ProtectedScope::Blocked
+        );
+        assert_eq!(
+            SourceBoundary::check("ledger.mint.qualified_acceptance"),
+            ProtectedScope::Blocked
+        );
     }
 
     #[test]
     fn identity_keys_is_blocked() {
-        assert_eq!(SourceBoundary::check("identity.keys.sign"), ProtectedScope::Blocked);
-        assert_eq!(SourceBoundary::check("identity.keys.export"), ProtectedScope::Blocked);
+        assert_eq!(
+            SourceBoundary::check("identity.keys.sign"),
+            ProtectedScope::Blocked
+        );
+        assert_eq!(
+            SourceBoundary::check("identity.keys.export"),
+            ProtectedScope::Blocked
+        );
     }
 
     #[test]
     fn kademlia_routing_is_blocked() {
-        assert_eq!(SourceBoundary::check("kademlia.routing.add"), ProtectedScope::Blocked);
-        assert_eq!(SourceBoundary::check("kademlia.routing.remove"), ProtectedScope::Blocked);
+        assert_eq!(
+            SourceBoundary::check("kademlia.routing.add"),
+            ProtectedScope::Blocked
+        );
+        assert_eq!(
+            SourceBoundary::check("kademlia.routing.remove"),
+            ProtectedScope::Blocked
+        );
     }
 
     #[test]
     fn case_insensitive_match() {
-        assert_eq!(SourceBoundary::check("AUTHORITY.resolve"), ProtectedScope::Blocked);
-        assert_eq!(SourceBoundary::check("LEDGER.MINT.emit"), ProtectedScope::Blocked);
+        assert_eq!(
+            SourceBoundary::check("AUTHORITY.resolve"),
+            ProtectedScope::Blocked
+        );
+        assert_eq!(
+            SourceBoundary::check("LEDGER.MINT.emit"),
+            ProtectedScope::Blocked
+        );
     }
 
     #[test]
@@ -107,7 +149,10 @@ mod tests {
         // "authority" without trailing dot is NOT a blocked action.
         assert_eq!(SourceBoundary::check("authority"), ProtectedScope::Allowed);
         // "ledger.minting" does not start with "ledger.mint." exactly.
-        assert_eq!(SourceBoundary::check("ledger.minting.stats"), ProtectedScope::Allowed);
+        assert_eq!(
+            SourceBoundary::check("ledger.minting.stats"),
+            ProtectedScope::Allowed
+        );
     }
 
     #[test]

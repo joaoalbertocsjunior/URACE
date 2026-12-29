@@ -32,8 +32,9 @@ impl SpiffeAdapter {
     }
 
     pub fn from_env() -> Self {
-        let socket_path =
-            std::env::var("SPIFFE_ENDPOINT_SOCKET").ok().filter(|s| !s.is_empty());
+        let socket_path = std::env::var("SPIFFE_ENDPOINT_SOCKET")
+            .ok()
+            .filter(|s| !s.is_empty());
         SpiffeAdapter { socket_path }
     }
 

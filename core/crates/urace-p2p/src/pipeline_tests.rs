@@ -5,10 +5,12 @@
 
 #[cfg(test)]
 mod tests {
-    use crate::peer_admission::{AdmissionDecision, PeerAdmissionContract, SybilGateAdmissionAdapter};
+    use crate::peer_admission::{
+        AdmissionDecision, PeerAdmissionContract, SybilGateAdmissionAdapter,
+    };
     use crate::sybil_gate::{
-        SybilAdmissionResult, SybilGate, MIN_ADMISSION_COLLATERAL_UCR,
-        MAX_NEW_PEERS_PER_SUBNET_PER_HOUR,
+        SybilAdmissionResult, SybilGate, MAX_NEW_PEERS_PER_SUBNET_PER_HOUR,
+        MIN_ADMISSION_COLLATERAL_UCR,
     };
 
     const SUFFICIENT: u128 = MIN_ADMISSION_COLLATERAL_UCR;
@@ -21,8 +23,10 @@ mod tests {
     fn two_node_network_both_admitted_with_collateral() {
         let mut gate = SybilGate::new();
 
-        let r1 = gate.check_and_record_collateral("192.168.1.1:4001", 1_000, SUFFICIENT, SUFFICIENT);
-        let r2 = gate.check_and_record_collateral("192.168.1.2:4001", 1_001, SUFFICIENT, SUFFICIENT);
+        let r1 =
+            gate.check_and_record_collateral("192.168.1.1:4001", 1_000, SUFFICIENT, SUFFICIENT);
+        let r2 =
+            gate.check_and_record_collateral("192.168.1.2:4001", 1_001, SUFFICIENT, SUFFICIENT);
 
         assert_eq!(r1, SybilAdmissionResult::Allowed, "node 1 must be admitted");
         assert_eq!(r2, SybilAdmissionResult::Allowed, "node 2 must be admitted");
@@ -62,11 +66,16 @@ mod tests {
         for i in 1..=(MAX_NEW_PEERS_PER_SUBNET_PER_HOUR as u8) {
             let addr = format!("172.16.0.{i}:4001");
             let r = gate.check_and_record_collateral(&addr, now, SUFFICIENT, SUFFICIENT);
-            assert_eq!(r, SybilAdmissionResult::Allowed, "peer {i} must be admitted");
+            assert_eq!(
+                r,
+                SybilAdmissionResult::Allowed,
+                "peer {i} must be admitted"
+            );
         }
 
         // One more peer from the same /24 — must be rate-blocked.
-        let r_extra = gate.check_and_record_collateral("172.16.0.100:4001", now, SUFFICIENT, SUFFICIENT);
+        let r_extra =
+            gate.check_and_record_collateral("172.16.0.100:4001", now, SUFFICIENT, SUFFICIENT);
         assert!(
             matches!(r_extra, SybilAdmissionResult::Blocked { .. }),
             "peer beyond quota must be blocked, got {r_extra:?}"
@@ -80,13 +89,20 @@ mod tests {
 
         // Fill subnet 10.0.0.x.
         for i in 1..=(MAX_NEW_PEERS_PER_SUBNET_PER_HOUR as u8) {
-            gate.check_and_record_collateral(&format!("10.0.0.{i}:4001"), now, SUFFICIENT, SUFFICIENT);
+            gate.check_and_record_collateral(
+                &format!("10.0.0.{i}:4001"),
+                now,
+                SUFFICIENT,
+                SUFFICIENT,
+            );
         }
 
         // One more from filled subnet — blocked.
-        let blocked = gate.check_and_record_collateral("10.0.0.100:4001", now, SUFFICIENT, SUFFICIENT);
+        let blocked =
+            gate.check_and_record_collateral("10.0.0.100:4001", now, SUFFICIENT, SUFFICIENT);
         // First from a different /24 — allowed.
-        let allowed = gate.check_and_record_collateral("10.0.1.1:4001", now, SUFFICIENT, SUFFICIENT);
+        let allowed =
+            gate.check_and_record_collateral("10.0.1.1:4001", now, SUFFICIENT, SUFFICIENT);
 
         assert!(
             matches!(blocked, SybilAdmissionResult::Blocked { .. }),
@@ -112,7 +128,12 @@ mod tests {
 
         // Fill the remaining slots with different peers.
         for i in 2..=(MAX_NEW_PEERS_PER_SUBNET_PER_HOUR as u8) {
-            adapter.evaluate(&format!("peer-{i}"), &format!("10.0.0.{i}:4001"), SUFFICIENT, now);
+            adapter.evaluate(
+                &format!("peer-{i}"),
+                &format!("10.0.0.{i}:4001"),
+                SUFFICIENT,
+                now,
+            );
         }
 
         // New peer from the now-full subnet — denied.
@@ -189,6 +210,10 @@ mod tests {
         // Revoke and confirm re-admission works.
         adapter.revoke(token).unwrap();
         let r3 = adapter.evaluate("peer-q", "10.1.2.3:4001", SUFFICIENT, now + 2);
-        assert_eq!(r3, AdmissionDecision::Admitted, "revoked peer must be re-admitted");
+        assert_eq!(
+            r3,
+            AdmissionDecision::Admitted,
+            "revoked peer must be re-admitted"
+        );
     }
 }

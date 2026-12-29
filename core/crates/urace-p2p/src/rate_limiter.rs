@@ -10,7 +10,7 @@
 //! - `with_params(capacity, refill_rate)` maps `capacity` → burst, `refill_rate`
 //!   → cells/second; both are clamped to a minimum of 1.
 
-use governor::{Quota, RateLimiter, clock::DefaultClock, state::keyed::DashMapStateStore};
+use governor::{clock::DefaultClock, state::keyed::DashMapStateStore, Quota, RateLimiter};
 use std::num::NonZeroU32;
 
 /// Default burst headroom (10 tasks).
@@ -23,7 +23,7 @@ type KeyedLimiter = RateLimiter<String, DashMapStateStore<String>, DefaultClock>
 
 fn make_quota(capacity: f64, refill_rate: f64) -> Quota {
     let burst = NonZeroU32::new(capacity.max(1.0) as u32).unwrap_or(NonZeroU32::MIN);
-    let rate  = NonZeroU32::new(refill_rate.max(1.0) as u32).unwrap_or(NonZeroU32::MIN);
+    let rate = NonZeroU32::new(refill_rate.max(1.0) as u32).unwrap_or(NonZeroU32::MIN);
     Quota::per_second(rate).allow_burst(burst)
 }
 
@@ -60,7 +60,9 @@ impl PeerRateLimiter {
     pub fn check(&self, peer_id: &str) -> RateLimitResult {
         match self.inner.check_key(&peer_id.to_owned()) {
             Ok(_) => RateLimitResult::Allowed,
-            Err(_) => RateLimitResult::RateLimited { peer_id: peer_id.to_owned() },
+            Err(_) => RateLimitResult::RateLimited {
+                peer_id: peer_id.to_owned(),
+            },
         }
     }
 
@@ -69,7 +71,9 @@ impl PeerRateLimiter {
         let n = NonZeroU32::new(cost.ceil().max(1.0) as u32).unwrap_or(NonZeroU32::MIN);
         match self.inner.check_key_n(&peer_id.to_owned(), n) {
             Ok(_) => RateLimitResult::Allowed,
-            Err(_) => RateLimitResult::RateLimited { peer_id: peer_id.to_owned() },
+            Err(_) => RateLimitResult::RateLimited {
+                peer_id: peer_id.to_owned(),
+            },
         }
     }
 
@@ -100,7 +104,9 @@ mod tests {
         assert!(limiter.check("peer-a").is_allowed());
         assert_eq!(
             limiter.check("peer-a"),
-            RateLimitResult::RateLimited { peer_id: "peer-a".into() }
+            RateLimitResult::RateLimited {
+                peer_id: "peer-a".into()
+            }
         );
     }
 
@@ -112,7 +118,9 @@ mod tests {
         assert!(limiter.check("peer-b").is_allowed());
         assert_eq!(
             limiter.check("peer-a"),
-            RateLimitResult::RateLimited { peer_id: "peer-a".into() }
+            RateLimitResult::RateLimited {
+                peer_id: "peer-a".into()
+            }
         );
     }
 
@@ -122,7 +130,12 @@ mod tests {
         let limiter = PeerRateLimiter::with_params(1.0, 1.0);
         limiter.check("peer-x"); // drain the single burst cell
         let result = limiter.check("peer-x");
-        assert_eq!(result, RateLimitResult::RateLimited { peer_id: "peer-x".into() });
+        assert_eq!(
+            result,
+            RateLimitResult::RateLimited {
+                peer_id: "peer-x".into()
+            }
+        );
     }
 
     #[test]
@@ -130,7 +143,12 @@ mod tests {
         let limiter = PeerRateLimiter::with_params(5.0, 1.0);
         // cost=10 > burst=5 → InsufficientCapacity, never allowed.
         let result = limiter.check_cost("peer-y", 10.0);
-        assert_eq!(result, RateLimitResult::RateLimited { peer_id: "peer-y".into() });
+        assert_eq!(
+            result,
+            RateLimitResult::RateLimited {
+                peer_id: "peer-y".into()
+            }
+        );
     }
 
     #[test]

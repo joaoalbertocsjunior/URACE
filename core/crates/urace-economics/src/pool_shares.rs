@@ -49,8 +49,15 @@ pub struct ConstitutionalWrapper<T: Clone> {
 }
 
 impl<T: Clone> ConstitutionalWrapper<T> {
-    pub fn new(value: T) -> Self { Self { value, last_changed_epoch: 0 } }
-    pub fn get(&self) -> T { self.value.clone() }
+    pub fn new(value: T) -> Self {
+        Self {
+            value,
+            last_changed_epoch: 0,
+        }
+    }
+    pub fn get(&self) -> T {
+        self.value.clone()
+    }
 }
 
 /// Constitutional-tier wrapper for Floor APY — requires 66% quorum to change.
@@ -129,8 +136,11 @@ impl PoolShareRegistry {
         if new_shares == 0 {
             return Err(ShareError::PrincipalBelowSharePrice);
         }
-        let floor_apy_bps =
-            if is_genesis { GENESIS_FLOOR_APY_BPS } else { STANDARD_FLOOR_APY_BPS };
+        let floor_apy_bps = if is_genesis {
+            GENESIS_FLOOR_APY_BPS
+        } else {
+            STANDARD_FLOOR_APY_BPS
+        };
         let share = PoolShare {
             share_id: uuid::Uuid::now_v7().to_string(),
             investor_id: investor_id.to_owned(),
@@ -184,8 +194,7 @@ impl PoolShareRegistry {
         if floor_bps == 0 || epochs_elapsed == 0 {
             return 0;
         }
-        (invested_units as f64 * floor_bps as f64 / 10_000.0
-            * epochs_elapsed as f64
+        (invested_units as f64 * floor_bps as f64 / 10_000.0 * epochs_elapsed as f64
             / EPOCHS_PER_YEAR as f64)
             .floor() as u64
     }
@@ -219,7 +228,8 @@ impl PoolShareRegistry {
         // Market value: shares × current price, floored at original principal.
         let current_price = self.share_price(pool_balance);
         // Use the shared formula so redeem_direct and RedemptionQueue::Contributor agree.
-        let market_value = redemption_payout(share.invested_units, share.shares, current_price as f64, 0);
+        let market_value =
+            redemption_payout(share.invested_units, share.shares, current_price as f64, 0);
 
         let yield_units =
             self.accrued_floor_yield(&share.investor_id, epochs_elapsed, share.invested_units);
@@ -236,9 +246,13 @@ impl PoolShareRegistry {
 
         // Cover yield from sub-pools (yield → insurance → deficit).
         let payout = sub_pools.pay_yield(yield_units);
-        let paid_yield = payout.paid_from_yield.saturating_add(payout.paid_from_insurance);
+        let paid_yield = payout
+            .paid_from_yield
+            .saturating_add(payout.paid_from_insurance);
         if payout.deficit_units > 0 {
-            let new_total = self.protocol_debt_units.saturating_add(payout.deficit_units);
+            let new_total = self
+                .protocol_debt_units
+                .saturating_add(payout.deficit_units);
             tracing::warn!(
                 delta = payout.deficit_units,
                 cumulative = new_total,
@@ -256,7 +270,12 @@ impl PoolShareRegistry {
 
         self.total_shares = self.total_shares.saturating_sub(share.shares);
         self.shares.remove(pos);
-        Ok(redemption_payout(share.invested_units, share.shares, current_price as f64, paid_yield))
+        Ok(redemption_payout(
+            share.invested_units,
+            share.shares,
+            current_price as f64,
+            paid_yield,
+        ))
     }
 
     pub fn share(&self, share_id: &str) -> Option<&PoolShare> {
@@ -322,7 +341,7 @@ mod tests {
         // Single investor owns 100% — floor applies to full principal, not prorated
         reg.issue_shares("inv", 10_000, true, 0, 0).unwrap();
         assert_eq!(reg.ownership_bps("inv"), 10_000); // 100%
-        // Still gets full 10% APY on principal
+                                                      // Still gets full 10% APY on principal
         let y = reg.accrued_floor_yield("inv", EPOCHS_PER_YEAR, 10_000);
         assert_eq!(y, 1_000);
     }
@@ -336,10 +355,17 @@ mod tests {
         let mut reg = PoolShareRegistry::new();
         reg.issue_shares("inv-a", 5_000, false, 0, 0).unwrap();
         let sb = reg.issue_shares("inv-b", 5_000, false, 0, 0).unwrap();
-        let mut sub_pools = crate::sub_pools::SubPoolRegistry::new(urace_config::SubPoolConfig::default());
+        let mut sub_pools =
+            crate::sub_pools::SubPoolRegistry::new(urace_config::SubPoolConfig::default());
         sub_pools.deposit(2_000); // yield=1800 ≥ 125 needed
         let payout = reg
-            .redeem_direct(&sb.share_id, 10_000, 1.1, EPOCHS_PER_YEAR / 2, &mut sub_pools)
+            .redeem_direct(
+                &sb.share_id,
+                10_000,
+                1.1,
+                EPOCHS_PER_YEAR / 2,
+                &mut sub_pools,
+            )
             .unwrap();
         assert_eq!(payout, 5_125); // 5_000 principal + 125 yield
         assert_eq!(reg.protocol_debt_units, 0);
@@ -368,18 +394,24 @@ mod tests {
         // Issue 100 shares, pool grows to 100_000 (100_000/100=1000 per share).
         let mut reg2 = PoolShareRegistry::new();
         let s2 = reg2.issue_shares("inv", 100, false, 0, 0).unwrap(); // 100 shares at price 1
-        // Pool grew 1000x to 100_000. price=1000, market_value=100_000.
-        // buffer=ceil(100_000×0.0909)=9091, redeemable=90_909 >= 100_000? No, 90_909 < 100_000.
-        //
-        // Market value correctly exceeds principal. The solvency gate may block full redemption
-        // when the investor owns a large fraction of the pool — that is correct behavior.
-        // Test that market_value IS computed (not just principal) by checking InsufficientPool
-        // is triggered with requested=100_000 not requested=100.
-        let mut sub_pools = crate::sub_pools::SubPoolRegistry::new(urace_config::SubPoolConfig::default());
-        let err = reg2.redeem_direct(&s2.share_id, 100_000, 1.1, 0, &mut sub_pools).unwrap_err();
+                                                                      // Pool grew 1000x to 100_000. price=1000, market_value=100_000.
+                                                                      // buffer=ceil(100_000×0.0909)=9091, redeemable=90_909 >= 100_000? No, 90_909 < 100_000.
+                                                                      //
+                                                                      // Market value correctly exceeds principal. The solvency gate may block full redemption
+                                                                      // when the investor owns a large fraction of the pool — that is correct behavior.
+                                                                      // Test that market_value IS computed (not just principal) by checking InsufficientPool
+                                                                      // is triggered with requested=100_000 not requested=100.
+        let mut sub_pools =
+            crate::sub_pools::SubPoolRegistry::new(urace_config::SubPoolConfig::default());
+        let err = reg2
+            .redeem_direct(&s2.share_id, 100_000, 1.1, 0, &mut sub_pools)
+            .unwrap_err();
         assert!(matches!(
             err,
-            ShareError::InsufficientPoolForRedemption { requested: 100_000, .. }
+            ShareError::InsufficientPoolForRedemption {
+                requested: 100_000,
+                ..
+            }
         ));
     }
 
@@ -405,11 +437,19 @@ mod tests {
         // buffer=ceil(20_000×0.0909)=1819, redeemable=18_181 >= 10_000 ✓
         // half-year 5% APY on 5_000 → yield=125. sub_pools yield=50, ins=0 → deficit=75.
         let mut sub_pools = crate::sub_pools::SubPoolRegistry::new(urace_config::SubPoolConfig {
-            yield_fraction: 1.0, insurance_fraction: 0.0, operations_fraction: 0.0
+            yield_fraction: 1.0,
+            insurance_fraction: 0.0,
+            operations_fraction: 0.0,
         });
         sub_pools.deposit(50); // yield=50, ins=0, ops=0
         let payout = reg2
-            .redeem_direct(&sb.share_id, 20_000, 1.1, EPOCHS_PER_YEAR / 2, &mut sub_pools)
+            .redeem_direct(
+                &sb.share_id,
+                20_000,
+                1.1,
+                EPOCHS_PER_YEAR / 2,
+                &mut sub_pools,
+            )
             .unwrap();
         assert_eq!(payout, 10_050); // market_value=10_000 + 50 from reserve
         assert_eq!(reg2.protocol_debt_units, 75);
@@ -421,10 +461,16 @@ mod tests {
         // 10_000 shares, pool=10_500, price=1, market=10_000.
         // buffer=ceil(10_500×0.0909)=955, redeemable=9_545 < 10_000 → blocked.
         let s = reg.issue_shares("inv", 10_000, false, 0, 0).unwrap();
-        let mut sub_pools = crate::sub_pools::SubPoolRegistry::new(urace_config::SubPoolConfig::default());
+        let mut sub_pools =
+            crate::sub_pools::SubPoolRegistry::new(urace_config::SubPoolConfig::default());
         sub_pools.deposit(1_000);
-        let err = reg.redeem_direct(&s.share_id, 10_500, 1.1, 0, &mut sub_pools).unwrap_err();
-        assert!(matches!(err, ShareError::InsufficientPoolForRedemption { .. }));
+        let err = reg
+            .redeem_direct(&s.share_id, 10_500, 1.1, 0, &mut sub_pools)
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            ShareError::InsufficientPoolForRedemption { .. }
+        ));
     }
 
     #[test]
@@ -437,9 +483,9 @@ mod tests {
     #[test]
     fn redemption_payout_floor_is_invested_units() {
         use crate::pool_shares::redemption_payout;
-        assert_eq!(redemption_payout(100, 10, 5.0, 0), 100);  // 10*5=50 < 100 → floor=100
+        assert_eq!(redemption_payout(100, 10, 5.0, 0), 100); // 10*5=50 < 100 → floor=100
         assert_eq!(redemption_payout(100, 10, 15.0, 0), 150); // 10*15=150 > 100 → 150
-        assert_eq!(redemption_payout(100, 0, 10.0, 7), 107);  // 0 shares + 7 yield
+        assert_eq!(redemption_payout(100, 0, 10.0, 7), 107); // 0 shares + 7 yield
     }
 
     #[test]

@@ -83,8 +83,8 @@ fn resolve_sets(vectors: Option<&Path>) -> anyhow::Result<Vec<VectorSet>> {
         entries.sort();
         let mut sets = Vec::with_capacity(entries.len());
         for file in entries {
-            let set = load_set(&file)
-                .with_context(|| format!("failed to load {}", file.display()))?;
+            let set =
+                load_set(&file).with_context(|| format!("failed to load {}", file.display()))?;
             sets.push(set);
         }
         if sets.is_empty() {
@@ -110,7 +110,10 @@ fn print_report_table(r: &Report) {
     }
     for o in &r.outcomes {
         if !o.passed && o.observed != Verdict::Skip {
-            println!("  FAIL {} expected={:?} observed={:?}", o.id, o.expected, o.observed);
+            println!(
+                "  FAIL {} expected={:?} observed={:?}",
+                o.id, o.expected, o.observed
+            );
         }
     }
 }
@@ -137,9 +140,8 @@ pub async fn handle_run(args: ConformanceRunArgs, json: bool) -> anyhow::Result<
     if let Some(out) = &args.out {
         if let Some(parent) = out.parent() {
             if !parent.as_os_str().is_empty() {
-                std::fs::create_dir_all(parent).with_context(|| {
-                    format!("failed to create parent dir {}", parent.display())
-                })?;
+                std::fs::create_dir_all(parent)
+                    .with_context(|| format!("failed to create parent dir {}", parent.display()))?;
             }
         }
         let payload = serde_json::json!({ "reports": reports });
@@ -202,7 +204,10 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         let path = dir.path().join("tiny.json");
         let bytes = include_bytes!("../../urace-conformance/vectors/authority/authority.json");
-        std::fs::File::create(&path).unwrap().write_all(bytes).unwrap();
+        std::fs::File::create(&path)
+            .unwrap()
+            .write_all(bytes)
+            .unwrap();
         let got = resolve_sets(Some(&path)).unwrap();
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].name, "authority");
@@ -215,7 +220,8 @@ mod tests {
         for (file, bytes) in [
             (
                 "a.json",
-                include_bytes!("../../urace-conformance/vectors/authority/authority.json").as_slice(),
+                include_bytes!("../../urace-conformance/vectors/authority/authority.json")
+                    .as_slice(),
             ),
             (
                 "b.json",
@@ -232,21 +238,31 @@ mod tests {
 
     #[test]
     fn c6_resolve_sets_missing_path_errors() {
-        let err = resolve_sets(Some(Path::new("/nonexistent/path/does/not/exist.json")))
-            .unwrap_err();
+        let err =
+            resolve_sets(Some(Path::new("/nonexistent/path/does/not/exist.json"))).unwrap_err();
         let msg = format!("{err}");
         assert!(msg.contains("not found"), "got: {msg}");
     }
 
     #[tokio::test]
     async fn c6_handle_run_succeeds_on_bundled_with_default_flags() {
-        let args = ConformanceRunArgs { vectors: None, out: None, strict: false };
-        handle_run(args, true).await.expect("stub run must succeed (all skip)");
+        let args = ConformanceRunArgs {
+            vectors: None,
+            out: None,
+            strict: false,
+        };
+        handle_run(args, true)
+            .await
+            .expect("stub run must succeed (all skip)");
     }
 
     #[tokio::test]
     async fn c6_handle_run_strict_fails_on_skips() {
-        let args = ConformanceRunArgs { vectors: None, out: None, strict: true };
+        let args = ConformanceRunArgs {
+            vectors: None,
+            out: None,
+            strict: true,
+        };
         let err = handle_run(args, true).await.unwrap_err();
         assert!(format!("{err}").contains("strict-failed"), "got: {err}");
     }

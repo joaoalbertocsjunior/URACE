@@ -229,10 +229,14 @@ pub fn dag_fee_split(shares: &[(&str, u64)], total_fee_ucr: i64) -> Vec<(String,
     let allocated: i64 = result.iter().map(|(_, a)| a).sum();
     let dust = total_fee_ucr - allocated;
     if dust > 0 {
-        if let Some(top) = result
-            .iter_mut()
-            .max_by_key(|(id, _)| merged.iter().find(|(pid, _)| pid == id).map(|(_, w)| w).copied().unwrap_or(0))
-        {
+        if let Some(top) = result.iter_mut().max_by_key(|(id, _)| {
+            merged
+                .iter()
+                .find(|(pid, _)| pid == id)
+                .map(|(_, w)| w)
+                .copied()
+                .unwrap_or(0)
+        }) {
             top.1 += dust;
         }
     }

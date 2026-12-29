@@ -1,5 +1,9 @@
 use crate::{auth::BearerToken, AppState};
-use axum::{extract::State, routing::{get, post}, Json, Router};
+use axum::{
+    extract::State,
+    routing::{get, post},
+    Json, Router,
+};
 use serde::Deserialize;
 use serde_json::Value;
 use std::io::Write as _;
@@ -25,7 +29,9 @@ async fn config_settlement(
 ) -> Json<Value> {
     let valid = ["lightning", "evm", "none", "managed_lightning"];
     if !valid.contains(&req.rail.as_str()) {
-        return Json(serde_json::json!({"ok": false, "detail": format!("unknown rail '{}'", req.rail)}));
+        return Json(
+            serde_json::json!({"ok": false, "detail": format!("unknown rail '{}'", req.rail)}),
+        );
     }
 
     let config_path = s.root.join("config.json");
@@ -38,10 +44,16 @@ async fn config_settlement(
         Default::default()
     };
 
-    config.insert("settlement_rail".to_string(), Value::String(req.rail.clone()));
+    config.insert(
+        "settlement_rail".to_string(),
+        Value::String(req.rail.clone()),
+    );
     if let Some(cred) = &req.credential {
         if !cred.is_empty() {
-            config.insert("settlement_credential".to_string(), Value::String(cred.clone()));
+            config.insert(
+                "settlement_credential".to_string(),
+                Value::String(cred.clone()),
+            );
         }
     }
 
@@ -93,7 +105,12 @@ async fn config_set(
     Json(req): Json<SetRequest>,
 ) -> Json<Value> {
     // Validate key: only word chars and dots, no traversal
-    if !req.key.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.') || req.key.is_empty() {
+    if !req
+        .key
+        .chars()
+        .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
+        || req.key.is_empty()
+    {
         return Json(serde_json::json!({"ok": false, "detail": "invalid key"}));
     }
 
@@ -143,11 +160,19 @@ async fn config_set(
 }
 
 fn parse_value(s: &str) -> Value {
-    if s == "true" { return Value::Bool(true); }
-    if s == "false" { return Value::Bool(false); }
-    if let Ok(n) = s.parse::<i64>() { return Value::Number(n.into()); }
+    if s == "true" {
+        return Value::Bool(true);
+    }
+    if s == "false" {
+        return Value::Bool(false);
+    }
+    if let Ok(n) = s.parse::<i64>() {
+        return Value::Number(n.into());
+    }
     if let Ok(f) = s.parse::<f64>() {
-        if let Some(n) = serde_json::Number::from_f64(f) { return Value::Number(n); }
+        if let Some(n) = serde_json::Number::from_f64(f) {
+            return Value::Number(n);
+        }
     }
     Value::String(s.to_string())
 }

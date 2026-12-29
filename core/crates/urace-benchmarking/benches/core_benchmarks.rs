@@ -7,7 +7,7 @@
 // For baseline measurements run without --test.
 
 use criterion::{criterion_group, criterion_main, Criterion};
-use urace_authority::{AuthorityConfig, Autonomy, BudgetWindow, Objective, resolve_with_config};
+use urace_authority::{resolve_with_config, AuthorityConfig, Autonomy, BudgetWindow, Objective};
 use urace_ledger::pack;
 
 fn make_obj(scope: &str, title: &str) -> Objective {
@@ -34,26 +34,14 @@ fn bench_authority_resolve(c: &mut Criterion) {
 
     c.bench_function("authority_resolve_allowed", |b| {
         b.iter(|| {
-            let _ = resolve_with_config(
-                &obj,
-                &cfg,
-                None,
-                &[],
-                &bw,
-            );
+            let _ = resolve_with_config(&obj, &cfg, None, &[], &bw);
         })
     });
 
     let denied_obj = make_obj("implementation", "bypass authority check");
     c.bench_function("authority_resolve_denied_reserved_phrase", |b| {
         b.iter(|| {
-            let _ = resolve_with_config(
-                &denied_obj,
-                &cfg,
-                None,
-                &[],
-                &bw,
-            );
+            let _ = resolve_with_config(&denied_obj, &cfg, None, &[], &bw);
         })
     });
 }

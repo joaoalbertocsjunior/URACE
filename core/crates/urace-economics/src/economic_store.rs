@@ -11,9 +11,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use crate::duties::{ClaimStatus, ContributionClaim};
-use crate::settlement_instruction::{
-    SettlementInstruction, SettlementRail, SettlementStatus,
-};
+use crate::settlement_instruction::{SettlementInstruction, SettlementRail, SettlementStatus};
 use crate::{EconomicEntitlement, EntitlementReason};
 use urace_types::EconomyScope;
 
@@ -106,12 +104,9 @@ impl EconomicStore {
     }
 
     /// Persist an entitlement. Idempotent on `entitlement_id`.
-    pub async fn save_entitlement(
-        &self,
-        e: &EconomicEntitlement,
-    ) -> Result<(), StoreError> {
-        let reason_json = serde_json::to_string(&e.reason)
-            .map_err(|err| StoreError::Query(err.to_string()))?;
+    pub async fn save_entitlement(&self, e: &EconomicEntitlement) -> Result<(), StoreError> {
+        let reason_json =
+            serde_json::to_string(&e.reason).map_err(|err| StoreError::Query(err.to_string()))?;
         let conn = self.conn.clone();
         let id = e.entitlement_id.clone();
         let account = e.account_id.clone();
@@ -219,10 +214,7 @@ impl EconomicStore {
     }
 
     /// Load a claim by id.
-    pub async fn get_claim(
-        &self,
-        claim_id: &str,
-    ) -> Result<Option<ContributionClaim>, StoreError> {
+    pub async fn get_claim(&self, claim_id: &str) -> Result<Option<ContributionClaim>, StoreError> {
         let conn = self.conn.clone();
         let claim_id_owned = claim_id.to_owned();
         tokio::task::spawn_blocking(move || -> Result<Option<ContributionClaim>, StoreError> {
@@ -256,10 +248,7 @@ impl EconomicStore {
 
     /// Save a settlement instruction. The `idempotency_key` UNIQUE constraint
     /// prevents duplicate rail submissions.
-    pub async fn save_instruction(
-        &self,
-        instr: &SettlementInstruction,
-    ) -> Result<(), StoreError> {
+    pub async fn save_instruction(&self, instr: &SettlementInstruction) -> Result<(), StoreError> {
         let conn = self.conn.clone();
         let instruction_id = instr.instruction_id.clone();
         let entitlement_id = instr.entitlement_id.clone();
@@ -291,11 +280,9 @@ impl EconomicStore {
         tokio::task::spawn_blocking(move || -> Result<u64, StoreError> {
             let c = conn.lock().expect("store connection lock poisoned");
             let n: i64 = c
-                .query_row(
-                    "SELECT COUNT(*) FROM settlement_instructions",
-                    [],
-                    |r| r.get(0),
-                )
+                .query_row("SELECT COUNT(*) FROM settlement_instructions", [], |r| {
+                    r.get(0)
+                })
                 .map_err(|e| StoreError::Query(e.to_string()))?;
             Ok(n as u64)
         })
@@ -409,13 +396,8 @@ mod tests {
     async fn test_save_entitlement_idempotent() {
         let (_g, db) = tmp_db();
         let store = EconomicStore::open(&db).await.unwrap();
-        let ent = EconomicEntitlement::new(
-            "bob",
-            50,
-            EntitlementReason::GovernanceReward,
-            0,
-            "gov-1",
-        );
+        let ent =
+            EconomicEntitlement::new("bob", 50, EntitlementReason::GovernanceReward, 0, "gov-1");
         store.save_entitlement(&ent).await.unwrap();
         store.save_entitlement(&ent).await.unwrap();
         let loaded = store.entitlements_for("bob").await.unwrap();

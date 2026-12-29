@@ -57,7 +57,9 @@ mod tests {
     #[test]
     fn noop_verifier_passes_bypass_proofs() {
         let v = NoopPaymentProofVerifier;
-        let bypass = PaymentProof::Solo { nonce: "test".into() };
+        let bypass = PaymentProof::Solo {
+            nonce: "test".into(),
+        };
         assert!(v.verify(&bypass, 1000, 1));
 
         let systemic = PaymentProof::SystemicRelease { nonce: "n".into() };
@@ -84,7 +86,10 @@ mod tests {
 
     #[test]
     fn constant_oracle_backing_ratio_correct() {
-        let oracle = ConstantPoolBalanceOracle { balance: 200, outstanding: 100 };
+        let oracle = ConstantPoolBalanceOracle {
+            balance: 200,
+            outstanding: 100,
+        };
         // peg_rate=1: ratio = (200 * 1) / 100 = 2.0
         assert!((oracle.backing_ratio(1) - 2.0).abs() < 1e-9);
         // peg_rate=2: ratio = (200 * 2) / 100 = 4.0
@@ -93,13 +98,19 @@ mod tests {
 
     #[test]
     fn constant_oracle_zero_outstanding_returns_infinity() {
-        let oracle = ConstantPoolBalanceOracle { balance: 1000, outstanding: 0 };
+        let oracle = ConstantPoolBalanceOracle {
+            balance: 1000,
+            outstanding: 0,
+        };
         assert_eq!(oracle.backing_ratio(1), f64::INFINITY);
     }
 
     #[test]
     fn constant_oracle_zero_balance_returns_zero() {
-        let oracle = ConstantPoolBalanceOracle { balance: 0, outstanding: 100 };
+        let oracle = ConstantPoolBalanceOracle {
+            balance: 0,
+            outstanding: 100,
+        };
         assert!((oracle.backing_ratio(1) - 0.0).abs() < 1e-9);
     }
 }

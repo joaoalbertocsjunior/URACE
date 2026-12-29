@@ -46,8 +46,12 @@ impl AcceptedStateFeedback {
                         0,
                         0,
                         &[crate::auto_goals::GoalTemplate {
-                            title: format!("Restore {metric} from {after_val:.2} to {before_val:.2}"),
-                            description: format!("Metric {metric} regressed after last accepted contribution"),
+                            title: format!(
+                                "Restore {metric} from {after_val:.2} to {before_val:.2}"
+                            ),
+                            description: format!(
+                                "Metric {metric} regressed after last accepted contribution"
+                            ),
                             target_metric: metric.clone(),
                             priority: 80.0,
                         }],

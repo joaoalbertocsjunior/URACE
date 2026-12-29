@@ -30,9 +30,13 @@ pub struct BudgetReservation {
 pub enum ReservationState {
     Active,
     /// Actual cost stored as `Decimal::to_string()` to keep `Eq` derivable.
-    Reconciled { actual_cost_usd: String },
+    Reconciled {
+        actual_cost_usd: String,
+    },
     Cancelled,
-    Overrun { actual_cost_usd: String },
+    Overrun {
+        actual_cost_usd: String,
+    },
 }
 
 #[derive(Debug, Error)]
@@ -205,7 +209,9 @@ mod tests {
             .reserve("w2".into(), 500, dec!(1.00), 30)
             .expect("reserve");
 
-        let r = s.reconcile(&id, dec!(0.75)).expect("reconcile should succeed");
+        let r = s
+            .reconcile(&id, dec!(0.75))
+            .expect("reconcile should succeed");
         assert!(
             matches!(r.state, ReservationState::Reconciled { ref actual_cost_usd } if actual_cost_usd == "0.75")
         );

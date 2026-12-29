@@ -21,7 +21,10 @@ pub struct JsonlStore<T> {
 
 impl<T: Serialize + DeserializeOwned> JsonlStore<T> {
     pub fn open(path: PathBuf) -> Self {
-        Self { path, _phantom: std::marker::PhantomData }
+        Self {
+            path,
+            _phantom: std::marker::PhantomData,
+        }
     }
 
     pub fn append(&self, entry: &T) -> Result<(), std::io::Error> {
@@ -83,8 +86,18 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let store: JsonlStore<TestEntry> = JsonlStore::open(dir.path().join("test.jsonl"));
 
-        store.append(&TestEntry { id: 1, label: "alpha".into() }).unwrap();
-        store.append(&TestEntry { id: 2, label: "beta".into() }).unwrap();
+        store
+            .append(&TestEntry {
+                id: 1,
+                label: "alpha".into(),
+            })
+            .unwrap();
+        store
+            .append(&TestEntry {
+                id: 2,
+                label: "beta".into(),
+            })
+            .unwrap();
 
         let entries = store.list();
         assert_eq!(entries.len(), 2);
@@ -98,7 +111,12 @@ mod tests {
         let store: Box<dyn AppendStore<TestEntry>> =
             Box::new(JsonlStore::open(dir.path().join("trait.jsonl")));
 
-        store.append_entry(&TestEntry { id: 42, label: "trait".into() }).unwrap();
+        store
+            .append_entry(&TestEntry {
+                id: 42,
+                label: "trait".into(),
+            })
+            .unwrap();
         let list = store.list_entries();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].id, 42);
@@ -116,7 +134,12 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let store: JsonlStore<TestEntry> =
             JsonlStore::open(dir.path().join("deep/nested/store.jsonl"));
-        store.append(&TestEntry { id: 7, label: "nested".into() }).unwrap();
+        store
+            .append(&TestEntry {
+                id: 7,
+                label: "nested".into(),
+            })
+            .unwrap();
         let entries = store.list();
         assert_eq!(entries.len(), 1);
     }

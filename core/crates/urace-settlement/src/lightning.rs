@@ -118,7 +118,8 @@ impl LightningRail {
             }));
         }
         Err(SettlementError::NotConfigured(
-            "no Lightning adapter configured; call with_adapter() to initialise a persistent node".into(),
+            "no Lightning adapter configured; call with_adapter() to initialise a persistent node"
+                .into(),
         ))
     }
 
@@ -215,9 +216,10 @@ impl LightningSettlementAdapter {
             .map_err(|e| SettlementError::NetworkError(format!("Strike API unreachable: {e}")))?;
 
         match resp.status().as_u16() {
-            401 | 403 => Err(SettlementError::AuthFailed(
-                format!("Strike API rejected key (HTTP {})", resp.status().as_u16()),
-            )),
+            401 | 403 => Err(SettlementError::AuthFailed(format!(
+                "Strike API rejected key (HTTP {})",
+                resp.status().as_u16()
+            ))),
             _ => Ok(LightningSettlementAdapter {
                 node_dir: String::new(),
                 network: ldk_node::bitcoin::Network::Testnet,
@@ -252,12 +254,16 @@ impl LightningSettlementAdapter {
             let _ = node.node_id();
             return Ok(());
         }
-        Err(SettlementError::NotConfigured("adapter not initialised".into()))
+        Err(SettlementError::NotConfigured(
+            "adapter not initialised".into(),
+        ))
     }
 
     fn ldk_node(&self) -> Result<&ldk_node::Node, SettlementError> {
         self.node.as_ref().ok_or_else(|| {
-            SettlementError::NotConfigured("ldk-node not initialised; use new() not connect_testnet()".into())
+            SettlementError::NotConfigured(
+                "ldk-node not initialised; use new() not connect_testnet()".into(),
+            )
         })
     }
 

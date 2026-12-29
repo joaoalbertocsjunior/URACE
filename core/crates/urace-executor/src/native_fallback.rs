@@ -37,10 +37,24 @@ impl NativeFallbackExecutor {
         use std::process::{Command, Stdio};
 
         let argv = if task.argv.is_empty() {
-            let cleaned: String = task.command.chars().filter(|c| !"|;&`$()<>\\".contains(*c)).collect();
+            let cleaned: String = task
+                .command
+                .chars()
+                .filter(|c| !"|;&`$()<>\\".contains(*c))
+                .collect();
             vec![cleaned]
-        } else { task.argv.clone() };
-        if argv.is_empty() { return NativeResult { task_id: task.task_id.clone(), exit_code: 1, stdout: String::new(), stderr: "empty command".into(), success: false }; }
+        } else {
+            task.argv.clone()
+        };
+        if argv.is_empty() {
+            return NativeResult {
+                task_id: task.task_id.clone(),
+                exit_code: 1,
+                stdout: String::new(),
+                stderr: "empty command".into(),
+                success: false,
+            };
+        }
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..])
             .stdout(Stdio::piped())
@@ -117,9 +131,16 @@ mod tests {
     #[allow(deprecated)]
     #[test]
     fn injection_attempt_does_not_execute_shell_metacharacters() {
-        let probe = std::env::temp_dir().join(format!("urace-injection-probe-{}", std::process::id()));
+        let probe =
+            std::env::temp_dir().join(format!("urace-injection-probe-{}", std::process::id()));
         let _ = std::fs::remove_file(&probe);
-        let task = NativeTask { task_id: "injection".into(), argv: vec![], command: format!("touch {} ; touch {}", probe.display(), probe.display()), working_dir: None, timeout_secs: 10 };
+        let task = NativeTask {
+            task_id: "injection".into(),
+            argv: vec![],
+            command: format!("touch {} ; touch {}", probe.display(), probe.display()),
+            working_dir: None,
+            timeout_secs: 10,
+        };
         let _ = NativeFallbackExecutor::execute(&task);
         assert!(!probe.exists());
     }

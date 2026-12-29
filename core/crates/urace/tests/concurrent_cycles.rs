@@ -26,7 +26,9 @@ fn rss_kib() -> u64 {
             .unwrap_or(0)
     }
     #[cfg(not(target_os = "linux"))]
-    { 0 }
+    {
+        0
+    }
 }
 
 fn percentile(sorted: &[Duration], pct: usize) -> Duration {
@@ -57,11 +59,14 @@ async fn concurrent_100_cycles_p99_under_2s() {
 
                 // Simulate one cycle: post a task, then immediately expire it.
                 let task_id = format!("task-load-{i}");
-                let task = WorkTask { task_id: task_id.clone(),
-                required_capabilities: vec!["code".to_owned()],
-                budget_ucr: 0,
-                posted_at: "2026-01-01T00:00:00Z".to_owned(),
-                poster_peer_id: "daemon".to_owned(), economy_scope: urace_types::EconomyScope::default() };
+                let task = WorkTask {
+                    task_id: task_id.clone(),
+                    required_capabilities: vec!["code".to_owned()],
+                    budget_ucr: 0,
+                    posted_at: "2026-01-01T00:00:00Z".to_owned(),
+                    poster_peer_id: "daemon".to_owned(),
+                    economy_scope: urace_types::EconomyScope::default(),
+                };
                 let _ = market.post_task(task, true);
                 market.expire_task(&task_id);
 
@@ -111,7 +116,10 @@ async fn concurrent_100_cycles_p99_under_2s() {
 
     // All tasks completed — no stuck tasks.
     let pending = market.pending_task_count();
-    assert_eq!(pending, 0, "must have 0 stuck tasks after concurrent run; got {pending}");
+    assert_eq!(
+        pending, 0,
+        "must have 0 stuck tasks after concurrent run; got {pending}"
+    );
 
     // Memory growth check (Linux only).
     let rss_after = rss_kib();

@@ -68,7 +68,10 @@ impl ReliabilityRecord {
         self.events
             .entry(peer_id.to_owned())
             .or_default()
-            .push(UseEvent { timestamp_secs, success });
+            .push(UseEvent {
+                timestamp_secs,
+                success,
+            });
     }
 
     /// Compute the reliability score for `peer_id` as of `now_secs`.
@@ -93,7 +96,11 @@ impl ReliabilityRecord {
                 continue;
             }
             // Events older than the decay threshold receive half weight.
-            let weight = if ev.timestamp_secs < decay_boundary { 0.5 } else { 1.0 };
+            let weight = if ev.timestamp_secs < decay_boundary {
+                0.5
+            } else {
+                1.0
+            };
             weighted_total += weight;
             if ev.success {
                 weighted_success += weight;
@@ -154,7 +161,7 @@ mod tests {
         let mut rel = ReliabilityRecord::new();
         let now = 1_000_000u64;
         // Record 1 success and 3 failures — reliability = 0.25
-        rel.record_use("peer-x", true,  now - 100);
+        rel.record_use("peer-x", true, now - 100);
         rel.record_use("peer-x", false, now - 90);
         rel.record_use("peer-x", false, now - 80);
         rel.record_use("peer-x", false, now - 70);
@@ -171,12 +178,15 @@ mod tests {
         let now = RELIABILITY_WINDOW_SECS + 1_000_000u64;
         // 1 old failure (> 45 days ago, weight 0.5) and 1 recent success (weight 1.0)
         let old_ts = now - DECAY_THRESHOLD_SECS - 100; // just over threshold, still within 90-day window
-        let new_ts = now - 100;                         // recent
+        let new_ts = now - 100; // recent
         rel.record_use("peer-d", false, old_ts);
-        rel.record_use("peer-d", true,  new_ts);
+        rel.record_use("peer-d", true, new_ts);
         // weighted_success = 1.0, weighted_total = 1.5 → reliability = 1.0/1.5 ≈ 0.6667
         let rel_score = rel.reliability_score("peer-d", now);
-        assert!((rel_score - (1.0 / 1.5)).abs() < 1e-6, "expected ~0.667, got {rel_score}");
+        assert!(
+            (rel_score - (1.0 / 1.5)).abs() < 1e-6,
+            "expected ~0.667, got {rel_score}"
+        );
     }
 
     #[test]
@@ -203,6 +213,9 @@ mod tests {
         let old = now - RELIABILITY_WINDOW_SECS - 1;
         rel.record_use("peer-e", false, old);
         let score = rel.reliability_score("peer-e", now);
-        assert!((score - 1.0).abs() < 1e-9, "out-of-window failure must not reduce score");
+        assert!(
+            (score - 1.0).abs() < 1e-9,
+            "out-of-window failure must not reduce score"
+        );
     }
 }

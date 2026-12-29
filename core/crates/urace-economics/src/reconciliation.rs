@@ -41,7 +41,10 @@ impl std::fmt::Display for ReconciliationError {
             Self::DisputeNotFound(id) => write!(f, "dispute not found: {id}"),
             Self::AlreadyResolved => write!(f, "dispute already resolved"),
             Self::UnilateralResolveNotAllowed { missing_peer } => {
-                write!(f, "unilateral resolve not allowed; missing consent from {missing_peer}")
+                write!(
+                    f,
+                    "unilateral resolve not allowed; missing consent from {missing_peer}"
+                )
             }
         }
     }
@@ -80,7 +83,8 @@ impl ReconciliationRegistry {
             opened_at_ms: now,
             resolved_by: Vec::new(),
         };
-        self.disputes.insert(dispute.dispute_id.clone(), dispute.clone());
+        self.disputes
+            .insert(dispute.dispute_id.clone(), dispute.clone());
         dispute
     }
 
@@ -125,7 +129,9 @@ impl ReconciliationRegistry {
         } else {
             dispute.peer_b.clone()
         };
-        Err(ReconciliationError::UnilateralResolveNotAllowed { missing_peer: missing })
+        Err(ReconciliationError::UnilateralResolveNotAllowed {
+            missing_peer: missing,
+        })
     }
 
     /// Authority override — bypasses bilateral consent requirement.
@@ -192,7 +198,9 @@ mod tests {
         let mut reg = ReconciliationRegistry::new();
         let d = reg.open_dispute("alice", "bob", 100, "reason");
         // Only alice consents — should fail.
-        let err = reg.resolve(&d.dispute_id, "alice", "alice's note").unwrap_err();
+        let err = reg
+            .resolve(&d.dispute_id, "alice", "alice's note")
+            .unwrap_err();
         assert!(matches!(
             err,
             ReconciliationError::UnilateralResolveNotAllowed { .. }
@@ -217,7 +225,8 @@ mod tests {
     fn authority_override_resolves_without_bilateral() {
         let mut reg = ReconciliationRegistry::new();
         let d = reg.open_dispute("alice", "bob", 300, "reason");
-        reg.authority_resolve(&d.dispute_id, "governance override").unwrap();
+        reg.authority_resolve(&d.dispute_id, "governance override")
+            .unwrap();
         assert_eq!(
             reg.get(&d.dispute_id).unwrap().status,
             DisputeStatus::Resolved
@@ -229,9 +238,7 @@ mod tests {
         let mut reg = ReconciliationRegistry::new();
         let d = reg.open_dispute("alice", "bob", 50, "reason");
         reg.authority_resolve(&d.dispute_id, "override").unwrap();
-        let err = reg
-            .authority_resolve(&d.dispute_id, "again")
-            .unwrap_err();
+        let err = reg.authority_resolve(&d.dispute_id, "again").unwrap_err();
         assert_eq!(err, ReconciliationError::AlreadyResolved);
     }
 

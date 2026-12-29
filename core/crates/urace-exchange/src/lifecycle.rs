@@ -39,11 +39,22 @@ impl LifecycleManager {
     ) -> Result<(), LifecycleError> {
         let valid = matches!(
             (&cap.lifecycle, &new_state),
-            (CapabilityLifecycle::Proposed,   CapabilityLifecycle::Validated)
-            | (CapabilityLifecycle::Validated, CapabilityLifecycle::Accepted)
-            | (CapabilityLifecycle::Accepted,  CapabilityLifecycle::Published)
-            | (CapabilityLifecycle::Published, CapabilityLifecycle::Deprecated)
-            | (CapabilityLifecycle::Deprecated, CapabilityLifecycle::Archived)
+            (
+                CapabilityLifecycle::Proposed,
+                CapabilityLifecycle::Validated
+            ) | (
+                CapabilityLifecycle::Validated,
+                CapabilityLifecycle::Accepted
+            ) | (
+                CapabilityLifecycle::Accepted,
+                CapabilityLifecycle::Published
+            ) | (
+                CapabilityLifecycle::Published,
+                CapabilityLifecycle::Deprecated
+            ) | (
+                CapabilityLifecycle::Deprecated,
+                CapabilityLifecycle::Archived
+            )
         );
 
         if !valid {
@@ -71,7 +82,9 @@ impl LifecycleManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::capability_model::{Capability, CapabilityId, CapabilityLifecycle, SemanticDescriptor};
+    use crate::capability_model::{
+        Capability, CapabilityId, CapabilityLifecycle, SemanticDescriptor,
+    };
 
     fn proposed_cap() -> Capability {
         Capability {
@@ -93,7 +106,8 @@ mod tests {
         LifecycleManager::transition(&mut cap, CapabilityLifecycle::Accepted, "auth").unwrap();
         assert_eq!(cap.lifecycle, CapabilityLifecycle::Accepted);
 
-        LifecycleManager::transition(&mut cap, CapabilityLifecycle::Published, "auth-publisher").unwrap();
+        LifecycleManager::transition(&mut cap, CapabilityLifecycle::Published, "auth-publisher")
+            .unwrap();
         assert_eq!(cap.lifecycle, CapabilityLifecycle::Published);
 
         LifecycleManager::transition(&mut cap, CapabilityLifecycle::Deprecated, "auth").unwrap();
@@ -148,8 +162,8 @@ mod tests {
         let mut cap = proposed_cap();
         LifecycleManager::transition(&mut cap, CapabilityLifecycle::Validated, "a").unwrap();
         LifecycleManager::transition(&mut cap, CapabilityLifecycle::Accepted, "a").unwrap();
-        let err =
-            LifecycleManager::transition(&mut cap, CapabilityLifecycle::Published, "   ").unwrap_err();
+        let err = LifecycleManager::transition(&mut cap, CapabilityLifecycle::Published, "   ")
+            .unwrap_err();
         assert!(matches!(err, LifecycleError::AuthorityRequired));
     }
 }

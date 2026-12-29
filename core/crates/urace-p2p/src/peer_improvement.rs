@@ -67,7 +67,9 @@ pub struct ImprovementLoop {
 
 impl ImprovementLoop {
     pub fn new() -> Self {
-        ImprovementLoop { records: HashMap::new() }
+        ImprovementLoop {
+            records: HashMap::new(),
+        }
     }
 
     /// Record a new quality entry for a peer.
@@ -123,10 +125,18 @@ impl ImprovementLoop {
         let x_mean = xs.iter().sum::<f64>() / n as f64;
         let y_mean = ys.iter().sum::<f64>() / n as f64;
 
-        let num: f64 = xs.iter().zip(ys.iter()).map(|(x, y)| (x - x_mean) * (y - y_mean)).sum();
+        let num: f64 = xs
+            .iter()
+            .zip(ys.iter())
+            .map(|(x, y)| (x - x_mean) * (y - y_mean))
+            .sum();
         let den: f64 = xs.iter().map(|x| (x - x_mean).powi(2)).sum();
 
-        if den.abs() < 1e-12 { 0.0 } else { num / den }
+        if den.abs() < 1e-12 {
+            0.0
+        } else {
+            num / den
+        }
     }
 
     /// Return all records for `peer_id`, newest last.

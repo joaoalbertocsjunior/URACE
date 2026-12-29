@@ -61,10 +61,7 @@ impl EvmKeypair {
     pub fn address(&self) -> String {
         let verifying_key: &VerifyingKey = self.signing_key.verifying_key();
         // Uncompressed point: 0x04 ++ x(32) ++ y(32) = 65 bytes.
-        let uncompressed = verifying_key
-            .to_encoded_point(false)
-            .as_bytes()
-            .to_owned();
+        let uncompressed = verifying_key.to_encoded_point(false).as_bytes().to_owned();
         // Skip the 0x04 prefix; hash the remaining 64 bytes.
         let mut hasher = Keccak256::new();
         hasher.update(&uncompressed[1..]);

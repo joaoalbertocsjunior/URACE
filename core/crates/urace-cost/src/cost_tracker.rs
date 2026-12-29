@@ -206,13 +206,9 @@ impl CostLedger {
 
         // Authoritative baseline: list price from the pricing table (no cache discount).
         // If the model is unknown to the table, fall back to the caller-supplied hint.
-        let table_direct_usd = self.adapter.cost_for_usage(
-            &model,
-            input_tokens,
-            output_tokens,
-            0,
-            0,
-        );
+        let table_direct_usd =
+            self.adapter
+                .cost_for_usage(&model, input_tokens, output_tokens, 0, 0);
         let effective_direct_usd = match table_direct_usd {
             Some(t) => t,
             None => direct_usd,
@@ -295,8 +291,10 @@ impl CostLedger {
         const ALPHA: f64 = 0.1;
         let mut table = self.pricing_table.lock();
         let new_rates = if let Ok(existing) = table.get(model) {
-            let blended_in = ALPHA * actual_cost_per_token + (1.0 - ALPHA) * existing.input_per_1m_usd;
-            let blended_out = ALPHA * actual_cost_per_token + (1.0 - ALPHA) * existing.output_per_1m_usd;
+            let blended_in =
+                ALPHA * actual_cost_per_token + (1.0 - ALPHA) * existing.input_per_1m_usd;
+            let blended_out =
+                ALPHA * actual_cost_per_token + (1.0 - ALPHA) * existing.output_per_1m_usd;
             crate::cost_model::ModelRates {
                 input_per_1m_usd: blended_in,
                 output_per_1m_usd: blended_out,
@@ -324,11 +322,17 @@ impl CostLedger {
     ///
     /// Unlike `record_call_with_baseline`, this does not look up the pricing table —
     /// `bid_usd` IS the actual cost and is stored directly in `cost_usd`.
-    pub fn record_p2p_borrow(
-        &self,
-        params: P2pBorrowParams,
-    ) -> CostRecord {
-        let P2pBorrowParams { peer_id, task_id, session_id, input_tokens, duration_ms, bid_usd, direct_usd, scope } = params;
+    pub fn record_p2p_borrow(&self, params: P2pBorrowParams) -> CostRecord {
+        let P2pBorrowParams {
+            peer_id,
+            task_id,
+            session_id,
+            input_tokens,
+            duration_ms,
+            bid_usd,
+            direct_usd,
+            scope,
+        } = params;
         let net_savings_pct = if direct_usd > 0.0 {
             (direct_usd - bid_usd).max(0.0) / direct_usd * 100.0
         } else {
@@ -379,14 +383,16 @@ impl CostLedger {
     /// Returns the same `CostRecord` as `record_p2p_borrow`.
     pub fn record_p2p_routing_decision(&self, params: P2pBorrowParams) -> CostRecord {
         let saving = (params.direct_usd - params.bid_usd).max(0.0);
-        self.p2p_tasks_routed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.p2p_tasks_routed
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         *self.p2p_saving_usd.lock() += saving;
         self.record_p2p_borrow(params)
     }
 
     /// Record a local-fallback routing decision (P2P unavailable or no competing bid).
     pub fn record_p2p_local_fallback(&self) {
-        self.p2p_tasks_local.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.p2p_tasks_local
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Total USD saved by routing tasks via P2P instead of executing locally.
@@ -651,17 +657,41 @@ mod tests {
         let ledger = CostLedger::new();
         let sid = session();
         ledger.record_call_with_baseline(
-            "openai", "gpt-4o", "op-1", &sid, 1_000_000, 0, 0, 0, 0.0, 0.0,
+            "openai",
+            "gpt-4o",
+            "op-1",
+            &sid,
+            1_000_000,
+            0,
+            0,
+            0,
+            0.0,
+            0.0,
             Some("implementation"),
         );
         ledger.record_call_with_baseline(
-            "openai", "gpt-4o", "op-2", &sid, 1_000_000, 0, 0, 0, 0.0, 0.0,
+            "openai",
+            "gpt-4o",
+            "op-2",
+            &sid,
+            1_000_000,
+            0,
+            0,
+            0,
+            0.0,
+            0.0,
             Some("settlement"),
         );
         let impl_cost = ledger.total_cost_usd_for_scope("implementation").unwrap();
         let settle_cost = ledger.total_cost_usd_for_scope("settlement").unwrap();
-        assert!((impl_cost - 2.50).abs() < 1e-9, "implementation scope cost mismatch");
-        assert!((settle_cost - 2.50).abs() < 1e-9, "settlement scope cost mismatch");
+        assert!(
+            (impl_cost - 2.50).abs() < 1e-9,
+            "implementation scope cost mismatch"
+        );
+        assert!(
+            (settle_cost - 2.50).abs() < 1e-9,
+            "settlement scope cost mismatch"
+        );
         assert!(ledger.total_cost_usd_for_scope("unknown").is_none());
     }
 
@@ -706,7 +736,10 @@ mod tests {
     fn scope_field_defaults_to_none_on_missing_json() {
         let json = r#"{"provider":"p","model":"m","operation_id":"op","session_id":"s","input_tokens":0,"output_tokens":0,"cache_read_tokens":0,"cache_write_tokens":0,"cost_usd":null,"latency_ms":0.0,"at":"0"}"#;
         let rec: CostRecord = serde_json::from_str(json).unwrap();
-        assert!(rec.scope.is_none(), "missing scope field must deserialize as None");
+        assert!(
+            rec.scope.is_none(),
+            "missing scope field must deserialize as None"
+        );
     }
 
     #[test]
@@ -717,11 +750,21 @@ mod tests {
 
         // Record a call with a known cost.
         let _r = ledger.record_call(
-            "test", "claude-3-5-sonnet-20241022", "op-1", session(),
-            100, 50, 0, 0, 10.0,
+            "test",
+            "claude-3-5-sonnet-20241022",
+            "op-1",
+            session(),
+            100,
+            50,
+            0,
+            0,
+            10.0,
         );
 
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
         let since_now = ledger.total_cost_usd_since(now);
         // Record was created at now — may be just at the boundary; allow both ≥0.
         assert!(since_now >= 0.0);
@@ -729,7 +772,10 @@ mod tests {
         // Since a future timestamp — no records.
         let future = now + 86400;
         let since_future = ledger.total_cost_usd_since(future);
-        assert_eq!(since_future, 0.0, "no records should match a future timestamp");
+        assert_eq!(
+            since_future, 0.0,
+            "no records should match a future timestamp"
+        );
 
         // Since epoch 0 — must include the record (cost_usd may be None for unknown model).
         let since_epoch = ledger.total_cost_usd_since(0);
@@ -741,7 +787,17 @@ mod tests {
     #[test]
     fn cost_record_carries_goal_id_and_executor_class() {
         let ledger = CostLedger::new();
-        let mut rec = ledger.record_call("anthropic", "claude-3-5-sonnet", "op", "s", 10, 5, 0, 0, 1.0);
+        let mut rec = ledger.record_call(
+            "anthropic",
+            "claude-3-5-sonnet",
+            "op",
+            "s",
+            10,
+            5,
+            0,
+            0,
+            1.0,
+        );
         rec.goal_id = Some("goal-abc".to_string());
         rec.executor_class = Some("AIAgent".to_string());
         rec.cost_type = crate::cost_type::CostType::Execution;
@@ -753,12 +809,24 @@ mod tests {
     #[test]
     fn costs_for_goal_filters_by_goal_id() {
         let ledger = CostLedger::new();
-        let mut rec1 = ledger.record_call("anthropic", "claude-3-5-sonnet", "op1", "s1", 10, 5, 0, 0, 1.0);
+        let mut rec1 = ledger.record_call(
+            "anthropic",
+            "claude-3-5-sonnet",
+            "op1",
+            "s1",
+            10,
+            5,
+            0,
+            0,
+            1.0,
+        );
         rec1.goal_id = Some("goal-x".to_string());
         // Update the stored record by pushing a new one with goal_id set:
         {
             let mut records = ledger.records.lock();
-            if let Some(r) = records.last_mut() { r.goal_id = Some("goal-x".to_string()); }
+            if let Some(r) = records.last_mut() {
+                r.goal_id = Some("goal-x".to_string());
+            }
         }
         let matched = ledger.costs_for_goal("goal-x");
         assert_eq!(matched.len(), 1);
@@ -771,7 +839,10 @@ mod tests {
     fn estimated_cost_usd_defaults_to_zero_on_missing_json() {
         let json = r#"{"provider":"p","model":"m","operation_id":"op","session_id":"s","input_tokens":0,"output_tokens":0,"cache_read_tokens":0,"cache_write_tokens":0,"cost_usd":null,"latency_ms":0.0,"at":"0"}"#;
         let rec: CostRecord = serde_json::from_str(json).unwrap();
-        assert_eq!(rec.estimated_cost_usd, 0.0, "missing estimated_cost_usd must default to 0.0");
+        assert_eq!(
+            rec.estimated_cost_usd, 0.0,
+            "missing estimated_cost_usd must default to 0.0"
+        );
     }
 
     #[test]
@@ -784,7 +855,17 @@ mod tests {
         // Record a call with estimated = $1.00; actual will be computed from pricing table.
         // We use gpt-4o at 1M output tokens: $10 actual >> $1 estimated → variance > 50%.
         let mut rec = ledger.record_call_with_baseline(
-            "openai", "gpt-4o", "op-var", session(), 0, 1_000_000, 0, 0, 0.0, 0.0, None,
+            "openai",
+            "gpt-4o",
+            "op-var",
+            session(),
+            0,
+            1_000_000,
+            0,
+            0,
+            0.0,
+            0.0,
+            None,
         );
         // Inject estimated_cost_usd into the stored record so the alert path fires.
         // The alert fires inside record_call_with_baseline only when estimated is set before the call.
@@ -799,7 +880,10 @@ mod tests {
         let actual = rec.cost_usd.unwrap_or(0.0);
         let estimated = rec.estimated_cost_usd;
         let variance_ratio = (actual - estimated).abs() / estimated.max(0.000001);
-        assert!(variance_ratio > 0.5, "variance_ratio must exceed 0.5, got {variance_ratio}");
+        assert!(
+            variance_ratio > 0.5,
+            "variance_ratio must exceed 0.5, got {variance_ratio}"
+        );
     }
 
     #[test]
@@ -808,7 +892,10 @@ mod tests {
         // Initial rate for gpt-4o output: $10/1M. Apply actual = $20/1M repeatedly.
         let initial = {
             let table = ledger.pricing_table.lock();
-            table.get("gpt-4o").map(|r| r.output_per_1m_usd).unwrap_or(10.0)
+            table
+                .get("gpt-4o")
+                .map(|r| r.output_per_1m_usd)
+                .unwrap_or(10.0)
         };
         // After many iterations, rate should converge toward 20.0.
         for _ in 0..50 {
@@ -816,7 +903,10 @@ mod tests {
         }
         let final_rate = {
             let table = ledger.pricing_table.lock();
-            table.get("gpt-4o").map(|r| r.output_per_1m_usd).unwrap_or(0.0)
+            table
+                .get("gpt-4o")
+                .map(|r| r.output_per_1m_usd)
+                .unwrap_or(0.0)
         };
         assert!(
             final_rate > initial,
@@ -834,7 +924,10 @@ mod tests {
         ledger.update_pricing("my-custom-model", 5.0);
         let rate = {
             let table = ledger.pricing_table.lock();
-            table.get("my-custom-model").ok().map(|r| r.input_per_1m_usd)
+            table
+                .get("my-custom-model")
+                .ok()
+                .map(|r| r.input_per_1m_usd)
         };
         assert!(rate.is_some(), "newly inserted model must be retrievable");
         assert!((rate.unwrap() - 5.0).abs() < 1e-9);

@@ -29,7 +29,9 @@ impl Default for UraceP2pConfig {
         Self {
             enable_quic: true,
             tcp_listen: "/ip4/0.0.0.0/tcp/0".parse().expect("valid multiaddr"),
-            quic_listen: "/ip4/0.0.0.0/udp/0/quic-v1".parse().expect("valid multiaddr"),
+            quic_listen: "/ip4/0.0.0.0/udp/0/quic-v1"
+                .parse()
+                .expect("valid multiaddr"),
         }
     }
 }
@@ -55,12 +57,10 @@ pub fn build_transport(
         let quic = libp2p::quic::tokio::Transport::new(libp2p::quic::Config::new(keypair))
             .map(|(peer, muxer), _| (peer, StreamMuxerBox::new(muxer)));
         // QUIC first (preferred), TCP fallback
-        let combined = quic
-            .or_transport(tcp)
-            .map(|either, _| match either {
-                futures::future::Either::Left(v) => v,
-                futures::future::Either::Right(v) => v,
-            });
+        let combined = quic.or_transport(tcp).map(|either, _| match either {
+            futures::future::Either::Left(v) => v,
+            futures::future::Either::Right(v) => v,
+        });
         Ok(combined.boxed())
     } else {
         Ok(tcp.boxed())
@@ -76,14 +76,20 @@ mod tests {
     fn build_transport_tcp_only_does_not_panic() {
         let kp = Keypair::generate_ed25519();
         let transport = build_transport(&kp, false);
-        assert!(transport.is_ok(), "TCP-only transport must build successfully");
+        assert!(
+            transport.is_ok(),
+            "TCP-only transport must build successfully"
+        );
     }
 
     #[test]
     fn build_transport_quic_plus_tcp_does_not_panic() {
         let kp = Keypair::generate_ed25519();
         let transport = build_transport(&kp, true);
-        assert!(transport.is_ok(), "QUIC+TCP transport must build successfully");
+        assert!(
+            transport.is_ok(),
+            "QUIC+TCP transport must build successfully"
+        );
     }
 
     #[test]

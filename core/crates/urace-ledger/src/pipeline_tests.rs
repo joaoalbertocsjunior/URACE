@@ -158,7 +158,10 @@ mod tests {
             .iter()
             .map(|(peer, _)| ledger.balance(peer).unwrap())
             .sum();
-        assert_eq!(total_credited, borrow_fee, "total credited must equal borrow fee");
+        assert_eq!(
+            total_credited, borrow_fee,
+            "total credited must equal borrow fee"
+        );
     }
 
     // ── 7. Borrow cost floor: never below minimum even for trivial features ──
@@ -166,7 +169,10 @@ mod tests {
     #[test]
     fn borrow_cost_floor_enforced() {
         let cost = feature_borrow_cost_units(0, 0, 0);
-        assert!(cost > 0, "borrow cost must never be zero for non-genesis atoms");
+        assert!(
+            cost > 0,
+            "borrow cost must never be zero for non-genesis atoms"
+        );
         assert!(
             cost >= UNIT / 10_000,
             "borrow cost must be at least UNIT/10_000"
@@ -177,7 +183,10 @@ mod tests {
     fn borrow_cost_grows_with_complexity() {
         let simple = feature_borrow_cost_units(10, 0, 0);
         let complex = feature_borrow_cost_units(10_000, 50, 200);
-        assert!(complex > simple, "complex features must cost more to borrow");
+        assert!(
+            complex > simple,
+            "complex features must cost more to borrow"
+        );
     }
 
     // ── 8. Lock/unlock: collateral is tracked separately from free balance ───

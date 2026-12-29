@@ -5,7 +5,12 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub enum WorkflowStatus { Running, Completed, Failed, Skipped }
+pub enum WorkflowStatus {
+    Running,
+    Completed,
+    Failed,
+    Skipped,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkflowHandle {
@@ -21,12 +26,20 @@ pub struct TemporalWorkflowAdapter {
 
 impl TemporalWorkflowAdapter {
     pub fn new(host: Option<String>, namespace: impl Into<String>) -> Self {
-        TemporalWorkflowAdapter { host, namespace: namespace.into() }
+        TemporalWorkflowAdapter {
+            host,
+            namespace: namespace.into(),
+        }
     }
 
     pub fn from_env() -> Self {
-        let host = std::env::var("TEMPORAL_HOST").ok().filter(|s| !s.is_empty());
-        TemporalWorkflowAdapter { host, namespace: "urace".to_owned() }
+        let host = std::env::var("TEMPORAL_HOST")
+            .ok()
+            .filter(|s| !s.is_empty());
+        TemporalWorkflowAdapter {
+            host,
+            namespace: "urace".to_owned(),
+        }
     }
 
     /// Start a workflow. Without a live Temporal host, returns Skipped handle.
@@ -45,5 +58,7 @@ impl TemporalWorkflowAdapter {
         }
     }
 
-    pub fn is_durable(&self) -> bool { self.host.is_some() }
+    pub fn is_durable(&self) -> bool {
+        self.host.is_some()
+    }
 }

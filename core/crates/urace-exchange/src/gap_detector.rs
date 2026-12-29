@@ -129,11 +129,10 @@ mod tests {
         let gap = &gaps[0];
         assert_eq!(gap.target_fragment, fb_id);
         assert_eq!(gap.source_fragment, fa_id);
-        assert!(
-            gap.missing_fragment_descriptor
-                .contracts
-                .contains(&"needs:TokenStream".to_owned())
-        );
+        assert!(gap
+            .missing_fragment_descriptor
+            .contracts
+            .contains(&"needs:TokenStream".to_owned()));
     }
 
     #[test]
@@ -147,7 +146,10 @@ mod tests {
             .add_dependency(
                 &fa_id,
                 &fb_id,
-                DependencyEdge { required_contracts: vec![], min_assurance: 0 },
+                DependencyEdge {
+                    required_contracts: vec![],
+                    min_assurance: 0,
+                },
             )
             .unwrap();
 
@@ -156,7 +158,10 @@ mod tests {
         registry.register(fb).unwrap();
 
         let gaps = GapDetector::scan(&composer, &registry);
-        assert!(gaps.is_empty(), "no gap expected when all fragments are registered");
+        assert!(
+            gaps.is_empty(),
+            "no gap expected when all fragments are registered"
+        );
     }
 
     #[test]

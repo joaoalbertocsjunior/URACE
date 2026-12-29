@@ -4,7 +4,6 @@
 /// remote peer borrow. The `work_dispatch` path logs and continues on
 /// `Err(ExecutorClaimOnly)` — it is non-blocking — so "lower confidence"
 /// means the pipeline returns that error while dispatch still proceeds.
-
 use urace_qualification::evidence_admissibility::{
     EvidenceAdmissibilityError, EvidenceAdmissibilityPipeline, EvidenceRecord, SourceType,
 };
@@ -19,13 +18,13 @@ fn det_test(work_id: &str, hash: &str) -> EvidenceRecord {
 
 #[test]
 fn evidence_two_node_accepts_with_sandbox_hash() {
-    let records = vec![
-        claim("task-1", "abc"),
-        det_test("task-1", "abc"),
-    ];
+    let records = vec![claim("task-1", "abc"), det_test("task-1", "abc")];
 
     let result = EvidenceAdmissibilityPipeline::strongest_source(&records);
-    assert!(result.is_ok(), "mixed evidence with sandbox hash should be accepted");
+    assert!(
+        result.is_ok(),
+        "mixed evidence with sandbox hash should be accepted"
+    );
     assert_eq!(result.unwrap(), SourceType::DeterministicTest);
 }
 

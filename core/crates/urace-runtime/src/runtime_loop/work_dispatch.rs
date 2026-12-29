@@ -1,19 +1,25 @@
+use super::openhands_dispatch;
+use super::{
+    advance_goal_from_task, append_savings_record, attempt_single_node_acceptance, fetch_agents_md,
+    utc_now, LoopContext,
+};
+use anyhow::Result;
 use std::collections::HashMap;
 use std::str::FromStr as _;
 use std::sync::Arc;
-use anyhow::Result;
 use tracing::{debug, error, warn, Instrument as _};
 use urace_audit::{AuditEvent, AuditKind};
-use urace_authority::authority::{Objective, resolve_with_config};
+use urace_authority::authority::{resolve_with_config, Objective};
 use urace_authority::GovernanceGuard;
 use urace_cost::{DirectCallBaseline, SavingsStack};
-use urace_executor::{ExecutionRequest, LifecycleFailureAction, LifecycleFailureError, LifecycleFailureMode, ResourceLimits, ExecutorClass, validate_task_spec};
+use urace_executor::{
+    validate_task_spec, ExecutionRequest, ExecutorClass, LifecycleFailureAction,
+    LifecycleFailureError, LifecycleFailureMode, ResourceLimits,
+};
 use urace_goals::TelemetryEvent;
 use urace_qualification::{QualityScorer, QualityScoringInput};
-use urace_types::{BoundedWorkRequestBuilder, ExecutorAdapter, AuthorityOutcome};
+use urace_types::{AuthorityOutcome, BoundedWorkRequestBuilder, ExecutorAdapter};
 use urace_work::{WorkBid, WorkTask};
-use super::{LoopContext, attempt_single_node_acceptance, advance_goal_from_task, append_savings_record, utc_now, fetch_agents_md};
-use super::openhands_dispatch;
 
 pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
     let obj = Objective {
@@ -40,7 +46,9 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
     // Global USD budget ceiling — checked before any per-task work.
     let global_ceiling = ctx.config.resources.max_total_usd;
     if global_ceiling > 0.0 {
-        let today_start = ctx.today_start_unix.load(std::sync::atomic::Ordering::Relaxed);
+        let today_start = ctx
+            .today_start_unix
+            .load(std::sync::atomic::Ordering::Relaxed);
         let total_spent = ctx.cost_ledger.total_cost_usd_since(today_start);
         if total_spent >= global_ceiling {
             warn!(
@@ -48,10 +56,12 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                 ceiling = global_ceiling,
                 "global USD budget ceiling reached — skipping all work dispatch this cycle"
             );
-            let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::BudgetExhausted {
-                spent_usd: total_spent,
-                ceiling_usd: global_ceiling,
-            });
+            let _ = ctx
+                .event_bcast
+                .send(super::runtime_event::RuntimeEvent::BudgetExhausted {
+                    spent_usd: total_spent,
+                    ceiling_usd: global_ceiling,
+                });
             return Ok(());
         }
     }
@@ -83,13 +93,20 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
 
         // Fetch AGENTS.md context for this source (best-effort; empty on failure).
         let agents_md = fetch_agents_md(source_id, &sources_url).await;
-        let context_prefix = if agents_md.is_empty() { None } else { Some(agents_md) };
+        let context_prefix = if agents_md.is_empty() {
+            None
+        } else {
+            Some(agents_md)
+        };
 
-        let task = WorkTask { task_id: format!("sync-{source_id}"),
-        required_capabilities: vec![kind.to_string()],
-        budget_ucr: 0,
-        posted_at: utc_now(),
-        poster_peer_id: "daemon".into(), economy_scope: urace_types::EconomyScope::default() };
+        let task = WorkTask {
+            task_id: format!("sync-{source_id}"),
+            required_capabilities: vec![kind.to_string()],
+            budget_ucr: 0,
+            posted_at: utc_now(),
+            poster_peer_id: "daemon".into(),
+            economy_scope: urace_types::EconomyScope::default(),
+        };
         // Ignore errors — task may already be posted from a prior cycle
         if ctx.work_market.post_task(task, true).is_ok() {
             posted += 1;
@@ -117,40 +134,74 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
     // Load operator override token once per dispatch call — allows protected-scope tasks to proceed.
     let governance_token: Option<urace_authority::HumanOverrideToken> = {
         let token_path = ctx.root.join("state").join("governance_token.json");
-        std::fs::read_to_string(&token_path).ok()
+        std::fs::read_to_string(&token_path)
+            .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
     };
 
     // Load budget caps and dispatch counts for per-scope enforcement.
     let budget_caps: HashMap<String, u64> = {
         let caps_path = ctx.root.join("state").join("budget_caps.json");
-        std::fs::read_to_string(&caps_path).ok()
+        std::fs::read_to_string(&caps_path)
+            .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default()
     };
     // USD-denominated caps: scope → maximum cumulative USD spend (f64).
     let budget_usd_caps: HashMap<String, f64> = {
         let caps_path = ctx.root.join("state").join("budget_usd_caps.json");
-        std::fs::read_to_string(&caps_path).ok()
+        std::fs::read_to_string(&caps_path)
+            .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default()
     };
     let dispatch_counts_path = ctx.root.join("state").join("dispatch_counts.json");
-    let mut dispatch_counts: HashMap<String, u64> = std::fs::read_to_string(&dispatch_counts_path).ok()
+    let mut dispatch_counts: HashMap<String, u64> = std::fs::read_to_string(&dispatch_counts_path)
+        .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
 
     // Drain the work market and route each task — P2P when available, local otherwise.
     let pending = ctx.work_market.list_active();
     for task in pending {
-        let capability = task.required_capabilities.first().cloned().unwrap_or_else(|| "general".into());
+        let capability = task
+            .required_capabilities
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "general".into());
         let mut task_extra = serde_json::Map::new();
-        task_extra.insert("goal_id".into(), serde_json::Value::String(task.task_id.strip_prefix("goal-").unwrap_or(&task.task_id).to_string()));
-        task_extra.insert("task_id".into(), serde_json::Value::String(task.task_id.clone()));
-        task_extra.insert("scope".into(), serde_json::Value::String(capability.clone()));
-        task_extra.insert("title".into(), serde_json::Value::String(task.task_id.clone()));
-        task_extra.insert("description".into(), serde_json::Value::String(task.task_id.clone()));
-        let task_spec = urace_executor::routing::TaskSpec { capability: capability.clone(), context_tokens: None, version_hint: None, sla_ms: None, extra: task_extra.into_iter().collect() };
+        task_extra.insert(
+            "goal_id".into(),
+            serde_json::Value::String(
+                task.task_id
+                    .strip_prefix("goal-")
+                    .unwrap_or(&task.task_id)
+                    .to_string(),
+            ),
+        );
+        task_extra.insert(
+            "task_id".into(),
+            serde_json::Value::String(task.task_id.clone()),
+        );
+        task_extra.insert(
+            "scope".into(),
+            serde_json::Value::String(capability.clone()),
+        );
+        task_extra.insert(
+            "title".into(),
+            serde_json::Value::String(task.task_id.clone()),
+        );
+        task_extra.insert(
+            "description".into(),
+            serde_json::Value::String(task.task_id.clone()),
+        );
+        let task_spec = urace_executor::routing::TaskSpec {
+            capability: capability.clone(),
+            context_tokens: None,
+            version_hint: None,
+            sla_ms: None,
+            extra: task_extra.into_iter().collect(),
+        };
         if let Err(err) = validate_task_spec(&task_spec, ExecutorClass::AIAgent) {
             warn!(task_id = %task.task_id, error = %err, "executor input schema validation rejected task");
             continue;
@@ -193,11 +244,13 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                 violation_detail: e.to_string(),
                 artifact_hash: None,
             };
-            let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::AuthorityDenied {
-                scope: capability.clone(),
-                task_id: task.task_id.clone(),
-                gate: e.to_string(),
-            });
+            let _ = ctx
+                .event_bcast
+                .send(super::runtime_event::RuntimeEvent::AuthorityDenied {
+                    scope: capability.clone(),
+                    task_id: task.task_id.clone(),
+                    gate: e.to_string(),
+                });
             if let Ok(LifecycleFailureAction::BlockAndQuarantine { work_id, .. }) =
                 ctx.failure_handler.prescribe(&mode)
             {
@@ -212,13 +265,17 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                 });
                 let quarantine_path = ctx.root.join("state").join("quarantine_log.jsonl");
                 if let Ok(mut f) = std::fs::OpenOptions::new()
-                    .create(true).append(true).open(&quarantine_path)
+                    .create(true)
+                    .append(true)
+                    .open(&quarantine_path)
                 {
                     use std::io::Write;
                     let _ = writeln!(f, "{}", entry);
                 }
                 // Reject the associated goal if task is goal-prefixed.
-                if let Some(goal_id) = task.task_id.strip_prefix("goal-")
+                if let Some(goal_id) = task
+                    .task_id
+                    .strip_prefix("goal-")
                     .or_else(|| task.task_id.strip_prefix("auto-goal-"))
                 {
                     let _ = ctx.goal_store.reject(goal_id);
@@ -248,7 +305,10 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
         }
         // USD cap gate: pause task if cumulative scope spend has reached the configured ceiling.
         if let Some(&usd_cap) = budget_usd_caps.get(&capability) {
-            let spent = ctx.cost_ledger.total_cost_usd_for_scope(&capability).unwrap_or(0.0);
+            let spent = ctx
+                .cost_ledger
+                .total_cost_usd_for_scope(&capability)
+                .unwrap_or(0.0);
             if spent >= usd_cap {
                 let mode = LifecycleFailureMode::BudgetExhaustedOrPaused {
                     work_id: task.task_id.clone(),
@@ -274,36 +334,74 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                 let savings = SavingsStack::cache_hit();
                 append_savings_record(ctx, &savings).await;
                 ctx.cost_ledger.record_call_with_baseline(
-                    "asset_cache", "none", &task.task_id, "daemon",
-                    0, 0, 0, 0, 0.0, direct_usd, Some(&capability),
+                    "asset_cache",
+                    "none",
+                    &task.task_id,
+                    "daemon",
+                    0,
+                    0,
+                    0,
+                    0,
+                    0.0,
+                    direct_usd,
+                    Some(&capability),
                 );
-                let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::CacheHit {
-                    task_id: task.task_id.clone(),
-                    asset_id: cached[0].feature_id.clone(),
-                });
+                let _ = ctx
+                    .event_bcast
+                    .send(super::runtime_event::RuntimeEvent::CacheHit {
+                        task_id: task.task_id.clone(),
+                        asset_id: cached[0].feature_id.clone(),
+                    });
                 advance_goal_from_task(ctx, &task.task_id, true).await;
                 ctx.work_market.complete_job();
                 continue;
             }
         }
 
-
         // Step 0b + F7/F8: remote gossip-cache lookup and P2P bid routing.
-        if super::p2p_dispatch::try_remote_cache_hit(ctx, &task, &capability, direct_usd).await.is_some() { continue; }
-        if super::p2p_dispatch::try_p2p_route(ctx, &task, &capability, input_tokens, direct_usd, &code).await.is_some() { continue; }
+        if super::p2p_dispatch::try_remote_cache_hit(ctx, &task, &capability, direct_usd)
+            .await
+            .is_some()
+        {
+            continue;
+        }
+        if super::p2p_dispatch::try_p2p_route(
+            ctx,
+            &task,
+            &capability,
+            input_tokens,
+            direct_usd,
+            &code,
+        )
+        .await
+        .is_some()
+        {
+            continue;
+        }
         // OpenHands path: when adapter is configured, dispatch via OpenHands instead of local pool.
         if ctx.openhands_adapter.is_some() {
-            openhands_dispatch::dispatch_via_openhands(ctx, &task, &capability, &code, input_tokens, direct_usd).await;
+            openhands_dispatch::dispatch_via_openhands(
+                ctx,
+                &task,
+                &capability,
+                &code,
+                input_tokens,
+                direct_usd,
+            )
+            .await;
             continue;
         }
 
         // Local execution path (self-bid).
-        let bid = WorkBid { bid_id: uuid::Uuid::new_v4().to_string(),
-        executor_peer_id: "daemon".into(),
-        task_id: task.task_id.clone(),
-        bid_price_ucr: 0,
-        capabilities: task.required_capabilities.clone(),
-        submitted_at: utc_now(), economy_scope: urace_types::EconomyScope::default() };
+        let bid = WorkBid {
+            bid_id: uuid::Uuid::new_v4().to_string(),
+            executor_peer_id: "daemon".into(),
+            task_id: task.task_id.clone(),
+            bid_price_ucr: 0,
+            capabilities: task.required_capabilities.clone(),
+            submitted_at: utc_now(),
+            economy_scope: urace_types::EconomyScope::default(),
+        };
         if ctx.work_market.submit_bid(bid).is_err() {
             continue;
         }
@@ -320,13 +418,16 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
             context_source: None,
         };
 
-        let local_reservation_id = ctx.budget_store.reserve(
-            task.task_id.clone(),
-            input_tokens,
-            rust_decimal::Decimal::from_str(&format!("{:.6}", direct_usd * 1.5))
-                .unwrap_or(rust_decimal::Decimal::new(1, 0)),
-            120,
-        ).unwrap_or_else(|_| "no-reservation".into());
+        let local_reservation_id = ctx
+            .budget_store
+            .reserve(
+                task.task_id.clone(),
+                input_tokens,
+                rust_decimal::Decimal::from_str(&format!("{:.6}", direct_usd * 1.5))
+                    .unwrap_or(rust_decimal::Decimal::new(1, 0)),
+                120,
+            )
+            .unwrap_or_else(|_| "no-reservation".into());
 
         // G2: record local execution attempt in savings history (before submit — routing is local).
         {
@@ -335,14 +436,25 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
         }
         // F1+F2: record cost with real token counts and direct baseline.
         ctx.cost_ledger.record_call_with_baseline(
-            "local", "claude-sonnet-4-6", &task.task_id, "daemon",
-            input_tokens, 0, 0, 0, 0.0, direct_usd, Some(&capability),
+            "local",
+            "claude-sonnet-4-6",
+            &task.task_id,
+            "daemon",
+            input_tokens,
+            0,
+            0,
+            0,
+            0.0,
+            direct_usd,
+            Some(&capability),
         );
 
-        let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::TaskQueued {
-            task_id: task.task_id.clone(),
-            capability: capability.clone(),
-        });
+        let _ = ctx
+            .event_bcast
+            .send(super::runtime_event::RuntimeEvent::TaskQueued {
+                task_id: task.task_id.clone(),
+                capability: capability.clone(),
+            });
 
         // Sprint 227: write in-flight checkpoint before execution so a crash is detectable on restart.
         let in_flight_path = ctx.root.join("state").join("cycle_in_flight.json");
@@ -419,7 +531,9 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
 
                 // Regression detection: if this task was previously accepted with a higher
                 // score, skip acceptance and mint rather than regressing quality.
-                let baseline_score = ctx.accepted_state.snapshot()
+                let baseline_score = ctx
+                    .accepted_state
+                    .snapshot()
                     .accepted_contributions
                     .iter()
                     .rev()
@@ -433,11 +547,13 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                         baseline_score,
                         "regression detected: quality below previous accepted score — skipping acceptance"
                     );
-                    let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::RegressionDetected {
-                        task_id: task.task_id.clone(),
-                        previous_score: baseline_score,
-                        current_score: quality_score,
-                    });
+                    let _ = ctx.event_bcast.send(
+                        super::runtime_event::RuntimeEvent::RegressionDetected {
+                            task_id: task.task_id.clone(),
+                            previous_score: baseline_score,
+                            current_score: quality_score,
+                        },
+                    );
                     let evt = AuditEvent::new(
                         AuditKind::WorkFailed,
                         "daemon",
@@ -455,14 +571,17 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
 
                 let local_result_hash = {
                     use sha2::{Digest, Sha256};
-                    format!("{:x}", Sha256::digest(
-                        result.output.as_deref().unwrap_or("").as_bytes()
-                    ))
+                    format!(
+                        "{:x}",
+                        Sha256::digest(result.output.as_deref().unwrap_or("").as_bytes())
+                    )
                 };
                 let local_quality_threshold = ctx.config.auto_goals.quality_threshold;
                 if result.success && quality_score >= local_quality_threshold {
                     use urace_governance::{ReconciliationInput, ReconciliationVerdict};
-                    use urace_qualification::evidence_admissibility::{EvidenceRecord, SourceType as EvidSrc};
+                    use urace_qualification::evidence_admissibility::{
+                        EvidenceRecord, SourceType as EvidSrc,
+                    };
                     let now_secs_recon = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
                         .unwrap_or_default()
@@ -475,7 +594,10 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                         authority_grant_expires_secs: u64::MAX,
                         artifact_hash: local_result_hash.clone(),
                         evidence_records: vec![EvidenceRecord::new(
-                            &task.task_id, EvidSrc::DeterministicTest, &local_result_hash, now_secs_recon,
+                            &task.task_id,
+                            EvidSrc::DeterministicTest,
+                            &local_result_hash,
+                            now_secs_recon,
                         )],
                         active_intent_revision: accepted_snap.active_intent_revision.clone(),
                         claimed_intent_revision: accepted_snap.active_intent_revision.clone(),
@@ -483,9 +605,16 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                         actual_cost_usd: rust_decimal::Decimal::ZERO,
                         quality_score,
                     };
-                    let recon_passed = match ctx.reconciliation_gateway.reconcile_local(&recon_input, &accepted_snap, now_secs_recon) {
+                    let recon_passed = match ctx.reconciliation_gateway.reconcile_local(
+                        &recon_input,
+                        &accepted_snap,
+                        now_secs_recon,
+                    ) {
                         Ok(ReconciliationVerdict::Accepted) => true,
-                        Ok(ReconciliationVerdict::Rejected { ref stage, ref reason }) => {
+                        Ok(ReconciliationVerdict::Rejected {
+                            ref stage,
+                            ref reason,
+                        }) => {
                             warn!(task_id = %task.task_id, ?stage, %reason,
                                 "local result rejected by reconciliation — skipping acceptance");
                             let _ = ctx.audit.record(AuditEvent::new(
@@ -496,18 +625,29 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                             ));
                             false
                         }
-                        Err(e) => { warn!(error = %e, task_id = %task.task_id, "local reconciliation error"); false }
+                        Err(e) => {
+                            warn!(error = %e, task_id = %task.task_id, "local reconciliation error");
+                            false
+                        }
                     };
                     if recon_passed {
                         if let Ok(cid) = ctx.accepted_state.register_candidate(
                             task.task_id.clone(),
                             vec![format!("local-{}", task.task_id)],
                         ) {
-                            attempt_single_node_acceptance(ctx, &task.task_id, &cid, quality_score, &local_result_hash).await;
+                            attempt_single_node_acceptance(
+                                ctx,
+                                &task.task_id,
+                                &cid,
+                                quality_score,
+                                &local_result_hash,
+                            )
+                            .await;
                             // Wave 9 (ECO-SPEC-1): issue entitlement for this accepted contribution.
                             {
                                 let score_delta = ((quality_score - baseline_score)
-                                    * urace_ledger::credit_ledger::UNIT as f64) as i64;
+                                    * urace_ledger::credit_ledger::UNIT as f64)
+                                    as i64;
                                 if let Some(ent) = ctx.acceptance_reward_engine.compute_entitlement(
                                     "daemon",
                                     score_delta,
@@ -524,7 +664,9 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                             }
                             // Sprint 229: attach evidence to goal; Sprint 231: emit provenance audit event.
                             let ev_ids = vec![format!("ev-local-{}", &local_result_hash[..8])];
-                            if let Some(gid) = task.task_id.strip_prefix("auto-goal-")
+                            if let Some(gid) = task
+                                .task_id
+                                .strip_prefix("auto-goal-")
                                 .or_else(|| task.task_id.strip_prefix("goal-"))
                             {
                                 let _ = ctx.goal_store.set_evidence_records(gid, ev_ids.clone());
@@ -540,22 +682,36 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                                 }),
                             ));
                             // Sprint 235: record ROI entry per accepted contribution.
-                            let roi_cost = ctx.cost_ledger.records().last()
+                            let roi_cost = ctx
+                                .cost_ledger
+                                .records()
+                                .last()
                                 .and_then(|r| r.cost_usd)
                                 .unwrap_or(direct_usd);
                             let roi_entry = urace_ledger::RoiEntry::new(
-                                &cid, &task.task_id, roi_cost, quality_score,
+                                &cid,
+                                &task.task_id,
+                                roi_cost,
+                                quality_score,
                             );
                             let _ = ctx.roi_ledger.record_contribution(&roi_entry);
                         }
                     }
                 } else if result.success && quality_score < local_quality_threshold {
-                    requeue_goal_below_threshold(ctx, &task.task_id, quality_score, local_quality_threshold).await;
+                    requeue_goal_below_threshold(
+                        ctx,
+                        &task.task_id,
+                        quality_score,
+                        local_quality_threshold,
+                    )
+                    .await;
                 }
                 // Mine executor output for improvement hints → low-priority goals.
                 // Also feed failure detector: success resets scope count, failure may escalate.
                 {
-                    let scope = task.required_capabilities.first()
+                    let scope = task
+                        .required_capabilities
+                        .first()
                         .map(|s| s.as_str())
                         .unwrap_or("general");
                     if result.success {
@@ -583,7 +739,9 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                     // Guard: if the goal is still Pending, activate it before attempting complete.
                     // derive_work_from_goals posts tasks before activating goals; mark_active here
                     // prevents InvalidTransition in advance_goal_from_task.
-                    if let Some(gid) = task.task_id.strip_prefix("auto-goal-")
+                    if let Some(gid) = task
+                        .task_id
+                        .strip_prefix("auto-goal-")
                         .or_else(|| task.task_id.strip_prefix("goal-"))
                     {
                         let _ = ctx.goal_store.mark_active(gid);
@@ -591,38 +749,53 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                     let collect_span = tracing::info_span!(
                         "urace.lifecycle.collect",
                         "urace.lifecycle_id" = tracing::field::Empty,
-                        "urace.intent_id"    = tracing::field::Empty,
+                        "urace.intent_id" = tracing::field::Empty,
                         "urace.operation_id" = tracing::field::Empty,
-                        "urace.executor_id"  = tracing::field::Empty,
-                        "urace.state_id"     = tracing::field::Empty,
+                        "urace.executor_id" = tracing::field::Empty,
+                        "urace.state_id" = tracing::field::Empty,
                     );
                     advance_goal_from_task(ctx, &task.task_id, real_work)
                         .instrument(collect_span)
                         .await;
-                    openhands_dispatch::register_accepted_asset(ctx, &task.task_id, &capability, &local_result_hash).await;
+                    openhands_dispatch::register_accepted_asset(
+                        ctx,
+                        &task.task_id,
+                        &capability,
+                        &local_result_hash,
+                    )
+                    .await;
                 }
-                let local_actual_usd = ctx.cost_ledger.records().last()
+                let local_actual_usd = ctx
+                    .cost_ledger
+                    .records()
+                    .last()
                     .and_then(|r| r.cost_usd)
                     .unwrap_or(direct_usd);
-                let local_actual_decimal = rust_decimal::Decimal::from_str(&format!("{:.6}", local_actual_usd))
-                    .unwrap_or_default();
-                if let Err(urace_cost::BudgetReservationError::Overrun { reserved, actual }) =
-                    ctx.budget_store.reconcile(&local_reservation_id, local_actual_decimal)
+                let local_actual_decimal =
+                    rust_decimal::Decimal::from_str(&format!("{:.6}", local_actual_usd))
+                        .unwrap_or_default();
+                if let Err(urace_cost::BudgetReservationError::Overrun { reserved, actual }) = ctx
+                    .budget_store
+                    .reconcile(&local_reservation_id, local_actual_decimal)
                 {
                     warn!(task_id = %task.task_id, %reserved, %actual, "local budget overrun — blocking acceptance");
                     continue;
                 }
-                let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::TaskCompleted {
-                    task_id: task.task_id.clone(),
-                    score_delta: quality_score,
-                });
+                let _ = ctx
+                    .event_bcast
+                    .send(super::runtime_event::RuntimeEvent::TaskCompleted {
+                        task_id: task.task_id.clone(),
+                        score_delta: quality_score,
+                    });
                 debug!(task_id = %task.task_id, duration_ms, "task executed locally");
             }
             Err(ref e) => {
-                let _ = ctx.event_bcast.send(super::runtime_event::RuntimeEvent::TaskFailed {
-                    task_id: task.task_id.clone(),
-                    reason: e.to_string(),
-                });
+                let _ = ctx
+                    .event_bcast
+                    .send(super::runtime_event::RuntimeEvent::TaskFailed {
+                        task_id: task.task_id.clone(),
+                        reason: e.to_string(),
+                    });
                 let mode = LifecycleFailureMode::ExecutorCrash {
                     executor_id: "local".into(),
                     checkpoint_id: None,
@@ -630,7 +803,9 @@ pub(crate) async fn dispatch_work(ctx: &Arc<LoopContext>) -> Result<()> {
                 if let Ok(action) = ctx.failure_handler.prescribe(&mode) {
                     warn!(task_id = %task.task_id, ?action, error = %e, "local executor failed");
                 }
-                let scope = task.required_capabilities.first()
+                let scope = task
+                    .required_capabilities
+                    .first()
                     .map(|s| s.as_str())
                     .unwrap_or("general");
                 if let Some(suggestion) = ctx.failure_detector.record_failure(scope) {
@@ -663,7 +838,8 @@ pub(crate) async fn requeue_goal_below_threshold(
     quality_score: f64,
     threshold: f64,
 ) {
-    let goal_id_opt = task_id.strip_prefix("auto-goal-")
+    let goal_id_opt = task_id
+        .strip_prefix("auto-goal-")
         .or_else(|| task_id.strip_prefix("goal-"));
     if let Some(goal_id) = goal_id_opt {
         // Increment pass count; cancel goal if max_passes is configured and reached.

@@ -55,8 +55,7 @@ impl EncryptedArtifactStore {
         let ciphertext = cipher
             .encrypt(nonce, plaintext)
             .map_err(|_| EncryptedStoreError::EncryptionFailed)?;
-        let content_digest =
-            format!("sha256:{}", hex::encode(Sha256::digest(plaintext)));
+        let content_digest = format!("sha256:{}", hex::encode(Sha256::digest(plaintext)));
         Ok(EncryptedArtifact {
             content_digest,
             ciphertext,
@@ -65,17 +64,13 @@ impl EncryptedArtifactStore {
         })
     }
 
-    pub fn decrypt(
-        &self,
-        artifact: &EncryptedArtifact,
-    ) -> Result<Vec<u8>, EncryptedStoreError> {
+    pub fn decrypt(&self, artifact: &EncryptedArtifact) -> Result<Vec<u8>, EncryptedStoreError> {
         let cipher = ChaCha20Poly1305::new(Key::from_slice(&self.key));
         let nonce = Nonce::from_slice(&artifact.nonce);
         let plaintext = cipher
             .decrypt(nonce, artifact.ciphertext.as_ref())
             .map_err(|_| EncryptedStoreError::DecryptionFailed)?;
-        let computed =
-            format!("sha256:{}", hex::encode(Sha256::digest(&plaintext)));
+        let computed = format!("sha256:{}", hex::encode(Sha256::digest(&plaintext)));
         if computed != artifact.content_digest {
             return Err(EncryptedStoreError::DigestMismatch);
         }
@@ -105,7 +100,10 @@ mod tests {
         let s2 = store([0x02u8; 32]);
         let artifact = s1.encrypt("artifact-2", b"secret").unwrap();
         assert!(
-            matches!(s2.decrypt(&artifact), Err(EncryptedStoreError::DecryptionFailed)),
+            matches!(
+                s2.decrypt(&artifact),
+                Err(EncryptedStoreError::DecryptionFailed)
+            ),
             "wrong key must fail decryption"
         );
     }
@@ -124,7 +122,10 @@ mod tests {
         // However, since ciphertext is untouched the plaintext decrypts fine,
         // and the mismatch is caught by the digest check.
         assert!(
-            matches!(s.decrypt(&artifact), Err(EncryptedStoreError::DigestMismatch)),
+            matches!(
+                s.decrypt(&artifact),
+                Err(EncryptedStoreError::DigestMismatch)
+            ),
             "tampered digest must be caught"
         );
     }

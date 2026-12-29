@@ -96,7 +96,10 @@ mod tests {
         rv.register("peer-d".to_owned(), 2, 1);
         // resolve always returns true → all pass re-validation.
         let evict = rv.check_all(2, &|_| true);
-        assert!(evict.is_empty(), "all peers pass when resolve_fn=always_true");
+        assert!(
+            evict.is_empty(),
+            "all peers pass when resolve_fn=always_true"
+        );
     }
 
     #[test]
@@ -110,6 +113,9 @@ mod tests {
         rv.update_policy_version("peer-e", 2);
         // Now no longer flagged.
         let evict2 = rv.check_all(2, &|_| false);
-        assert!(evict2.is_empty(), "after version update peer should not be re-flagged");
+        assert!(
+            evict2.is_empty(),
+            "after version update peer should not be re-flagged"
+        );
     }
 }

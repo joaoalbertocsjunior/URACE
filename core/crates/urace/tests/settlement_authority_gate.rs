@@ -47,7 +47,8 @@ fn settlement_payment_requires_financial_operations_delegation() {
         policy_version: Arc::new(AtomicU64::new(0)),
     };
     let budget2 = urace_authority::BudgetWindow::from_autonomy(&without_delegation.autonomy);
-    let auth_denied = resolve_with_config(&settlement_obj, &without_delegation, None, &[], &budget2);
+    let auth_denied =
+        resolve_with_config(&settlement_obj, &without_delegation, None, &[], &budget2);
     assert_ne!(
         auth_denied.outcome,
         AuthorityOutcome::AutonomouslyAuthorized,
@@ -57,16 +58,15 @@ fn settlement_payment_requires_financial_operations_delegation() {
 
 #[test]
 fn settlement_manager_lightning_rail_sets_correct_variant() {
-    use std::collections::HashMap;
     use serde_json::json;
+    use std::collections::HashMap;
     use urace_settlement::settlement_manager::SettlementManager;
     use urace_settlement::SettlementRail;
 
-    let config: HashMap<String, serde_json::Value> = [
-        ("settlement_rail".to_string(), json!("none-confirmed")),
-    ]
-    .into_iter()
-    .collect();
+    let config: HashMap<String, serde_json::Value> =
+        [("settlement_rail".to_string(), json!("none-confirmed"))]
+            .into_iter()
+            .collect();
 
     let manager = SettlementManager::from_config(&config).unwrap();
     assert_eq!(manager.rail, SettlementRail::NoneConfirmed);

@@ -9,7 +9,7 @@
 
 use proptest::prelude::*;
 use urace_p2p::consensus::{
-    BftRound, SealVote, VoteCollector, consensus_threshold, select_canonical_fork, ForkCandidate,
+    consensus_threshold, select_canonical_fork, BftRound, ForkCandidate, SealVote, VoteCollector,
 };
 
 // ── Helper: generate a keypair and produce a valid signed vote ────────────────
@@ -99,11 +99,20 @@ fn equivocation_detected_and_both_votes_discarded() {
     );
 
     // Both votes must be discarded from tally.
-    assert_eq!(round.vote_count("hash-A"), 0, "equivocating vote for hash-A must be discarded");
-    assert_eq!(round.vote_count("hash-B"), 0, "equivocating vote for hash-B must be discarded");
+    assert_eq!(
+        round.vote_count("hash-A"),
+        0,
+        "equivocating vote for hash-A must be discarded"
+    );
+    assert_eq!(
+        round.vote_count("hash-B"),
+        0,
+        "equivocating vote for hash-B must be discarded"
+    );
 
     // Evidence must be recorded.
-    let ev = round.equivocation_evidence(&pk_hex)
+    let ev = round
+        .equivocation_evidence(&pk_hex)
         .expect("evidence should be recorded for the equivocating peer");
     assert_eq!(ev.len(), 2, "both votes should be in evidence");
 }

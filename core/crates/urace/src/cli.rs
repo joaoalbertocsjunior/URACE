@@ -72,7 +72,9 @@ pub struct Cli {
 #[derive(Subcommand)]
 pub enum Commands {
     /// Start the autonomous daemon loop
-    #[command(long_about = "Start the autonomous daemon loop.\n\n[authority-gated: requires runtime delegation for goal creation and spending]")]
+    #[command(
+        long_about = "Start the autonomous daemon loop.\n\n[authority-gated: requires runtime delegation for goal creation and spending]"
+    )]
     Run(RunArgs),
 
     /// Show runtime status (reads ~/.urace/state.json)
@@ -159,7 +161,9 @@ pub enum Commands {
 
     // ── Work / plan / quality ─────────────────────────────────────────────────
     /// GitHub integration (status / connect / push-goals / trigger-workflow)
-    #[command(long_about = "GitHub integration.\n\npush-goals: [authority-gated: requires implementation delegation]")]
+    #[command(
+        long_about = "GitHub integration.\n\npush-goals: [authority-gated: requires implementation delegation]"
+    )]
     Github(GithubArgs),
     /// Work planning (show / create / status)
     Plan(PlanArgs),
@@ -174,7 +178,9 @@ pub enum Commands {
     /// Derive system manifest from patterns
     Derive(DeriveArgs),
     /// Propose a change (requires authority)
-    #[command(long_about = "Propose a change.\n\n[authority-gated: requires implementation delegation]")]
+    #[command(
+        long_about = "Propose a change.\n\n[authority-gated: requires implementation delegation]"
+    )]
     Propose(ProposeArgs),
     /// Export qualified capabilities as SKILL.md
     Skills(SkillsArgs),
@@ -201,14 +207,18 @@ pub enum Commands {
 
     // ── Settlement ────────────────────────────────────────────────────────────
     /// Trigger or simulate a settlement cycle
-    #[command(long_about = "Trigger or simulate a settlement cycle.\n\n[authority-gated: requires financial delegation]")]
+    #[command(
+        long_about = "Trigger or simulate a settlement cycle.\n\n[authority-gated: requires financial delegation]"
+    )]
     Settle(SettleArgs),
 
     /// Show current UCR balance and estimated USD value
     Balance,
 
     /// Withdraw UCR from local ledger to on-chain ERC20 (§62z-gated: requires financial delegation)
-    #[command(long_about = "Withdraw UCR from the local HMAC-chained ledger to an on-chain ERC20 balance.\n\n[authority-gated: requires financial_operations delegation]")]
+    #[command(
+        long_about = "Withdraw UCR from the local HMAC-chained ledger to an on-chain ERC20 balance.\n\n[authority-gated: requires financial_operations delegation]"
+    )]
     Withdraw(WithdrawArgs),
 
     /// UCR token management (balance / history / withdraw / stake)
@@ -268,7 +278,9 @@ pub enum Commands {
 
     // ── Spec-driven synthesis ─────────────────────────────────────────────────
     /// Synthesise a feature from a natural-language spec file (A11)
-    #[command(long_about = "Run a natural-language feature spec through the synthesis pipeline.\n\nPipeline: NL spec → TaskSpec(refine_enabled) → authority gate → RefineLoop → ClaimId.\n\n[authority-gated: requires implementation delegation]")]
+    #[command(
+        long_about = "Run a natural-language feature spec through the synthesis pipeline.\n\nPipeline: NL spec → TaskSpec(refine_enabled) → authority gate → RefineLoop → ClaimId.\n\n[authority-gated: requires implementation delegation]"
+    )]
     Synthesise(SynthesiseArgs),
 
     // ── Solo loop (O4, W1, W2) ───────────────────────────────────────────────
@@ -687,7 +699,9 @@ pub enum BootstrapNodeCmd {
 // ── settle ────────────────────────────────────────────────────────────────────
 
 #[derive(Args)]
-#[command(long_about = "Trigger or simulate a settlement cycle.\n\n[authority-gated: requires financial delegation]")]
+#[command(
+    long_about = "Trigger or simulate a settlement cycle.\n\n[authority-gated: requires financial delegation]"
+)]
 pub struct SettleArgs {
     /// Show settlement status (rail, pending balance, next steps).
     #[command(subcommand)]
@@ -711,7 +725,9 @@ pub enum SettleSubcmd {
     /// Direct ldk-node Lightning operations (generate-invoice, pay).
     Lightning(LightningSettleArgs),
     /// Interactive wizard to select and validate a settlement rail.
-    #[command(long_about = "Configure the settlement rail.\n\n[authority-gated: requires financial delegation]")]
+    #[command(
+        long_about = "Configure the settlement rail.\n\n[authority-gated: requires financial delegation]"
+    )]
     Configure {
         /// Rail to configure non-interactively (lightning/evm/none). Omit for interactive wizard.
         #[arg(long)]
@@ -996,7 +1012,10 @@ mod tests {
     fn init_solo_with_project_dir() {
         let cli = Cli::try_parse_from(["urace", "init", "--project-dir", "/tmp/myproj"]).unwrap();
         if let Commands::Init(args) = cli.command {
-            assert_eq!(args.project_dir.as_deref(), Some(std::path::Path::new("/tmp/myproj")));
+            assert_eq!(
+                args.project_dir.as_deref(),
+                Some(std::path::Path::new("/tmp/myproj"))
+            );
         } else {
             panic!("expected init");
         }
@@ -1014,7 +1033,8 @@ mod tests {
 
     #[test]
     fn synthesise_parses() {
-        let cli = Cli::try_parse_from(["urace", "synthesise", "--spec", "/tmp/feature.txt"]).unwrap();
+        let cli =
+            Cli::try_parse_from(["urace", "synthesise", "--spec", "/tmp/feature.txt"]).unwrap();
         if let Commands::Synthesise(args) = cli.command {
             assert_eq!(args.spec, std::path::PathBuf::from("/tmp/feature.txt"));
         } else {

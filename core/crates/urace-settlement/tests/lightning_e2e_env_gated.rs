@@ -57,8 +57,7 @@ mod e2e {
         assert!(!payment_id.is_empty(), "payment_id must be non-empty");
 
         // Poll for confirmation — 100 ms intervals, 10 s timeout.
-        let deadline =
-            std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let mut confirmed = false;
         while std::time::Instant::now() < deadline {
             if node_a.check_payment(&payment_id) {
@@ -71,7 +70,12 @@ mod e2e {
 
         // Record the payment in the credit ledger.
         let entry = ledger
-            .credit("daemon", 5000, "lightning_payment_success", Some(&payment_id))
+            .credit(
+                "daemon",
+                5000,
+                "lightning_payment_success",
+                Some(&payment_id),
+            )
             .expect("ledger credit");
 
         assert_eq!(entry.amount_ucr, 5000, "entry amount must match");

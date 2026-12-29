@@ -244,12 +244,16 @@ mod tests {
     fn test_composition_validation_ok() {
         let mut engine = CompositionEngine::new();
         let mut cap = make_cap("part_one");
-        cap.contract.outputs.insert("result".to_owned(), "String".to_owned());
+        cap.contract
+            .outputs
+            .insert("result".to_owned(), "String".to_owned());
         let id = cap.id.clone();
         engine.register(cap).unwrap();
 
         let mut target = CapabilityContract::default();
-        target.outputs.insert("result".to_owned(), "String".to_owned());
+        target
+            .outputs
+            .insert("result".to_owned(), "String".to_owned());
 
         engine.validate_composition(&[id], &target).unwrap();
     }

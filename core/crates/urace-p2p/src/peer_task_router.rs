@@ -10,14 +10,14 @@
 //! 4. If no bids arrive, the router returns a self-bid.
 
 use crate::kademlia::{peer_id_to_node_id, KademliaTable, K_BUCKET_SIZE, MIN_COLLATERAL_UCR};
-use crate::sybil_registry::SybilRegistry;
 use crate::rate_limiter::{PeerRateLimiter, RateLimitResult};
 use crate::replay_guard::{ReplayGuard, ReplayResult};
 use crate::service_registry::ServiceRegistry;
-use crate::transport::{new_txid, KademliaMessage, RPC_TIMEOUT_SECS, UdpTransport};
+use crate::sybil_registry::SybilRegistry;
+use crate::transport::{new_txid, KademliaMessage, UdpTransport, RPC_TIMEOUT_SECS};
 use dashmap::DashMap;
-use serde::{Deserialize, Serialize};
 use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::RwLock;
@@ -115,13 +115,19 @@ impl PeerTaskRouter {
     }
 
     /// Attach a peer improvement loop to prefer higher-reputation peers at equal bid price.
-    pub fn with_improvement_loop(mut self, lp: Arc<parking_lot::Mutex<crate::peer_improvement::ImprovementLoop>>) -> Self {
+    pub fn with_improvement_loop(
+        mut self,
+        lp: Arc<parking_lot::Mutex<crate::peer_improvement::ImprovementLoop>>,
+    ) -> Self {
         self.improvement_loop = Some(lp);
         self
     }
 
     /// Attach the gossip remote asset cache for capability-aware routing.
-    pub fn with_remote_asset_cache(mut self, cache: Arc<DashMap<String, (String, String)>>) -> Self {
+    pub fn with_remote_asset_cache(
+        mut self,
+        cache: Arc<DashMap<String, (String, String)>>,
+    ) -> Self {
         self.remote_asset_cache = Some(cache);
         self
     }
@@ -191,10 +197,15 @@ impl PeerTaskRouter {
             };
             if let Some(value) = dht_hit {
                 if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&value) {
-                    let peer_id = parsed.get("peer_id").and_then(|v| v.as_str()).unwrap_or("").to_owned();
+                    let peer_id = parsed
+                        .get("peer_id")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_owned();
                     let endpoint_opt: Option<String> = {
                         let table = self.routing_table.read().await;
-                        table.closest(&peer_id_to_node_id(&peer_id), 1)
+                        table
+                            .closest(&peer_id_to_node_id(&peer_id), 1)
                             .into_iter()
                             .find(|n| n.peer_id == peer_id)
                             .map(|n| n.endpoint.clone())
@@ -227,7 +238,8 @@ impl PeerTaskRouter {
                 // Look up the owner's endpoint in the routing table.
                 let endpoint_opt: Option<String> = {
                     let table = self.routing_table.read().await;
-                    table.closest(&peer_id_to_node_id(&owner_peer_id), 1)
+                    table
+                        .closest(&peer_id_to_node_id(&owner_peer_id), 1)
                         .into_iter()
                         .find(|n| n.peer_id == owner_peer_id)
                         .map(|n| n.endpoint.clone())
@@ -397,12 +409,21 @@ impl PeerTaskRouter {
         let direct_usd = {
             let est = baseline.estimate_direct_cost(model, input_tokens, output_tokens);
             // Fall back to `local_cost_usd` if model is unknown (returns 0.0).
-            if est > 0.0 { est } else { local_cost_usd }
+            if est > 0.0 {
+                est
+            } else {
+                local_cost_usd
+            }
         };
 
         // Collect the best P2P bid using the existing route_task path.
         let best_bid = self
-            .route_task(task_id, task_type, input_tokens + output_tokens, local_cost_usd)
+            .route_task(
+                task_id,
+                task_type,
+                input_tokens + output_tokens,
+                local_cost_usd,
+            )
             .await;
 
         // If the winning bid came from ourselves, there is nothing to borrow.
@@ -439,7 +460,11 @@ pub fn market_clear(bids: Vec<TaskBid>, direct_usd: f64, local_peer_id: &str) ->
     let winner = bids
         .into_iter()
         .filter(|b| b.peer_id != local_peer_id && b.bid_usd < threshold)
-        .min_by(|a, b| a.bid_usd.partial_cmp(&b.bid_usd).unwrap_or(std::cmp::Ordering::Equal));
+        .min_by(|a, b| {
+            a.bid_usd
+                .partial_cmp(&b.bid_usd)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
     match winner {
         Some(peer) => RoutingDecision::Borrow { peer },
         None => RoutingDecision::ExecuteLocally,
@@ -459,9 +484,7 @@ mod tests {
         let table = Arc::new(RwLock::new(KademliaTable::new("router-node")));
         let router = PeerTaskRouter::new(transport, table, "router-node");
 
-        let bid = router
-            .route_task("task-001", "lint", 100, 0.05)
-            .await;
+        let bid = router.route_task("task-001", "lint", 100, 0.05).await;
 
         assert_eq!(bid.peer_id, "router-node");
         assert_eq!(bid.task_id, "task-001");
@@ -493,7 +516,11 @@ mod tests {
         {
             let mut t = table.write().await;
             // Add a peer pointing at a port that won't respond.
-            t.add(NodeInfo::with_collateral("unreachable-peer", "127.0.0.1:19999", MIN_COLLATERAL_UCR));
+            t.add(NodeInfo::with_collateral(
+                "unreachable-peer",
+                "127.0.0.1:19999",
+                MIN_COLLATERAL_UCR,
+            ));
         }
         let router = PeerTaskRouter::new(Arc::clone(&transport), table, "router-node");
 

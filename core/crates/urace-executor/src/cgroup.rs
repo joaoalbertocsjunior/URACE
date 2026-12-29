@@ -79,6 +79,10 @@ mod tests {
     fn apply_memory_limit_does_not_panic() {
         // Should always return Ok regardless of privileges.
         let result = apply_memory_limit_mb(std::process::id(), 64);
-        assert!(result.is_ok(), "apply_memory_limit_mb returned Err: {:?}", result);
+        assert!(
+            result.is_ok(),
+            "apply_memory_limit_mb returned Err: {:?}",
+            result
+        );
     }
 }

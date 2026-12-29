@@ -6,7 +6,7 @@
 use tempfile::tempdir;
 
 // Re-use the public helpers from cli_network via the urace lib.
-use urace::cli_network::{format_bootstrap_addr};
+use urace::cli_network::format_bootstrap_addr;
 
 #[test]
 fn bootstrap_node_starts_and_accepts_peers() {
@@ -16,11 +16,17 @@ fn bootstrap_node_starts_and_accepts_peers() {
 
     // --- peer_id is generated and persisted on first call ---
     let peer_id_path = state_dir.join("bootstrap_node.peer_id");
-    assert!(!peer_id_path.exists(), "peer_id file must not exist before first start");
+    assert!(
+        !peer_id_path.exists(),
+        "peer_id file must not exist before first start"
+    );
 
     let peer_id = load_or_create_peer_id_test(&state_dir);
     assert!(!peer_id.is_empty(), "peer_id must be non-empty");
-    assert!(peer_id_path.exists(), "peer_id file must be written on creation");
+    assert!(
+        peer_id_path.exists(),
+        "peer_id file must be written on creation"
+    );
 
     // --- stable across subsequent calls ---
     let peer_id2 = load_or_create_peer_id_test(&state_dir);
@@ -39,7 +45,11 @@ fn bootstrap_node_starts_and_accepts_peers() {
     std::fs::write(&pid_path, "12345").unwrap();
 
     let stored_addr = std::fs::read_to_string(&addr_path).unwrap();
-    assert_eq!(stored_addr.trim(), addr.as_str(), "stored addr must round-trip");
+    assert_eq!(
+        stored_addr.trim(),
+        addr.as_str(),
+        "stored addr must round-trip"
+    );
 
     let stored_pid: u32 = std::fs::read_to_string(&pid_path)
         .unwrap()

@@ -222,20 +222,23 @@ impl CapabilityAttestation {
     }
 
     pub fn verify(&self) -> bool {
-        let expected = Self::compute_hash(
-            &self.executor_id,
-            &self.job_id,
-            &self.attested_capabilities,
-        );
+        let expected =
+            Self::compute_hash(&self.executor_id, &self.job_id, &self.attested_capabilities);
         self.attestation_hash == expected
     }
 
     /// Returns `Err` if any capability in `required` is absent from the attestation.
     pub fn satisfies(&self, required: &[String]) -> Result<(), String> {
-        let attested: std::collections::HashSet<&str> =
-            self.attested_capabilities.iter().map(|s| s.as_str()).collect();
-        let missing: Vec<&str> =
-            required.iter().filter(|r| !attested.contains(r.as_str())).map(|s| s.as_str()).collect();
+        let attested: std::collections::HashSet<&str> = self
+            .attested_capabilities
+            .iter()
+            .map(|s| s.as_str())
+            .collect();
+        let missing: Vec<&str> = required
+            .iter()
+            .filter(|r| !attested.contains(r.as_str()))
+            .map(|s| s.as_str())
+            .collect();
         if missing.is_empty() {
             Ok(())
         } else {
@@ -452,18 +455,18 @@ mod tests {
             "job-42",
             vec!["rust".into(), "testing".into(), "docs".into()],
         );
-        assert!(att.satisfies(&["rust".to_owned(), "testing".to_owned()]).is_ok());
-        let err = att.satisfies(&["rust".to_owned(), "ml".to_owned()]).unwrap_err();
+        assert!(att
+            .satisfies(&["rust".to_owned(), "testing".to_owned()])
+            .is_ok());
+        let err = att
+            .satisfies(&["rust".to_owned(), "ml".to_owned()])
+            .unwrap_err();
         assert!(err.contains("ml"), "error should name missing capability");
     }
 
     #[test]
     fn tampered_attestation_rejected() {
-        let mut att = CapabilityAttestation::new(
-            "executor-1",
-            "job-42",
-            vec!["rust".into()],
-        );
+        let mut att = CapabilityAttestation::new("executor-1", "job-42", vec!["rust".into()]);
         att.attested_capabilities.push("admin".into()); // tamper
         assert!(!att.verify(), "tampered attestation must not verify");
     }

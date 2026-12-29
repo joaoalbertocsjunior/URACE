@@ -55,12 +55,7 @@ impl Default for SemdiffGateParams {
         Self {
             max_risk_score: 10.0,
             per_file_max: 5.0,
-            languages: vec![
-                "rust".into(),
-                "python".into(),
-                "js".into(),
-                "go".into(),
-            ],
+            languages: vec!["rust".into(), "python".into(), "js".into(), "go".into()],
             required_for_e3: true,
         }
     }
@@ -111,10 +106,8 @@ impl SemdiffGate {
             if after_file.extension().and_then(|e| e.to_str()) != Some("rs") {
                 // Non-Rust files get Unclassified per change unit
                 if before_file.exists() {
-                    let before_src =
-                        std::fs::read_to_string(&before_file).unwrap_or_default();
-                    let after_src =
-                        std::fs::read_to_string(&after_file).unwrap_or_default();
+                    let before_src = std::fs::read_to_string(&before_file).unwrap_or_default();
+                    let after_src = std::fs::read_to_string(&after_file).unwrap_or_default();
                     if before_src != after_src {
                         changes.push(Change {
                             file: rel.to_path_buf(),

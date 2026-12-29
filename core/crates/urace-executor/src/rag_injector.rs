@@ -45,7 +45,10 @@ impl<'a> RagInjector<'a> {
         let context_block = hits
             .iter()
             .map(|(entry, score)| {
-                format!("[prior accepted work, relevance {score:.2}]\n{}", entry.text)
+                format!(
+                    "[prior accepted work, relevance {score:.2}]\n{}",
+                    entry.text
+                )
             })
             .collect::<Vec<_>>()
             .join("\n---\n");
@@ -88,7 +91,10 @@ mod tests {
         let inj = RagInjector::new(&idx, &emb, 1);
         let spec = base_spec();
         let aug = inj.augment(&spec, &[]);
-        assert!(aug.description.contains("prior accepted work"), "context should be prepended");
+        assert!(
+            aug.description.contains("prior accepted work"),
+            "context should be prepended"
+        );
     }
 
     #[test]

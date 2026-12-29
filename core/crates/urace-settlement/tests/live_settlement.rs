@@ -41,11 +41,10 @@ mod live {
         };
 
         // STRIKE_TEST_INVOICE must be a valid BOLT-11 test invoice from the Strike sandbox.
-        let test_invoice = std::env::var("STRIKE_TEST_INVOICE")
-            .unwrap_or_else(|_| {
-                eprintln!("STRIKE_TEST_INVOICE not set — skipping live settlement test");
-                String::new()
-            });
+        let test_invoice = std::env::var("STRIKE_TEST_INVOICE").unwrap_or_else(|_| {
+            eprintln!("STRIKE_TEST_INVOICE not set — skipping live settlement test");
+            String::new()
+        });
         if test_invoice.is_empty() {
             return;
         }

@@ -73,11 +73,16 @@ impl SignedLedgerEntry {
         if self.author_pubkey != expected_pubkey {
             return Err(SignatureError::InvalidPublicKey);
         }
-        let sig_bytes = hex::decode(&self.signature).map_err(|_| SignatureError::SignatureInvalid)?;
-        let sig_arr: [u8; 64] = sig_bytes.try_into().map_err(|_| SignatureError::SignatureInvalid)?;
+        let sig_bytes =
+            hex::decode(&self.signature).map_err(|_| SignatureError::SignatureInvalid)?;
+        let sig_arr: [u8; 64] = sig_bytes
+            .try_into()
+            .map_err(|_| SignatureError::SignatureInvalid)?;
         let sig = ed25519_dalek::Signature::from_bytes(&sig_arr);
         let canonical = self.canonical_bytes();
-        author_key.verify(&canonical, &sig).map_err(|_| SignatureError::SignatureInvalid)
+        author_key
+            .verify(&canonical, &sig)
+            .map_err(|_| SignatureError::SignatureInvalid)
     }
 
     fn canonical_bytes(&self) -> Vec<u8> {
@@ -88,9 +93,14 @@ impl SignedLedgerEntry {
 }
 
 /// Verify a chain of signed entries: each entry's prev_entry_hash must match SHA-256 of previous.
-pub fn verify_chain(entries: &[SignedLedgerEntry], author_key: &VerifyingKey) -> Result<(), ChainError> {
+pub fn verify_chain(
+    entries: &[SignedLedgerEntry],
+    author_key: &VerifyingKey,
+) -> Result<(), ChainError> {
     for (i, entry) in entries.iter().enumerate() {
-        entry.verify(author_key).map_err(|_| ChainError::InvalidSignature(i))?;
+        entry
+            .verify(author_key)
+            .map_err(|_| ChainError::InvalidSignature(i))?;
         if i > 0 {
             let prev_bytes = serde_json::to_vec(&entries[i - 1]).unwrap_or_default();
             let expected_prev_hash = hex::encode(sha2::Sha256::digest(&prev_bytes));
@@ -113,17 +123,26 @@ pub enum ChainError {
     InvalidSignature(usize),
     BrokenChain(usize),
     /// Named-field variant for CHAIN-1: signature verification failed on this entry.
-    SignatureInvalid { entry_id: String },
+    SignatureInvalid {
+        entry_id: String,
+    },
     /// Named-field variant for CHAIN-1: prev_entry_hash link is broken at this entry.
-    ChainBroken { entry_id: String },
+    ChainBroken {
+        entry_id: String,
+    },
 }
 
 /// Like `verify_chain` but returns `ChainError` with named `entry_id` fields (CHAIN-1).
-pub fn verify_chain_entries(entries: &[SignedLedgerEntry], author_key: &VerifyingKey) -> Result<(), ChainError> {
+pub fn verify_chain_entries(
+    entries: &[SignedLedgerEntry],
+    author_key: &VerifyingKey,
+) -> Result<(), ChainError> {
     for (i, entry) in entries.iter().enumerate() {
-        entry.verify(author_key).map_err(|_| ChainError::SignatureInvalid {
-            entry_id: entry.entry_id.clone(),
-        })?;
+        entry
+            .verify(author_key)
+            .map_err(|_| ChainError::SignatureInvalid {
+                entry_id: entry.entry_id.clone(),
+            })?;
         if i > 0 {
             let prev_bytes = serde_json::to_vec(&entries[i - 1]).unwrap_or_default();
             let expected_prev_hash = hex::encode(sha2::Sha256::digest(&prev_bytes));
@@ -196,17 +215,26 @@ pub struct LedgerVerifier {
 impl LedgerVerifier {
     /// Ed25519-only verifier. HMAC entries will return `LedgerSigError::NoHmacSecret`.
     pub fn new_ed25519(key: VerifyingKey) -> Self {
-        Self { ed25519_key: Some(key), hmac_secret: None }
+        Self {
+            ed25519_key: Some(key),
+            hmac_secret: None,
+        }
     }
 
     /// Dual-mode verifier: can verify both Ed25519 and legacy HMAC entries.
     pub fn new_dual(key: VerifyingKey, hmac_secret: [u8; 32]) -> Self {
-        Self { ed25519_key: Some(key), hmac_secret: Some(hmac_secret) }
+        Self {
+            ed25519_key: Some(key),
+            hmac_secret: Some(hmac_secret),
+        }
     }
 
     /// HMAC-only verifier (for tooling that only needs legacy verification).
     pub fn new_hmac_legacy(hmac_secret: [u8; 32]) -> Self {
-        Self { ed25519_key: None, hmac_secret: Some(hmac_secret) }
+        Self {
+            ed25519_key: None,
+            hmac_secret: Some(hmac_secret),
+        }
     }
 
     /// Detect the scheme from the `signature` field and verify accordingly.
@@ -218,7 +246,10 @@ impl LedgerVerifier {
         let scheme = detect_scheme(&entry.signature);
         match scheme {
             SignatureScheme::Ed25519 => {
-                let key = self.ed25519_key.as_ref().ok_or(LedgerSigError::NoEd25519Key)?;
+                let key = self
+                    .ed25519_key
+                    .as_ref()
+                    .ok_or(LedgerSigError::NoEd25519Key)?;
                 // Strip the "ed25519:" prefix and re-use SignedLedgerEntry::verify.
                 // The signature stored in the entry already has the prefix; we need to
                 // temporarily remove it for the underlying verify call.
@@ -231,7 +262,10 @@ impl LedgerVerifier {
                 e.verify(key).map_err(|_| LedgerSigError::Ed25519Invalid)
             }
             SignatureScheme::HmacLegacy => {
-                let secret = self.hmac_secret.as_ref().ok_or(LedgerSigError::NoHmacSecret)?;
+                let secret = self
+                    .hmac_secret
+                    .as_ref()
+                    .ok_or(LedgerSigError::NoHmacSecret)?;
                 // The HMAC is over canonical JSON of the entry fields (payload_digest used as
                 // the payload).  We reconstruct the same canonical bytes that the journal uses.
                 let hmac_hex = entry
@@ -255,7 +289,11 @@ pub fn detect_scheme(sig: &str) -> SignatureScheme {
 
 /// Verify an HMAC-signed `SignedLedgerEntry` where the HMAC covers the entry's
 /// canonical JSON (signature field zeroed / stripped of prefix).
-fn verify_hmac_entry(entry: &SignedLedgerEntry, secret: &[u8; 32], hmac_hex: &str) -> Result<(), LedgerSigError> {
+fn verify_hmac_entry(
+    entry: &SignedLedgerEntry,
+    secret: &[u8; 32],
+    hmac_hex: &str,
+) -> Result<(), LedgerSigError> {
     use hmac::{Hmac, Mac};
     use sha2::Sha256;
     type HmacSha256 = Hmac<Sha256>;
@@ -265,7 +303,8 @@ fn verify_hmac_entry(entry: &SignedLedgerEntry, secret: &[u8; 32], hmac_hex: &st
     canonical_entry.signature = String::new();
     let canonical = serde_json::to_vec(&canonical_entry).unwrap_or_default();
 
-    let mut mac = HmacSha256::new_from_slice(secret).map_err(|_| LedgerSigError::MalformedSignature)?;
+    let mut mac =
+        HmacSha256::new_from_slice(secret).map_err(|_| LedgerSigError::MalformedSignature)?;
     mac.update(&canonical);
     let expected = hex::encode(mac.finalize().into_bytes());
 
@@ -454,7 +493,14 @@ mod tests {
     fn make_hmac_entry(secret: &[u8; 32]) -> SignedLedgerEntry {
         let prev_hash = [0u8; 32];
         let payload_digest: [u8; 32] = sha2::Sha256::digest(b"hmac-payload").into();
-        sign_entry_hmac("hmac-entry-1", &prev_hash, 2_000_000, &payload_digest, 0, secret)
+        sign_entry_hmac(
+            "hmac-entry-1",
+            &prev_hash,
+            2_000_000,
+            &payload_digest,
+            0,
+            secret,
+        )
     }
 
     #[test]
@@ -480,6 +526,9 @@ mod tests {
         let key = gen_key();
         let entry = make_ed25519_entry(&key);
         let verifier = LedgerVerifier::new_hmac_legacy([0xabu8; 32]);
-        assert_eq!(verifier.detect_and_verify(&entry), Err(LedgerSigError::NoEd25519Key));
+        assert_eq!(
+            verifier.detect_and_verify(&entry),
+            Err(LedgerSigError::NoEd25519Key)
+        );
     }
 }

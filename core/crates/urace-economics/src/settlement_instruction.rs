@@ -51,7 +51,14 @@ impl SettlementInstruction {
         recipient: &str,
         rail: SettlementRail,
     ) -> Self {
-        Self::new_with_peg(entitlement_id, funding_source_id, amount_units, recipient, rail, 1)
+        Self::new_with_peg(
+            entitlement_id,
+            funding_source_id,
+            amount_units,
+            recipient,
+            rail,
+            1,
+        )
     }
 
     /// Construct with an explicit peg rate snapshot.
@@ -120,7 +127,8 @@ mod tests {
 
     #[test]
     fn instruction_id_is_non_empty_uuid_v7() {
-        let inst = SettlementInstruction::new("ent-1", "fund-1", 100, "alice", SettlementRail::Internal);
+        let inst =
+            SettlementInstruction::new("ent-1", "fund-1", 100, "alice", SettlementRail::Internal);
         // UUID v7 strings are 36 chars; version nibble is '7'.
         assert_eq!(inst.instruction_id.len(), 36);
         assert_eq!(inst.instruction_id.chars().nth(14), Some('7'));
@@ -129,7 +137,8 @@ mod tests {
     #[test]
     fn internal_adapter_confirms() {
         let adapter = InternalSettlementAdapter;
-        let inst = SettlementInstruction::new("ent-2", "fund-2", 50, "bob", SettlementRail::Internal);
+        let inst =
+            SettlementInstruction::new("ent-2", "fund-2", 50, "bob", SettlementRail::Internal);
         assert_eq!(adapter.submit(&inst), SettlementStatus::Confirmed);
     }
 
@@ -141,14 +150,16 @@ mod tests {
 
     #[test]
     fn idempotency_key_is_uuid_v7() {
-        let inst = SettlementInstruction::new("ent-4", "fund-4", 1, "dave", SettlementRail::Lightning);
+        let inst =
+            SettlementInstruction::new("ent-4", "fund-4", 1, "dave", SettlementRail::Lightning);
         assert_eq!(inst.idempotency_key.len(), 36);
         assert_eq!(inst.idempotency_key.chars().nth(14), Some('7'));
     }
 
     #[test]
     fn confirm_transitions_status() {
-        let mut inst = SettlementInstruction::new("ent-5", "fund-5", 10, "eve", SettlementRail::Bank);
+        let mut inst =
+            SettlementInstruction::new("ent-5", "fund-5", 10, "eve", SettlementRail::Bank);
         assert_eq!(inst.status, SettlementStatus::Pending);
         inst.confirm();
         assert_eq!(inst.status, SettlementStatus::Confirmed);
@@ -156,21 +167,28 @@ mod tests {
 
     #[test]
     fn fail_transitions_status() {
-        let mut inst = SettlementInstruction::new("ent-6", "fund-6", 10, "frank", SettlementRail::Evm);
+        let mut inst =
+            SettlementInstruction::new("ent-6", "fund-6", 10, "frank", SettlementRail::Evm);
         inst.fail();
         assert!(matches!(inst.status, SettlementStatus::Failed(_)));
     }
 
     #[test]
     fn new_peg_rate_defaults_to_one() {
-        let inst = SettlementInstruction::new("ent-7", "fund-7", 100, "grace", SettlementRail::Lightning);
+        let inst =
+            SettlementInstruction::new("ent-7", "fund-7", 100, "grace", SettlementRail::Lightning);
         assert_eq!(inst.peg_rate, 1);
     }
 
     #[test]
     fn new_with_peg_stores_rate() {
         let inst = SettlementInstruction::new_with_peg(
-            "ent-8", "fund-8", 100, "heidi", SettlementRail::Evm, 50,
+            "ent-8",
+            "fund-8",
+            100,
+            "heidi",
+            SettlementRail::Evm,
+            50,
         );
         assert_eq!(inst.peg_rate, 50);
     }

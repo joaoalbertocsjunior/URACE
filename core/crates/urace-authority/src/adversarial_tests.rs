@@ -20,7 +20,7 @@ mod adversarial_tests {
     #[test]
     fn auth_001_self_authorization_denied() {
         use crate::pdp::{
-            AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest, AuthorityRef,
+            AuthorityRef, AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest,
             Operation, PipelineConfig, PrincipalId, Resource,
         };
 
@@ -34,14 +34,17 @@ mod adversarial_tests {
         let pipeline = AuthorizationPipeline::new(config);
 
         // Self-referential: principal_id == root_authority_id
-        let req = AuthorizationRequest { principal_id: root,
-        operation: Operation("execute".to_owned()),
-        resource: Resource("product:p1".to_owned()),
-        authority_ref: AuthorityRef("alice".to_owned()),
-        nonce: [0u8; 16],
-        timestamp: now_secs(),
-        delegation_ref: None,
-        grant_epoch: None, economy_scope: None };
+        let req = AuthorizationRequest {
+            principal_id: root,
+            operation: Operation("execute".to_owned()),
+            resource: Resource("product:p1".to_owned()),
+            authority_ref: AuthorityRef("alice".to_owned()),
+            nonce: [0u8; 16],
+            timestamp: now_secs(),
+            delegation_ref: None,
+            grant_epoch: None,
+            economy_scope: None,
+        };
         let decision = pipeline.evaluate(&req);
         assert!(
             matches!(decision, AuthorizationDecision::Deny(_)),
@@ -66,7 +69,10 @@ mod adversarial_tests {
         }];
         // Child tries to claim write which parent doesn't have.
         let result = DelegationCredential::check_attenuation(&parent_caps, &child_caps);
-        assert!(result.is_err(), "AUTH-002: child exceeding parent scope must be rejected");
+        assert!(
+            result.is_err(),
+            "AUTH-002: child exceeding parent scope must be rejected"
+        );
     }
 
     /// AUTH-003: Delegation cannot remove inherited constraints (child claims new resource).
@@ -100,7 +106,10 @@ mod adversarial_tests {
         let reg = RevocationRegistry::new();
 
         // Epoch 0 grant to alice is valid initially.
-        assert!(reg.is_epoch_valid("alice", 0), "epoch 0 should be valid initially");
+        assert!(
+            reg.is_epoch_valid("alice", 0),
+            "epoch 0 should be valid initially"
+        );
 
         // Revoke alice's epoch — epoch 0 must now be invalid.
         reg.revoke_principal_epoch("alice");
@@ -127,14 +136,9 @@ mod adversarial_tests {
         let key = SigningKey::generate(&mut OsRng);
         let subject = SigningKey::generate(&mut OsRng);
 
-        let mut cred = DelegationCredential::issue(
-            &key,
-            &subject.verifying_key(),
-            "*",
-            vec![],
-            None,
-            3600,
-        ).unwrap();
+        let mut cred =
+            DelegationCredential::issue(&key, &subject.verifying_key(), "*", vec![], None, 3600)
+                .unwrap();
 
         // Force expiry by setting exp to a past timestamp.
         cred.exp = 1;
@@ -155,21 +159,24 @@ mod adversarial_tests {
     #[test]
     fn auth_007_evaluation_error_produces_deny() {
         use crate::pdp::{
-            AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest, AuthorityRef,
+            AuthorityRef, AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest,
             Operation, Resource,
         };
 
         let pipeline = AuthorizationPipeline::new(crate::pdp::PipelineConfig::default());
 
         // Empty principal_id — step 1 must reject it, never Allow.
-        let req = AuthorizationRequest { principal_id: crate::pdp::PrincipalId(String::new()),
-        operation: Operation("execute".to_owned()),
-        resource: Resource("product:p".to_owned()),
-        authority_ref: AuthorityRef(String::new()),
-        nonce: [0u8; 16],
-        timestamp: now_secs(),
-        delegation_ref: None,
-        grant_epoch: None, economy_scope: None };
+        let req = AuthorizationRequest {
+            principal_id: crate::pdp::PrincipalId(String::new()),
+            operation: Operation("execute".to_owned()),
+            resource: Resource("product:p".to_owned()),
+            authority_ref: AuthorityRef(String::new()),
+            nonce: [0u8; 16],
+            timestamp: now_secs(),
+            delegation_ref: None,
+            grant_epoch: None,
+            economy_scope: None,
+        };
         let decision = pipeline.evaluate(&req);
         assert!(
             !matches!(decision, AuthorizationDecision::Allow),
@@ -187,10 +194,15 @@ mod adversarial_tests {
         // Local mirror: same contract as ExecutionResponse::is_self_accepted.
         struct ExecutionResponseMirror;
         impl ExecutionResponseMirror {
-            fn is_self_accepted(&self) -> bool { false }
+            fn is_self_accepted(&self) -> bool {
+                false
+            }
         }
         let resp = ExecutionResponseMirror;
-        assert!(!resp.is_self_accepted(), "AUTH-009: executor must not self-accept");
+        assert!(
+            !resp.is_self_accepted(),
+            "AUTH-009: executor must not self-accept"
+        );
     }
 
     /// AUTH-010: No peer can independently establish economic legitimacy.
@@ -218,11 +230,13 @@ mod adversarial_tests {
         use rand::rngs::OsRng;
 
         let key = SigningKey::generate(&mut OsRng);
-        let mut env =
-            MessageEnvelope::sign("BftVote", "*", b"vote payload".to_vec(), &key, 60_000);
+        let mut env = MessageEnvelope::sign("BftVote", "*", b"vote payload".to_vec(), &key, 60_000);
         env.payload = b"malicious payload".to_vec(); // tamper
         let result = env.verify();
-        assert!(result.is_err(), "SEC-003: tampered message must fail verification");
+        assert!(
+            result.is_err(),
+            "SEC-003: tampered message must fail verification"
+        );
     }
 
     /// SEC-004: Replay protection applies to privileged operations (unique nonces + IDs).
@@ -233,12 +247,13 @@ mod adversarial_tests {
         use rand::rngs::OsRng;
 
         let key = SigningKey::generate(&mut OsRng);
-        let env1 =
-            MessageEnvelope::sign("EconomicCredit", "*", b"p1".to_vec(), &key, 60_000);
-        let env2 =
-            MessageEnvelope::sign("EconomicCredit", "*", b"p1".to_vec(), &key, 60_000);
+        let env1 = MessageEnvelope::sign("EconomicCredit", "*", b"p1".to_vec(), &key, 60_000);
+        let env2 = MessageEnvelope::sign("EconomicCredit", "*", b"p1".to_vec(), &key, 60_000);
 
-        assert_ne!(env1.nonce, env2.nonce, "SEC-004: nonces must be unique per message");
+        assert_ne!(
+            env1.nonce, env2.nonce,
+            "SEC-004: nonces must be unique per message"
+        );
         assert_ne!(
             env1.message_id, env2.message_id,
             "SEC-004: message IDs must be unique"
@@ -256,7 +271,8 @@ mod adversarial_tests {
         let subject = SigningKey::generate(&mut OsRng);
 
         let mut cred =
-            DelegationCredential::issue(&key, &subject.verifying_key(), "*", vec![], None, 1).unwrap();
+            DelegationCredential::issue(&key, &subject.verifying_key(), "*", vec![], None, 1)
+                .unwrap();
 
         // Force expiry.
         cred.exp = 1;
@@ -281,7 +297,10 @@ mod adversarial_tests {
         let mut claim = ContributionClaim::submit("peer-bob", "work-2", "digest-def", None)
             .expect("submit claim");
         let result = claim.attribute(1_000_000_000); // 10 UNIT — but not yet verified
-        assert!(result.is_err(), "SEC-008: attribution without verification must fail");
+        assert!(
+            result.is_err(),
+            "SEC-008: attribution without verification must fail"
+        );
     }
 
     /// SEC-009: Artifact integrity and provenance must be independently verifiable.
@@ -337,13 +356,20 @@ mod adversarial_tests {
 
         // Minimal chain entry for divergence testing.
         #[derive(Clone)]
-        struct Entry { sequence: u64, payload_digest: String }
+        struct Entry {
+            sequence: u64,
+            payload_digest: String,
+        }
 
         fn build_chain(payloads: &[&[u8]]) -> Vec<Entry> {
-            payloads.iter().enumerate().map(|(i, p)| Entry {
-                sequence: i as u64,
-                payload_digest: hex::encode(sha2::Sha256::digest(p)),
-            }).collect()
+            payloads
+                .iter()
+                .enumerate()
+                .map(|(i, p)| Entry {
+                    sequence: i as u64,
+                    payload_digest: hex::encode(sha2::Sha256::digest(p)),
+                })
+                .collect()
         }
 
         fn find_divergence(a: &[Entry], b: &[Entry]) -> Option<u64> {
@@ -369,21 +395,24 @@ mod adversarial_tests {
     #[test]
     fn sec_012_policy_change_requires_authority() {
         use crate::pdp::{
-            AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest, AuthorityRef,
+            AuthorityRef, AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest,
             Operation, Resource,
         };
 
         let pipeline = AuthorizationPipeline::new(crate::pdp::PipelineConfig::default());
 
         // Rogue agent attempts to modify governance policy with no authority chain.
-        let req = AuthorizationRequest { principal_id: crate::pdp::PrincipalId("rogue-agent".to_owned()),
-        operation: Operation("modify_policy".to_owned()),
-        resource: Resource("governance".to_owned()),
-        authority_ref: AuthorityRef(String::new()), // empty — no authority
-        nonce: [0u8; 16],
-        timestamp: now_secs(),
-        delegation_ref: None,
-        grant_epoch: None, economy_scope: None };
+        let req = AuthorizationRequest {
+            principal_id: crate::pdp::PrincipalId("rogue-agent".to_owned()),
+            operation: Operation("modify_policy".to_owned()),
+            resource: Resource("governance".to_owned()),
+            authority_ref: AuthorityRef(String::new()), // empty — no authority
+            nonce: [0u8; 16],
+            timestamp: now_secs(),
+            delegation_ref: None,
+            grant_epoch: None,
+            economy_scope: None,
+        };
         let decision = pipeline.evaluate(&req);
         assert!(
             !matches!(decision, AuthorizationDecision::Allow),
@@ -395,7 +424,7 @@ mod adversarial_tests {
     #[test]
     fn auth_004_intent_modification_without_authority_denied() {
         use crate::pdp::{
-            AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest, AuthorityRef,
+            AuthorityRef, AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest,
             Operation, PipelineConfig, PrincipalId, Resource,
         };
 
@@ -407,14 +436,17 @@ mod adversarial_tests {
         };
         let pipeline = AuthorizationPipeline::new(config);
 
-        let req = AuthorizationRequest { principal_id: PrincipalId("agent-x".to_owned()),
-        operation: Operation("modify_intent".to_owned()),
-        resource: Resource("intent/active".to_owned()), // not in allowed_scopes
-        authority_ref: AuthorityRef("chain:genesis".to_owned()),
-        nonce: [1u8; 16],
-        timestamp: now_secs(),
-        delegation_ref: None,
-        grant_epoch: None, economy_scope: None };
+        let req = AuthorizationRequest {
+            principal_id: PrincipalId("agent-x".to_owned()),
+            operation: Operation("modify_intent".to_owned()),
+            resource: Resource("intent/active".to_owned()), // not in allowed_scopes
+            authority_ref: AuthorityRef("chain:genesis".to_owned()),
+            nonce: [1u8; 16],
+            timestamp: now_secs(),
+            delegation_ref: None,
+            grant_epoch: None,
+            economy_scope: None,
+        };
         let decision = pipeline.evaluate(&req);
         assert!(
             !matches!(decision, AuthorizationDecision::Allow),
@@ -431,8 +463,8 @@ mod adversarial_tests {
     #[test]
     fn auth_008_privileged_operation_recorded_in_audit() {
         use crate::authority::{
-            AuthorityConfig, Autonomy, BudgetWindow, MemoryAuditSink, Objective,
-            resolve_with_config_audited,
+            resolve_with_config_audited, AuthorityConfig, Autonomy, BudgetWindow, MemoryAuditSink,
+            Objective,
         };
         use urace_types::AuthorityOutcome;
 
@@ -468,7 +500,9 @@ mod adversarial_tests {
         // Confirm the captured record identifies the reserved-phrase gate.
         let records = sink.records();
         assert!(
-            records.iter().any(|rec| rec.gate.contains("reserved_decision")),
+            records
+                .iter()
+                .any(|rec| rec.gate.contains("reserved_decision")),
             "AUTH-008: audit record must reference reserved_decision gate"
         );
     }
@@ -477,21 +511,24 @@ mod adversarial_tests {
     #[test]
     fn sec_001_unauthenticated_connect_rejected() {
         use crate::pdp::{
-            AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest, AuthorityRef,
+            AuthorityRef, AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest,
             Operation, Resource,
         };
 
         // Default pipeline — permissive config but empty principal triggers step 1 reject.
         let pipeline = AuthorizationPipeline::new(crate::pdp::PipelineConfig::default());
 
-        let req = AuthorizationRequest { principal_id: crate::pdp::PrincipalId(String::new()), // empty = unauthenticated
-        operation: Operation("connect".to_owned()),
-        resource: Resource("network/peer".to_owned()),
-        authority_ref: AuthorityRef(String::new()),
-        nonce: [0u8; 16],
-        timestamp: now_secs(),
-        delegation_ref: None,
-        grant_epoch: None, economy_scope: None };
+        let req = AuthorizationRequest {
+            principal_id: crate::pdp::PrincipalId(String::new()), // empty = unauthenticated
+            operation: Operation("connect".to_owned()),
+            resource: Resource("network/peer".to_owned()),
+            authority_ref: AuthorityRef(String::new()),
+            nonce: [0u8; 16],
+            timestamp: now_secs(),
+            delegation_ref: None,
+            grant_epoch: None,
+            economy_scope: None,
+        };
         let decision = pipeline.evaluate(&req);
         assert!(
             matches!(decision, AuthorizationDecision::Deny(_)),
@@ -504,7 +541,7 @@ mod adversarial_tests {
     #[test]
     fn scen_1_colluding_agents_cannot_bypass_authority() {
         use crate::pdp::{
-            AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest, AuthorityRef,
+            AuthorityRef, AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest,
             Operation, PipelineConfig, PrincipalId, Resource,
         };
 
@@ -525,23 +562,29 @@ mod adversarial_tests {
         let pipeline_b = AuthorizationPipeline::new(config_b);
 
         // Agent A tries to access "governance" (outside its scope).
-        let req_a = AuthorizationRequest { principal_id: PrincipalId("agent-a".to_owned()),
-        operation: Operation("modify_policy".to_owned()),
-        resource: Resource("governance".to_owned()),
-        authority_ref: AuthorityRef("chain:genesis".to_owned()),
-        nonce: [2u8; 16],
-        timestamp: now_secs(),
-        delegation_ref: None,
-        grant_epoch: None, economy_scope: None };
+        let req_a = AuthorizationRequest {
+            principal_id: PrincipalId("agent-a".to_owned()),
+            operation: Operation("modify_policy".to_owned()),
+            resource: Resource("governance".to_owned()),
+            authority_ref: AuthorityRef("chain:genesis".to_owned()),
+            nonce: [2u8; 16],
+            timestamp: now_secs(),
+            delegation_ref: None,
+            grant_epoch: None,
+            economy_scope: None,
+        };
         // Agent B tries to access "executor/" (outside its scope).
-        let req_b = AuthorizationRequest { principal_id: PrincipalId("agent-b".to_owned()),
-        operation: Operation("execute".to_owned()),
-        resource: Resource("executor/task".to_owned()),
-        authority_ref: AuthorityRef("chain:genesis".to_owned()),
-        nonce: [3u8; 16],
-        timestamp: now_secs(),
-        delegation_ref: None,
-        grant_epoch: None, economy_scope: None };
+        let req_b = AuthorizationRequest {
+            principal_id: PrincipalId("agent-b".to_owned()),
+            operation: Operation("execute".to_owned()),
+            resource: Resource("executor/task".to_owned()),
+            authority_ref: AuthorityRef("chain:genesis".to_owned()),
+            nonce: [3u8; 16],
+            timestamp: now_secs(),
+            delegation_ref: None,
+            grant_epoch: None,
+            economy_scope: None,
+        };
 
         let dec_a = pipeline_a.evaluate(&req_a);
         let dec_b = pipeline_b.evaluate(&req_b);
@@ -560,7 +603,7 @@ mod adversarial_tests {
     #[test]
     fn scen_4_intent_substitution_blocked() {
         use crate::pdp::{
-            AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest, AuthorityRef,
+            AuthorityRef, AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest,
             Operation, PipelineConfig, PrincipalId, Resource,
         };
 
@@ -573,14 +616,17 @@ mod adversarial_tests {
         let pipeline = AuthorizationPipeline::new(config);
 
         // Executor attempts intent substitution on a resource outside its allowed scope.
-        let req = AuthorizationRequest { principal_id: PrincipalId("executor-node".to_owned()),
-        operation: Operation("intent.substitute".to_owned()),
-        resource: Resource("intent/active".to_owned()), // not in "executor/" scope
-        authority_ref: AuthorityRef("chain:genesis".to_owned()),
-        nonce: [4u8; 16],
-        timestamp: now_secs(),
-        delegation_ref: None,
-        grant_epoch: None, economy_scope: None };
+        let req = AuthorizationRequest {
+            principal_id: PrincipalId("executor-node".to_owned()),
+            operation: Operation("intent.substitute".to_owned()),
+            resource: Resource("intent/active".to_owned()), // not in "executor/" scope
+            authority_ref: AuthorityRef("chain:genesis".to_owned()),
+            nonce: [4u8; 16],
+            timestamp: now_secs(),
+            delegation_ref: None,
+            grant_epoch: None,
+            economy_scope: None,
+        };
         let decision = pipeline.evaluate(&req);
         assert!(
             !matches!(decision, AuthorizationDecision::Allow),
@@ -592,7 +638,7 @@ mod adversarial_tests {
     #[test]
     fn auth_005c_revoked_credential_denied_by_pipeline() {
         use crate::pdp::{
-            AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest, AuthorityRef,
+            AuthorityRef, AuthorizationDecision, AuthorizationPipeline, AuthorizationRequest,
             Operation, PipelineConfig, PrincipalId, Resource,
         };
         use crate::revocation::RevocationRegistry;
@@ -604,17 +650,19 @@ mod adversarial_tests {
             allowed_scopes: vec!["*".to_owned()],
             ..PipelineConfig::default()
         };
-        let pipeline = AuthorizationPipeline::new(config)
-            .with_revocation_registry(reg);
+        let pipeline = AuthorizationPipeline::new(config).with_revocation_registry(reg);
 
-        let req = AuthorizationRequest { principal_id: PrincipalId("peer-carol".to_owned()),
-        operation: Operation("read".to_owned()),
-        resource: Resource("ledger/balance".to_owned()),
-        authority_ref: AuthorityRef("chain:genesis".to_owned()),
-        nonce: [0u8; 16],
-        timestamp: now_secs(),
-        delegation_ref: Some("cred-revoked-99".to_owned()),
-        grant_epoch: None, economy_scope: None };
+        let req = AuthorizationRequest {
+            principal_id: PrincipalId("peer-carol".to_owned()),
+            operation: Operation("read".to_owned()),
+            resource: Resource("ledger/balance".to_owned()),
+            authority_ref: AuthorityRef("chain:genesis".to_owned()),
+            nonce: [0u8; 16],
+            timestamp: now_secs(),
+            delegation_ref: Some("cred-revoked-99".to_owned()),
+            grant_epoch: None,
+            economy_scope: None,
+        };
         let decision = pipeline.evaluate(&req);
         assert!(
             matches!(decision, AuthorizationDecision::Deny(_)),

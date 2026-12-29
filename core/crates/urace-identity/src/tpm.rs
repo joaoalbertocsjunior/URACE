@@ -97,7 +97,9 @@ impl TpmBackend for SoftwareTpm {
         Ok(())
     }
 
-    fn is_hardware(&self) -> bool { false }
+    fn is_hardware(&self) -> bool {
+        false
+    }
 }
 
 #[cfg(test)]
@@ -118,7 +120,10 @@ mod tests {
         let tpm = SoftwareTpm;
         let nonce = b"nonce-a";
         let report = tpm.attest(nonce, "00aa").unwrap();
-        assert!(matches!(tpm.verify(&report, b"nonce-b"), Err(TpmError::NonceMismatch)));
+        assert!(matches!(
+            tpm.verify(&report, b"nonce-b"),
+            Err(TpmError::NonceMismatch)
+        ));
     }
 
     #[test]

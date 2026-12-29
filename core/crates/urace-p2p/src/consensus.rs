@@ -280,7 +280,10 @@ impl BftRound {
         self.verify_signature(&vote)?;
 
         // Equivocation check.
-        let evidence = self.equivocation_evidence.entry(vote.peer_id.clone()).or_default();
+        let evidence = self
+            .equivocation_evidence
+            .entry(vote.peer_id.clone())
+            .or_default();
         if let Some(prior) = evidence.first() {
             if prior.seal_hash != vote.seal_hash {
                 evidence.push(vote.clone());
@@ -399,7 +402,8 @@ impl StateRootVerifier {
     ///
     /// A peer's claim overwrites its previous claim (most-recent wins).
     pub fn record_root(&mut self, peer_id: &str, root_hex: &str) {
-        self.peer_roots.insert(peer_id.to_string(), root_hex.to_string());
+        self.peer_roots
+            .insert(peer_id.to_string(), root_hex.to_string());
     }
 
     /// Return the root agreed upon by >= threshold peers, or None.
@@ -519,9 +523,21 @@ mod tests {
     #[test]
     fn fork_selection_longest_chain_wins() {
         let forks = vec![
-            ForkCandidate { seal_hash: "aaa".into(), row_count: 100, proposer_peer_id: "p1".into() },
-            ForkCandidate { seal_hash: "bbb".into(), row_count: 200, proposer_peer_id: "p2".into() },
-            ForkCandidate { seal_hash: "ccc".into(), row_count: 150, proposer_peer_id: "p3".into() },
+            ForkCandidate {
+                seal_hash: "aaa".into(),
+                row_count: 100,
+                proposer_peer_id: "p1".into(),
+            },
+            ForkCandidate {
+                seal_hash: "bbb".into(),
+                row_count: 200,
+                proposer_peer_id: "p2".into(),
+            },
+            ForkCandidate {
+                seal_hash: "ccc".into(),
+                row_count: 150,
+                proposer_peer_id: "p3".into(),
+            },
         ];
         let winner = select_canonical_fork(&forks).unwrap();
         assert_eq!(winner.row_count, 200);
@@ -531,8 +547,16 @@ mod tests {
     #[test]
     fn fork_selection_tie_broken_by_hash() {
         let forks = vec![
-            ForkCandidate { seal_hash: "zzz".into(), row_count: 50, proposer_peer_id: "p1".into() },
-            ForkCandidate { seal_hash: "aaa".into(), row_count: 50, proposer_peer_id: "p2".into() },
+            ForkCandidate {
+                seal_hash: "zzz".into(),
+                row_count: 50,
+                proposer_peer_id: "p1".into(),
+            },
+            ForkCandidate {
+                seal_hash: "aaa".into(),
+                row_count: 50,
+                proposer_peer_id: "p2".into(),
+            },
         ];
         // Tie-breaking: `b.seal_hash.cmp(&a.seal_hash)` in max_by.
         // When a="zzz", b="aaa": "aaa".cmp("zzz") = Less → a wins → "aaa" (second element).
@@ -658,7 +682,10 @@ mod tests {
         assert!(!round.finalized, "one vote is not enough for supermajority");
         let v2 = make_signed_vote(&sk2, &pk2, "hash-fin");
         round.add_vote(v2).unwrap();
-        assert!(round.finalized, "two votes on network of 3 should finalize (threshold=2)");
+        assert!(
+            round.finalized,
+            "two votes on network of 3 should finalize (threshold=2)"
+        );
     }
 
     /// SEC-3 (CON-01): VoteCollector must verify Ed25519 signatures; unsigned or

@@ -32,7 +32,12 @@ pub struct SessionHandle {
 
 impl SessionHandle {
     pub fn new(id: impl Into<String>, state: Arc<dyn SessionState>) -> Self {
-        Self { id: id.into(), state, created: Instant::now(), op_count: 0 }
+        Self {
+            id: id.into(),
+            state,
+            created: Instant::now(),
+            op_count: 0,
+        }
     }
 
     pub fn touch(&mut self) {
@@ -73,11 +78,7 @@ impl SessionPool {
     }
 
     /// Acquire an existing session or create one via `factory`.
-    pub fn acquire_or_create<F>(
-        &self,
-        key: SessionKey,
-        factory: F,
-    ) -> Arc<dyn SessionState>
+    pub fn acquire_or_create<F>(&self, key: SessionKey, factory: F) -> Arc<dyn SessionState>
     where
         F: FnOnce() -> Arc<dyn SessionState>,
     {
@@ -128,7 +129,10 @@ mod tests {
     use super::*;
 
     fn key(id: &str) -> SessionKey {
-        SessionKey { executor_id: id.into(), model_fingerprint: "v1".into() }
+        SessionKey {
+            executor_id: id.into(),
+            model_fingerprint: "v1".into(),
+        }
     }
 
     #[test]
@@ -144,7 +148,10 @@ mod tests {
         let pool = SessionPool::new(300, 1000, 20);
         let s1 = pool.acquire_or_create(key("claude"), || Arc::new(NoopSession));
         let s2 = pool.acquire_or_create(key("claude"), || Arc::new(NoopSession));
-        assert!(Arc::ptr_eq(&s1, &s2), "second acquire should return same Arc");
+        assert!(
+            Arc::ptr_eq(&s1, &s2),
+            "second acquire should return same Arc"
+        );
     }
 
     #[test]
@@ -152,7 +159,7 @@ mod tests {
         let pool = SessionPool::new(300, 2, 10); // max 2 ops
         pool.acquire_or_create(key("codex"), || Arc::new(NoopSession)); // op 1
         pool.acquire_or_create(key("codex"), || Arc::new(NoopSession)); // op 2 — hits max
-        // Third acquire creates a fresh session.
+                                                                        // Third acquire creates a fresh session.
         let count_before = pool.active_count();
         pool.acquire_or_create(key("codex"), || Arc::new(NoopSession));
         let count_after = pool.active_count();

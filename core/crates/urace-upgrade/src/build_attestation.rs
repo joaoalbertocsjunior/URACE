@@ -54,7 +54,9 @@ impl BuildAttestation {
         let mut valid = 0usize;
         for s in &self.signatures {
             let Some(pk_hex) = trust_root.is_trusted(&s.builder_id) else {
-                return Err(BuildAttestationError::UntrustedBuilder(s.builder_id.clone()));
+                return Err(BuildAttestationError::UntrustedBuilder(
+                    s.builder_id.clone(),
+                ));
             };
             let pk_bytes = hex::decode(pk_hex)
                 .map_err(|_| BuildAttestationError::BadSignature(s.builder_id.clone()))?;
@@ -91,7 +93,7 @@ impl BuildAttestation {
 mod tests {
     use super::*;
     use crate::trust_root::BuilderTrustRoot;
-    use ed25519_dalek::{SigningKey, Signer};
+    use ed25519_dalek::{Signer, SigningKey};
     use std::collections::HashMap;
 
     fn make_trust_root(builders: HashMap<String, String>, quorum: usize) -> BuilderTrustRoot {
@@ -188,7 +190,10 @@ mod tests {
         });
 
         let result = attest.verify("wrong-hash", &trust_root);
-        assert!(matches!(result, Err(BuildAttestationError::BinaryHashMismatch)));
+        assert!(matches!(
+            result,
+            Err(BuildAttestationError::BinaryHashMismatch)
+        ));
     }
 
     #[test]

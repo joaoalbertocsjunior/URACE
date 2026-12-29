@@ -304,7 +304,11 @@ pub static GOVERNANCE_FLOORS: &[GovernanceFloor] = &[
 #[derive(Debug, Clone, PartialEq)]
 pub enum FloorCheckResult {
     Valid,
-    BelowFloor { parameter: String, proposed: f64, floor: f64 },
+    BelowFloor {
+        parameter: String,
+        proposed: f64,
+        floor: f64,
+    },
     UnknownParameter,
 }
 
@@ -327,9 +331,7 @@ pub fn check_governance_floor(parameter: &str, proposed_value: f64) -> FloorChec
 
 /// Validate a batch of governance changes.
 /// Returns Err with the first violation found.
-pub fn validate_governance_changes(
-    changes: &HashMap<String, f64>,
-) -> Result<(), FloorCheckResult> {
+pub fn validate_governance_changes(changes: &HashMap<String, f64>) -> Result<(), FloorCheckResult> {
     for (param, &value) in changes {
         match check_governance_floor(param, value) {
             FloorCheckResult::Valid | FloorCheckResult::UnknownParameter => {}
@@ -365,9 +367,17 @@ impl UncontestedQuorumSpec {
 #[derive(Debug, Clone, PartialEq)]
 pub enum UncontestedEligibility {
     Eligible,
-    TooSoon { waited_secs: u64, required_secs: u64 },
-    WrongClass { got: String },
-    InsufficientSignoffs { got: usize, required: usize },
+    TooSoon {
+        waited_secs: u64,
+        required_secs: u64,
+    },
+    WrongClass {
+        got: String,
+    },
+    InsufficientSignoffs {
+        got: usize,
+        required: usize,
+    },
     AntiGamingClauseNotSatisfied,
 }
 
@@ -379,13 +389,21 @@ pub fn check_uncontested_eligible(
     spec: &UncontestedQuorumSpec,
 ) -> UncontestedEligibility {
     if waited_secs < spec.min_wait_secs {
-        return UncontestedEligibility::TooSoon { waited_secs, required_secs: spec.min_wait_secs };
+        return UncontestedEligibility::TooSoon {
+            waited_secs,
+            required_secs: spec.min_wait_secs,
+        };
     }
     if operation_class != spec.operation_class {
-        return UncontestedEligibility::WrongClass { got: operation_class.to_string() };
+        return UncontestedEligibility::WrongClass {
+            got: operation_class.to_string(),
+        };
     }
     if reviewer_signoffs < spec.min_reviewer_signoffs {
-        return UncontestedEligibility::InsufficientSignoffs { got: reviewer_signoffs, required: spec.min_reviewer_signoffs };
+        return UncontestedEligibility::InsufficientSignoffs {
+            got: reviewer_signoffs,
+            required: spec.min_reviewer_signoffs,
+        };
     }
     if spec.anti_gaming_clause && !anti_gaming_satisfied {
         return UncontestedEligibility::AntiGamingClauseNotSatisfied;
@@ -647,7 +665,12 @@ pub fn check_jurisdictional_compliance(
     action: &str,
     now_unix: u64,
 ) -> Option<JurisdictionalAdvisory> {
-    let high_risk_actions = ["token_transfer", "settlement", "governance_vote", "key_ceremony"];
+    let high_risk_actions = [
+        "token_transfer",
+        "settlement",
+        "governance_vote",
+        "key_ceremony",
+    ];
     let jc = jurisdiction_code.to_uppercase();
     if !REGULATED_JURISDICTIONS.contains(&jc.as_str()) {
         return None;
@@ -724,7 +747,7 @@ mod uncontested_quorum_tests {
     fn all_conditions_met_eligible() {
         let spec = default_spec();
         let result = check_uncontested_eligible(
-            spec.min_wait_secs,     // exactly at the threshold
+            spec.min_wait_secs, // exactly at the threshold
             "operational",
             3,
             true,
@@ -743,13 +766,7 @@ mod uncontested_quorum_tests {
     #[test]
     fn wrong_class_rejected() {
         let spec = default_spec();
-        let result = check_uncontested_eligible(
-            spec.min_wait_secs,
-            "economic",
-            3,
-            true,
-            &spec,
-        );
+        let result = check_uncontested_eligible(spec.min_wait_secs, "economic", 3, true, &spec);
         assert!(matches!(result, UncontestedEligibility::WrongClass { .. }));
     }
 
@@ -763,7 +780,10 @@ mod uncontested_quorum_tests {
             true,
             &spec,
         );
-        assert!(matches!(result, UncontestedEligibility::InsufficientSignoffs { .. }));
+        assert!(matches!(
+            result,
+            UncontestedEligibility::InsufficientSignoffs { .. }
+        ));
     }
 }
 

@@ -1,9 +1,9 @@
+use super::LoopContext;
+use serde_json::Value;
 use std::sync::Arc;
 use tracing::{debug, info, warn};
-use serde_json::Value;
-use urace_authority::authority::{Objective, resolve_with_config};
+use urace_authority::authority::{resolve_with_config, Objective};
 use urace_executor::{ExecutionRequest, ResourceLimits};
-use super::LoopContext;
 
 // ── Standalone task inbox ─────────────────────────────────────────────────────
 
@@ -40,7 +40,11 @@ pub(crate) async fn process_task_inbox(ctx: &Arc<LoopContext>) {
 
     let processed: HashSet<String> = read_jsonl_lines(&results_path)
         .into_iter()
-        .filter_map(|v| v.get("task_id").and_then(|id| id.as_str()).map(|s| s.to_string()))
+        .filter_map(|v| {
+            v.get("task_id")
+                .and_then(|id| id.as_str())
+                .map(|s| s.to_string())
+        })
         .collect();
 
     let inbox = read_jsonl_lines(&inbox_path);
@@ -62,13 +66,29 @@ pub(crate) async fn process_task_inbox(ctx: &Arc<LoopContext>) {
             continue;
         }
 
-        let scope = entry.get("scope").and_then(|v| v.as_str()).unwrap_or("executor").to_string();
-        let description = entry.get("description").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let code = entry.get("code").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let scope = entry
+            .get("scope")
+            .and_then(|v| v.as_str())
+            .unwrap_or("executor")
+            .to_string();
+        let description = entry
+            .get("description")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let code = entry
+            .get("code")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
         let required_capabilities: Vec<String> = entry
             .get("required_capabilities")
             .and_then(|v| v.as_array())
-            .map(|arr| arr.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                    .collect()
+            })
             .unwrap_or_default();
 
         // §62z authority check
@@ -90,8 +110,12 @@ pub(crate) async fn process_task_inbox(ctx: &Arc<LoopContext>) {
         );
         let authority_outcome = format!("{:?}", resolution.outcome);
 
-        let result_entry = if matches!(resolution.outcome, AuthorityOutcome::AutonomouslyAuthorized) {
-            let capability = required_capabilities.first().cloned().unwrap_or_else(|| "general".into());
+        let result_entry = if matches!(resolution.outcome, AuthorityOutcome::AutonomouslyAuthorized)
+        {
+            let capability = required_capabilities
+                .first()
+                .cloned()
+                .unwrap_or_else(|| "general".into());
             let request = ExecutionRequest {
                 executor_id: task_id.clone(),
                 scope: capability,
@@ -106,16 +130,31 @@ pub(crate) async fn process_task_inbox(ctx: &Arc<LoopContext>) {
 
             let exec_result = match ctx.executor_pool.lock() {
                 Ok(pool) => pool.submit(request),
-                Err(_) => Err(urace_executor::ExecutorError::Execution("executor pool lock poisoned".into())),
+                Err(_) => Err(urace_executor::ExecutorError::Execution(
+                    "executor pool lock poisoned".into(),
+                )),
             };
             ctx.cost_ledger.record_call_with_baseline(
-                "local", "claude-sonnet-4-6", &task_id, "daemon",
-                input_tokens, 0, 0, 0, 0.0, direct_usd, Some(scope.as_str()),
+                "local",
+                "claude-sonnet-4-6",
+                &task_id,
+                "daemon",
+                input_tokens,
+                0,
+                0,
+                0,
+                0.0,
+                direct_usd,
+                Some(scope.as_str()),
             );
 
             match exec_result {
                 Ok(result) => {
-                    let status = if result.success { "completed" } else { "failed" };
+                    let status = if result.success {
+                        "completed"
+                    } else {
+                        "failed"
+                    };
                     serde_json::json!({
                         "task_id": task_id,
                         "processed_at": now_secs,
@@ -157,8 +196,7 @@ pub(crate) async fn process_task_inbox(ctx: &Arc<LoopContext>) {
             if let Some(parent) = results_path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            let line = serde_json::to_string(&result_entry)
-                .map_err(std::io::Error::other)?;
+            let line = serde_json::to_string(&result_entry).map_err(std::io::Error::other)?;
             let mut file = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
@@ -177,4 +215,3 @@ pub(crate) async fn process_task_inbox(ctx: &Arc<LoopContext>) {
         }
     }
 }
-

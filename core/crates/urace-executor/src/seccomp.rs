@@ -24,20 +24,38 @@ use std::collections::BTreeSet;
 /// write syscalls are excluded by default.
 pub const DEFAULT_ALLOWLIST: &[&str] = &[
     // Process lifecycle
-    "read", "write", "exit", "exit_group",
+    "read",
+    "write",
+    "exit",
+    "exit_group",
     // Memory management
-    "brk", "mmap", "munmap", "mprotect",
+    "brk",
+    "mmap",
+    "munmap",
+    "mprotect",
     // Thread / futex (required by Rust runtime)
-    "futex", "clone", "set_tid_address", "set_robust_list",
+    "futex",
+    "clone",
+    "set_tid_address",
+    "set_robust_list",
     // Clocks and signals (required for timeout enforcement)
-    "clock_gettime", "clock_nanosleep", "nanosleep",
-    "rt_sigaction", "rt_sigprocmask", "rt_sigreturn",
+    "clock_gettime",
+    "clock_nanosleep",
+    "nanosleep",
+    "rt_sigaction",
+    "rt_sigprocmask",
+    "rt_sigreturn",
     // File descriptors — read-only access to pre-opened FDs
-    "close", "fstat", "lseek", "pread64",
+    "close",
+    "fstat",
+    "lseek",
+    "pread64",
     // Pipe for capturing stdout/stderr
-    "pipe2", "dup2",
+    "pipe2",
+    "dup2",
     // Arch-specific: needed for Rust's standard library on x86-64
-    "arch_prctl", "uname",
+    "arch_prctl",
+    "uname",
 ];
 
 // ── SeccompFilter ─────────────────────────────────────────────────────────────
@@ -72,7 +90,10 @@ impl Default for SeccompFilter {
 
 impl SeccompFilter {
     /// Build a filter from a custom allowlist.
-    pub fn new(allowed: impl IntoIterator<Item = impl Into<String>>, action: SeccompAction) -> Self {
+    pub fn new(
+        allowed: impl IntoIterator<Item = impl Into<String>>,
+        action: SeccompAction,
+    ) -> Self {
         SeccompFilter {
             allowed_syscalls: allowed.into_iter().map(|s| s.into()).collect(),
             default_action: action,
@@ -136,64 +157,64 @@ pub fn install_seccomp_filter() -> Result<(), String> {
     // rule-vector (unconditional allow on match).  Any syscall not listed
     // triggers the mismatch action (KillProcess).
     let syscall_numbers: &[(i64, &str)] = &[
-        (libc::SYS_read,              "read"),
-        (libc::SYS_write,             "write"),
-        (libc::SYS_exit,              "exit"),
-        (libc::SYS_exit_group,        "exit_group"),
-        (libc::SYS_brk,               "brk"),
-        (libc::SYS_mmap,              "mmap"),
-        (libc::SYS_munmap,            "munmap"),
-        (libc::SYS_mprotect,          "mprotect"),
-        (libc::SYS_futex,             "futex"),
-        (libc::SYS_clone,             "clone"),
-        (libc::SYS_clone3,            "clone3"),
-        (libc::SYS_set_tid_address,   "set_tid_address"),
-        (libc::SYS_set_robust_list,   "set_robust_list"),
-        (libc::SYS_clock_gettime,     "clock_gettime"),
-        (libc::SYS_clock_nanosleep,   "clock_nanosleep"),
-        (libc::SYS_nanosleep,         "nanosleep"),
-        (libc::SYS_rt_sigaction,      "rt_sigaction"),
-        (libc::SYS_rt_sigprocmask,    "rt_sigprocmask"),
-        (libc::SYS_rt_sigreturn,      "rt_sigreturn"),
-        (libc::SYS_close,             "close"),
-        (libc::SYS_fstat,             "fstat"),
-        (libc::SYS_lseek,             "lseek"),
-        (libc::SYS_pread64,           "pread64"),
-        (libc::SYS_pipe2,             "pipe2"),
-        (libc::SYS_dup2,              "dup2"),
-        (libc::SYS_arch_prctl,        "arch_prctl"),
-        (libc::SYS_uname,             "uname"),
+        (libc::SYS_read, "read"),
+        (libc::SYS_write, "write"),
+        (libc::SYS_exit, "exit"),
+        (libc::SYS_exit_group, "exit_group"),
+        (libc::SYS_brk, "brk"),
+        (libc::SYS_mmap, "mmap"),
+        (libc::SYS_munmap, "munmap"),
+        (libc::SYS_mprotect, "mprotect"),
+        (libc::SYS_futex, "futex"),
+        (libc::SYS_clone, "clone"),
+        (libc::SYS_clone3, "clone3"),
+        (libc::SYS_set_tid_address, "set_tid_address"),
+        (libc::SYS_set_robust_list, "set_robust_list"),
+        (libc::SYS_clock_gettime, "clock_gettime"),
+        (libc::SYS_clock_nanosleep, "clock_nanosleep"),
+        (libc::SYS_nanosleep, "nanosleep"),
+        (libc::SYS_rt_sigaction, "rt_sigaction"),
+        (libc::SYS_rt_sigprocmask, "rt_sigprocmask"),
+        (libc::SYS_rt_sigreturn, "rt_sigreturn"),
+        (libc::SYS_close, "close"),
+        (libc::SYS_fstat, "fstat"),
+        (libc::SYS_lseek, "lseek"),
+        (libc::SYS_pread64, "pread64"),
+        (libc::SYS_pipe2, "pipe2"),
+        (libc::SYS_dup2, "dup2"),
+        (libc::SYS_arch_prctl, "arch_prctl"),
+        (libc::SYS_uname, "uname"),
         // Additional syscalls Python and glibc need at startup:
-        (libc::SYS_openat,            "openat"),
-        (libc::SYS_newfstatat,        "newfstatat"),
-        (libc::SYS_getdents64,        "getdents64"),
-        (libc::SYS_fcntl,             "fcntl"),
-        (libc::SYS_ioctl,             "ioctl"),
-        (libc::SYS_getcwd,            "getcwd"),
-        (libc::SYS_sigaltstack,       "sigaltstack"),
-        (libc::SYS_prctl,             "prctl"),
-        (libc::SYS_getrandom,         "getrandom"),
-        (libc::SYS_madvise,           "madvise"),
-        (libc::SYS_mremap,            "mremap"),
-        (libc::SYS_getuid,            "getuid"),
-        (libc::SYS_getgid,            "getgid"),
-        (libc::SYS_geteuid,           "geteuid"),
-        (libc::SYS_getegid,           "getegid"),
-        (libc::SYS_getpid,            "getpid"),
-        (libc::SYS_getppid,           "getppid"),
-        (libc::SYS_gettid,            "gettid"),
-        (libc::SYS_tgkill,            "tgkill"),
-        (libc::SYS_restart_syscall,   "restart_syscall"),
-        (libc::SYS_wait4,             "wait4"),
-        (libc::SYS_prlimit64,         "prlimit64"),
-        (libc::SYS_sysinfo,           "sysinfo"),
-        (libc::SYS_times,             "times"),
-        (libc::SYS_readlink,          "readlink"),
-        (libc::SYS_readlinkat,        "readlinkat"),
-        (libc::SYS_statfs,            "statfs"),
-        (libc::SYS_access,            "access"),
-        (libc::SYS_faccessat,         "faccessat"),
-        (libc::SYS_faccessat2,        "faccessat2"),
+        (libc::SYS_openat, "openat"),
+        (libc::SYS_newfstatat, "newfstatat"),
+        (libc::SYS_getdents64, "getdents64"),
+        (libc::SYS_fcntl, "fcntl"),
+        (libc::SYS_ioctl, "ioctl"),
+        (libc::SYS_getcwd, "getcwd"),
+        (libc::SYS_sigaltstack, "sigaltstack"),
+        (libc::SYS_prctl, "prctl"),
+        (libc::SYS_getrandom, "getrandom"),
+        (libc::SYS_madvise, "madvise"),
+        (libc::SYS_mremap, "mremap"),
+        (libc::SYS_getuid, "getuid"),
+        (libc::SYS_getgid, "getgid"),
+        (libc::SYS_geteuid, "geteuid"),
+        (libc::SYS_getegid, "getegid"),
+        (libc::SYS_getpid, "getpid"),
+        (libc::SYS_getppid, "getppid"),
+        (libc::SYS_gettid, "gettid"),
+        (libc::SYS_tgkill, "tgkill"),
+        (libc::SYS_restart_syscall, "restart_syscall"),
+        (libc::SYS_wait4, "wait4"),
+        (libc::SYS_prlimit64, "prlimit64"),
+        (libc::SYS_sysinfo, "sysinfo"),
+        (libc::SYS_times, "times"),
+        (libc::SYS_readlink, "readlink"),
+        (libc::SYS_readlinkat, "readlinkat"),
+        (libc::SYS_statfs, "statfs"),
+        (libc::SYS_access, "access"),
+        (libc::SYS_faccessat, "faccessat"),
+        (libc::SYS_faccessat2, "faccessat2"),
     ];
 
     let mut rules: BTreeMap<i64, Vec<SeccompRule>> = BTreeMap::new();
@@ -217,8 +238,7 @@ pub fn install_seccomp_filter() -> Result<(), String> {
         .try_into()
         .map_err(|e| format!("seccomp BPF compile failed: {e}"))?;
 
-    seccompiler::apply_filter(&bpf_prog)
-        .map_err(|e| format!("seccomp apply_filter failed: {e}"))
+    seccompiler::apply_filter(&bpf_prog).map_err(|e| format!("seccomp apply_filter failed: {e}"))
 }
 
 /// No-op on non-Linux platforms.
@@ -233,13 +253,19 @@ pub fn install_seccomp_filter() -> Result<(), String> {
 /// returns `Err(Vec<String>)` naming the offending syscalls.
 pub fn assert_dangerous_blocked(filter: &SeccompFilter) -> Result<(), Vec<String>> {
     const DANGEROUS: &[&str] = &[
-        "execve", "execveat",         // exec new programs
-        "socket", "connect", "bind",  // network
-        "ptrace",                      // debugger attach
-        "mount", "umount2",           // filesystem manipulation
-        "reboot",                      // system control
+        "execve",
+        "execveat", // exec new programs
+        "socket",
+        "connect",
+        "bind",   // network
+        "ptrace", // debugger attach
+        "mount",
+        "umount2", // filesystem manipulation
+        "reboot",  // system control
         "kexec_load",
-        "create_module", "delete_module", "init_module",
+        "create_module",
+        "delete_module",
+        "init_module",
     ];
     let present: Vec<String> = DANGEROUS
         .iter()
@@ -289,17 +315,17 @@ pub fn install_seccomp_filter_pre_exec() -> Result<(), String> {
     // All other syscalls are permitted (default: Allow).
     // Note: SYS_create_module was removed in Linux 2.6 and is not in libc.
     let blocked: &[(i64, &str)] = &[
-        (libc::SYS_ptrace,          "ptrace"),
-        (libc::SYS_kexec_load,      "kexec_load"),
-        (libc::SYS_delete_module,   "delete_module"),
-        (libc::SYS_init_module,     "init_module"),
-        (libc::SYS_finit_module,    "finit_module"),
-        (libc::SYS_mount,           "mount"),
-        (libc::SYS_umount2,         "umount2"),
-        (libc::SYS_pivot_root,      "pivot_root"),
-        (libc::SYS_reboot,          "reboot"),
-        (libc::SYS_unshare,         "unshare"),
-        (libc::SYS_setns,           "setns"),
+        (libc::SYS_ptrace, "ptrace"),
+        (libc::SYS_kexec_load, "kexec_load"),
+        (libc::SYS_delete_module, "delete_module"),
+        (libc::SYS_init_module, "init_module"),
+        (libc::SYS_finit_module, "finit_module"),
+        (libc::SYS_mount, "mount"),
+        (libc::SYS_umount2, "umount2"),
+        (libc::SYS_pivot_root, "pivot_root"),
+        (libc::SYS_reboot, "reboot"),
+        (libc::SYS_unshare, "unshare"),
+        (libc::SYS_setns, "setns"),
     ];
 
     let mut rules: BTreeMap<i64, Vec<SeccompRule>> = BTreeMap::new();
@@ -314,7 +340,7 @@ pub fn install_seccomp_filter_pre_exec() -> Result<(), String> {
     // Default action = Allow; listed syscalls = KillProcess.
     let filter = BpfFilter::new(
         rules,
-        SeccompAction::Allow,   // default: allow everything not listed
+        SeccompAction::Allow,       // default: allow everything not listed
         SeccompAction::KillProcess, // listed dangerous syscalls: kill immediately
         arch,
     )
@@ -324,8 +350,7 @@ pub fn install_seccomp_filter_pre_exec() -> Result<(), String> {
         .try_into()
         .map_err(|e| format!("seccomp BPF compile failed: {e}"))?;
 
-    seccompiler::apply_filter(&bpf_prog)
-        .map_err(|e| format!("seccomp apply_filter failed: {e}"))
+    seccompiler::apply_filter(&bpf_prog).map_err(|e| format!("seccomp apply_filter failed: {e}"))
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -340,7 +365,11 @@ pub fn install_seccomp_filter_pre_exec() -> Result<(), String> {
 /// Pass the return value of `install_seccomp_filter` and `require = cfg!(target_os = "linux")`.
 /// Returns `Err` only when `require` is true and `result` is `Err`.
 pub fn assert_sandbox_active(result: Result<(), String>, require: bool) -> Result<(), String> {
-    if require { result } else { Ok(()) }
+    if require {
+        result
+    } else {
+        Ok(())
+    }
 }
 
 /// Check that seccomp is accessible via `prctl(PR_GET_SECCOMP)` without installing a filter.
@@ -350,7 +379,9 @@ pub fn assert_sandbox_active(result: Result<(), String>, require: bool) -> Resul
 pub fn check_seccomp_supported() -> Result<(), String> {
     let r = unsafe { libc::prctl(libc::PR_GET_SECCOMP, 0, 0, 0, 0) };
     if r < 0 {
-        Err(format!("seccomp unavailable: prctl(PR_GET_SECCOMP) returned {r}"))
+        Err(format!(
+            "seccomp unavailable: prctl(PR_GET_SECCOMP) returned {r}"
+        ))
     } else {
         Ok(())
     }

@@ -96,72 +96,45 @@ mod tests {
 
     #[test]
     fn d1_allow_required_requester_required_asset() {
-        let d = ScopeEscrowGate::check_open(
-            EconomyScope::Required,
-            EconomyScope::Required,
-            100,
-        )
-        .unwrap();
+        let d = ScopeEscrowGate::check_open(EconomyScope::Required, EconomyScope::Required, 100)
+            .unwrap();
         assert_eq!(d, OpenDecision::Allow);
     }
 
     #[test]
     fn d1_deny_meta_only_requester() {
-        let d = ScopeEscrowGate::check_open(
-            EconomyScope::MetaOnly,
-            EconomyScope::Required,
-            100,
-        )
-        .unwrap();
+        let d = ScopeEscrowGate::check_open(EconomyScope::MetaOnly, EconomyScope::Required, 100)
+            .unwrap();
         assert!(matches!(d, OpenDecision::Deny(_)));
     }
 
     #[test]
     fn d1_deny_meta_only_asset() {
-        let d = ScopeEscrowGate::check_open(
-            EconomyScope::Required,
-            EconomyScope::MetaOnly,
-            100,
-        )
-        .unwrap();
+        let d = ScopeEscrowGate::check_open(EconomyScope::Required, EconomyScope::MetaOnly, 100)
+            .unwrap();
         assert!(matches!(d, OpenDecision::Deny(_)));
     }
 
     #[test]
     fn d1_deny_both_meta_only() {
-        let d = ScopeEscrowGate::check_open(
-            EconomyScope::MetaOnly,
-            EconomyScope::MetaOnly,
-            100,
-        )
-        .unwrap();
+        let d = ScopeEscrowGate::check_open(EconomyScope::MetaOnly, EconomyScope::MetaOnly, 100)
+            .unwrap();
         assert!(matches!(d, OpenDecision::Deny(_)));
     }
 
     #[test]
     fn d1_non_positive_amount_errors() {
-        let err = ScopeEscrowGate::check_open(
-            EconomyScope::Required,
-            EconomyScope::Required,
-            0,
-        )
-        .unwrap_err();
+        let err = ScopeEscrowGate::check_open(EconomyScope::Required, EconomyScope::Required, 0)
+            .unwrap_err();
         assert_eq!(err, ScopeEscrowError::NonPositiveAmount(0));
-        let err = ScopeEscrowGate::check_open(
-            EconomyScope::Required,
-            EconomyScope::Required,
-            -1,
-        )
-        .unwrap_err();
+        let err = ScopeEscrowGate::check_open(EconomyScope::Required, EconomyScope::Required, -1)
+            .unwrap_err();
         assert_eq!(err, ScopeEscrowError::NonPositiveAmount(-1));
     }
 
     #[test]
     fn d1_asset_flip_required_to_meta_only_refunds() {
-        let f = ScopeEscrowGate::check_asset_flip(
-            EconomyScope::Required,
-            EconomyScope::MetaOnly,
-        );
+        let f = ScopeEscrowGate::check_asset_flip(EconomyScope::Required, EconomyScope::MetaOnly);
         assert!(matches!(f, FlipDecision::Refund(_)));
     }
 
@@ -182,10 +155,7 @@ mod tests {
         // asset in the first place) — but the gate must still return
         // Release so an upstream scope-merge bug does not spuriously
         // trigger a refund.
-        let f = ScopeEscrowGate::check_asset_flip(
-            EconomyScope::MetaOnly,
-            EconomyScope::Required,
-        );
+        let f = ScopeEscrowGate::check_asset_flip(EconomyScope::MetaOnly, EconomyScope::Required);
         assert_eq!(f, FlipDecision::Release);
     }
 }

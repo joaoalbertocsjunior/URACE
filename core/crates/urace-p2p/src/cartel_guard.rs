@@ -372,7 +372,9 @@ pub struct RegistrationTimeLock {
 
 impl RegistrationTimeLock {
     pub fn new() -> Self {
-        RegistrationTimeLock { registrations: HashMap::new() }
+        RegistrationTimeLock {
+            registrations: HashMap::new(),
+        }
     }
 
     /// Record a new chunk registration.
@@ -388,17 +390,29 @@ impl RegistrationTimeLock {
     /// Remove a registration (peer withdrew). The next `register()` call for this
     /// triple starts a fresh age window.
     pub fn withdraw(&mut self, peer_id: &str, feature_id: &str, chunk_idx: usize) {
-        self.registrations.remove(&(peer_id.to_owned(), feature_id.to_owned(), chunk_idx));
+        self.registrations
+            .remove(&(peer_id.to_owned(), feature_id.to_owned(), chunk_idx));
     }
 
     /// Returns `true` if the registration is "established":
     /// - Not in the map (registered before this session): assumed established.
     /// - In the map and held for >= `MIN_REGISTRATION_AGE_SECS`: established.
     /// - In the map but too recent: unestablished (filtered out of cartel checks).
-    pub fn is_established(&self, peer_id: &str, feature_id: &str, chunk_idx: usize, now_unix: u64) -> bool {
-        match self.registrations.get(&(peer_id.to_owned(), feature_id.to_owned(), chunk_idx)) {
+    pub fn is_established(
+        &self,
+        peer_id: &str,
+        feature_id: &str,
+        chunk_idx: usize,
+        now_unix: u64,
+    ) -> bool {
+        match self
+            .registrations
+            .get(&(peer_id.to_owned(), feature_id.to_owned(), chunk_idx))
+        {
             None => true, // predates this session — treat as established
-            Some(&registered_at) => now_unix >= registered_at.saturating_add(MIN_REGISTRATION_AGE_SECS),
+            Some(&registered_at) => {
+                now_unix >= registered_at.saturating_add(MIN_REGISTRATION_AGE_SECS)
+            }
         }
     }
 
@@ -414,7 +428,10 @@ impl RegistrationTimeLock {
             .filter(|row| {
                 let peer_id = row.get("peer_id").and_then(serde_json::Value::as_str);
                 let feature_id = row.get("feature_id").and_then(serde_json::Value::as_str);
-                let chunk_idx = row.get("chunk_idx").and_then(serde_json::Value::as_u64).map(|v| v as usize);
+                let chunk_idx = row
+                    .get("chunk_idx")
+                    .and_then(serde_json::Value::as_u64)
+                    .map(|v| v as usize);
                 match (peer_id, feature_id, chunk_idx) {
                     (Some(p), Some(f), Some(c)) => self.is_established(p, f, c, now_unix),
                     _ => true, // incomplete row: keep it, let concentration check handle it
@@ -425,7 +442,9 @@ impl RegistrationTimeLock {
 }
 
 impl Default for RegistrationTimeLock {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 // ── Integrated CartelGuard ────────────────────────────────────────────────────
@@ -464,7 +483,9 @@ impl CartelGuard {
 
     /// Update the collateral balance for a peer.
     pub fn set_collateral(&self, peer_id: &str, ucr: u128) {
-        self.collateral_registry.lock().insert(peer_id.to_owned(), ucr);
+        self.collateral_registry
+            .lock()
+            .insert(peer_id.to_owned(), ucr);
     }
 
     /// Record a new chunk registration in the time-lock.
@@ -472,12 +493,16 @@ impl CartelGuard {
     /// Call this when a `BUNDLE_REPLICA_REGISTERED` event arrives. The registration
     /// will not count toward cartel detection until `MIN_REGISTRATION_AGE_SECS` elapses.
     pub fn register_chunk(&self, peer_id: &str, feature_id: &str, chunk_idx: usize, now_unix: u64) {
-        self.timelock.lock().register(peer_id, feature_id, chunk_idx, now_unix);
+        self.timelock
+            .lock()
+            .register(peer_id, feature_id, chunk_idx, now_unix);
     }
 
     /// Remove a chunk registration from the time-lock (peer withdrew).
     pub fn withdraw_chunk(&self, peer_id: &str, feature_id: &str, chunk_idx: usize) {
-        self.timelock.lock().withdraw(peer_id, feature_id, chunk_idx);
+        self.timelock
+            .lock()
+            .withdraw(peer_id, feature_id, chunk_idx);
     }
 
     /// Detect cartel concentration for `feature_id` and, if flagged, immediately
@@ -499,8 +524,12 @@ impl CartelGuard {
             let lock = self.timelock.lock();
             lock.filter_established_rows(replica_rows, now_unix)
         };
-        let result =
-            check_chunk_concentration(feature_id, &established.into_iter().cloned().collect::<Vec<_>>(), self.n_total, self.threshold);
+        let result = check_chunk_concentration(
+            feature_id,
+            &established.into_iter().cloned().collect::<Vec<_>>(),
+            self.n_total,
+            self.threshold,
+        );
         let registry = self.collateral_registry.lock();
         let events = slash_cartel_cluster(&result, &registry, sink, now_unix);
         (result, events)
@@ -546,10 +575,12 @@ impl Default for NoOpSlashSink {
 
 impl SlashSink for NoOpSlashSink {
     fn record_slash(&self, peer_id: &str, amount_ucr: u128, reason: &str, at_unix: u64) -> u128 {
-        self.events
-            .lock()
-            .unwrap()
-            .push((peer_id.to_owned(), amount_ucr, reason.to_owned(), at_unix));
+        self.events.lock().unwrap().push((
+            peer_id.to_owned(),
+            amount_ucr,
+            reason.to_owned(),
+            at_unix,
+        ));
         amount_ucr
     }
 }
@@ -581,13 +612,7 @@ pub trait SlashSink: Send + Sync {
     ///
     /// Returns the actual amount slashed (implementors may cap it at the
     /// available collateral balance).
-    fn record_slash(
-        &self,
-        peer_id: &str,
-        amount_ucr: u128,
-        reason: &str,
-        at_unix: u64,
-    ) -> u128;
+    fn record_slash(&self, peer_id: &str, amount_ucr: u128, reason: &str, at_unix: u64) -> u128;
 }
 
 /// Apply cartel slashing to all members of a flagged cartel cluster.
@@ -708,7 +733,10 @@ mod tests {
     fn overreach_not_triggered_below_threshold() {
         let assets: Vec<String> = (0..3).map(|i| format!("asset-{i}")).collect();
         let result = detect_subset_overreach("peer-a", &assets, 10);
-        assert!(!result.flagged, "3/10 = 30% < 50% threshold, should not flag");
+        assert!(
+            !result.flagged,
+            "3/10 = 30% < 50% threshold, should not flag"
+        );
     }
 
     #[test]
@@ -730,7 +758,10 @@ mod tests {
     fn overreach_zero_total_assets_safe() {
         let assets: Vec<String> = vec!["asset-0".to_owned()];
         let result = detect_subset_overreach("peer-d", &assets, 0);
-        assert!(!result.flagged, "zero total assets should not cause panic or flag");
+        assert!(
+            !result.flagged,
+            "zero total assets should not cause panic or flag"
+        );
     }
 
     // ── Subset coordination ───────────────────────────────────────────────────
@@ -770,13 +801,26 @@ mod tests {
     struct TestSlashSink(std::sync::Mutex<Vec<(String, u128)>>);
 
     impl TestSlashSink {
-        fn new() -> Self { TestSlashSink(std::sync::Mutex::new(vec![])) }
-        fn events(&self) -> Vec<(String, u128)> { self.0.lock().unwrap().clone() }
+        fn new() -> Self {
+            TestSlashSink(std::sync::Mutex::new(vec![]))
+        }
+        fn events(&self) -> Vec<(String, u128)> {
+            self.0.lock().unwrap().clone()
+        }
     }
 
     impl SlashSink for TestSlashSink {
-        fn record_slash(&self, peer_id: &str, amount_ucr: u128, _reason: &str, _at_unix: u64) -> u128 {
-            self.0.lock().unwrap().push((peer_id.to_owned(), amount_ucr));
+        fn record_slash(
+            &self,
+            peer_id: &str,
+            amount_ucr: u128,
+            _reason: &str,
+            _at_unix: u64,
+        ) -> u128 {
+            self.0
+                .lock()
+                .unwrap()
+                .push((peer_id.to_owned(), amount_ucr));
             amount_ucr
         }
     }
@@ -824,7 +868,11 @@ mod tests {
         ];
         let result = check_chunk_concentration("feat-trans", &rows, N_TOTAL, DEFAULT_THRESHOLD);
         // The cluster {a, b, c} has 3 members → slot_count=3 >= DEFAULT_MAX_CLUSTER_SLOTS=3 → flagged
-        assert!(result.flagged, "transitive cartel should be flagged: {:?}", result.flag_reason);
+        assert!(
+            result.flagged,
+            "transitive cartel should be flagged: {:?}",
+            result.flag_reason
+        );
         let mut cluster = result.cluster.clone();
         cluster.sort();
         assert_eq!(cluster, vec!["peer-a", "peer-b", "peer-c"]);
@@ -843,7 +891,10 @@ mod tests {
         let registry = HashMap::new();
         let sink = TestSlashSink::new();
         let events = slash_cartel_cluster(&result, &registry, &sink, 1_000);
-        assert!(events.is_empty(), "unflagged result must produce no slashing");
+        assert!(
+            events.is_empty(),
+            "unflagged result must produce no slashing"
+        );
     }
 
     // ── RegistrationTimeLock tests ─────────────────────────────────────────────
@@ -911,7 +962,11 @@ mod tests {
 
         // 1 second after registration — both peer-a and peer-b are still fresh
         let established = lock.filter_established_rows(&rows, t0 + 1);
-        assert_eq!(established.len(), 1, "only peer-c (unknown) should pass through");
+        assert_eq!(
+            established.len(),
+            1,
+            "only peer-c (unknown) should pass through"
+        );
     }
 
     #[test]
@@ -933,13 +988,19 @@ mod tests {
         let sink = NoOpSlashSink::new();
         // 1 second after registration — all rows are fresh, none should be counted
         let (result, events) = guard.check_and_slash("feat-1", &rows, &sink, t0 + 1);
-        assert!(!result.flagged, "fresh registrations must not trigger cartel flag");
+        assert!(
+            !result.flagged,
+            "fresh registrations must not trigger cartel flag"
+        );
         assert!(events.is_empty());
 
         // After MIN_REGISTRATION_AGE_SECS — now established, cartel should be detected
         let (result_aged, _) =
             guard.check_and_slash("feat-1", &rows, &sink, t0 + MIN_REGISTRATION_AGE_SECS);
-        assert!(result_aged.flagged, "established registrations must trigger cartel flag");
+        assert!(
+            result_aged.flagged,
+            "established registrations must trigger cartel flag"
+        );
     }
 
     #[cfg(test)]
@@ -952,14 +1013,29 @@ mod tests {
             proptest::collection::vec((0usize..6, 0usize..6), 1..20)
         }
 
-        fn build_rows(regs: &[(usize, usize)], feature_id: &str) -> Vec<HashMap<String, serde_json::Value>> {
+        fn build_rows(
+            regs: &[(usize, usize)],
+            feature_id: &str,
+        ) -> Vec<HashMap<String, serde_json::Value>> {
             regs.iter()
                 .map(|(peer, chunk)| {
                     let mut m = HashMap::new();
-                    m.insert("kind".to_string(), serde_json::Value::String("BUNDLE_REPLICA_REGISTERED".to_string()));
-                    m.insert("feature_id".to_string(), serde_json::Value::String(feature_id.to_string()));
-                    m.insert("peer_id".to_string(), serde_json::Value::String(format!("peer-{peer}")));
-                    m.insert("chunk_idx".to_string(), serde_json::Value::Number(serde_json::Number::from(*chunk)));
+                    m.insert(
+                        "kind".to_string(),
+                        serde_json::Value::String("BUNDLE_REPLICA_REGISTERED".to_string()),
+                    );
+                    m.insert(
+                        "feature_id".to_string(),
+                        serde_json::Value::String(feature_id.to_string()),
+                    );
+                    m.insert(
+                        "peer_id".to_string(),
+                        serde_json::Value::String(format!("peer-{peer}")),
+                    );
+                    m.insert(
+                        "chunk_idx".to_string(),
+                        serde_json::Value::Number(serde_json::Number::from(*chunk)),
+                    );
                     m
                 })
                 .collect()

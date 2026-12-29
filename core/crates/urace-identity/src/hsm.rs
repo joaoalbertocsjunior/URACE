@@ -56,12 +56,16 @@ pub struct SoftwareHsm {
 
 impl SoftwareHsm {
     pub fn new() -> Self {
-        SoftwareHsm { keys: parking_lot::RwLock::new(std::collections::HashMap::new()) }
+        SoftwareHsm {
+            keys: parking_lot::RwLock::new(std::collections::HashMap::new()),
+        }
     }
 }
 
 impl Default for SoftwareHsm {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl HsmBackend for SoftwareHsm {
@@ -76,7 +80,9 @@ impl HsmBackend for SoftwareHsm {
     fn sign(&self, handle: &HsmKeyHandle, message: &[u8]) -> Result<Vec<u8>, HsmError> {
         use sha2::{Digest, Sha256};
         let keys = self.keys.read();
-        let seed = keys.get(&handle.0).ok_or_else(|| HsmError::KeyNotFound(handle.0.clone()))?;
+        let seed = keys
+            .get(&handle.0)
+            .ok_or_else(|| HsmError::KeyNotFound(handle.0.clone()))?;
         // Minimal stub: SHA-256(seed || message) as a fake signature.
         let mut h = Sha256::new();
         h.update(seed);
@@ -86,7 +92,9 @@ impl HsmBackend for SoftwareHsm {
 
     fn public_key(&self, handle: &HsmKeyHandle) -> Result<Vec<u8>, HsmError> {
         let keys = self.keys.read();
-        let seed = keys.get(&handle.0).ok_or_else(|| HsmError::KeyNotFound(handle.0.clone()))?;
+        let seed = keys
+            .get(&handle.0)
+            .ok_or_else(|| HsmError::KeyNotFound(handle.0.clone()))?;
         // Stub: return the seed as a fake "public key" (not real ed25519, but functional for tests).
         Ok(seed.to_vec())
     }
@@ -96,7 +104,9 @@ impl HsmBackend for SoftwareHsm {
         Ok(())
     }
 
-    fn is_hardware(&self) -> bool { false }
+    fn is_hardware(&self) -> bool {
+        false
+    }
 }
 
 #[cfg(test)]
@@ -124,6 +134,9 @@ mod tests {
         let hsm = SoftwareHsm::new();
         let handle = hsm.generate_key("key-del").unwrap();
         hsm.destroy_key(&handle).unwrap();
-        assert!(matches!(hsm.sign(&handle, b"msg"), Err(HsmError::KeyNotFound(_))));
+        assert!(matches!(
+            hsm.sign(&handle, b"msg"),
+            Err(HsmError::KeyNotFound(_))
+        ));
     }
 }

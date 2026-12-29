@@ -6,10 +6,9 @@
 
 use std::sync::Arc;
 use urace_exchange::{
-    fragment_atom, reconstruct_atom_gated,
-    FragmentError, FragmentStore, FeatureEquityLedger, ReassemblyKey,
-    SetEquityLedger, build_set,
-    prove_availability, verify_availability, ShardCommitment,
+    build_set, fragment_atom, prove_availability, reconstruct_atom_gated, verify_availability,
+    FeatureEquityLedger, FragmentError, FragmentStore, ReassemblyKey, SetEquityLedger,
+    ShardCommitment,
 };
 use urace_settlement::payment_proof::PaymentProof;
 use urace_work::work_market::WorkMarket;
@@ -73,7 +72,10 @@ fn partial_shard_reconstruction_blocked() {
     let result = reconstruct_atom_gated(&too_few, &key);
 
     assert!(
-        matches!(result, Err(FragmentError::ThresholdNotMet { have: 2, need: 3 })),
+        matches!(
+            result,
+            Err(FragmentError::ThresholdNotMet { have: 2, need: 3 })
+        ),
         "below-threshold shard count must return ThresholdNotMet, got {result:?}"
     );
 }
@@ -98,7 +100,9 @@ fn set_borrow_partial_failure_rollbacks_all() {
         "adversarial-set",
     );
 
-    let proof = PaymentProof::Solo { nonce: "adv-solo".into() };
+    let proof = PaymentProof::Solo {
+        nonce: "adv-solo".into(),
+    };
     let err = sel.borrow_set(&set, "attacker", &proof, 1).unwrap_err();
     assert!(
         matches!(err, urace_exchange::SetBorrowError::AtomBorrowFailed { ref atom_id, .. }
@@ -108,7 +112,8 @@ fn set_borrow_partial_failure_rollbacks_all() {
 
     // atom-adv-ok must have been rolled back.
     assert_eq!(
-        ledger.balance("atom-adv-ok", "attacker"), 0,
+        ledger.balance("atom-adv-ok", "attacker"),
+        0,
         "successfully-borrowed atom must be rolled back after partial set failure"
     );
 }
@@ -127,7 +132,10 @@ fn availability_proof_spoof_rejected() {
 
     // Compute real commitments for the real shards.
     let real_commitments = prove_availability(&frags);
-    let expected_ids: Vec<String> = real_commitments.iter().map(|c| c.fragment_id.clone()).collect();
+    let expected_ids: Vec<String> = real_commitments
+        .iter()
+        .map(|c| c.fragment_id.clone())
+        .collect();
 
     // Real proof verifies.
     assert!(

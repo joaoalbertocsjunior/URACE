@@ -28,7 +28,9 @@ pub struct MutationReport {
 }
 
 impl MutationReport {
-    pub fn score(&self) -> f64 { self.score }
+    pub fn score(&self) -> f64 {
+        self.score
+    }
 }
 
 /// Error variants for mutation gate execution.
@@ -51,9 +53,17 @@ pub struct MutationGateParams {
     #[serde(default = "default_required_for_e3")]
     pub required_for_e3: bool,
 }
-fn default_required_for_e3() -> bool { true }
+fn default_required_for_e3() -> bool {
+    true
+}
 impl Default for MutationGateParams {
-    fn default() -> Self { Self { threshold: 0.70, timeout_secs: 600, required_for_e3: true } }
+    fn default() -> Self {
+        Self {
+            threshold: 0.70,
+            timeout_secs: 600,
+            required_for_e3: true,
+        }
+    }
 }
 
 /// Gate that invokes `cargo mutants` and enforces a minimum mutation score.
@@ -68,13 +78,21 @@ pub struct MutationGate {
 
 impl Default for MutationGate {
     fn default() -> Self {
-        MutationGate { threshold: 0.70, timeout_secs: 300, required_for_e3: true }
+        MutationGate {
+            threshold: 0.70,
+            timeout_secs: 300,
+            required_for_e3: true,
+        }
     }
 }
 
 impl From<MutationGateParams> for MutationGate {
     fn from(p: MutationGateParams) -> Self {
-        MutationGate { threshold: p.threshold, timeout_secs: p.timeout_secs, required_for_e3: p.required_for_e3 }
+        MutationGate {
+            threshold: p.threshold,
+            timeout_secs: p.timeout_secs,
+            required_for_e3: p.required_for_e3,
+        }
     }
 }
 
@@ -136,7 +154,10 @@ impl MutationGate {
 ///
 /// Returns `Err(ParseError)` when no summary line is found — absent output
 /// is treated as a failure (fail-closed) rather than a synthetic pass.
-pub(crate) fn parse_mutants_output(output: &str, _threshold: f64) -> Result<MutationReport, MutationGateError> {
+pub(crate) fn parse_mutants_output(
+    output: &str,
+    _threshold: f64,
+) -> Result<MutationReport, MutationGateError> {
     // Look for a line that contains "mutants" and "caught".
     for line in output.lines() {
         let lc = line.to_lowercase();
@@ -146,7 +167,9 @@ pub(crate) fn parse_mutants_output(output: &str, _threshold: f64) -> Result<Muta
     }
     // No summary line found — fail closed. Callers that need a tool-absent pass
     // must check `required_for_e3` before calling this function.
-    Err(MutationGateError::ParseError("no summary found in cargo mutants output".into()))
+    Err(MutationGateError::ParseError(
+        "no summary found in cargo mutants output".into(),
+    ))
 }
 
 fn parse_summary_line(line: &str) -> Result<MutationReport, String> {
@@ -162,10 +185,19 @@ fn parse_summary_line(line: &str) -> Result<MutationReport, String> {
 
     let total = nums[0];
     let killed = nums[1]; // first number after total is "caught"
-    let score = if total == 0 { 1.0 } else { killed as f64 / total as f64 };
+    let score = if total == 0 {
+        1.0
+    } else {
+        killed as f64 / total as f64
+    };
     let passed = score >= 0.0; // threshold checked by caller
 
-    Ok(MutationReport { score, total, killed, passed })
+    Ok(MutationReport {
+        score,
+        total,
+        killed,
+        passed,
+    })
 }
 
 /// Evidence grade produced by this module.
@@ -212,25 +244,44 @@ mod tests {
 
     #[test]
     fn uplift_e2_to_e3_on_pass() {
-        let report = MutationReport { score: 0.9, total: 10, killed: 9, passed: true };
+        let report = MutationReport {
+            score: 0.9,
+            total: 10,
+            killed: 9,
+            passed: true,
+        };
         assert_eq!(uplift_grade(EvidenceGrade::E2, &report), EvidenceGrade::E3);
     }
 
     #[test]
     fn no_uplift_from_e1() {
-        let report = MutationReport { score: 0.9, total: 10, killed: 9, passed: true };
+        let report = MutationReport {
+            score: 0.9,
+            total: 10,
+            killed: 9,
+            passed: true,
+        };
         assert_eq!(uplift_grade(EvidenceGrade::E1, &report), EvidenceGrade::E1);
     }
 
     #[test]
     fn no_uplift_when_report_not_passed() {
-        let report = MutationReport { score: 0.5, total: 10, killed: 5, passed: false };
+        let report = MutationReport {
+            score: 0.5,
+            total: 10,
+            killed: 5,
+            passed: false,
+        };
         assert_eq!(uplift_grade(EvidenceGrade::E2, &report), EvidenceGrade::E2);
     }
 
     #[test]
     fn gate_error_on_score_below_threshold() {
-        let gate = MutationGate { threshold: 0.80, timeout_secs: 60, required_for_e3: true };
+        let gate = MutationGate {
+            threshold: 0.80,
+            timeout_secs: 60,
+            required_for_e3: true,
+        };
         // Simulate a low-score report via output parsing.
         let output = "10 mutants tested: 5 caught, 5 missed, 0 unviable";
         let report = parse_mutants_output(output, gate.threshold).unwrap();
@@ -253,7 +304,7 @@ mod fail_closed_tests {
         // Format cargo-mutants uses: "11 mutants: 10 caught, 1 missed"
         let output = "11 mutants: 10 caught, 1 missed in 45.2s";
         let r = parse_mutants_output(output, 0.70).unwrap();
-        assert!((r.score - (10.0/11.0)).abs() < 0.01);
+        assert!((r.score - (10.0 / 11.0)).abs() < 0.01);
         assert!(r.passed); // 10/11 ≈ 0.909 > 0.70
     }
     #[test]
@@ -265,7 +316,11 @@ mod fail_closed_tests {
     }
     #[test]
     fn mutation_gate_params_round_trips_json() {
-        let p = MutationGateParams { threshold: 0.85, timeout_secs: 300, required_for_e3: false };
+        let p = MutationGateParams {
+            threshold: 0.85,
+            timeout_secs: 300,
+            required_for_e3: false,
+        };
         let json = serde_json::to_string(&p).unwrap();
         let p2: MutationGateParams = serde_json::from_str(&json).unwrap();
         assert!((p2.threshold - 0.85).abs() < 1e-9);

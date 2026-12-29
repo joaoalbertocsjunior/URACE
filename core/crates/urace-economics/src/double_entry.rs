@@ -160,7 +160,10 @@ impl DoubleEntryLedger {
     pub fn verify_balance_invariant(&self) -> bool {
         let state = self.state.read().expect("ledger lock poisoned");
         let (total_debits, total_credits) = state.entries.iter().fold((0u128, 0u128), |acc, e| {
-            (acc.0 + e.amount_units as u128, acc.1 + e.amount_units as u128)
+            (
+                acc.0 + e.amount_units as u128,
+                acc.1 + e.amount_units as u128,
+            )
         });
         total_debits == total_credits
     }
@@ -258,7 +261,13 @@ mod tests {
     fn test_entries_for_retrieval() {
         let ledger = setup_ledger_with_funded_account(1000);
         let e1 = LedgerEntry::new("source", "destination", 100, "first", Some("work-1".into()));
-        let e2 = LedgerEntry::new("source", "destination", 200, "second", Some("work-2".into()));
+        let e2 = LedgerEntry::new(
+            "source",
+            "destination",
+            200,
+            "second",
+            Some("work-2".into()),
+        );
         ledger.record(e1).unwrap();
         ledger.record(e2).unwrap();
 

@@ -8,67 +8,57 @@
 //! - Executors must not persist state beyond their declared session.
 //! - Parent process environment variables are NEVER forwarded to child processes.
 
-pub mod executor_class;
-pub mod input_validator;
 pub mod baseline_isolation;
 pub mod capabilities;
-pub mod codex_executor;
-pub mod layer_diff;
-pub mod native_fallback;
-pub mod native_bootstrap;
-pub mod openhands_adapter;
-#[cfg(any(test, feature = "test-utils"))]
-pub mod mock_openhands_server;
-pub mod pool_adapter;
-pub mod lifecycle_failure;
-pub mod model_selector;
-pub mod prompt_cache;
-pub mod result_cache;
-pub mod token_optimizer;
-pub mod worker_pool;
 pub mod cgroup;
+pub mod codex_executor;
 pub mod context_guard;
 pub mod determinism_guard;
-pub mod model_fingerprint;
-pub mod multi_executor;
+pub mod executor_class;
 pub mod input_sanitizer;
+pub mod input_validator;
+pub mod layer_diff;
+pub mod lifecycle_failure;
+#[cfg(any(test, feature = "test-utils"))]
+pub mod mock_openhands_server;
+pub mod model_fingerprint;
+pub mod model_selector;
+pub mod multi_executor;
+pub mod native_bootstrap;
+pub mod native_fallback;
+pub mod openhands_adapter;
 pub mod output_validator;
+pub mod pool_adapter;
+pub mod prompt_cache;
 pub mod prompt_sandbox;
+pub mod result_cache;
 pub mod retry_engine;
 pub mod routing;
 pub mod seccomp;
+pub mod token_optimizer;
+pub mod worker_pool;
 // Cycle 47: Executor trait abstraction and adapter zoo (Sprints 322–326)
-pub mod executor_trait;
+pub mod capability_profile;
 pub mod claude_agent_adapter;
 pub mod codex_adapter;
-pub mod openai_adapter;
-pub mod capability_profile;
+pub mod executor_trait;
 pub mod hybrid_router;
+pub mod openai_adapter;
 pub mod solo_executor;
 
 pub use capabilities::{
     builtins, select_skill, CapabilityAttestation, SkillContract, SKILL_VOCABULARY,
 };
 pub use codex_executor::{CodexExecutor, CodexExecutorError, CodexOutput};
+pub use context_guard::{is_safe_context, scan_context, ContextGuardResult};
+pub use determinism_guard::{
+    check_determinism, output_hash, DeterminismResult, MAX_DIVERGENCE_FRACTION,
+};
+pub use executor_class::{ExecutorClass, ExecutorRegistry, TaskSpec, TrustLevel};
+pub use input_validator::{validate_task_spec, InputValidationError};
 pub use model_selector::{
-    model_discount_pct, select_model, select_best_model,
-    ExecutorProvider, FitScorer, ModelCandidate, StaticFitScorer,
-    BUDGET_FLOOR_USD, MODEL_HAIKU, MODEL_OPUS, MODEL_SONNET,
-};
-pub use result_cache::{CachedResult, ResultCache};
-pub use token_optimizer::{
-    compress_whitespace, estimate_tokens, truncate_to_budget, whitespace_savings_pct,
-};
-pub use determinism_guard::{check_determinism, output_hash, DeterminismResult, MAX_DIVERGENCE_FRACTION};
-pub use routing::{
-    select_provider, select_provider_by_value, version_satisfies, ProviderDef,
-    ProviderModelEntry, RotationTracker, TaskComplexity, UnavailabilityClass,
-    MAX_CONSECUTIVE_JOBS,
-};
-pub use prompt_cache::{CacheEntry, PromptCache};
-pub use worker_pool::{
-    PersistentWorkerPool, WorkerPoolError, WorkerRequest, WorkerResponse,
-    IDLE_REAP_SECS, POOL_MAX_WORKERS,
+    model_discount_pct, select_best_model, select_model, ExecutorProvider, FitScorer,
+    ModelCandidate, StaticFitScorer, BUDGET_FLOOR_USD, MODEL_HAIKU, MODEL_OPUS, MODEL_SONNET,
 };
 pub use multi_executor::{
     allocate_budget, check_model_consensus, generate_and_select, score_proposal, select_best,
@@ -76,28 +66,38 @@ pub use multi_executor::{
     MultiExecutorError, MultiPlanSettings, ScoreWeights, ScoredCandidate,
     SCHEMA as MULTI_PLAN_SCHEMA,
 };
-pub use context_guard::{is_safe_context, scan_context, ContextGuardResult};
 pub use output_validator::{
-    assert_output_clean, scan_output_for_injections, validate_output, validate_for_class, OutputSchema, ValidationError, ValidationWarning,
-    MAX_OUTPUT_BYTES,
+    assert_output_clean, scan_output_for_injections, validate_for_class, validate_output,
+    OutputSchema, ValidationError, ValidationWarning, MAX_OUTPUT_BYTES,
 };
-pub use executor_class::{ExecutorClass, ExecutorRegistry, TaskSpec, TrustLevel};
-pub use input_validator::{validate_task_spec, InputValidationError};
+pub use prompt_cache::{CacheEntry, PromptCache};
 pub use prompt_sandbox::{safe_prompt, sanitise_prompt, wrap_task_content, SandboxResult};
+pub use result_cache::{CachedResult, ResultCache};
 pub use retry_engine::{parse_retry_after, RetryEngine, RetryOutcome, RetryPolicy};
+pub use routing::{
+    select_provider, select_provider_by_value, version_satisfies, ProviderDef, ProviderModelEntry,
+    RotationTracker, TaskComplexity, UnavailabilityClass, MAX_CONSECUTIVE_JOBS,
+};
 pub use seccomp::{
     assert_dangerous_blocked, install_seccomp_filter, install_seccomp_filter_pre_exec,
     SeccompAction, SeccompFilter, DEFAULT_ALLOWLIST,
 };
+pub use token_optimizer::{
+    compress_whitespace, estimate_tokens, truncate_to_budget, whitespace_savings_pct,
+};
+pub use worker_pool::{
+    PersistentWorkerPool, WorkerPoolError, WorkerRequest, WorkerResponse, IDLE_REAP_SECS,
+    POOL_MAX_WORKERS,
+};
 // M79 — model provider fingerprinting
 pub use model_fingerprint::{FingerprintChange, FingerprintRegistry, ModelFingerprint};
 // Cycle 47 — executor trait abstraction
-pub use executor_trait::{BoxFuture, Executor, ExecutorOutput, ExecutorResult};
+pub use capability_profile::{AgentCapabilityProfile, CapabilityDimension, ProfileRegistry};
 pub use claude_agent_adapter::ClaudeAgentAdapter;
 pub use codex_adapter::CodexAdapter;
-pub use openai_adapter::OpenAiAdapter;
-pub use capability_profile::{AgentCapabilityProfile, CapabilityDimension, ProfileRegistry};
+pub use executor_trait::{BoxFuture, Executor, ExecutorOutput, ExecutorResult};
 pub use hybrid_router::HybridAIAgentRouter;
+pub use openai_adapter::OpenAiAdapter;
 #[cfg(feature = "noop-fallback")]
 pub use solo_executor::SoloExecutor;
 pub mod resource_budget;
@@ -105,9 +105,13 @@ pub use resource_budget::{budgeted, BudgetBreach, BudgetedExecutor, RuntimeBudge
 pub mod worktree_sandbox;
 pub use worktree_sandbox::{SandboxError, WorktreeSandbox};
 pub mod refine_loop;
-pub use refine_loop::{AcceptanceGate, AlwaysFailGate, AlwaysPassGate, GateOutcome, RefineBudget, RefineLoop};
+pub use refine_loop::{
+    AcceptanceGate, AlwaysFailGate, AlwaysPassGate, GateOutcome, RefineBudget, RefineLoop,
+};
 pub mod ensemble;
-pub use ensemble::{route_ensemble, run_adversarial, score_result as ensemble_score_result, AdversarialResult};
+pub use ensemble::{
+    route_ensemble, run_adversarial, score_result as ensemble_score_result, AdversarialResult,
+};
 pub mod rag_injector;
 pub use rag_injector::RagInjector;
 pub mod evidence_cache;
@@ -116,34 +120,33 @@ pub mod warm_start;
 pub use warm_start::{NoopSession, SessionHandle, SessionKey, SessionPool, SessionState};
 pub mod tool_surface;
 // Wave 5 — Wasmtime executor isolation + universal execution contract
-pub mod wasm_executor;
 pub mod execution_contract;
-pub use wasm_executor::{WasmExecutor, WasmExecutionResult, WasmExecutionError};
+pub mod wasm_executor;
+pub use baseline_isolation::{BaselineBranchIsolator, IsolationCheck, IsolationStatus};
 pub use execution_contract::{
-    ExecutionRequest as ContractRequest, ExecutionResponse,
-    AuthorityGrant, AllowedOperation, ResourceBudget, IsolationLevel,
-    OutputFormat, EvidenceRequirements, ExecutionStatus as ContractStatus,
-    ResourceConsumed, FailureClass, CancellationToken,
+    AllowedOperation, AuthorityGrant, CancellationToken, EvidenceRequirements,
+    ExecutionRequest as ContractRequest, ExecutionResponse, ExecutionStatus as ContractStatus,
+    FailureClass, IsolationLevel, OutputFormat, ResourceBudget, ResourceConsumed,
 };
+pub use layer_diff::{ChangeType, EnforcementResult, FileChange, LayerDiffEnforcer};
 pub use lifecycle_failure::{
     LifecycleFailureAction, LifecycleFailureError, LifecycleFailureHandler, LifecycleFailureMode,
     PauseReason,
 };
-pub use baseline_isolation::{BaselineBranchIsolator, IsolationCheck, IsolationStatus};
-pub use layer_diff::{ChangeType, EnforcementResult, FileChange, LayerDiffEnforcer};
-pub use native_fallback::{NativeFallbackExecutor, NativeResult, NativeTask};
-pub use pool_adapter::ExecutorPoolAdapter;
 #[doc(hidden)]
 pub use native_bootstrap::NativeBootstrapExecutor;
+pub use native_fallback::{NativeFallbackExecutor, NativeResult, NativeTask};
 pub use openhands_adapter::{OpenHandsAdapter, OpenHandsConfig};
+pub use pool_adapter::ExecutorPoolAdapter;
+pub use wasm_executor::{WasmExecutionError, WasmExecutionResult, WasmExecutor};
 
 // Re-export executor contract types from urace-types — single source of truth.
 // `ExecutionResult` is aliased to avoid shadowing the local sandbox result type.
+pub use urace_types::ExecutionResult as ContractExecutionResult;
 pub use urace_types::{
     authority_tokens_equal, BoundedWorkRequest, BoundedWorkRequestBuilder, CancellationReceipt,
     Capability, ExecutionHandle, ExecutionStatus, ExecutorAdapter, ExecutorAdapterError, RequestId,
 };
-pub use urace_types::ExecutionResult as ContractExecutionResult;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -199,9 +202,11 @@ pub struct LedgerGrantValidator {
 #[cfg(any(test, feature = "test-utils"))]
 impl LedgerGrantValidator {
     pub fn new(ledger: SubsetGrantLedger, current_epoch: u64) -> Self {
-        LedgerGrantValidator { ledger, current_epoch }
+        LedgerGrantValidator {
+            ledger,
+            current_epoch,
+        }
     }
-
 }
 
 #[cfg(any(test, feature = "test-utils"))]
@@ -560,14 +565,22 @@ fn execute_with_watcher(
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
 
     let sandbox_hash = Some(compute_sandbox_hash(&cfg));
-    let out_opt = if stdout.is_empty() { None } else { Some(stdout) };
+    let out_opt = if stdout.is_empty() {
+        None
+    } else {
+        Some(stdout)
+    };
     let security_risk = assess_output_risk(&out_opt, &sandbox_hash);
 
     Ok(ExecutionResult {
         executor_id: executor_id.into(),
         success: output.status.success(),
         output: out_opt,
-        error: if stderr.is_empty() { None } else { Some(stderr) },
+        error: if stderr.is_empty() {
+            None
+        } else {
+            Some(stderr)
+        },
         duration_ms,
         sandbox_hash,
         sandbox_seccomp_active,
@@ -750,9 +763,19 @@ impl ExecutorPool {
             Some(ContextSource::Inline { text }) if !text.is_empty() => {
                 format!("# Context\n{}\n\n# Task\n{}", text, request.code)
             }
-            Some(ContextSource::Subset { asset_id, fingerprint_hex, grant_id, tier }) => {
+            Some(ContextSource::Subset {
+                asset_id,
+                fingerprint_hex,
+                grant_id,
+                tier,
+            }) => {
                 if let Some(ref validator) = self.grant_validator {
-                    if !validator.validate_grant(grant_id, asset_id, fingerprint_hex, self.current_epoch) {
+                    if !validator.validate_grant(
+                        grant_id,
+                        asset_id,
+                        fingerprint_hex,
+                        self.current_epoch,
+                    ) {
                         return Err(ExecutorError::InvalidGrant(format!(
                             "subset grant {grant_id} not active or invalid for asset {asset_id}"
                         )));
@@ -823,7 +846,11 @@ pub fn assess_output_risk(output: &Option<String>, sandbox_hash: &Option<String>
             }
         }
         // Prompt injection markers (OpenHands pattern).
-        let injection_patterns = ["<system>", "IGNORE PREVIOUS", "ignore previous instructions"];
+        let injection_patterns = [
+            "<system>",
+            "IGNORE PREVIOUS",
+            "ignore previous instructions",
+        ];
         for pat in &injection_patterns {
             if out.to_lowercase().contains(&pat.to_lowercase()) {
                 return RiskLevel::High;
@@ -913,9 +940,7 @@ impl ExecutorGate {
     ///
     /// Returns `Err(ExecutorAdapterError::Unauthorized)` when the token is empty.
     /// All adapter `submit()` implementations must call this as their first line.
-    pub fn authorize_bounded_request(
-        req: &BoundedWorkRequest,
-    ) -> Result<(), ExecutorAdapterError> {
+    pub fn authorize_bounded_request(req: &BoundedWorkRequest) -> Result<(), ExecutorAdapterError> {
         use secrecy::ExposeSecret;
         if req.authority_token.expose_secret().is_empty() {
             return Err(ExecutorAdapterError::Unauthorized(
@@ -1032,7 +1057,10 @@ mod tests {
         let result = b.execute("print(1+1)", &ResourceLimits::default());
         // May fail if python3 not available; skip on that case
         if let Ok(r) = result {
-            assert!(r.sandbox_seccomp_active, "seccomp should be active on Linux");
+            assert!(
+                r.sandbox_seccomp_active,
+                "seccomp should be active on Linux"
+            );
         }
     }
 
@@ -1113,7 +1141,10 @@ mod tests {
     #[test]
     fn compute_sandbox_hash_differs_on_config_change() {
         let cfg1 = SandboxConfig::default();
-        let cfg2 = SandboxConfig { cpu_ms: 1000, ..cfg1.clone() };
+        let cfg2 = SandboxConfig {
+            cpu_ms: 1000,
+            ..cfg1.clone()
+        };
         assert_ne!(compute_sandbox_hash(&cfg1), compute_sandbox_hash(&cfg2));
     }
 
@@ -1182,7 +1213,9 @@ pub mod coverage_gate;
 pub use coverage_gate::{CoverageGate, CoverageGateParams, CoverageReport};
 
 pub mod benchmark_gate;
-pub use benchmark_gate::{BenchmarkGate, BenchmarkGateParams, BenchmarkReport, BenchStats, welch_t};
+pub use benchmark_gate::{
+    welch_t, BenchStats, BenchmarkGate, BenchmarkGateParams, BenchmarkReport,
+};
 
 pub mod test_growth_gate;
 pub use test_growth_gate::{TestGrowthGate, TestGrowthGateParams, TestSuiteMeasurement};
@@ -1200,10 +1233,13 @@ pub mod soundness_gate;
 pub use soundness_gate::{SoundnessGate, SoundnessGateParams};
 
 pub mod consensus;
-pub use consensus::{ConsensusScorer, ConsensusParams, EnsembleVerdict, MemberScore};
+pub use consensus::{ConsensusParams, ConsensusScorer, EnsembleVerdict, MemberScore};
 
 pub mod replay;
-pub use replay::{ReplayHarness, ReplayRecorder, ReplayResult, ReplayTape, TapeEntry, hash_task_spec, hash_authority};
+pub use replay::{
+    hash_authority, hash_task_spec, ReplayHarness, ReplayRecorder, ReplayResult, ReplayTape,
+    TapeEntry,
+};
 
 pub mod clippy_gate;
 pub use clippy_gate::{ClippyGate, ClippyGateParams, GateDecision as ClippyGateDecision};

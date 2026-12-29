@@ -137,15 +137,43 @@ impl AdaptiveParamRegistry {
     pub fn with_defaults() -> Self {
         let mut params = HashMap::new();
         let defaults: &[(&str, f64, ParamTier)] = &[
-            ("market_floor_ucr", DEFAULT_MARKET_FLOOR_UCR, ParamTier::Standard),
-            ("task_rate_per_min", DEFAULT_TASK_RATE_PER_MIN, ParamTier::Standard),
-            ("mint_rate_circuit_threshold", DEFAULT_MINT_RATE_CIRCUIT_THRESHOLD, ParamTier::Standard),
-            ("inbox_rate_per_hour", DEFAULT_INBOX_RATE_PER_HOUR, ParamTier::Standard),
+            (
+                "market_floor_ucr",
+                DEFAULT_MARKET_FLOOR_UCR,
+                ParamTier::Standard,
+            ),
+            (
+                "task_rate_per_min",
+                DEFAULT_TASK_RATE_PER_MIN,
+                ParamTier::Standard,
+            ),
+            (
+                "mint_rate_circuit_threshold",
+                DEFAULT_MINT_RATE_CIRCUIT_THRESHOLD,
+                ParamTier::Standard,
+            ),
+            (
+                "inbox_rate_per_hour",
+                DEFAULT_INBOX_RATE_PER_HOUR,
+                ParamTier::Standard,
+            ),
             ("timelock_secs", DEFAULT_TIMELOCK_SECS, ParamTier::Standard),
             // Voting rule — changing this requires the Constitutional tier.
-            ("governance_quorum", DEFAULT_GOVERNANCE_QUORUM, ParamTier::Constitutional),
-            ("reward_rate_relay", DEFAULT_REWARD_RATE_RELAY, ParamTier::Standard),
-            ("reward_rate_contribution", DEFAULT_REWARD_RATE_CONTRIBUTION, ParamTier::Standard),
+            (
+                "governance_quorum",
+                DEFAULT_GOVERNANCE_QUORUM,
+                ParamTier::Constitutional,
+            ),
+            (
+                "reward_rate_relay",
+                DEFAULT_REWARD_RATE_RELAY,
+                ParamTier::Standard,
+            ),
+            (
+                "reward_rate_contribution",
+                DEFAULT_REWARD_RATE_CONTRIBUTION,
+                ParamTier::Standard,
+            ),
         ];
         for (name, value, tier) in defaults {
             params.insert(
@@ -263,14 +291,21 @@ mod tests {
     #[test]
     fn defaults_are_readable() {
         let reg = AdaptiveParamRegistry::with_defaults();
-        assert_eq!(reg.get("market_floor_ucr").unwrap(), DEFAULT_MARKET_FLOOR_UCR);
-        assert_eq!(reg.get("task_rate_per_min").unwrap(), DEFAULT_TASK_RATE_PER_MIN);
+        assert_eq!(
+            reg.get("market_floor_ucr").unwrap(),
+            DEFAULT_MARKET_FLOOR_UCR
+        );
+        assert_eq!(
+            reg.get("task_rate_per_min").unwrap(),
+            DEFAULT_TASK_RATE_PER_MIN
+        );
     }
 
     #[test]
     fn governance_can_raise_market_floor() {
         let mut reg = AdaptiveParamRegistry::with_defaults();
-        reg.set("market_floor_ucr", 500.0, "governance-vote-42").unwrap();
+        reg.set("market_floor_ucr", 500.0, "governance-vote-42")
+            .unwrap();
         assert_eq!(reg.get("market_floor_ucr").unwrap(), 500.0);
     }
 
@@ -286,10 +321,15 @@ mod tests {
     fn value_outside_envelope_rejected() {
         let mut reg = AdaptiveParamRegistry::with_defaults();
         // task_rate_per_min max is 1000.0
-        let err = reg.set("task_rate_per_min", 9999.0, "attacker").unwrap_err();
+        let err = reg
+            .set("task_rate_per_min", 9999.0, "attacker")
+            .unwrap_err();
         assert!(matches!(err, AdaptiveParamError::OutsideEnvelope { .. }));
         // Value unchanged
-        assert_eq!(reg.get("task_rate_per_min").unwrap(), DEFAULT_TASK_RATE_PER_MIN);
+        assert_eq!(
+            reg.get("task_rate_per_min").unwrap(),
+            DEFAULT_TASK_RATE_PER_MIN
+        );
     }
 
     #[test]
@@ -335,13 +375,17 @@ mod tests {
     fn reward_rate_params_are_readable() {
         let reg = AdaptiveParamRegistry::with_defaults();
         assert!((reg.get("reward_rate_relay").unwrap() - DEFAULT_REWARD_RATE_RELAY).abs() < 1e-10);
-        assert!((reg.get("reward_rate_contribution").unwrap() - DEFAULT_REWARD_RATE_CONTRIBUTION).abs() < 1e-10);
+        assert!(
+            (reg.get("reward_rate_contribution").unwrap() - DEFAULT_REWARD_RATE_CONTRIBUTION).abs()
+                < 1e-10
+        );
     }
 
     #[test]
     fn governance_can_adjust_reward_rate_relay() {
         let mut reg = AdaptiveParamRegistry::with_defaults();
-        reg.set("reward_rate_relay", 0.03, "governance-vote-rr").unwrap();
+        reg.set("reward_rate_relay", 0.03, "governance-vote-rr")
+            .unwrap();
         assert!((reg.get("reward_rate_relay").unwrap() - 0.03).abs() < 1e-10);
     }
 

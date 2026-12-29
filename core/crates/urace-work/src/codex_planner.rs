@@ -70,7 +70,11 @@ pub struct CodexPlanner {
 
 impl CodexPlanner {
     /// Construct from explicit key, model, and interval.
-    pub fn new(api_key: impl Into<String>, model: impl Into<String>, replan_interval_secs: u64) -> Self {
+    pub fn new(
+        api_key: impl Into<String>,
+        model: impl Into<String>,
+        replan_interval_secs: u64,
+    ) -> Self {
         CodexPlanner {
             api_key: api_key.into(),
             model: model.into(),
@@ -130,7 +134,8 @@ impl CodexPlanner {
             ]
         });
 
-        let response = match self.client
+        let response = match self
+            .client
             .post(OPENAI_API_URL)
             .header("Authorization", format!("Bearer {}", self.api_key))
             .header("Content-Type", "application/json")

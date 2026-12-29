@@ -497,11 +497,9 @@ mod tests {
             "request-claim-evidence-trace-v1"
         );
         assert!(!result["complete_assessment_proven"].as_bool().unwrap());
-        assert!(
-            !result["evidence_truth_independently_verified"]
-                .as_bool()
-                .unwrap()
-        );
+        assert!(!result["evidence_truth_independently_verified"]
+            .as_bool()
+            .unwrap());
     }
 
     #[test]

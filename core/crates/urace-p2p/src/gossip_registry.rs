@@ -71,9 +71,16 @@ mod tests {
     use rand::SeedableRng;
     use urace_crypto::Keypair;
 
-    fn rng() -> StdRng { StdRng::seed_from_u64(42) }
+    fn rng() -> StdRng {
+        StdRng::seed_from_u64(42)
+    }
 
-    fn signed_env(kp: &Keypair, kind: GossipMessageKind, payload: &[u8], now: u64) -> GossipEnvelope {
+    fn signed_env(
+        kp: &Keypair,
+        kind: GossipMessageKind,
+        payload: &[u8],
+        now: u64,
+    ) -> GossipEnvelope {
         let mut canonical = vec![kind.tag_byte()];
         canonical.extend_from_slice(payload);
         let sig = kp.sign(&canonical);

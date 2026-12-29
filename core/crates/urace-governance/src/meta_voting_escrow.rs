@@ -113,11 +113,7 @@ impl MetaEscrowRegistry {
         Ok(self.positions.get(peer_id).unwrap())
     }
 
-    pub fn unlock(
-        &mut self,
-        peer_id: &str,
-        current_epoch: u64,
-    ) -> Result<u64, MetaEscrowError> {
+    pub fn unlock(&mut self, peer_id: &str, current_epoch: u64) -> Result<u64, MetaEscrowError> {
         let escrow = self
             .positions
             .get(peer_id)
@@ -161,8 +157,7 @@ pub fn eligible_voting_power(
         GovLane::Economy => main.voting_power(peer_id, current_epoch),
         GovLane::Meta => meta.voting_power(peer_id, current_epoch),
         GovLane::Constitutional => {
-            main.voting_power(peer_id, current_epoch)
-                + meta.voting_power(peer_id, current_epoch)
+            main.voting_power(peer_id, current_epoch) + meta.voting_power(peer_id, current_epoch)
         }
     }
 }
@@ -192,8 +187,7 @@ mod tests {
             0.0,
             "opt-out must have 0 economy-lane power"
         );
-        let meta_power =
-            eligible_voting_power(&main, &meta, "opt-out-peer", 0, GovLane::Meta);
+        let meta_power = eligible_voting_power(&main, &meta, "opt-out-peer", 0, GovLane::Meta);
         assert!(meta_power > 0.0, "opt-out must have meta-lane power");
     }
 

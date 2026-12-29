@@ -163,18 +163,19 @@ impl PersistentLedger {
         let account_id_owned = account_id.to_owned();
         let amount_i = amount as i64;
 
-        let rows_affected = tokio::task::spawn_blocking(move || -> Result<usize, PersistenceError> {
-            let c = conn.lock().expect("ledger connection lock poisoned");
-            let n = c
-                .execute(
-                    "UPDATE accounts SET balance = balance + ?1 WHERE account_id = ?2",
-                    params![amount_i, account_id_owned],
-                )
-                .map_err(|e| PersistenceError::Query(e.to_string()))?;
-            Ok(n)
-        })
-        .await
-        .map_err(|e| PersistenceError::Query(format!("spawn_blocking: {e}")))??;
+        let rows_affected =
+            tokio::task::spawn_blocking(move || -> Result<usize, PersistenceError> {
+                let c = conn.lock().expect("ledger connection lock poisoned");
+                let n = c
+                    .execute(
+                        "UPDATE accounts SET balance = balance + ?1 WHERE account_id = ?2",
+                        params![amount_i, account_id_owned],
+                    )
+                    .map_err(|e| PersistenceError::Query(e.to_string()))?;
+                Ok(n)
+            })
+            .await
+            .map_err(|e| PersistenceError::Query(format!("spawn_blocking: {e}")))??;
 
         if rows_affected == 0 {
             return Err(PersistenceError::LedgerError(format!(
@@ -284,10 +285,7 @@ impl PersistentLedger {
     }
 
     /// Fetch a single persisted account by id — returns `None` if missing.
-    pub async fn get_account(
-        &self,
-        account_id: &str,
-    ) -> Result<Option<Account>, PersistenceError> {
+    pub async fn get_account(&self, account_id: &str) -> Result<Option<Account>, PersistenceError> {
         let conn = self.conn.clone();
         let account_id_owned = account_id.to_owned();
         tokio::task::spawn_blocking(move || -> Result<Option<Account>, PersistenceError> {
@@ -368,12 +366,7 @@ mod tests {
 
     fn tmp_db() -> (tempfile::TempDir, String) {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir
-            .path()
-            .join("ledger.db")
-            .to_str()
-            .unwrap()
-            .to_owned();
+        let path = dir.path().join("ledger.db").to_str().unwrap().to_owned();
         (dir, path)
     }
 

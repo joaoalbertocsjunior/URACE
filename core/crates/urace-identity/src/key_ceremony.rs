@@ -31,8 +31,7 @@ impl CeremonyRecord {
         let generated_key_id = generated_key_id.into();
         let public_key_hex = public_key_hex.into();
         let conducted_at = now_secs_str();
-        let ceremony_hash =
-            compute_ceremony_hash(&ceremony_id, &public_key_hex, &witness_peer_ids);
+        let ceremony_hash = compute_ceremony_hash(&ceremony_id, &public_key_hex, &witness_peer_ids);
         CeremonyRecord {
             ceremony_id,
             generated_key_id,
@@ -47,8 +46,11 @@ impl CeremonyRecord {
     ///
     /// Returns `false` if any field that is part of the hash has been tampered with.
     pub fn verify_integrity(&self) -> bool {
-        let expected =
-            compute_ceremony_hash(&self.ceremony_id, &self.public_key_hex, &self.witness_peer_ids);
+        let expected = compute_ceremony_hash(
+            &self.ceremony_id,
+            &self.public_key_hex,
+            &self.witness_peer_ids,
+        );
         expected == self.ceremony_hash
     }
 }
@@ -84,12 +86,7 @@ mod tests {
 
     #[test]
     fn ceremony_record_verifies() {
-        let rec = CeremonyRecord::new(
-            "ceremony-001",
-            "key-abc",
-            "deadbeefdeadbeef",
-            witnesses(),
-        );
+        let rec = CeremonyRecord::new("ceremony-001", "key-abc", "deadbeefdeadbeef", witnesses());
         assert!(
             rec.verify_integrity(),
             "freshly created ceremony record must verify"
@@ -98,12 +95,8 @@ mod tests {
 
     #[test]
     fn tampered_record_fails_verify() {
-        let mut rec = CeremonyRecord::new(
-            "ceremony-002",
-            "key-def",
-            "cafebabecafebabe",
-            witnesses(),
-        );
+        let mut rec =
+            CeremonyRecord::new("ceremony-002", "key-def", "cafebabecafebabe", witnesses());
         // Tamper with the public_key_hex after creation.
         rec.public_key_hex = "0000000000000000".into();
         assert!(
@@ -117,10 +110,8 @@ mod tests {
         let ordered = vec!["peer-a".into(), "peer-b".into(), "peer-c".into()];
         let reversed = vec!["peer-c".into(), "peer-b".into(), "peer-a".into()];
 
-        let rec_ordered =
-            CeremonyRecord::new("ceremony-003", "key-ghi", "aabbccdd", ordered);
-        let rec_reversed =
-            CeremonyRecord::new("ceremony-003", "key-ghi", "aabbccdd", reversed);
+        let rec_ordered = CeremonyRecord::new("ceremony-003", "key-ghi", "aabbccdd", ordered);
+        let rec_reversed = CeremonyRecord::new("ceremony-003", "key-ghi", "aabbccdd", reversed);
 
         assert_eq!(
             rec_ordered.ceremony_hash, rec_reversed.ceremony_hash,

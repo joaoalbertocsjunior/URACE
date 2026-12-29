@@ -1,21 +1,27 @@
 //! A12 — Node.js starter scaffold.
 
+use super::{write_if_absent, Scaffold};
 use std::path::{Path, PathBuf};
-use super::{Scaffold, write_if_absent};
 
 pub struct NodeScaffold;
 
 impl Scaffold for NodeScaffold {
-    fn lang_name(&self) -> &'static str { "node" }
+    fn lang_name(&self) -> &'static str {
+        "node"
+    }
 
     fn apply(&self, project_dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
         let mut created = Vec::new();
 
         let pkg = project_dir.join("package.json");
-        if let Some(p) = write_if_absent(&pkg, PACKAGE_JSON)? { created.push(p); }
+        if let Some(p) = write_if_absent(&pkg, PACKAGE_JSON)? {
+            created.push(p);
+        }
 
         let agent = project_dir.join("agents").join("starter.js");
-        if let Some(p) = write_if_absent(&agent, STARTER_JS)? { created.push(p); }
+        if let Some(p) = write_if_absent(&agent, STARTER_JS)? {
+            created.push(p);
+        }
 
         Ok(created)
     }

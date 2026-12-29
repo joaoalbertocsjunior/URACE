@@ -51,7 +51,12 @@ fn build_work_request(baseline: &str, timeout_secs: u64) -> urace_types::Bounded
 /// the mock server and that the result carries the expected token count.
 #[tokio::test]
 async fn openhands_adapter_happy_path_via_mock() {
-    let srv = MockOpenHandsServer::start(MockScenario { tokens_used: 50_000, never_finish: false, output: "--- diff output: +fn hello() {}".to_owned() }).await;
+    let srv = MockOpenHandsServer::start(MockScenario {
+        tokens_used: 50_000,
+        never_finish: false,
+        output: "--- diff output: +fn hello() {}".to_owned(),
+    })
+    .await;
     let base_url = srv.base_url().to_string();
 
     let result = tokio::task::spawn_blocking(move || {
@@ -71,8 +76,14 @@ async fn openhands_adapter_happy_path_via_mock() {
     .expect("spawn_blocking join")
     .expect("collect must succeed on happy path");
 
-    assert_eq!(result.tokens_used, 50_000, "tokens_used must come from mock scenario");
-    assert!(result.actual_cost_usd > Decimal::ZERO, "actual_cost_usd must be positive");
+    assert_eq!(
+        result.tokens_used, 50_000,
+        "tokens_used must come from mock scenario"
+    );
+    assert!(
+        result.actual_cost_usd > Decimal::ZERO,
+        "actual_cost_usd must be positive"
+    );
 }
 
 // ── Test 2: timeout returns error ─────────────────────────────────────────────

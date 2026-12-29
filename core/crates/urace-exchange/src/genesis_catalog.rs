@@ -179,8 +179,7 @@ mod tests {
         seed_genesis_catalog(&cat).unwrap();
         for atom in cat.list() {
             assert_eq!(
-                atom.kind.publisher_id,
-                GENESIS_PUBLISHER_ID,
+                atom.kind.publisher_id, GENESIS_PUBLISHER_ID,
                 "atom {} should have genesis publisher",
                 atom.id
             );

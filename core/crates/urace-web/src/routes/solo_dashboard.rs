@@ -259,7 +259,11 @@ pub async fn claim_replay(
 ) -> impl IntoResponse {
     // In production: invoke ReplayHarness::replay for this claim's tape path.
     tracing::info!(claim_id = %claim_id, "HITL replay triggered");
-    (StatusCode::OK, format!("Replay triggered for claim {}", claim_id)).into_response()
+    (
+        StatusCode::OK,
+        format!("Replay triggered for claim {}", claim_id),
+    )
+        .into_response()
 }
 
 /// Build the HITL routes sub-router (W3).
@@ -289,7 +293,10 @@ mod hitl_tests {
     fn diff_highlighted_contains_pre_tag() {
         let diff = "--- a/lib.rs\n+++ b/lib.rs\n@@ -1 +1 @@\n-old\n+new\n";
         let html = highlight_diff(diff);
-        assert!(html.contains("<pre"), "highlighted diff must contain <pre> tag");
+        assert!(
+            html.contains("<pre"),
+            "highlighted diff must contain <pre> tag"
+        );
     }
 
     #[tokio::test]

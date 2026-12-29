@@ -10,10 +10,7 @@ pub fn router() -> Router<AppState> {
         .route("/simulation", get(simulation))
 }
 
-async fn entitlements(
-    State(s): State<AppState>,
-    _auth: BearerToken,
-) -> Json<serde_json::Value> {
+async fn entitlements(State(s): State<AppState>, _auth: BearerToken) -> Json<serde_json::Value> {
     let state = state_reader::read_state(&s.root);
     let items = state
         .get("economic_entitlements")
@@ -32,9 +29,7 @@ async fn entitlements(
     let ucr_real_money_equivalent: u64 = (total.max(0) as u64).saturating_mul(peg_rate);
 
     // Executor cost reference from state (optional — present when borrow tracking is active).
-    let executor_cost_ref_ucr = state
-        .get("executor_cost_ref_ucr")
-        .and_then(|v| v.as_u64());
+    let executor_cost_ref_ucr = state.get("executor_cost_ref_ucr").and_then(|v| v.as_u64());
     let savings_vs_executor_pct: Option<f64> = executor_cost_ref_ucr.and_then(|exec_ref| {
         if exec_ref == 0 {
             return None;
@@ -62,16 +57,20 @@ async fn entitlements(
         let contrib_map = state
             .get("contributor_balances")
             .and_then(|v| v.as_object());
-        contrib_map.map(|m| {
-            m.iter().map(|(account_id, v)| {
-                let ucr = v.as_u64().unwrap_or(0);
-                serde_json::json!({
-                    "account_id": account_id,
-                    "total_ucr": ucr,
-                    "total_sats": ucr.saturating_mul(peg_rate),
-                })
-            }).collect()
-        }).unwrap_or_default()
+        contrib_map
+            .map(|m| {
+                m.iter()
+                    .map(|(account_id, v)| {
+                        let ucr = v.as_u64().unwrap_or(0);
+                        serde_json::json!({
+                            "account_id": account_id,
+                            "total_ucr": ucr,
+                            "total_sats": ucr.saturating_mul(peg_rate),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
     };
 
     Json(serde_json::json!({
@@ -85,10 +84,7 @@ async fn entitlements(
     }))
 }
 
-async fn relay(
-    State(s): State<AppState>,
-    _auth: BearerToken,
-) -> Json<serde_json::Value> {
+async fn relay(State(s): State<AppState>, _auth: BearerToken) -> Json<serde_json::Value> {
     let state = state_reader::read_state(&s.root);
     let items = state
         .get("relay_credits")
@@ -102,10 +98,7 @@ async fn relay(
     Json(serde_json::json!({ "relay_credits": items, "total_credited": total }))
 }
 
-async fn bootstrap(
-    State(s): State<AppState>,
-    _auth: BearerToken,
-) -> Json<serde_json::Value> {
+async fn bootstrap(State(s): State<AppState>, _auth: BearerToken) -> Json<serde_json::Value> {
     let state = state_reader::read_state(&s.root);
     let items = state
         .get("bootstrap_rewards")
@@ -119,10 +112,7 @@ async fn bootstrap(
     Json(serde_json::json!({ "bootstrap_rewards": items, "total_rewarded": total }))
 }
 
-async fn quality(
-    State(s): State<AppState>,
-    _auth: BearerToken,
-) -> Json<serde_json::Value> {
+async fn quality(State(s): State<AppState>, _auth: BearerToken) -> Json<serde_json::Value> {
     let state = state_reader::read_state(&s.root);
     let items = state
         .get("quality_scores")
@@ -166,10 +156,7 @@ async fn quality(
 
 // Returns solo-mode simulation summary: simulated UCR earned locally and a
 // projection of what those same capabilities would earn on the live network.
-async fn simulation(
-    State(s): State<AppState>,
-    _auth: BearerToken,
-) -> Json<serde_json::Value> {
+async fn simulation(State(s): State<AppState>, _auth: BearerToken) -> Json<serde_json::Value> {
     let state = state_reader::read_state(&s.root);
     if let Some(v) = state.get("solo_simulation") {
         return Json(v.clone());

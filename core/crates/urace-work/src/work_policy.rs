@@ -21,7 +21,9 @@ pub enum PolicyViolation {
     #[error("concurrent job count {count} exceeds max_concurrent_jobs {max}")]
     TooManyConcurrentJobs { count: usize, max: usize },
 
-    #[error("task budget {budget_ucr} UCR exceeds governance threshold; governance approval required")]
+    #[error(
+        "task budget {budget_ucr} UCR exceeds governance threshold; governance approval required"
+    )]
     GovernanceRequired { budget_ucr: i64 },
 }
 
@@ -36,7 +38,11 @@ pub const OFF_GRAPH_COST_UCR: i64 = 10_000_000;
 /// Peers within the capability graph (`is_in_graph = true`) pay nothing.
 /// Out-of-graph participation incurs `OFF_GRAPH_COST_UCR`.
 pub fn participation_cost(is_in_graph: bool) -> i64 {
-    if is_in_graph { 0 } else { OFF_GRAPH_COST_UCR }
+    if is_in_graph {
+        0
+    } else {
+        OFF_GRAPH_COST_UCR
+    }
 }
 
 // ── M19 — Market floor constraint ────────────────────────────────────────────
@@ -246,7 +252,9 @@ mod tests {
         // Budget 6M > threshold 5M → requires governance
         assert!(matches!(
             policy.check_with_governance(6_000_000, "scope", true, 0, false),
-            Err(PolicyViolation::GovernanceRequired { budget_ucr: 6_000_000 })
+            Err(PolicyViolation::GovernanceRequired {
+                budget_ucr: 6_000_000
+            })
         ));
     }
 
@@ -259,7 +267,9 @@ mod tests {
             allowed_scopes: vec![],
             max_concurrent_jobs: 10,
         };
-        assert!(policy.check_with_governance(6_000_000, "scope", true, 0, true).is_ok());
+        assert!(policy
+            .check_with_governance(6_000_000, "scope", true, 0, true)
+            .is_ok());
     }
 
     #[test]
@@ -272,7 +282,9 @@ mod tests {
             max_concurrent_jobs: 10,
         };
         // Budget 4M <= threshold 5M → no governance required
-        assert!(policy.check_with_governance(4_000_000, "scope", true, 0, false).is_ok());
+        assert!(policy
+            .check_with_governance(4_000_000, "scope", true, 0, false)
+            .is_ok());
     }
 
     #[test]
@@ -282,7 +294,9 @@ mod tests {
             ..WorkPolicy::default()
         };
         // Even with governance_approved=false, the max threshold never fires
-        assert!(policy.check_with_governance(i64::MAX, "scope", true, 0, false).is_ok());
+        assert!(policy
+            .check_with_governance(i64::MAX, "scope", true, 0, false)
+            .is_ok());
     }
 
     #[test]

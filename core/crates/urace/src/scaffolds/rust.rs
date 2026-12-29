@@ -1,21 +1,27 @@
 //! A12 — Rust starter scaffold.
 
+use super::{write_if_absent, Scaffold};
 use std::path::{Path, PathBuf};
-use super::{Scaffold, write_if_absent};
 
 pub struct RustScaffold;
 
 impl Scaffold for RustScaffold {
-    fn lang_name(&self) -> &'static str { "rust" }
+    fn lang_name(&self) -> &'static str {
+        "rust"
+    }
 
     fn apply(&self, project_dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
         let mut created = Vec::new();
 
         let cargo = project_dir.join("Cargo.toml");
-        if let Some(p) = write_if_absent(&cargo, CARGO_TOML)? { created.push(p); }
+        if let Some(p) = write_if_absent(&cargo, CARGO_TOML)? {
+            created.push(p);
+        }
 
         let agent = project_dir.join("agents").join("starter.rs");
-        if let Some(p) = write_if_absent(&agent, STARTER_RS)? { created.push(p); }
+        if let Some(p) = write_if_absent(&agent, STARTER_RS)? {
+            created.push(p);
+        }
 
         Ok(created)
     }

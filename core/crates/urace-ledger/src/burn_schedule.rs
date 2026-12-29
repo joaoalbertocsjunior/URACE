@@ -27,11 +27,26 @@ pub struct BurnTier {
 /// | ≥ 100 UNIT      | 5.0 %|
 pub fn burn_tiers() -> Vec<BurnTier> {
     vec![
-        BurnTier { floor_ucr: 0,          rate: 0.000 }, // 0–40 UNIT: no burn
-        BurnTier { floor_ucr: 40 * UNIT,  rate: 0.001 }, // 40–50 UNIT: 0.1 %
-        BurnTier { floor_ucr: 50 * UNIT,  rate: 0.005 }, // 50–75 UNIT: 0.5 %
-        BurnTier { floor_ucr: 75 * UNIT,  rate: 0.020 }, // 75–100 UNIT: 2.0 %
-        BurnTier { floor_ucr: 100 * UNIT, rate: 0.050 }, // ≥100 UNIT: 5.0 %
+        BurnTier {
+            floor_ucr: 0,
+            rate: 0.000,
+        }, // 0–40 UNIT: no burn
+        BurnTier {
+            floor_ucr: 40 * UNIT,
+            rate: 0.001,
+        }, // 40–50 UNIT: 0.1 %
+        BurnTier {
+            floor_ucr: 50 * UNIT,
+            rate: 0.005,
+        }, // 50–75 UNIT: 0.5 %
+        BurnTier {
+            floor_ucr: 75 * UNIT,
+            rate: 0.020,
+        }, // 75–100 UNIT: 2.0 %
+        BurnTier {
+            floor_ucr: 100 * UNIT,
+            rate: 0.050,
+        }, // ≥100 UNIT: 5.0 %
     ]
 }
 

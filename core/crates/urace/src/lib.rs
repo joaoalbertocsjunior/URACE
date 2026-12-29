@@ -7,15 +7,6 @@
 pub mod bootstrap;
 pub mod bypass_guard;
 pub mod chain_units_audit;
-pub mod dod_proof;
-pub mod module_audit;
-pub mod timestamp;
-pub mod tunnel_audit;
-pub mod verification_guard;
-pub mod span_recorder;
-pub mod telemetry;
-pub mod source_adapter;
-pub mod source_boundary;
 pub mod cli;
 pub mod cli_audit;
 pub mod cli_conformance;
@@ -31,9 +22,18 @@ pub mod cli_settlement;
 pub mod cli_setup;
 pub mod cli_work;
 pub mod commands;
+pub mod dod_proof;
+pub mod module_audit;
 pub mod scaffolds;
 pub mod settlement_sink_adapter;
+pub mod source_adapter;
+pub mod source_boundary;
+pub mod span_recorder;
 pub mod spec_synthesis;
+pub mod telemetry;
+pub mod timestamp;
+pub mod tunnel_audit;
+pub mod verification_guard;
 pub mod version;
 
 // Re-export runtime-loop modules from urace-runtime so existing `crate::` paths
@@ -77,15 +77,21 @@ pub async fn run() -> anyhow::Result<()> {
     let has_hard_errors = boot.validation_errors.iter().any(|e| e.hard);
     for e in &boot.validation_errors {
         if e.hard {
-            eprintln!("{}", actionable_error(
-                &format!("config error: {e}"),
-                "Run `urace config validate` to see all issues, then edit ~/.urace/config.yaml",
-            ));
+            eprintln!(
+                "{}",
+                actionable_error(
+                    &format!("config error: {e}"),
+                    "Run `urace config validate` to see all issues, then edit ~/.urace/config.yaml",
+                )
+            );
         } else {
-            eprintln!("{}", actionable_error(
-                &format!("config warning: {e}"),
-                "Run `urace config validate` for details",
-            ));
+            eprintln!(
+                "{}",
+                actionable_error(
+                    &format!("config warning: {e}"),
+                    "Run `urace config validate` for details",
+                )
+            );
         }
     }
     if has_hard_errors && !matches!(cli_args.command, Commands::Config(_)) {
@@ -102,7 +108,14 @@ pub async fn run() -> anyhow::Result<()> {
         }
 
         Commands::Config(args) => {
-            cli_setup::handle_config(&root, args, config_path.as_deref(), boot.config, cli_args.json).await?;
+            cli_setup::handle_config(
+                &root,
+                args,
+                config_path.as_deref(),
+                boot.config,
+                cli_args.json,
+            )
+            .await?;
         }
 
         Commands::Source { cmd } => {
@@ -207,13 +220,19 @@ pub async fn run() -> anyhow::Result<()> {
         // ── Runtime / trial / upgrade ─────────────────────────────────────────
         Commands::Trial(args) => cli_runtime::handle_trial(&root, &args, cli_args.json).await?,
         Commands::Update(args) => cli_runtime::handle_update(&root, &args, cli_args.json).await?,
-        Commands::Features(args) => cli_runtime::handle_features(&root, &args, cli_args.json).await?,
+        Commands::Features(args) => {
+            cli_runtime::handle_features(&root, &args, cli_args.json).await?
+        }
         Commands::Crc(args) => cli_runtime::handle_crc(&root, &args, cli_args.json).await?,
 
         // ── Product management ────────────────────────────────────────────────
-        Commands::Product(args) => cli_product::handle_product(&root, &args, cli_args.json, None).await?,
+        Commands::Product(args) => {
+            cli_product::handle_product(&root, &args, cli_args.json, None).await?
+        }
         Commands::Content(args) => cli_product::handle_content(&root, &args, cli_args.json).await?,
-        Commands::Rollback(args) => cli_product::handle_rollback(&root, &args, cli_args.json).await?,
+        Commands::Rollback(args) => {
+            cli_product::handle_rollback(&root, &args, cli_args.json).await?
+        }
         Commands::PeerReview(args) => {
             cli_product::handle_peer_review(&root, &args, cli_args.json).await?
         }
@@ -227,7 +246,14 @@ pub async fn run() -> anyhow::Result<()> {
         }
 
         Commands::Withdraw(args) => {
-            cli_settlement::handle_withdraw(&root, args.amount, &args.to, &args.network, cli_args.json).await?;
+            cli_settlement::handle_withdraw(
+                &root,
+                args.amount,
+                &args.to,
+                &args.network,
+                cli_args.json,
+            )
+            .await?;
         }
 
         Commands::Token { cmd } => {
@@ -235,7 +261,8 @@ pub async fn run() -> anyhow::Result<()> {
         }
 
         Commands::Executor { cmd } => {
-            cli_integration::handle_executor(&root, cmd, config_path.as_deref(), boot.config).await?;
+            cli_integration::handle_executor(&root, cmd, config_path.as_deref(), boot.config)
+                .await?;
         }
 
         Commands::Market { cmd } => {
@@ -243,7 +270,14 @@ pub async fn run() -> anyhow::Result<()> {
         }
 
         Commands::Network { cmd } => {
-            cli_network::handle_network(&root, cmd, config_path.as_deref(), boot.config, cli_args.json).await?;
+            cli_network::handle_network(
+                &root,
+                cmd,
+                config_path.as_deref(),
+                boot.config,
+                cli_args.json,
+            )
+            .await?;
         }
 
         Commands::Doctor => {
@@ -277,17 +311,18 @@ pub async fn run() -> anyhow::Result<()> {
                 args.domain.as_deref(),
                 args.last,
                 args.json || cli_args.json,
-            ).await?;
+            )
+            .await?;
         }
 
         Commands::Synthesise(args) => {
+            use crate::spec_synthesis::SpecSynthesiser;
             use std::sync::Arc;
             use urace_authority::AuthorizationDecision;
             use urace_executor::{ClaudeAgentAdapter, SoloExecutor};
-            use crate::spec_synthesis::SpecSynthesiser;
 
-            let spec_text = std::fs::read_to_string(&args.spec)
-                .context("failed to read spec file")?;
+            let spec_text =
+                std::fs::read_to_string(&args.spec).context("failed to read spec file")?;
             let adapter = ClaudeAgentAdapter::from_env();
             let executor: Arc<dyn urace_executor::Executor> =
                 Arc::new(SoloExecutor::with_claude(adapter));
@@ -334,19 +369,19 @@ pub async fn run() -> anyhow::Result<()> {
             use crate::cli::ConfigureCommands;
             match cmd {
                 ConfigureCommands::AttestationThreshold { threshold } => {
-                    let cfg_path = config_path
-                        .unwrap_or_else(|| config::default_config_path());
-                    let mut cfg = config::load(&cfg_path)
-                        .unwrap_or_default();
+                    let cfg_path = config_path.unwrap_or_else(|| config::default_config_path());
+                    let mut cfg = config::load(&cfg_path).unwrap_or_default();
                     cfg.attestation_threshold = threshold;
-                    let json = serde_json::to_string_pretty(&cfg)
-                        .context("failed to serialize config")?;
+                    let json =
+                        serde_json::to_string_pretty(&cfg).context("failed to serialize config")?;
                     if let Some(parent) = cfg_path.parent() {
                         std::fs::create_dir_all(parent)?;
                     }
                     std::fs::write(&cfg_path, json)?;
-                    println!("attestation_threshold = {threshold} written to {}",
-                        cfg_path.display());
+                    println!(
+                        "attestation_threshold = {threshold} written to {}",
+                        cfg_path.display()
+                    );
                 }
             }
         }
@@ -397,7 +432,7 @@ mod tests {
 
         // Verify FeatureIndex returns empty list when file absent.
         let idx = urace_state::feature_index::FeatureIndex::open(
-            dir.path().join("state").join("feature_index.jsonl")
+            dir.path().join("state").join("feature_index.jsonl"),
         );
         assert!(idx.list().is_empty());
     }
@@ -405,11 +440,20 @@ mod tests {
     #[test]
     fn actionable_error_messages() {
         // actionable_error must include [ERROR], the message, and the Fix hint.
-        let msg = actionable_error("ANTHROPIC_API_KEY not set", "export ANTHROPIC_API_KEY=sk-ant-...");
+        let msg = actionable_error(
+            "ANTHROPIC_API_KEY not set",
+            "export ANTHROPIC_API_KEY=sk-ant-...",
+        );
         assert!(msg.contains("[ERROR]"), "must start with [ERROR]");
-        assert!(msg.contains("ANTHROPIC_API_KEY not set"), "must include the message");
+        assert!(
+            msg.contains("ANTHROPIC_API_KEY not set"),
+            "must include the message"
+        );
         assert!(msg.contains("→ Fix:"), "must include fix hint");
-        assert!(msg.contains("export ANTHROPIC_API_KEY"), "must include suggestion text");
+        assert!(
+            msg.contains("export ANTHROPIC_API_KEY"),
+            "must include suggestion text"
+        );
 
         // Config error variant.
         let cfg_msg = actionable_error(
@@ -421,8 +465,14 @@ mod tests {
 
         // Format: [ERROR] on first line, → Fix: on second.
         let lines: Vec<&str> = msg.lines().collect();
-        assert!(lines[0].starts_with("[ERROR]"), "first line must start with [ERROR]");
-        assert!(lines[1].trim_start().starts_with("→ Fix:"), "second line must start with → Fix:");
+        assert!(
+            lines[0].starts_with("[ERROR]"),
+            "first line must start with [ERROR]"
+        );
+        assert!(
+            lines[1].trim_start().starts_with("→ Fix:"),
+            "second line must start with → Fix:"
+        );
     }
 
     #[test]
@@ -431,19 +481,30 @@ mod tests {
         let state_dir = dir.path().join("state");
         std::fs::create_dir_all(&state_dir).unwrap();
         let qpath = state_dir.join("quarantine_log.jsonl");
-        std::fs::write(&qpath, concat!(
-            "{\"work_id\":\"task-1\",\"reason\":\"policy_scope_violation\"}\n",
-            "{\"work_id\":\"task-2\",\"reason\":\"policy_scope_violation\"}\n",
-        )).unwrap();
+        std::fs::write(
+            &qpath,
+            concat!(
+                "{\"work_id\":\"task-1\",\"reason\":\"policy_scope_violation\"}\n",
+                "{\"work_id\":\"task-2\",\"reason\":\"policy_scope_violation\"}\n",
+            ),
+        )
+        .unwrap();
 
         // Simulate clear-quarantine for task-1.
         let raw = std::fs::read_to_string(&qpath).unwrap();
-        let kept: Vec<&str> = raw.lines().filter(|line| {
-            serde_json::from_str::<serde_json::Value>(line)
-                .ok()
-                .and_then(|v| v.get("work_id").and_then(|w| w.as_str()).map(|w| w != "task-1"))
-                .unwrap_or(true)
-        }).collect();
+        let kept: Vec<&str> = raw
+            .lines()
+            .filter(|line| {
+                serde_json::from_str::<serde_json::Value>(line)
+                    .ok()
+                    .and_then(|v| {
+                        v.get("work_id")
+                            .and_then(|w| w.as_str())
+                            .map(|w| w != "task-1")
+                    })
+                    .unwrap_or(true)
+            })
+            .collect();
         std::fs::write(&qpath, kept.join("\n") + "\n").unwrap();
 
         let after = std::fs::read_to_string(&qpath).unwrap();

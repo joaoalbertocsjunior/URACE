@@ -1,9 +1,8 @@
 //! Sprint 205 — UCR ERC20 contract deploy to Polygon Sepolia (Amoy testnet).
 
 use urace_settlement::evm::{
-    ContractEntry, ContractRegistry,
-    POLYGON_AMOY_CHAIN_ID, POLYGON_AMOY_RPC, POLYGON_ERC20_GAS_LIMIT,
-    UCR_TOKEN_NAME,
+    ContractEntry, ContractRegistry, POLYGON_AMOY_CHAIN_ID, POLYGON_AMOY_RPC,
+    POLYGON_ERC20_GAS_LIMIT, UCR_TOKEN_NAME,
 };
 
 /// Verify UCR contract can be registered and looked up in ContractRegistry.
@@ -20,7 +19,8 @@ fn ucr_erc20_contract_deploy() {
         gas_limit: POLYGON_ERC20_GAS_LIMIT,
     });
 
-    let entry = registry.get(UCR_TOKEN_NAME, POLYGON_AMOY_CHAIN_ID)
+    let entry = registry
+        .get(UCR_TOKEN_NAME, POLYGON_AMOY_CHAIN_ID)
         .expect("UCR contract must be registered on Amoy");
 
     assert_eq!(entry.name, UCR_TOKEN_NAME);
@@ -30,7 +30,11 @@ fn ucr_erc20_contract_deploy() {
 
     // Build EvmConfig from registry
     let cfg = registry
-        .evm_config_for(UCR_TOKEN_NAME, POLYGON_AMOY_CHAIN_ID, Some(POLYGON_AMOY_RPC.to_owned()))
+        .evm_config_for(
+            UCR_TOKEN_NAME,
+            POLYGON_AMOY_CHAIN_ID,
+            Some(POLYGON_AMOY_RPC.to_owned()),
+        )
         .expect("EvmConfig must be buildable from registry");
     assert_eq!(cfg.chain_id, POLYGON_AMOY_CHAIN_ID);
     assert_eq!(cfg.contract_address.as_deref(), Some(ucr_address));
@@ -49,9 +53,14 @@ fn evm_ucr_sepolia_live_deploy() {
         EvmSettlementAdapter::deploy_contract(&rpc_url, &deployer_key, POLYGON_AMOY_CHAIN_ID)
             .expect("deploy_contract must succeed on Amoy");
 
-    assert!(contract_address.starts_with("0x") && contract_address.len() == 42,
-        "contract_address must be 0x + 40 hex chars: {contract_address}");
-    assert_ne!(contract_address, "0x0000000000000000000000000000000000000000");
+    assert!(
+        contract_address.starts_with("0x") && contract_address.len() == 42,
+        "contract_address must be 0x + 40 hex chars: {contract_address}"
+    );
+    assert_ne!(
+        contract_address,
+        "0x0000000000000000000000000000000000000000"
+    );
 
     // Record deployed address
     let json = serde_json::json!({

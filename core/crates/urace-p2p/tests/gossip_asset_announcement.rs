@@ -46,7 +46,9 @@ async fn gossip_asset_announcement() {
     a_svc.start_async().await.expect("A start_async failed");
 
     // Wait for A's routing table to include B (from bootstrap ping reply).
-    wait_for_peer_count(&a_svc, 1, 5).await.expect("A must discover B within 5s");
+    wait_for_peer_count(&a_svc, 1, 5)
+        .await
+        .expect("A must discover B within 5s");
 
     // ── Send announcement from A ──────────────────────────────────────────────
     tx.send(AssetAnnouncementMsg {

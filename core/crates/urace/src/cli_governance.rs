@@ -7,11 +7,11 @@
 //! print a stub notice instead.
 
 use anyhow::Result;
-use serde_json::Value;
-use std::path::{Path, PathBuf};
 #[allow(unused_imports)]
 use hex;
-use urace_mcp::server::{DaemonRequest, DaemonResponse, RuntimeHandle, handle_daemon_request};
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use urace_mcp::server::{handle_daemon_request, DaemonRequest, DaemonResponse, RuntimeHandle};
 
 // ── State loader helper ───────────────────────────────────────────────────────
 
@@ -174,14 +174,26 @@ pub struct BlockerArgs {
     pub note: Option<String>,
 }
 
-pub async fn handle_blocker(root: &Path, args: &BlockerArgs, json_mode: bool, handle: Option<&RuntimeHandle>) -> Result<()> {
+pub async fn handle_blocker(
+    root: &Path,
+    args: &BlockerArgs,
+    json_mode: bool,
+    handle: Option<&RuntimeHandle>,
+) -> Result<()> {
     match args.action.as_str() {
         "resolve" => {
             let bid = args.blocker_id.as_deref().unwrap_or("");
             if bid.is_empty() {
                 anyhow::bail!("blocker resolve requires --blocker-id <id>");
             }
-            gov_dispatch_or_stub(handle, DaemonRequest::BlockerResolve { blocker_id: bid.to_owned() }, json_mode, &format!("blocker resolve {bid}"));
+            gov_dispatch_or_stub(
+                handle,
+                DaemonRequest::BlockerResolve {
+                    blocker_id: bid.to_owned(),
+                },
+                json_mode,
+                &format!("blocker resolve {bid}"),
+            );
         }
         _ => {
             // list
@@ -346,13 +358,22 @@ pub struct MilestoneArgs {
     pub limit: usize,
 }
 
-pub async fn handle_milestone(root: &Path, args: &MilestoneArgs, json_mode: bool, handle: Option<&RuntimeHandle>) -> Result<()> {
+pub async fn handle_milestone(
+    root: &Path,
+    args: &MilestoneArgs,
+    json_mode: bool,
+    handle: Option<&RuntimeHandle>,
+) -> Result<()> {
     match args.action.as_str() {
         "add" => {
             let title = args.id.as_deref().unwrap_or("(untitled)");
             gov_dispatch_or_stub(
                 handle,
-                DaemonRequest::MilestoneAdd { goal_id: String::new(), title: title.to_owned(), due_date: None },
+                DaemonRequest::MilestoneAdd {
+                    goal_id: String::new(),
+                    title: title.to_owned(),
+                    due_date: None,
+                },
                 json_mode,
                 "milestone add",
             );
@@ -682,7 +703,12 @@ pub struct InboxArgs {
     pub limit: usize,
 }
 
-pub async fn handle_inbox(root: &Path, args: &InboxArgs, json_mode: bool, handle: Option<&RuntimeHandle>) -> Result<()> {
+pub async fn handle_inbox(
+    root: &Path,
+    args: &InboxArgs,
+    json_mode: bool,
+    handle: Option<&RuntimeHandle>,
+) -> Result<()> {
     let state = load_state_json(root)?;
     let empty = vec![];
 
@@ -693,7 +719,12 @@ pub async fn handle_inbox(root: &Path, args: &InboxArgs, json_mode: bool, handle
                 anyhow::bail!("inbox {} requires --id <proposal_id>", args.action);
             }
             // §62z: mutating proposals requires authority gate.
-            gov_dispatch_or_stub(handle, DaemonRequest::InboxList, json_mode, &format!("inbox {} {pid}", args.action));
+            gov_dispatch_or_stub(
+                handle,
+                DaemonRequest::InboxList,
+                json_mode,
+                &format!("inbox {} {pid}", args.action),
+            );
         }
         "count" => {
             let proposals: &Vec<Value> = state
@@ -752,7 +783,8 @@ pub fn load_or_generate_operator_keypair(state_dir: &Path) -> Result<urace_crypt
             .map_err(|e| anyhow::anyhow!("reading operator.key: {e}"))?;
         let bytes = hex::decode(hex.trim())
             .map_err(|e| anyhow::anyhow!("decoding operator.key hex: {e}"))?;
-        let seed: [u8; 32] = bytes.try_into()
+        let seed: [u8; 32] = bytes
+            .try_into()
             .map_err(|_| anyhow::anyhow!("operator.key must be 32 bytes (64 hex chars)"))?;
         Ok(urace_crypto::Keypair::from_seed(&seed))
     } else {
@@ -833,7 +865,9 @@ pub struct GovernanceArgs {
 pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bool) -> Result<()> {
     match args.action.as_str() {
         "issue-token" => {
-            let path = args.path.as_deref()
+            let path = args
+                .path
+                .as_deref()
                 .ok_or_else(|| anyhow::anyhow!("issue-token requires --path <governance-path>"))?;
             let now_secs = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -863,8 +897,12 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
             if json_mode {
                 println!("{}", serde_json::to_string_pretty(&token)?);
             } else {
-                println!("token issued: path={} expires_in={}s file={}",
-                    path, args.ttl, token_path.display());
+                println!(
+                    "token issued: path={} expires_in={}s file={}",
+                    path,
+                    args.ttl,
+                    token_path.display()
+                );
             }
         }
         "show-keypair" => {
@@ -872,7 +910,10 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
             let key_path = state_dir.join("operator.key");
             if !key_path.exists() {
                 if json_mode {
-                    println!("{}", serde_json::json!({"status":"no_key","note":"run issue-token to generate"}));
+                    println!(
+                        "{}",
+                        serde_json::json!({"status":"no_key","note":"run issue-token to generate"})
+                    );
                 } else {
                     println!("No operator key found. Run `urace governance issue-token` to generate one.");
                 }
@@ -881,19 +922,25 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
             let kp = load_or_generate_operator_keypair(&state_dir)?;
             let pubkey_hex = hex::encode(kp.public_key_bytes());
             let key_id = pubkey_hex[..16].to_string();
-            let age_secs = key_path.metadata()
+            let age_secs = key_path
+                .metadata()
                 .and_then(|m| m.modified())
                 .ok()
                 .and_then(|t| t.elapsed().ok())
                 .map(|d| d.as_secs());
             if json_mode {
-                println!("{}", serde_json::json!({
-                    "key_id": key_id,
-                    "public_key_hex": pubkey_hex,
-                    "age_secs": age_secs,
-                }));
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "key_id": key_id,
+                        "public_key_hex": pubkey_hex,
+                        "age_secs": age_secs,
+                    })
+                );
             } else {
-                let age_str = age_secs.map(|s| format!("{s}s")).unwrap_or_else(|| "unknown".into());
+                let age_str = age_secs
+                    .map(|s| format!("{s}s"))
+                    .unwrap_or_else(|| "unknown".into());
                 println!("key_id:  {key_id}");
                 println!("pubkey:  {pubkey_hex}");
                 println!("age:     {age_str}");
@@ -903,7 +950,9 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
             let state_dir = root.join("state");
             let key_path = state_dir.join("operator.key");
             if !key_path.exists() {
-                anyhow::bail!("no operator key to rotate — run `urace governance issue-token` first");
+                anyhow::bail!(
+                    "no operator key to rotate — run `urace governance issue-token` first"
+                );
             }
             let old_kp = load_or_generate_operator_keypair(&state_dir)?;
             let old_pubkey_hex = hex::encode(old_kp.public_key_bytes());
@@ -919,9 +968,8 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
                 .unwrap_or_default()
                 .as_secs();
 
-            let claim = urace_identity::build_migration_claim(
-                &old_kp, &old_key_id, &new_key_id, now_secs,
-            );
+            let claim =
+                urace_identity::build_migration_claim(&old_kp, &old_key_id, &new_key_id, now_secs);
             // Self-check before committing — abort on any signing anomaly.
             urace_identity::verify_migration(&claim)
                 .map_err(|e| anyhow::anyhow!("migration claim self-check failed: {e}"))?;
@@ -944,11 +992,14 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
             }
 
             if json_mode {
-                println!("{}", serde_json::json!({
-                    "old_key_id": old_key_id,
-                    "new_key_id": new_key_id,
-                    "migration_log": migration_log.display().to_string(),
-                }));
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "old_key_id": old_key_id,
+                        "new_key_id": new_key_id,
+                        "migration_log": migration_log.display().to_string(),
+                    })
+                );
             } else {
                 println!("rotated: {old_key_id} → {new_key_id}");
                 println!("claim appended to {}", migration_log.display());
@@ -960,7 +1011,10 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
             let token_path = state_dir.join("governance_token.json");
             if !token_path.exists() {
                 if json_mode {
-                    println!("{}", serde_json::json!({"status":"no_token","note":"run issue-token to generate"}));
+                    println!(
+                        "{}",
+                        serde_json::json!({"status":"no_token","note":"run issue-token to generate"})
+                    );
                 } else {
                     println!("No governance token found. Run `urace governance issue-token --path <path>` to generate one.");
                 }
@@ -983,17 +1037,25 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
                     match load_or_generate_operator_keypair(&state_dir) {
                         Ok(kp) => {
                             let pubkey = kp.public_key_bytes();
-                            let msg = format!("{}|{}|{}|{}", token.token_id, token.path,
-                                token.issued_at_secs, token.expires_at_secs);
+                            let msg = format!(
+                                "{}|{}|{}|{}",
+                                token.token_id,
+                                token.path,
+                                token.issued_at_secs,
+                                token.expires_at_secs
+                            );
                             match hex::decode(&token.signature_hex) {
-                                Ok(sig_bytes) => {
-                                    match <[u8; 64]>::try_from(sig_bytes) {
-                                        Ok(sig_arr) => Some(
-                                            urace_crypto::ed25519_verify(&pubkey, msg.as_bytes(), &sig_arr).is_ok()
-                                        ),
-                                        Err(_) => Some(false),
-                                    }
-                                }
+                                Ok(sig_bytes) => match <[u8; 64]>::try_from(sig_bytes) {
+                                    Ok(sig_arr) => Some(
+                                        urace_crypto::ed25519_verify(
+                                            &pubkey,
+                                            msg.as_bytes(),
+                                            &sig_arr,
+                                        )
+                                        .is_ok(),
+                                    ),
+                                    Err(_) => Some(false),
+                                },
                                 Err(_) => Some(false),
                             }
                         }
@@ -1005,20 +1067,26 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
             };
 
             if json_mode {
-                println!("{}", serde_json::json!({
-                    "token_id": token.token_id,
-                    "path": token.path,
-                    "issued_at_secs": token.issued_at_secs,
-                    "expires_at_secs": token.expires_at_secs,
-                    "expired": expired,
-                    "secs_remaining": secs_remaining,
-                    "sig_valid": sig_valid,
-                }));
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "token_id": token.token_id,
+                        "path": token.path,
+                        "issued_at_secs": token.issued_at_secs,
+                        "expires_at_secs": token.expires_at_secs,
+                        "expired": expired,
+                        "secs_remaining": secs_remaining,
+                        "sig_valid": sig_valid,
+                    })
+                );
             } else {
                 println!("token_id:   {}", token.token_id);
                 println!("path:       {}", token.path);
                 let exp_str = if expired {
-                    format!("EXPIRED ({}s ago)", now_secs.saturating_sub(token.expires_at_secs))
+                    format!(
+                        "EXPIRED ({}s ago)",
+                        now_secs.saturating_sub(token.expires_at_secs)
+                    )
                 } else {
                     format!("valid ({}s remaining)", secs_remaining)
                 };
@@ -1046,10 +1114,14 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
             let lines: Vec<&str> = raw.lines().filter(|l| !l.trim().is_empty()).collect();
 
             if json_mode {
-                let parsed: Vec<serde_json::Value> = lines.iter()
+                let parsed: Vec<serde_json::Value> = lines
+                    .iter()
                     .map(|l| serde_json::from_str(l).unwrap_or(serde_json::json!({"raw": l})))
                     .collect();
-                println!("{}", serde_json::json!({"migrations": parsed, "count": lines.len()}));
+                println!(
+                    "{}",
+                    serde_json::json!({"migrations": parsed, "count": lines.len()})
+                );
             } else if lines.is_empty() {
                 println!("Migration log is empty.");
             } else {
@@ -1057,7 +1129,8 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
                 for (i, line) in lines.iter().enumerate() {
                     match serde_json::from_str::<urace_identity::MigrationClaim>(line) {
                         Ok(claim) => {
-                            println!("  {}: {} → {}  at={}",
+                            println!(
+                                "  {}: {} → {}  at={}",
                                 i + 1,
                                 claim.old_key_id,
                                 claim.new_key_id,
@@ -1072,7 +1145,9 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
             }
         }
         "set-budget-cap" => {
-            let scope = args.path.as_deref()
+            let scope = args
+                .path
+                .as_deref()
                 .ok_or_else(|| anyhow::anyhow!("set-budget-cap requires --path <scope>"))?;
             let limit_ucr = args.ttl;
             let state_dir = root.join("state");
@@ -1090,19 +1165,25 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
             std::fs::write(&tmp, json.as_bytes())?;
             std::fs::rename(&tmp, &caps_path)?;
             if json_mode {
-                println!("{}", serde_json::json!({
-                    "scope": scope,
-                    "limit_ucr": limit_ucr,
-                    "file": caps_path.display().to_string(),
-                }));
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "scope": scope,
+                        "limit_ucr": limit_ucr,
+                        "file": caps_path.display().to_string(),
+                    })
+                );
             } else {
                 println!("budget cap set: scope={scope} limit={limit_ucr} ucr");
             }
         }
         "set-budget-usd-cap" => {
-            let scope = args.path.as_deref()
+            let scope = args
+                .path
+                .as_deref()
                 .ok_or_else(|| anyhow::anyhow!("set-budget-usd-cap requires --path <scope>"))?;
-            let usd_cap = args.budget_usd
+            let usd_cap = args
+                .budget_usd
                 .ok_or_else(|| anyhow::anyhow!("set-budget-usd-cap requires --budget-usd <f64>"))?;
             if usd_cap <= 0.0 {
                 return Err(anyhow::anyhow!("--budget-usd must be positive"));
@@ -1122,11 +1203,14 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
             std::fs::write(&tmp, json.as_bytes())?;
             std::fs::rename(&tmp, &caps_path)?;
             if json_mode {
-                println!("{}", serde_json::json!({
-                    "scope": scope,
-                    "budget_usd": usd_cap,
-                    "file": caps_path.display().to_string(),
-                }));
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "scope": scope,
+                        "budget_usd": usd_cap,
+                        "file": caps_path.display().to_string(),
+                    })
+                );
             } else {
                 println!("USD budget cap set: scope={scope} limit=${usd_cap:.6}");
             }
@@ -1146,7 +1230,10 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
                 serde_json::json!({})
             };
             if json_mode {
-                println!("{}", serde_json::json!({"caps_ucr": caps, "caps_usd": usd_caps}));
+                println!(
+                    "{}",
+                    serde_json::json!({"caps_ucr": caps, "caps_usd": usd_caps})
+                );
             } else {
                 println!("Dispatch caps (UCR):");
                 if let Some(obj) = caps.as_object() {
@@ -1169,7 +1256,9 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
             }
         }
         "reset-budget-counter" => {
-            let scope = args.path.as_deref()
+            let scope = args
+                .path
+                .as_deref()
                 .ok_or_else(|| anyhow::anyhow!("reset-budget-counter requires --path <scope>"))?;
             let counts_path = root.join("state").join("dispatch_counts.json");
             let mut counts: serde_json::Map<String, serde_json::Value> = if counts_path.exists() {
@@ -1195,27 +1284,37 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
             let intent_path = state_dir.join("intent.json");
             let ack_path = state_dir.join("intent_acknowledged");
 
-            if args.path.as_deref() == Some("--acknowledge") || args.action == "set-intent" && args.path.is_none() {
+            if args.path.as_deref() == Some("--acknowledge")
+                || args.action == "set-intent" && args.path.is_none()
+            {
                 // Acknowledge-only mode: write current hash to ack file without changing intent.
                 if !intent_path.exists() {
-                    return Err(anyhow::anyhow!("no intent.json found — run set-intent --file <path> first"));
+                    return Err(anyhow::anyhow!(
+                        "no intent.json found — run set-intent --file <path> first"
+                    ));
                 }
                 let raw = std::fs::read_to_string(&intent_path)?;
                 let hash = crate::intent::IntentCorpus::revision_hash(&raw);
                 std::fs::write(&ack_path, &hash)?;
                 if json_mode {
-                    println!("{}", serde_json::json!({"acknowledged": true, "revision": hash}));
+                    println!(
+                        "{}",
+                        serde_json::json!({"acknowledged": true, "revision": hash})
+                    );
                 } else {
                     println!("intent acknowledged: revision={hash}");
                 }
             } else {
-                let file_path = args.path.as_deref()
-                    .ok_or_else(|| anyhow::anyhow!("set-intent requires --path <file> or --path --acknowledge"))?;
+                let file_path = args.path.as_deref().ok_or_else(|| {
+                    anyhow::anyhow!("set-intent requires --path <file> or --path --acknowledge")
+                })?;
                 let raw = std::fs::read_to_string(file_path)
                     .map_err(|e| anyhow::anyhow!("cannot read intent file '{file_path}': {e}"))?;
                 // Validate it parses as IntentCorpus.
-                let mut corpus: crate::intent::IntentCorpus = serde_json::from_str(&raw)
-                    .map_err(|e| anyhow::anyhow!("intent file is not valid IntentCorpus JSON: {e}"))?;
+                let mut corpus: crate::intent::IntentCorpus =
+                    serde_json::from_str(&raw).map_err(|e| {
+                        anyhow::anyhow!("intent file is not valid IntentCorpus JSON: {e}")
+                    })?;
                 // Set revision hash in the corpus before writing.
                 corpus.revision = crate::intent::IntentCorpus::revision_hash(&raw);
                 let final_json = serde_json::to_string_pretty(&corpus)?;
@@ -1225,12 +1324,19 @@ pub async fn handle_governance(root: &Path, args: &GovernanceArgs, json_mode: bo
                 // Write acknowledgment automatically on set.
                 std::fs::write(&ack_path, &corpus.revision)?;
                 if json_mode {
-                    println!("{}", serde_json::json!({
-                        "revision": corpus.revision,
-                        "file": intent_path.display().to_string(),
-                    }));
+                    println!(
+                        "{}",
+                        serde_json::json!({
+                            "revision": corpus.revision,
+                            "file": intent_path.display().to_string(),
+                        })
+                    );
                 } else {
-                    println!("intent set: revision={} file={}", corpus.revision, intent_path.display());
+                    println!(
+                        "intent set: revision={} file={}",
+                        corpus.revision,
+                        intent_path.display()
+                    );
                 }
             }
         }
@@ -1299,33 +1405,51 @@ pub(crate) struct CustodySignerSetState {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind")]
 pub(crate) enum PersistedSignerAction {
-    AddSigner { peer_id: String, evm_address: String, new_threshold: u64 },
-    RemoveSigner { peer_id: String },
-    RotateSigner { from_peer_id: String, to_peer_id: String, to_evm_address: String },
-    ChangeThreshold { new_threshold: u64 },
+    AddSigner {
+        peer_id: String,
+        evm_address: String,
+        new_threshold: u64,
+    },
+    RemoveSigner {
+        peer_id: String,
+    },
+    RotateSigner {
+        from_peer_id: String,
+        to_peer_id: String,
+        to_evm_address: String,
+    },
+    ChangeThreshold {
+        new_threshold: u64,
+    },
 }
 
 impl PersistedSignerAction {
     fn to_signer_set_action(&self) -> SignerSetAction {
         match self {
-            PersistedSignerAction::AddSigner { peer_id, evm_address, .. } => {
-                SignerSetAction::AddSigner {
-                    peer_id: peer_id.clone(),
-                    evm_address: evm_address.clone(),
-                }
-            }
-            PersistedSignerAction::RemoveSigner { peer_id } => {
-                SignerSetAction::RemoveSigner { peer_id: peer_id.clone() }
-            }
-            PersistedSignerAction::RotateSigner { from_peer_id, to_peer_id, to_evm_address } => {
-                SignerSetAction::RotateSigner {
-                    from_peer_id: from_peer_id.clone(),
-                    to_peer_id: to_peer_id.clone(),
-                    to_evm_address: to_evm_address.clone(),
-                }
-            }
+            PersistedSignerAction::AddSigner {
+                peer_id,
+                evm_address,
+                ..
+            } => SignerSetAction::AddSigner {
+                peer_id: peer_id.clone(),
+                evm_address: evm_address.clone(),
+            },
+            PersistedSignerAction::RemoveSigner { peer_id } => SignerSetAction::RemoveSigner {
+                peer_id: peer_id.clone(),
+            },
+            PersistedSignerAction::RotateSigner {
+                from_peer_id,
+                to_peer_id,
+                to_evm_address,
+            } => SignerSetAction::RotateSigner {
+                from_peer_id: from_peer_id.clone(),
+                to_peer_id: to_peer_id.clone(),
+                to_evm_address: to_evm_address.clone(),
+            },
             PersistedSignerAction::ChangeThreshold { new_threshold } => {
-                SignerSetAction::ChangeThreshold { new_threshold: *new_threshold as usize }
+                SignerSetAction::ChangeThreshold {
+                    new_threshold: *new_threshold as usize,
+                }
             }
         }
     }
@@ -1348,7 +1472,12 @@ pub(crate) struct CustodyStore {
 
 impl Default for CustodySignerSetState {
     // Bootstrap: empty set with a trivial threshold of 1 — first AddSigner wires the real set.
-    fn default() -> Self { Self { signers: vec![], threshold: 1 } }
+    fn default() -> Self {
+        Self {
+            signers: vec![],
+            threshold: 1,
+        }
+    }
 }
 
 /// Default peg timelock used when no CustodyConfig is plumbed into the CLI (see TODO below).
@@ -1403,23 +1532,26 @@ fn pdp_gate_signer_action(action: &SignerSetAction) -> Result<()> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let req = AuthorizationRequest { principal_id: PrincipalId(SIGNER_ID.to_owned()),
-    operation: Operation(action.pdp_operation().to_owned()),
-    resource: Resource("custody.signer_set".to_owned()),
-    authority_ref: AuthorityRef("signer_onboarding".to_owned()),
-    nonce: [0u8; 16],
-    timestamp: now,
-    delegation_ref: None,
-    grant_epoch: None, economy_scope: None };
+    let req = AuthorizationRequest {
+        principal_id: PrincipalId(SIGNER_ID.to_owned()),
+        operation: Operation(action.pdp_operation().to_owned()),
+        resource: Resource("custody.signer_set".to_owned()),
+        authority_ref: AuthorityRef("signer_onboarding".to_owned()),
+        nonce: [0u8; 16],
+        timestamp: now,
+        delegation_ref: None,
+        grant_epoch: None,
+        economy_scope: None,
+    };
     match pipeline.evaluate(&req) {
         urace_authority::pdp::AuthorizationDecision::Allow => Ok(()),
         urace_authority::pdp::AuthorizationDecision::AllowBounded { .. } => Ok(()),
         urace_authority::pdp::AuthorizationDecision::Deny(reason) => {
             Err(anyhow::anyhow!("PDP denied signer-set action: {reason}"))
         }
-        urace_authority::pdp::AuthorizationDecision::Escalate(reason) => {
-            Err(anyhow::anyhow!("PDP escalation required for signer-set action: {reason}"))
-        }
+        urace_authority::pdp::AuthorizationDecision::Escalate(reason) => Err(anyhow::anyhow!(
+            "PDP escalation required for signer-set action: {reason}"
+        )),
     }
 }
 
@@ -1427,11 +1559,16 @@ fn pdp_gate_signer_action(action: &SignerSetAction) -> Result<()> {
 fn handle_custody_action(root: &Path, args: &GovernanceArgs, json_mode: bool) -> Result<()> {
     match args.action.as_str() {
         "custody-propose-add-signer" => {
-            let peer_id = args.peer_id.as_deref()
+            let peer_id = args
+                .peer_id
+                .as_deref()
                 .ok_or_else(|| anyhow::anyhow!("--peer-id required"))?;
-            let evm_address = args.evm_address.as_deref()
+            let evm_address = args
+                .evm_address
+                .as_deref()
                 .ok_or_else(|| anyhow::anyhow!("--evm-address required"))?;
-            let new_threshold = args.new_threshold
+            let new_threshold = args
+                .new_threshold
                 .ok_or_else(|| anyhow::anyhow!("--new-threshold required"))?;
             let action = PersistedSignerAction::AddSigner {
                 peer_id: peer_id.to_owned(),
@@ -1441,17 +1578,27 @@ fn handle_custody_action(root: &Path, args: &GovernanceArgs, json_mode: bool) ->
             propose_custody_action(root, args, action, json_mode)
         }
         "custody-propose-remove-signer" => {
-            let peer_id = args.peer_id.as_deref()
+            let peer_id = args
+                .peer_id
+                .as_deref()
                 .ok_or_else(|| anyhow::anyhow!("--peer-id required"))?;
-            let action = PersistedSignerAction::RemoveSigner { peer_id: peer_id.to_owned() };
+            let action = PersistedSignerAction::RemoveSigner {
+                peer_id: peer_id.to_owned(),
+            };
             propose_custody_action(root, args, action, json_mode)
         }
         "custody-propose-rotate-signer" => {
-            let from_peer_id = args.from_peer_id.as_deref()
+            let from_peer_id = args
+                .from_peer_id
+                .as_deref()
                 .ok_or_else(|| anyhow::anyhow!("--from-peer-id required"))?;
-            let to_peer_id = args.to_peer_id.as_deref()
+            let to_peer_id = args
+                .to_peer_id
+                .as_deref()
                 .ok_or_else(|| anyhow::anyhow!("--to-peer-id required"))?;
-            let to_evm_address = args.to_evm_address.as_deref()
+            let to_evm_address = args
+                .to_evm_address
+                .as_deref()
                 .ok_or_else(|| anyhow::anyhow!("--to-evm-address required"))?;
             let action = PersistedSignerAction::RotateSigner {
                 from_peer_id: from_peer_id.to_owned(),
@@ -1461,7 +1608,8 @@ fn handle_custody_action(root: &Path, args: &GovernanceArgs, json_mode: bool) ->
             propose_custody_action(root, args, action, json_mode)
         }
         "custody-propose-change-threshold" => {
-            let new_threshold = args.new_threshold
+            let new_threshold = args
+                .new_threshold
                 .ok_or_else(|| anyhow::anyhow!("--new-threshold required"))?;
             let action = PersistedSignerAction::ChangeThreshold { new_threshold };
             propose_custody_action(root, args, action, json_mode)
@@ -1493,7 +1641,10 @@ fn handle_custody_action(root: &Path, args: &GovernanceArgs, json_mode: bool) ->
                     println!("(no signers — bootstrap)");
                 }
                 for s in &store.signer_set.signers {
-                    println!("  {} {} added_at={}", s.peer_id, s.evm_address, s.added_at_epoch);
+                    println!(
+                        "  {} {} added_at={}",
+                        s.peer_id, s.evm_address, s.added_at_epoch
+                    );
                 }
             }
             Ok(())
@@ -1514,7 +1665,8 @@ fn propose_custody_action(
     pdp_gate_signer_action(&sa)?;
 
     let proposed_at_epoch = current_cycle_count(root);
-    let activation_epoch = args.activation_epoch
+    let activation_epoch = args
+        .activation_epoch
         .unwrap_or(proposed_at_epoch.saturating_add(DEFAULT_SIGNER_TIMELOCK_EPOCHS));
 
     // Reuse the governance timelock helper rather than duplicating math.
@@ -1528,7 +1680,8 @@ fn propose_custody_action(
         &proposal,
         proposed_at_epoch,
         DEFAULT_SIGNER_TIMELOCK_EPOCHS,
-    ).map_err(|e| anyhow::anyhow!("{e}"))?;
+    )
+    .map_err(|e| anyhow::anyhow!("{e}"))?;
 
     let mut store = load_custody_store(root)?;
     let record = CustodyProposalRecord {
@@ -1555,7 +1708,9 @@ fn propose_custody_action(
 /// Encode a Safe transaction for an activated proposal, printing calldata + tx hash.
 /// The CLI never submits — encode-only, signatures are co-signed offline.
 fn encode_custody_tx(root: &Path, args: &GovernanceArgs, json_mode: bool) -> Result<()> {
-    let proposal_id = args.proposal_id.as_deref()
+    let proposal_id = args
+        .proposal_id
+        .as_deref()
         .ok_or_else(|| anyhow::anyhow!("--proposal-id required"))?;
     let mut store = load_custody_store(root)?;
 
@@ -1568,7 +1723,10 @@ fn encode_custody_tx(root: &Path, args: &GovernanceArgs, json_mode: bool) -> Res
         }
     }
 
-    let proposal = store.proposals.iter().find(|p| p.proposal_id == proposal_id)
+    let proposal = store
+        .proposals
+        .iter()
+        .find(|p| p.proposal_id == proposal_id)
         .ok_or_else(|| anyhow::anyhow!("proposal {proposal_id} not found"))?
         .clone();
 
@@ -1586,11 +1744,7 @@ fn encode_custody_tx(root: &Path, args: &GovernanceArgs, json_mode: bool) -> Res
 }
 
 #[cfg(feature = "evm-alloy")]
-fn encode_and_print(
-    root: &Path,
-    proposal: &CustodyProposalRecord,
-    json_mode: bool,
-) -> Result<()> {
+fn encode_and_print(root: &Path, proposal: &CustodyProposalRecord, json_mode: bool) -> Result<()> {
     use urace_settlement::hot_multisig_adapter::SafeHotMultisigAdapter;
 
     // Load CustodyConfig from operator config if present, else use the zero-addr fallback.
@@ -1602,10 +1756,13 @@ fn encode_and_print(
         .map_err(|e| anyhow::anyhow!("adapter init: {e:?}"))?;
 
     let calldata = match &proposal.action {
-        PersistedSignerAction::AddSigner { evm_address, new_threshold, .. } => {
-            adapter.encode_add_owner(evm_address, *new_threshold)
-                .map_err(|e| anyhow::anyhow!("encode: {e:?}"))?
-        }
+        PersistedSignerAction::AddSigner {
+            evm_address,
+            new_threshold,
+            ..
+        } => adapter
+            .encode_add_owner(evm_address, *new_threshold)
+            .map_err(|e| anyhow::anyhow!("encode: {e:?}"))?,
         PersistedSignerAction::RemoveSigner { peer_id } => {
             // Safe owner-removal needs prev-owner linked-list address + owner address.
             // The peer_id alone is insufficient for calldata — operator must supply
@@ -1613,18 +1770,23 @@ fn encode_and_print(
             let (prev, owner) = resolve_remove_addresses(root, peer_id)?;
             // Threshold after removal is current - 0; we keep the existing threshold.
             let store = load_custody_store(root)?;
-            adapter.encode_remove_owner(&prev, &owner, store.signer_set.threshold as u64)
+            adapter
+                .encode_remove_owner(&prev, &owner, store.signer_set.threshold as u64)
                 .map_err(|e| anyhow::anyhow!("encode: {e:?}"))?
         }
-        PersistedSignerAction::RotateSigner { from_peer_id, to_evm_address, .. } => {
+        PersistedSignerAction::RotateSigner {
+            from_peer_id,
+            to_evm_address,
+            ..
+        } => {
             let (prev, old) = resolve_remove_addresses(root, from_peer_id)?;
-            adapter.encode_swap_owner(&prev, &old, to_evm_address)
+            adapter
+                .encode_swap_owner(&prev, &old, to_evm_address)
                 .map_err(|e| anyhow::anyhow!("encode: {e:?}"))?
         }
-        PersistedSignerAction::ChangeThreshold { new_threshold } => {
-            adapter.encode_change_threshold(*new_threshold)
-                .map_err(|e| anyhow::anyhow!("encode: {e:?}"))?
-        }
+        PersistedSignerAction::ChangeThreshold { new_threshold } => adapter
+            .encode_change_threshold(*new_threshold)
+            .map_err(|e| anyhow::anyhow!("encode: {e:?}"))?,
     };
 
     // Nonce is unknown without a live RPC — use 1 as a placeholder (signers can
@@ -1637,16 +1799,19 @@ fn encode_and_print(
 
     let is_zero_safe = safe_addr == "0x0000000000000000000000000000000000000000";
     if json_mode {
-        println!("{}", serde_json::json!({
-            "proposal_id":      proposal.proposal_id,
-            "action":           proposal.action,
-            "activation_epoch": proposal.activation_epoch,
-            "safe_address":     safe_addr,
-            "calldata":         calldata,
-            "safe_tx_hash":     tx_hash_hex,
-            "nonce":            nonce,
-            "warning":          if is_zero_safe { Some("safe_address is the zero address — set custody.hot_multisig_address in operator config") } else { None },
-        }));
+        println!(
+            "{}",
+            serde_json::json!({
+                "proposal_id":      proposal.proposal_id,
+                "action":           proposal.action,
+                "activation_epoch": proposal.activation_epoch,
+                "safe_address":     safe_addr,
+                "calldata":         calldata,
+                "safe_tx_hash":     tx_hash_hex,
+                "nonce":            nonce,
+                "warning":          if is_zero_safe { Some("safe_address is the zero address — set custody.hot_multisig_address in operator config") } else { None },
+            })
+        );
     } else {
         println!("Proposal: {}", proposal.proposal_id);
         println!("Action: {:?}", proposal.action);
@@ -1684,7 +1849,11 @@ fn encode_and_print(
 #[cfg(feature = "evm-alloy")]
 fn resolve_remove_addresses(root: &Path, peer_id: &str) -> Result<(String, String)> {
     let store = load_custody_store(root)?;
-    let signer = store.signer_set.signers.iter().find(|s| s.peer_id == peer_id)
+    let signer = store
+        .signer_set
+        .signers
+        .iter()
+        .find(|s| s.peer_id == peer_id)
         .ok_or_else(|| anyhow::anyhow!("signer {peer_id} not in current signer_set"))?;
     // Safe convention: sentinel address for linked-list head when prev is unknown.
     const SAFE_SENTINEL: &str = "0x0000000000000000000000000000000000000001";
@@ -1707,12 +1876,18 @@ fn custody_safe_address(root: &Path) -> String {
     if let Some(r) = raw {
         // Try JSON first, then YAML. We only need one field.
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(&r) {
-            if let Some(a) = v.pointer("/custody/hot_multisig_address").and_then(|x| x.as_str()) {
+            if let Some(a) = v
+                .pointer("/custody/hot_multisig_address")
+                .and_then(|x| x.as_str())
+            {
                 return a.to_owned();
             }
         }
         if let Ok(v) = serde_yaml::from_str::<serde_json::Value>(&r) {
-            if let Some(a) = v.pointer("/custody/hot_multisig_address").and_then(|x| x.as_str()) {
+            if let Some(a) = v
+                .pointer("/custody/hot_multisig_address")
+                .and_then(|x| x.as_str())
+            {
                 return a.to_owned();
             }
         }
@@ -1723,12 +1898,20 @@ fn custody_safe_address(root: &Path) -> String {
 // ── end PR-L5 custody ────────────────────────────────────────────────────────
 
 /// Dispatch `req` through `handle` if available, otherwise print a stub message.
-fn gov_dispatch_or_stub(handle: Option<&RuntimeHandle>, req: DaemonRequest, json_mode: bool, label: &str) {
+fn gov_dispatch_or_stub(
+    handle: Option<&RuntimeHandle>,
+    req: DaemonRequest,
+    json_mode: bool,
+    label: &str,
+) {
     match handle {
         Some(h) => match handle_daemon_request(h, req) {
             DaemonResponse::Ok { data } => {
                 if json_mode {
-                    println!("{}", serde_json::to_string_pretty(&data).unwrap_or_default());
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&data).unwrap_or_default()
+                    );
                 } else {
                     println!("{label}: ok");
                 }
@@ -1742,7 +1925,10 @@ fn gov_dispatch_or_stub(handle: Option<&RuntimeHandle>, req: DaemonRequest, json
             }
             DaemonResponse::NotAvailable { reason } => {
                 if json_mode {
-                    println!("{}", serde_json::json!({ "status": "not_available", "note": reason }));
+                    println!(
+                        "{}",
+                        serde_json::json!({ "status": "not_available", "note": reason })
+                    );
                 } else {
                     eprintln!("{label}: not available — {reason}");
                 }
@@ -1750,7 +1936,10 @@ fn gov_dispatch_or_stub(handle: Option<&RuntimeHandle>, req: DaemonRequest, json
         },
         None => {
             if json_mode {
-                println!("{}", serde_json::json!({ "status": "stub", "note": "operation not yet wired to live daemon" }));
+                println!(
+                    "{}",
+                    serde_json::json!({ "status": "stub", "note": "operation not yet wired to live daemon" })
+                );
             } else {
                 println!("{label}: operation not yet wired to live daemon");
             }
@@ -1855,77 +2044,124 @@ mod tests {
             scope: None,
             note: None,
         };
-        handle_blocker(dir.path(), &args, false, None).await.unwrap();
+        handle_blocker(dir.path(), &args, false, None)
+            .await
+            .unwrap();
     }
 
     #[tokio::test]
     async fn rotate_keypair_produces_valid_migration_claim() {
         let dir = TempDir::new().unwrap();
-        handle_governance(dir.path(), &GovernanceArgs {
-            action: "issue-token".into(),
-            path: Some("intent".into()),
-            ttl: 300,
-            budget_usd: None,
-            ..Default::default()
-        }, false).await.unwrap();
+        handle_governance(
+            dir.path(),
+            &GovernanceArgs {
+                action: "issue-token".into(),
+                path: Some("intent".into()),
+                ttl: 300,
+                budget_usd: None,
+                ..Default::default()
+            },
+            false,
+        )
+        .await
+        .unwrap();
         let old_pub = load_or_generate_operator_keypair(&dir.path().join("state"))
-            .unwrap().public_key_bytes();
-        handle_governance(dir.path(), &GovernanceArgs {
-            action: "rotate-keypair".into(),
-            path: None,
-            ttl: 300,
-            budget_usd: None,
-            ..Default::default()
-        }, false).await.unwrap();
+            .unwrap()
+            .public_key_bytes();
+        handle_governance(
+            dir.path(),
+            &GovernanceArgs {
+                action: "rotate-keypair".into(),
+                path: None,
+                ttl: 300,
+                budget_usd: None,
+                ..Default::default()
+            },
+            false,
+        )
+        .await
+        .unwrap();
         let new_pub = load_or_generate_operator_keypair(&dir.path().join("state"))
-            .unwrap().public_key_bytes();
+            .unwrap()
+            .public_key_bytes();
         assert_ne!(old_pub, new_pub, "new key must differ from old");
         let log_path = dir.path().join("state").join("operator_migration.jsonl");
         assert!(log_path.exists());
         let line = std::fs::read_to_string(&log_path).unwrap();
-        let claim: urace_identity::MigrationClaim =
-            serde_json::from_str(line.trim()).unwrap();
+        let claim: urace_identity::MigrationClaim = serde_json::from_str(line.trim()).unwrap();
         urace_identity::verify_migration(&claim).expect("migration claim must verify");
     }
 
     #[tokio::test]
     async fn show_keypair_prints_pubkey() {
         let dir = TempDir::new().unwrap();
-        handle_governance(dir.path(), &GovernanceArgs {
-            action: "issue-token".into(),
-            path: Some("intent".into()),
-            ttl: 300,
-            budget_usd: None,
-            ..Default::default()
-        }, false).await.unwrap();
-        handle_governance(dir.path(), &GovernanceArgs {
-            action: "show-keypair".into(),
-            path: None,
-            ttl: 300,
-            budget_usd: None,
-            ..Default::default()
-        }, true).await.unwrap();
+        handle_governance(
+            dir.path(),
+            &GovernanceArgs {
+                action: "issue-token".into(),
+                path: Some("intent".into()),
+                ttl: 300,
+                budget_usd: None,
+                ..Default::default()
+            },
+            false,
+        )
+        .await
+        .unwrap();
+        handle_governance(
+            dir.path(),
+            &GovernanceArgs {
+                action: "show-keypair".into(),
+                path: None,
+                ttl: 300,
+                budget_usd: None,
+                ..Default::default()
+            },
+            true,
+        )
+        .await
+        .unwrap();
     }
 
     #[tokio::test]
     async fn rotate_keypair_appends_to_existing_log() {
         let dir = TempDir::new().unwrap();
-        handle_governance(dir.path(), &GovernanceArgs {
-            action: "issue-token".into(), path: Some("intent".into()), ttl: 300,
-            budget_usd: None,
-            ..Default::default()
-        }, false).await.unwrap();
+        handle_governance(
+            dir.path(),
+            &GovernanceArgs {
+                action: "issue-token".into(),
+                path: Some("intent".into()),
+                ttl: 300,
+                budget_usd: None,
+                ..Default::default()
+            },
+            false,
+        )
+        .await
+        .unwrap();
         for _ in 0..2 {
-            handle_governance(dir.path(), &GovernanceArgs {
-                action: "rotate-keypair".into(), path: None, ttl: 300,
-            budget_usd: None,
-            ..Default::default()
-        }, false).await.unwrap();
+            handle_governance(
+                dir.path(),
+                &GovernanceArgs {
+                    action: "rotate-keypair".into(),
+                    path: None,
+                    ttl: 300,
+                    budget_usd: None,
+                    ..Default::default()
+                },
+                false,
+            )
+            .await
+            .unwrap();
         }
-        let log = std::fs::read_to_string(
-            dir.path().join("state").join("operator_migration.jsonl")
-        ).unwrap();
-        assert_eq!(log.lines().count(), 2, "two rotations must produce two log entries");
+        let log =
+            std::fs::read_to_string(dir.path().join("state").join("operator_migration.jsonl"))
+                .unwrap();
+        assert_eq!(
+            log.lines().count(),
+            2,
+            "two rotations must produce two log entries"
+        );
     }
 
     #[test]
@@ -1934,8 +2170,11 @@ mod tests {
         let state_dir = dir.path().join("state");
         let kp1 = load_or_generate_operator_keypair(&state_dir).unwrap();
         let kp2 = load_or_generate_operator_keypair(&state_dir).unwrap();
-        assert_eq!(kp1.public_key_bytes(), kp2.public_key_bytes(),
-            "reloaded keypair must match generated one");
+        assert_eq!(
+            kp1.public_key_bytes(),
+            kp2.public_key_bytes(),
+            "reloaded keypair must match generated one"
+        );
     }
 
     #[tokio::test]
@@ -1949,15 +2188,16 @@ mod tests {
             ..Default::default()
         };
         handle_governance(dir.path(), &args, false).await.unwrap();
-        let raw = std::fs::read_to_string(
-            dir.path().join("state").join("governance_token.json")
-        ).unwrap();
+        let raw = std::fs::read_to_string(dir.path().join("state").join("governance_token.json"))
+            .unwrap();
         let token: urace_authority::HumanOverrideToken = serde_json::from_str(&raw).unwrap();
         let state_dir = dir.path().join("state");
         let kp = load_or_generate_operator_keypair(&state_dir).unwrap();
         let pubkey = kp.public_key_bytes();
-        let msg = format!("{}|{}|{}|{}", token.token_id, token.path,
-            token.issued_at_secs, token.expires_at_secs);
+        let msg = format!(
+            "{}|{}|{}|{}",
+            token.token_id, token.path, token.issued_at_secs, token.expires_at_secs
+        );
         let sig_bytes = hex::decode(&token.signature_hex).unwrap();
         let sig_arr: [u8; 64] = sig_bytes.try_into().unwrap();
         urace_crypto::ed25519_verify(&pubkey, msg.as_bytes(), &sig_arr)
@@ -1999,112 +2239,215 @@ mod tests {
     #[tokio::test]
     async fn show_token_no_token_returns_ok() {
         let dir = TempDir::new().unwrap();
-        handle_governance(dir.path(), &GovernanceArgs {
-            action: "show-token".into(), path: None, ttl: 300,
-            budget_usd: None,
-            ..Default::default()
-        }, true).await.unwrap();
+        handle_governance(
+            dir.path(),
+            &GovernanceArgs {
+                action: "show-token".into(),
+                path: None,
+                ttl: 300,
+                budget_usd: None,
+                ..Default::default()
+            },
+            true,
+        )
+        .await
+        .unwrap();
     }
 
     #[tokio::test]
     async fn show_token_valid_signature() {
         let dir = TempDir::new().unwrap();
-        handle_governance(dir.path(), &GovernanceArgs {
-            action: "issue-token".into(), path: Some("intent".into()), ttl: 600,
-            budget_usd: None,
-            ..Default::default()
-        }, false).await.unwrap();
-        handle_governance(dir.path(), &GovernanceArgs {
-            action: "show-token".into(), path: None, ttl: 300,
-            budget_usd: None,
-            ..Default::default()
-        }, true).await.unwrap();
+        handle_governance(
+            dir.path(),
+            &GovernanceArgs {
+                action: "issue-token".into(),
+                path: Some("intent".into()),
+                ttl: 600,
+                budget_usd: None,
+                ..Default::default()
+            },
+            false,
+        )
+        .await
+        .unwrap();
+        handle_governance(
+            dir.path(),
+            &GovernanceArgs {
+                action: "show-token".into(),
+                path: None,
+                ttl: 300,
+                budget_usd: None,
+                ..Default::default()
+            },
+            true,
+        )
+        .await
+        .unwrap();
     }
 
     #[tokio::test]
     async fn list_migrations_no_log_returns_ok() {
         let dir = TempDir::new().unwrap();
-        handle_governance(dir.path(), &GovernanceArgs {
-            action: "list-migrations".into(), path: None, ttl: 300,
-            budget_usd: None,
-            ..Default::default()
-        }, true).await.unwrap();
+        handle_governance(
+            dir.path(),
+            &GovernanceArgs {
+                action: "list-migrations".into(),
+                path: None,
+                ttl: 300,
+                budget_usd: None,
+                ..Default::default()
+            },
+            true,
+        )
+        .await
+        .unwrap();
     }
 
     #[tokio::test]
     async fn list_migrations_shows_all_entries() {
         let dir = TempDir::new().unwrap();
-        handle_governance(dir.path(), &GovernanceArgs {
-            action: "issue-token".into(), path: Some("intent".into()), ttl: 300,
-            budget_usd: None,
-            ..Default::default()
-        }, false).await.unwrap();
+        handle_governance(
+            dir.path(),
+            &GovernanceArgs {
+                action: "issue-token".into(),
+                path: Some("intent".into()),
+                ttl: 300,
+                budget_usd: None,
+                ..Default::default()
+            },
+            false,
+        )
+        .await
+        .unwrap();
         for _ in 0..3 {
-            handle_governance(dir.path(), &GovernanceArgs {
-                action: "rotate-keypair".into(), path: None, ttl: 300,
-            budget_usd: None,
-            ..Default::default()
-        }, false).await.unwrap();
+            handle_governance(
+                dir.path(),
+                &GovernanceArgs {
+                    action: "rotate-keypair".into(),
+                    path: None,
+                    ttl: 300,
+                    budget_usd: None,
+                    ..Default::default()
+                },
+                false,
+            )
+            .await
+            .unwrap();
         }
-        handle_governance(dir.path(), &GovernanceArgs {
-            action: "list-migrations".into(), path: None, ttl: 300,
-            budget_usd: None,
-            ..Default::default()
-        }, true).await.unwrap();
-        let log = std::fs::read_to_string(
-            dir.path().join("state").join("operator_migration.jsonl")
-        ).unwrap();
-        assert_eq!(log.lines().count(), 3, "three rotations must produce three log entries");
+        handle_governance(
+            dir.path(),
+            &GovernanceArgs {
+                action: "list-migrations".into(),
+                path: None,
+                ttl: 300,
+                budget_usd: None,
+                ..Default::default()
+            },
+            true,
+        )
+        .await
+        .unwrap();
+        let log =
+            std::fs::read_to_string(dir.path().join("state").join("operator_migration.jsonl"))
+                .unwrap();
+        assert_eq!(
+            log.lines().count(),
+            3,
+            "three rotations must produce three log entries"
+        );
     }
 
     #[tokio::test]
     async fn set_and_show_budget_cap() {
         let dir = TempDir::new().unwrap();
-        handle_governance(dir.path(), &GovernanceArgs {
-            action: "set-budget-cap".into(), path: Some("implementation".into()), ttl: 1000,
-            budget_usd: None,
-            ..Default::default()
-        }, false).await.unwrap();
+        handle_governance(
+            dir.path(),
+            &GovernanceArgs {
+                action: "set-budget-cap".into(),
+                path: Some("implementation".into()),
+                ttl: 1000,
+                budget_usd: None,
+                ..Default::default()
+            },
+            false,
+        )
+        .await
+        .unwrap();
         let caps_path = dir.path().join("state").join("budget_caps.json");
         assert!(caps_path.exists());
         let raw = std::fs::read_to_string(&caps_path).unwrap();
         let caps: serde_json::Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(caps["implementation"].as_u64(), Some(1000));
-        handle_governance(dir.path(), &GovernanceArgs {
-            action: "show-budget".into(), path: None, ttl: 300,
-            budget_usd: None,
-            ..Default::default()
-        }, true).await.unwrap();
+        handle_governance(
+            dir.path(),
+            &GovernanceArgs {
+                action: "show-budget".into(),
+                path: None,
+                ttl: 300,
+                budget_usd: None,
+                ..Default::default()
+            },
+            true,
+        )
+        .await
+        .unwrap();
     }
 
     #[tokio::test]
     async fn show_budget_no_file_returns_ok() {
         let dir = TempDir::new().unwrap();
-        handle_governance(dir.path(), &GovernanceArgs {
-            action: "show-budget".into(), path: None, ttl: 300,
-            budget_usd: None,
-            ..Default::default()
-        }, true).await.unwrap();
+        handle_governance(
+            dir.path(),
+            &GovernanceArgs {
+                action: "show-budget".into(),
+                path: None,
+                ttl: 300,
+                budget_usd: None,
+                ..Default::default()
+            },
+            true,
+        )
+        .await
+        .unwrap();
     }
 
     #[tokio::test]
     async fn budget_cap_overwrites_scope() {
         let dir = TempDir::new().unwrap();
-        handle_governance(dir.path(), &GovernanceArgs {
-            action: "set-budget-cap".into(), path: Some("settlement".into()), ttl: 500,
-            budget_usd: None,
-            ..Default::default()
-        }, false).await.unwrap();
-        handle_governance(dir.path(), &GovernanceArgs {
-            action: "set-budget-cap".into(), path: Some("settlement".into()), ttl: 999,
-            budget_usd: None,
-            ..Default::default()
-        }, false).await.unwrap();
-        let raw = std::fs::read_to_string(
-            dir.path().join("state").join("budget_caps.json")
-        ).unwrap();
+        handle_governance(
+            dir.path(),
+            &GovernanceArgs {
+                action: "set-budget-cap".into(),
+                path: Some("settlement".into()),
+                ttl: 500,
+                budget_usd: None,
+                ..Default::default()
+            },
+            false,
+        )
+        .await
+        .unwrap();
+        handle_governance(
+            dir.path(),
+            &GovernanceArgs {
+                action: "set-budget-cap".into(),
+                path: Some("settlement".into()),
+                ttl: 999,
+                budget_usd: None,
+                ..Default::default()
+            },
+            false,
+        )
+        .await
+        .unwrap();
+        let raw =
+            std::fs::read_to_string(dir.path().join("state").join("budget_caps.json")).unwrap();
         let caps: serde_json::Value = serde_json::from_str(&raw).unwrap();
-        assert_eq!(caps["settlement"].as_u64(), Some(999), "second set must overwrite");
+        assert_eq!(
+            caps["settlement"].as_u64(),
+            Some(999),
+            "second set must overwrite"
+        );
     }
 
     #[tokio::test]
@@ -2134,7 +2477,10 @@ mod tests {
         };
         handle_governance(dir.path(), &args, false).await.unwrap();
         assert!(
-            dir.path().join("state").join("operator.key.revoked").exists(),
+            dir.path()
+                .join("state")
+                .join("operator.key.revoked")
+                .exists(),
             "revoke-key must create state/operator.key.revoked"
         );
     }
@@ -2152,7 +2498,11 @@ mod tests {
         handle_governance(dir.path(), &args, false).await.unwrap();
         // Second call must not error.
         handle_governance(dir.path(), &args, false).await.unwrap();
-        assert!(dir.path().join("state").join("operator.key.revoked").exists());
+        assert!(dir
+            .path()
+            .join("state")
+            .join("operator.key.revoked")
+            .exists());
     }
 
     // ── PR-L5: custody signer onboarding ─────────────────────────────────────
@@ -2163,7 +2513,8 @@ mod tests {
         std::fs::write(
             state_dir.join("state.json"),
             serde_json::to_string_pretty(&serde_json::json!({"cycle_count": cycle})).unwrap(),
-        ).unwrap();
+        )
+        .unwrap();
     }
 
     #[tokio::test]
@@ -2178,9 +2529,14 @@ mod tests {
             activation_epoch: Some(120), // < 100 + 72 = 172
             ..Default::default()
         };
-        let err = handle_governance(dir.path(), &args, false).await.unwrap_err();
+        let err = handle_governance(dir.path(), &args, false)
+            .await
+            .unwrap_err();
         let msg = err.to_string();
-        assert!(msg.contains("timelock"), "expected timelock mention, got: {msg}");
+        assert!(
+            msg.contains("timelock"),
+            "expected timelock mention, got: {msg}"
+        );
     }
 
     #[tokio::test]
@@ -2198,9 +2554,8 @@ mod tests {
         handle_governance(dir.path(), &args, false).await.unwrap();
         let store_path = dir.path().join("state").join("custody_signers.json");
         assert!(store_path.exists(), "custody_signers.json must be written");
-        let store: CustodyStore = serde_json::from_str(
-            &std::fs::read_to_string(&store_path).unwrap()
-        ).unwrap();
+        let store: CustodyStore =
+            serde_json::from_str(&std::fs::read_to_string(&store_path).unwrap()).unwrap();
         assert_eq!(store.proposals.len(), 1);
         assert!(store.proposals[0].proposal_id.starts_with("signer-"));
         // list-proposals must not error.
@@ -2208,7 +2563,9 @@ mod tests {
             action: "custody-list-proposals".into(),
             ..Default::default()
         };
-        handle_governance(dir.path(), &list_args, true).await.unwrap();
+        handle_governance(dir.path(), &list_args, true)
+            .await
+            .unwrap();
     }
 
     #[tokio::test]
@@ -2223,17 +2580,23 @@ mod tests {
             activation_epoch: Some(500),
             ..Default::default()
         };
-        handle_governance(dir.path(), &propose, false).await.unwrap();
-        let store: CustodyStore = serde_json::from_str(&std::fs::read_to_string(
-            dir.path().join("state").join("custody_signers.json")
-        ).unwrap()).unwrap();
+        handle_governance(dir.path(), &propose, false)
+            .await
+            .unwrap();
+        let store: CustodyStore = serde_json::from_str(
+            &std::fs::read_to_string(dir.path().join("state").join("custody_signers.json"))
+                .unwrap(),
+        )
+        .unwrap();
         let pid = store.proposals[0].proposal_id.clone();
         let encode = GovernanceArgs {
             action: "custody-encode-tx".into(),
             proposal_id: Some(pid),
             ..Default::default()
         };
-        let err = handle_governance(dir.path(), &encode, false).await.unwrap_err();
+        let err = handle_governance(dir.path(), &encode, false)
+            .await
+            .unwrap_err();
         assert!(err.to_string().contains("not yet activated"), "got: {err}");
     }
 
@@ -2250,12 +2613,16 @@ mod tests {
             activation_epoch: Some(172), // exactly 100 + 72
             ..Default::default()
         };
-        handle_governance(dir.path(), &propose, false).await.unwrap();
+        handle_governance(dir.path(), &propose, false)
+            .await
+            .unwrap();
         // Advance cycle past activation epoch so encode-tx sees the proposal as activated.
         write_cycle(&dir, 200);
-        let store: CustodyStore = serde_json::from_str(&std::fs::read_to_string(
-            dir.path().join("state").join("custody_signers.json")
-        ).unwrap()).unwrap();
+        let store: CustodyStore = serde_json::from_str(
+            &std::fs::read_to_string(dir.path().join("state").join("custody_signers.json"))
+                .unwrap(),
+        )
+        .unwrap();
         let pid = store.proposals[0].proposal_id.clone();
         let encode = GovernanceArgs {
             action: "custody-encode-tx".into(),

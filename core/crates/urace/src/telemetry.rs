@@ -78,11 +78,21 @@ pub struct LifecycleSpanAttributes {
 impl LifecycleSpanAttributes {
     pub fn to_key_values(&self) -> Vec<KeyValue> {
         let mut kv = Vec::new();
-        if let Some(ref v) = self.lifecycle_id  { kv.push(KeyValue::new("urace.lifecycle_id",  v.clone())); }
-        if let Some(ref v) = self.intent_id     { kv.push(KeyValue::new("urace.intent_id",     v.clone())); }
-        if let Some(ref v) = self.operation_id  { kv.push(KeyValue::new("urace.operation_id",  v.clone())); }
-        if let Some(ref v) = self.executor_id   { kv.push(KeyValue::new("urace.executor_id",   v.clone())); }
-        if let Some(ref v) = self.state_id      { kv.push(KeyValue::new("urace.state_id",      v.clone())); }
+        if let Some(ref v) = self.lifecycle_id {
+            kv.push(KeyValue::new("urace.lifecycle_id", v.clone()));
+        }
+        if let Some(ref v) = self.intent_id {
+            kv.push(KeyValue::new("urace.intent_id", v.clone()));
+        }
+        if let Some(ref v) = self.operation_id {
+            kv.push(KeyValue::new("urace.operation_id", v.clone()));
+        }
+        if let Some(ref v) = self.executor_id {
+            kv.push(KeyValue::new("urace.executor_id", v.clone()));
+        }
+        if let Some(ref v) = self.state_id {
+            kv.push(KeyValue::new("urace.state_id", v.clone()));
+        }
         kv
     }
 }

@@ -28,12 +28,17 @@ fn dod_includes_authority_criterion() {
     let has_authority = criteria
         .iter()
         .any(|c| c.name.contains("Authority") || c.name.contains("authority"));
-    assert!(has_authority, "DoD must include an authority boundary criterion");
+    assert!(
+        has_authority,
+        "DoD must include an authority boundary criterion"
+    );
 }
 
 #[test]
 fn dod_includes_settlement_criterion() {
     let criteria = cycle_40_dod();
-    let has_settlement = criteria.iter().any(|c| c.name.contains("Settlement") || c.name.contains("settlement"));
+    let has_settlement = criteria
+        .iter()
+        .any(|c| c.name.contains("Settlement") || c.name.contains("settlement"));
     assert!(has_settlement, "DoD must include a settlement criterion");
 }

@@ -22,9 +22,15 @@ pub struct SybilGate {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SybilAdmissionResult {
     Allowed,
-    Blocked { subnet: String, admitted_in_window: usize },
+    Blocked {
+        subnet: String,
+        admitted_in_window: usize,
+    },
     /// Peer was rejected because its staked collateral is below the minimum.
-    InsufficientCollateral { required: u128, provided: u128 },
+    InsufficientCollateral {
+        required: u128,
+        provided: u128,
+    },
 }
 
 impl SybilGate {
@@ -165,17 +171,27 @@ mod tests {
         for i in 0..MAX_NEW_PEERS_PER_SUBNET_PER_HOUR {
             let addr = format!("1.2.3.{}:9000", i + 1);
             let r = gate.check_and_record(&addr, now);
-            assert_eq!(r, SybilAdmissionResult::Allowed, "peer {} should be allowed", i + 1);
+            assert_eq!(
+                r,
+                SybilAdmissionResult::Allowed,
+                "peer {} should be allowed",
+                i + 1
+            );
         }
         // 6th peer (same /24) must be blocked.
         let r = gate.check_and_record("1.2.3.100:9000", now);
         match r {
-            SybilAdmissionResult::Blocked { subnet, admitted_in_window } => {
+            SybilAdmissionResult::Blocked {
+                subnet,
+                admitted_in_window,
+            } => {
                 assert_eq!(subnet, "1.2.3");
                 assert_eq!(admitted_in_window, MAX_NEW_PEERS_PER_SUBNET_PER_HOUR);
             }
             SybilAdmissionResult::Allowed => panic!("sixth peer should be blocked"),
-            SybilAdmissionResult::InsufficientCollateral { .. } => panic!("unexpected collateral rejection"),
+            SybilAdmissionResult::InsufficientCollateral { .. } => {
+                panic!("unexpected collateral rejection")
+            }
         }
     }
 
@@ -214,7 +230,10 @@ mod tests {
     #[test]
     fn test_subnet_prefix_ipv4() {
         use crate::net_utils::subnet_prefix_str;
-        assert_eq!(subnet_prefix_str("192.168.1.5:443"), Some("192.168.1".into()));
+        assert_eq!(
+            subnet_prefix_str("192.168.1.5:443"),
+            Some("192.168.1".into())
+        );
         assert_eq!(subnet_prefix_str("10.0.0.1:0"), Some("10.0.0".into()));
     }
 
@@ -233,7 +252,8 @@ mod tests {
             }
         );
         // A peer with exactly 1 UCR meets the minimum.
-        let r3 = check_collateral_admission(MIN_ADMISSION_COLLATERAL_UCR, MIN_ADMISSION_COLLATERAL_UCR);
+        let r3 =
+            check_collateral_admission(MIN_ADMISSION_COLLATERAL_UCR, MIN_ADMISSION_COLLATERAL_UCR);
         assert_eq!(r3, CollateralAdmissionResult::Admitted);
     }
 
@@ -242,7 +262,10 @@ mod tests {
         let r = check_collateral_admission(500, 1_000);
         assert_eq!(
             r,
-            CollateralAdmissionResult::InsufficientCollateral { required: 1_000, provided: 500 }
+            CollateralAdmissionResult::InsufficientCollateral {
+                required: 1_000,
+                provided: 500
+            }
         );
     }
 
@@ -268,7 +291,10 @@ mod tests {
     fn check_collateral_only_rejects_insufficient_collateral() {
         let gate = SybilGate::new();
         let r = gate.check_collateral_only(0, MIN_ADMISSION_COLLATERAL_UCR);
-        assert!(matches!(r, SybilAdmissionResult::InsufficientCollateral { .. }));
+        assert!(matches!(
+            r,
+            SybilAdmissionResult::InsufficientCollateral { .. }
+        ));
     }
 
     // ── check_and_record_collateral tests ──────────────────────────────────────
@@ -287,11 +313,17 @@ mod tests {
         let r = gate.check_and_record_collateral("1.2.3.4:9000", 1_000, 0, 1_000);
         assert_eq!(
             r,
-            SybilAdmissionResult::InsufficientCollateral { required: 1_000, provided: 0 }
+            SybilAdmissionResult::InsufficientCollateral {
+                required: 1_000,
+                provided: 0
+            }
         );
         // Rate-limit state must NOT have advanced (no admission recorded)
         // A fresh gate should still allow via check_and_record
-        assert_eq!(gate.check_and_record("1.2.3.4:9000", 1_000), SybilAdmissionResult::Allowed);
+        assert_eq!(
+            gate.check_and_record("1.2.3.4:9000", 1_000),
+            SybilAdmissionResult::Allowed
+        );
     }
 
     #[test]
@@ -302,7 +334,12 @@ mod tests {
         for i in 0..MAX_NEW_PEERS_PER_SUBNET_PER_HOUR {
             let addr = format!("9.8.7.{}:80", i + 1);
             let r = gate.check_and_record_collateral(&addr, now, 2_000, 1_000);
-            assert_eq!(r, SybilAdmissionResult::Allowed, "peer {} should pass", i + 1);
+            assert_eq!(
+                r,
+                SybilAdmissionResult::Allowed,
+                "peer {} should pass",
+                i + 1
+            );
         }
         // Next peer has sufficient collateral but subnet is full
         let r = gate.check_and_record_collateral("9.8.7.99:80", now, 2_000, 1_000);

@@ -8,9 +8,13 @@ fn goal_template_persisted_and_retrieved() {
     let dir = tempfile::tempdir().unwrap();
     let store = TemplateStore::open(dir.path());
 
-    store.add("add-docstring", "Add /// doc comment to format_output()").unwrap();
+    store
+        .add("add-docstring", "Add /// doc comment to format_output()")
+        .unwrap();
 
-    let t = store.get("add-docstring").unwrap()
+    let t = store
+        .get("add-docstring")
+        .unwrap()
         .expect("template must be retrievable after add");
     assert_eq!(t.name, "add-docstring");
     assert_eq!(t.intent, "Add /// doc comment to format_output()");
@@ -34,8 +38,10 @@ fn run_with_template_bypasses_inspection() {
         .unwrap()
         .expect("template must exist");
 
-    assert_eq!(template.intent, intent,
-        "runtime loop must receive the stored intent without calling inspect_project");
+    assert_eq!(
+        template.intent, intent,
+        "runtime loop must receive the stored intent without calling inspect_project"
+    );
 
     // Multiple templates: get returns the right one.
     store.add("other", "Some other task").unwrap();

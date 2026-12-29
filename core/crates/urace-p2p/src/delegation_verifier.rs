@@ -37,10 +37,7 @@ impl DelegationVerifier {
         if self.revocation_registry.is_revoked(&credential.cid) {
             return Err(DelegationVerificationError::Revoked);
         }
-        if !self
-            .revocation_registry
-            .is_epoch_valid(&credential.iss, 0)
-        {
+        if !self.revocation_registry.is_epoch_valid(&credential.iss, 0) {
             return Err(DelegationVerificationError::EpochInvalid);
         }
         credential

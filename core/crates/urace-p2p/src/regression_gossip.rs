@@ -34,7 +34,11 @@ pub struct RegressionGossipConfig {
 
 impl Default for RegressionGossipConfig {
     fn default() -> Self {
-        Self { max_imports_per_peer_per_epoch: 10, quarantine_epochs: 1, current_epoch: 0 }
+        Self {
+            max_imports_per_peer_per_epoch: 10,
+            quarantine_epochs: 1,
+            current_epoch: 0,
+        }
     }
 }
 
@@ -47,15 +51,12 @@ pub struct ImportRateLimiter {
 
 impl ImportRateLimiter {
     /// Returns true if the import is allowed; false if rate limit exceeded.
-    pub fn allow(
-        &mut self,
-        peer_id: &str,
-        epoch: u64,
-        max: u32,
-    ) -> bool {
+    pub fn allow(&mut self, peer_id: &str, epoch: u64, max: u32) -> bool {
         let key = (peer_id.to_string(), epoch);
         let count = self.counts.entry(key).or_insert(0);
-        if *count >= max { return false; }
+        if *count >= max {
+            return false;
+        }
         *count += 1;
         true
     }
@@ -81,21 +82,36 @@ impl RegressionGossipIngestor {
         allowed_peers: Vec<String>,
         config: RegressionGossipConfig,
     ) -> Self {
-        Self { policy, allowed_peers, config, rate_limiter: ImportRateLimiter::default() }
+        Self {
+            policy,
+            allowed_peers,
+            config,
+            rate_limiter: ImportRateLimiter::default(),
+        }
     }
 
     /// Ingest a gossiped test publication. Returns quarantine outcome or rejection.
     pub fn ingest(&mut self, pub_: &TestPublication) -> IngestOutcome {
         // 1. Verify threshold attestation
         match pub_.attestation.verify(&self.policy) {
-            Ok(true) => {},
-            Ok(false) => return IngestOutcome::Rejected { reason: "attestation verification failed".into() },
-            Err(e) => return IngestOutcome::Rejected { reason: format!("attestation error: {e}") },
+            Ok(true) => {}
+            Ok(false) => {
+                return IngestOutcome::Rejected {
+                    reason: "attestation verification failed".into(),
+                }
+            }
+            Err(e) => {
+                return IngestOutcome::Rejected {
+                    reason: format!("attestation error: {e}"),
+                }
+            }
         }
 
         // 2. Source peer must be on allowlist
         if !self.allowed_peers.contains(&pub_.source_peer_id) {
-            return IngestOutcome::Rejected { reason: "source peer not on allowlist".into() };
+            return IngestOutcome::Rejected {
+                reason: "source peer not on allowlist".into(),
+            };
         }
 
         // 3. Rate limit
@@ -105,13 +121,18 @@ impl RegressionGossipIngestor {
             self.config.max_imports_per_peer_per_epoch,
         ) {
             return IngestOutcome::Rejected {
-                reason: format!("rate limit: max {} imports/peer/epoch exceeded", self.config.max_imports_per_peer_per_epoch),
+                reason: format!(
+                    "rate limit: max {} imports/peer/epoch exceeded",
+                    self.config.max_imports_per_peer_per_epoch
+                ),
             };
         }
 
         // 4. Test body must look syntactically like a Rust test (basic sanity check)
         if !is_valid_test_body(&pub_.test_body) {
-            return IngestOutcome::Rejected { reason: "test body failed syntax check".into() };
+            return IngestOutcome::Rejected {
+                reason: "test body failed syntax check".into(),
+            };
         }
 
         IngestOutcome::Quarantined {
@@ -128,12 +149,16 @@ fn is_valid_test_body(body: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::threshold_attestation::{Verdict, test_keygen};
+    use crate::threshold_attestation::{test_keygen, Verdict};
 
     fn make_policy() -> ThresholdPolicy {
         // Use threshold=2 so that a 1-signer attestation fails the below-threshold check.
         let (_, pubkey) = test_keygen(2, 3).unwrap();
-        ThresholdPolicy { threshold: 2, total: 3, public_key: pubkey }
+        ThresholdPolicy {
+            threshold: 2,
+            total: 3,
+            public_key: pubkey,
+        }
     }
 
     fn make_invalid_attestation() -> SignedAttestation {
@@ -141,7 +166,7 @@ mod tests {
             claim_id: "c1".into(),
             verdict: Verdict::Accept,
             signature_bytes: vec![0u8; 64],
-            signer_indices: vec![0],  // below threshold=2
+            signer_indices: vec![0], // below threshold=2
         }
     }
 
@@ -161,7 +186,10 @@ mod tests {
             attestation: make_invalid_attestation(),
         };
         let outcome = ingestor.ingest(&pub_);
-        assert!(matches!(outcome, IngestOutcome::Rejected { .. }), "invalid attestation must be rejected");
+        assert!(
+            matches!(outcome, IngestOutcome::Rejected { .. }),
+            "invalid attestation must be rejected"
+        );
     }
 
     #[test]

@@ -37,7 +37,10 @@ pub struct FuzzGate {
 
 impl FuzzGate {
     pub fn new(sandbox_root: PathBuf, params: FuzzGateParams) -> Self {
-        Self { sandbox_root, params }
+        Self {
+            sandbox_root,
+            params,
+        }
     }
 
     /// Check if a type string is fuzzable (has a known strategy).

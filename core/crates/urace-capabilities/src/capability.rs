@@ -52,8 +52,7 @@ impl Capability {
     /// SHA-256 fingerprint of the semantic descriptor (content-addressed dedup).
     pub fn semantic_fingerprint(&self) -> String {
         use sha2::Digest;
-        let canonical =
-            serde_json::to_string(&self.semantic_descriptor).unwrap_or_default();
+        let canonical = serde_json::to_string(&self.semantic_descriptor).unwrap_or_default();
         format!(
             "sha256:{}",
             hex::encode(sha2::Sha256::digest(canonical.as_bytes()))
@@ -92,8 +91,7 @@ impl Fragment {
 
     pub fn semantic_fingerprint(&self) -> String {
         use sha2::Digest;
-        let canonical =
-            serde_json::to_string(&self.semantic_descriptor).unwrap_or_default();
+        let canonical = serde_json::to_string(&self.semantic_descriptor).unwrap_or_default();
         format!(
             "sha256:{}",
             hex::encode(sha2::Sha256::digest(canonical.as_bytes()))

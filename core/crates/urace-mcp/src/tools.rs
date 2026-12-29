@@ -469,14 +469,20 @@ mod tests {
         // These must return false — names match what is in the registry
         for name in &["list_sources", "get_work_queue", "get_status"] {
             if authority_scope_for_tool(name).is_none() {
-                assert!(!is_qualifying_mcp_tool(name), "{name} should not be qualifying");
+                assert!(
+                    !is_qualifying_mcp_tool(name),
+                    "{name} should not be qualifying"
+                );
             }
         }
     }
 
     #[test]
     fn authority_scope_financial_for_post_work_task() {
-        assert_eq!(authority_scope_for_tool("post_work_task"), Some("financial"));
+        assert_eq!(
+            authority_scope_for_tool("post_work_task"),
+            Some("financial")
+        );
     }
 
     #[test]
@@ -486,7 +492,10 @@ mod tests {
 
     #[test]
     fn authority_scope_implementation_for_execute_task() {
-        assert_eq!(authority_scope_for_tool("execute_task"), Some("implementation"));
+        assert_eq!(
+            authority_scope_for_tool("execute_task"),
+            Some("implementation")
+        );
     }
 
     #[test]

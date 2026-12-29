@@ -35,7 +35,9 @@ mod roundtrip {
             .create_invoice(1000, "roundtrip-test")
             .expect("create_invoice");
         assert!(
-            invoice.starts_with("lnbc") || invoice.starts_with("lntb") || invoice.starts_with("lnbcrt"),
+            invoice.starts_with("lnbc")
+                || invoice.starts_with("lntb")
+                || invoice.starts_with("lnbcrt"),
             "invoice must be a valid BOLT-11 string, got: {invoice}"
         );
 
@@ -44,8 +46,7 @@ mod roundtrip {
         assert!(!payment_id.is_empty(), "payment_id must be non-empty");
 
         // Poll node_a for payment success — 100 ms intervals, 10 s timeout.
-        let deadline =
-            std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let mut confirmed = false;
         while std::time::Instant::now() < deadline {
             if node_a.check_payment(&payment_id) {

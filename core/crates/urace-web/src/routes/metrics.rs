@@ -56,7 +56,12 @@ impl EvmBalanceConfig {
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(137); // Polygon mainnet default
-        Ok(EvmBalanceConfig { rpc_url, contract_address, owner_address, chain_id })
+        Ok(EvmBalanceConfig {
+            rpc_url,
+            contract_address,
+            owner_address,
+            chain_id,
+        })
     }
 }
 
@@ -296,7 +301,10 @@ mod tests {
     #[test]
     fn format_token_balance_whole_number() {
         // 1 token with 18 decimals
-        assert_eq!(format_token_balance(1_000_000_000_000_000_000u128), "1.000000");
+        assert_eq!(
+            format_token_balance(1_000_000_000_000_000_000u128),
+            "1.000000"
+        );
     }
 
     #[test]
@@ -307,7 +315,10 @@ mod tests {
     #[test]
     fn format_token_balance_fractional() {
         // 1.5 tokens
-        assert_eq!(format_token_balance(1_500_000_000_000_000_000u128), "1.500000");
+        assert_eq!(
+            format_token_balance(1_500_000_000_000_000_000u128),
+            "1.500000"
+        );
     }
 
     #[tokio::test]

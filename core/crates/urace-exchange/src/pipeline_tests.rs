@@ -53,8 +53,7 @@ mod tests {
         seed_genesis_catalog(&cat).unwrap();
         for atom in cat.list() {
             assert_eq!(
-                atom.kind.publisher_id,
-                GENESIS_PUBLISHER_ID,
+                atom.kind.publisher_id, GENESIS_PUBLISHER_ID,
                 "genesis atom {} must have genesis publisher",
                 atom.id
             );
@@ -89,7 +88,10 @@ mod tests {
         seed_genesis_catalog(&cat).unwrap();
 
         let results = match_features("hmac ledger credit debit journal accounting", &cat);
-        assert!(!results.is_empty(), "ledger query must match at least one genesis atom");
+        assert!(
+            !results.is_empty(),
+            "ledger query must match at least one genesis atom"
+        );
         let atom = cat.get(&results[0].atom_id).unwrap();
         assert_eq!(atom.declared_borrow_cost(), Some(0));
     }
@@ -100,7 +102,10 @@ mod tests {
         seed_genesis_catalog(&cat).unwrap();
 
         let results = match_features("kademlia dht gossip peer discovery sybil", &cat);
-        assert!(!results.is_empty(), "p2p query must match at least one genesis atom");
+        assert!(
+            !results.is_empty(),
+            "p2p query must match at least one genesis atom"
+        );
     }
 
     #[test]
@@ -132,7 +137,10 @@ mod tests {
         );
         let result = score_against_profile(&profile, &atom, 0.5);
         assert_eq!(result.score, 1.0, "exact hash match must score 1.0");
-        assert!(result.reasons.iter().any(|r| r.contains("interface_sha384")));
+        assert!(result
+            .reasons
+            .iter()
+            .any(|r| r.contains("interface_sha384")));
     }
 
     #[test]
@@ -144,7 +152,10 @@ mod tests {
         let mut profile = std::collections::HashMap::new();
         profile.insert("interface_sha384".to_owned(), "0".repeat(96));
         let result = score_against_profile(&profile, &atom, 0.5);
-        assert_eq!(result.score, 0.0, "wrong hash must score 0.0 (strict block)");
+        assert_eq!(
+            result.score, 0.0,
+            "wrong hash must score 0.0 (strict block)"
+        );
     }
 
     // ── 4. Category concentration limit ──────────────────────────────────────

@@ -197,11 +197,23 @@ mod tests {
     use super::*;
 
     fn ok_state() -> HealthState {
-        HealthState { peers: 5, cycle: 10, p2p_active: true, settlement_active: true, solo_mode: false }
+        HealthState {
+            peers: 5,
+            cycle: 10,
+            p2p_active: true,
+            settlement_active: true,
+            solo_mode: false,
+        }
     }
 
     fn degraded_state() -> HealthState {
-        HealthState { peers: 1, cycle: 3, p2p_active: false, settlement_active: false, solo_mode: false }
+        HealthState {
+            peers: 1,
+            cycle: 3,
+            p2p_active: false,
+            settlement_active: false,
+            solo_mode: false,
+        }
     }
 
     fn offline_state() -> HealthState {
@@ -209,7 +221,13 @@ mod tests {
     }
 
     fn solo_state() -> HealthState {
-        HealthState { peers: 0, cycle: 1, p2p_active: false, settlement_active: false, solo_mode: true }
+        HealthState {
+            peers: 0,
+            cycle: 1,
+            p2p_active: false,
+            settlement_active: false,
+            solo_mode: true,
+        }
     }
 
     #[test]
@@ -282,8 +300,9 @@ mod tests {
     #[test]
     fn route_metrics_200_when_metrics_available() {
         let metrics_text = "# HELP test_total\ntest_total 1\n".to_string();
-        let (code, _, body) =
-            route_request("GET /metrics HTTP/1.1", &ok_state(), || Some(metrics_text.clone()));
+        let (code, _, body) = route_request("GET /metrics HTTP/1.1", &ok_state(), || {
+            Some(metrics_text.clone())
+        });
         assert_eq!(code, 200);
         assert_eq!(body, metrics_text);
     }

@@ -48,7 +48,10 @@ fn goal_provenance_defaults_to_none() {
     store.create(goal).unwrap();
 
     let stored = store.get("prov-2").expect("goal must exist");
-    assert!(stored.created_by.is_none(), "created_by must default to None");
+    assert!(
+        stored.created_by.is_none(),
+        "created_by must default to None"
+    );
     assert!(stored.intent_id.is_none());
     assert!(stored.parent_goal_id.is_none());
     assert!(stored.evidence_record_ids.is_empty());
@@ -70,7 +73,9 @@ fn set_evidence_records_attaches_ids() {
     };
     store.create(goal).unwrap();
 
-    store.set_evidence_records("prov-3", vec!["ev-aaa".to_string(), "ev-bbb".to_string()]).unwrap();
+    store
+        .set_evidence_records("prov-3", vec!["ev-aaa".to_string(), "ev-bbb".to_string()])
+        .unwrap();
 
     let stored = store.get("prov-3").expect("goal must exist");
     assert_eq!(stored.evidence_record_ids, vec!["ev-aaa", "ev-bbb"]);

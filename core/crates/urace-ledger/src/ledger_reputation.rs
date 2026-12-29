@@ -93,7 +93,13 @@ impl ReputationStore {
             payload["key_id"] = serde_json::Value::String(k.clone());
         }
         self.journal.append("REPUTATION_DELTA", payload)?;
-        Ok(ReputationEntry { peer_id, delta, reason, at, key_id })
+        Ok(ReputationEntry {
+            peer_id,
+            delta,
+            reason,
+            at,
+            key_id,
+        })
     }
 
     /// Apply a collateral-weighted reputation delta for `peer_id`.
@@ -157,7 +163,11 @@ impl ReputationStore {
                     delta: e.payload.get("delta")?.as_f64()?,
                     reason: e.payload.get("reason")?.as_str().unwrap_or("").to_owned(),
                     at: e.payload.get("at")?.as_str().unwrap_or("").to_owned(),
-                    key_id: e.payload.get("key_id").and_then(|v| v.as_str()).map(|s| s.to_owned()),
+                    key_id: e
+                        .payload
+                        .get("key_id")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_owned()),
                 })
             })
             .collect();
@@ -222,7 +232,13 @@ impl ReputationStore {
             "at": at,
         });
         self.journal.append("REPUTATION_DELTA", payload)?;
-        Ok(ReputationEntry { peer_id, delta, reason, at, key_id: None })
+        Ok(ReputationEntry {
+            peer_id,
+            delta,
+            reason,
+            at,
+            key_id: None,
+        })
     }
 
     /// Boost reputation for a peer that completed an on-chain UCR transfer.
@@ -266,11 +282,20 @@ impl ReputationStore {
                         }
                     }
                 }
-                PeerReputationSummary { peer_id: pid.clone(), score, accepted, rejected }
+                PeerReputationSummary {
+                    peer_id: pid.clone(),
+                    score,
+                    accepted,
+                    rejected,
+                }
             })
             .collect();
 
-        summaries.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+        summaries.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         summaries.truncate(n);
         Ok(summaries)
     }
@@ -524,7 +549,10 @@ pub struct KarmaState {
 
 impl KarmaState {
     fn new() -> Self {
-        KarmaState { score: 0, last_update_epoch: 0 }
+        KarmaState {
+            score: 0,
+            last_update_epoch: 0,
+        }
     }
 
     /// Score decayed to `current_epoch` via exponential half-life.
@@ -594,7 +622,10 @@ impl KarmaLedger {
                 .map(|s| s.to_owned());
 
             if let Some(mech) = pairwise_peer {
-                pairwise_seq.entry((peer, mech)).or_default().push((epoch, delta));
+                pairwise_seq
+                    .entry((peer, mech))
+                    .or_default()
+                    .push((epoch, delta));
             } else {
                 global_seq.entry(peer).or_default().push((epoch, delta));
             }
@@ -632,7 +663,10 @@ impl KarmaLedger {
         delta: i64,
         epoch: u64,
     ) -> Result<(), ReputationError> {
-        let state = self.global.entry(peer_id.to_owned()).or_insert_with(KarmaState::new);
+        let state = self
+            .global
+            .entry(peer_id.to_owned())
+            .or_insert_with(KarmaState::new);
         let decayed = state.decayed_score(epoch);
         state.score = decayed.saturating_add(delta);
         state.last_update_epoch = epoch;
@@ -799,7 +833,11 @@ mod tests {
             .unwrap()
             .expect("should produce a decay entry");
         // decay delta should be –0.1 (1 % of 10.0)
-        assert!((entry.delta - (-0.1)).abs() < 1e-9, "delta = {}", entry.delta);
+        assert!(
+            (entry.delta - (-0.1)).abs() < 1e-9,
+            "delta = {}",
+            entry.delta
+        );
         let score = store.score("peer-d").unwrap();
         // 10.0 – 0.1 = 9.9
         assert!((score - 9.9).abs() < 1e-9, "score = {score}");
@@ -865,13 +903,19 @@ mod tests {
     #[test]
     fn usage_reputation_delta_full_score() {
         let delta = usage_reputation_delta(10, 1.0);
-        assert!((delta - 1.0).abs() < 1e-9, "10 tasks @ 1.0 = 1.0, got {delta}");
+        assert!(
+            (delta - 1.0).abs() < 1e-9,
+            "10 tasks @ 1.0 = 1.0, got {delta}"
+        );
     }
 
     #[test]
     fn usage_reputation_delta_partial_score() {
         let delta = usage_reputation_delta(5, 0.8);
-        assert!((delta - 0.4).abs() < 1e-9, "5 tasks @ 0.8 = 0.4, got {delta}");
+        assert!(
+            (delta - 0.4).abs() < 1e-9,
+            "5 tasks @ 0.8 = 0.4, got {delta}"
+        );
     }
 
     #[test]
@@ -879,7 +923,9 @@ mod tests {
         let dir = tempdir().unwrap();
         let store = open(&dir);
         // Endorser has 500 collateral, reference is 1000 → weight = 0.5
-        store.update_weighted("peer-w", 10.0, "endorsement", 500, 1_000).unwrap();
+        store
+            .update_weighted("peer-w", 10.0, "endorsement", 500, 1_000)
+            .unwrap();
         let score = store.score("peer-w").unwrap();
         // 10.0 * 0.5 = 5.0
         assert!((score - 5.0).abs() < 1e-9, "expected 5.0, got {score}");
@@ -889,7 +935,9 @@ mod tests {
     fn weighted_update_zero_reference_applies_full_delta() {
         let dir = tempdir().unwrap();
         let store = open(&dir);
-        store.update_weighted("peer-z", 7.0, "endorsement", 0, 0).unwrap();
+        store
+            .update_weighted("peer-z", 7.0, "endorsement", 0, 0)
+            .unwrap();
         let score = store.score("peer-z").unwrap();
         assert!((score - 7.0).abs() < 1e-9, "expected 7.0, got {score}");
     }
@@ -899,9 +947,14 @@ mod tests {
         let dir = tempdir().unwrap();
         let store = open(&dir);
         // Sybil peer with 0 collateral, reference 1000 → weight = 0.0
-        store.update_weighted("peer-sybil-target", 100.0, "sybil_endorsement", 0, 1_000).unwrap();
+        store
+            .update_weighted("peer-sybil-target", 100.0, "sybil_endorsement", 0, 1_000)
+            .unwrap();
         let score = store.score("peer-sybil-target").unwrap();
-        assert!((score - 0.0).abs() < 1e-9, "sybil endorsement must have zero effect, got {score}");
+        assert!(
+            (score - 0.0).abs() < 1e-9,
+            "sybil endorsement must have zero effect, got {score}"
+        );
     }
 
     #[test]
@@ -914,7 +967,11 @@ mod tests {
             .apply_decay("peer-g", -0.1)
             .unwrap()
             .expect("should decay");
-        assert!((entry.delta - (-1.0)).abs() < 1e-9, "delta = {}", entry.delta);
+        assert!(
+            (entry.delta - (-1.0)).abs() < 1e-9,
+            "delta = {}",
+            entry.delta
+        );
     }
 
     // M01 — Peer reputation genesis tests
@@ -963,20 +1020,39 @@ mod tests {
     fn laundering_cycle_within_window_flagged() {
         // deltas must be >= LAUNDERING_DUST_FLOOR (= UNIT/100 = 1_000_000.0)
         let transfers = vec![
-            ReputationTransfer { from_peer: "X".into(), to_peer: "Y".into(), delta: 2_000_000.0, at_unix: 1000 },
-            ReputationTransfer { from_peer: "Y".into(), to_peer: "X".into(), delta: 2_000_000.0, at_unix: 2000 },
+            ReputationTransfer {
+                from_peer: "X".into(),
+                to_peer: "Y".into(),
+                delta: 2_000_000.0,
+                at_unix: 1000,
+            },
+            ReputationTransfer {
+                from_peer: "Y".into(),
+                to_peer: "X".into(),
+                delta: 2_000_000.0,
+                at_unix: 2000,
+            },
         ];
         let report = detect_reputation_laundering(&transfers, LAUNDERING_CYCLE_WINDOW_SECS);
-        assert!(report.bilateral.contains(&"X".to_string()), "X should be flagged");
-        assert!(report.bilateral.contains(&"Y".to_string()), "Y should be flagged");
+        assert!(
+            report.bilateral.contains(&"X".to_string()),
+            "X should be flagged"
+        );
+        assert!(
+            report.bilateral.contains(&"Y".to_string()),
+            "Y should be flagged"
+        );
         assert!(!report.is_clean(), "report must be dirty");
     }
 
     #[test]
     fn one_way_transfer_is_clean() {
-        let transfers = vec![
-            ReputationTransfer { from_peer: "X".into(), to_peer: "Y".into(), delta: 2_000_000.0, at_unix: 1000 },
-        ];
+        let transfers = vec![ReputationTransfer {
+            from_peer: "X".into(),
+            to_peer: "Y".into(),
+            delta: 2_000_000.0,
+            at_unix: 1000,
+        }];
         let report = detect_reputation_laundering(&transfers, LAUNDERING_CYCLE_WINDOW_SECS);
         assert!(report.is_clean(), "one-way transfer must not be flagged");
     }
@@ -987,8 +1063,18 @@ mod tests {
         // But the cutoff is now - window = 100000 - 86400 = 13600
         // X→Y is at t=0, which is < 13600, so outside the window
         let transfers = vec![
-            ReputationTransfer { from_peer: "X".into(), to_peer: "Y".into(), delta: 1_000_000.0, at_unix: 0 },
-            ReputationTransfer { from_peer: "Y".into(), to_peer: "X".into(), delta: 900_000.0, at_unix: 100_000 },
+            ReputationTransfer {
+                from_peer: "X".into(),
+                to_peer: "Y".into(),
+                delta: 1_000_000.0,
+                at_unix: 0,
+            },
+            ReputationTransfer {
+                from_peer: "Y".into(),
+                to_peer: "X".into(),
+                delta: 900_000.0,
+                at_unix: 100_000,
+            },
         ];
         let report = detect_reputation_laundering(&transfers, LAUNDERING_CYCLE_WINDOW_SECS);
         // Only Y→X is in the window; X→Y is not, so no cycle detected.
@@ -999,24 +1085,60 @@ mod tests {
     fn dust_transfers_below_floor_not_flagged() {
         // delta = 0.5, which is < UNIT/100 = 1_000_000.0 — should be ignored
         let transfers = vec![
-            ReputationTransfer { from_peer: "X".into(), to_peer: "Y".into(), delta: 0.5, at_unix: 1000 },
-            ReputationTransfer { from_peer: "Y".into(), to_peer: "X".into(), delta: 0.5, at_unix: 2000 },
+            ReputationTransfer {
+                from_peer: "X".into(),
+                to_peer: "Y".into(),
+                delta: 0.5,
+                at_unix: 1000,
+            },
+            ReputationTransfer {
+                from_peer: "Y".into(),
+                to_peer: "X".into(),
+                delta: 0.5,
+                at_unix: 2000,
+            },
         ];
         let report = detect_reputation_laundering(&transfers, LAUNDERING_CYCLE_WINDOW_SECS);
-        assert!(report.is_clean(), "dust transfers must not trigger laundering detection");
+        assert!(
+            report.is_clean(),
+            "dust transfers must not trigger laundering detection"
+        );
     }
 
     #[test]
     fn laundering_report_merges_rings() {
         // A→B→C→A ring plus A↔B bilateral (all above floor)
         let transfers = vec![
-            ReputationTransfer { from_peer: "A".into(), to_peer: "B".into(), delta: 2_000_000.0, at_unix: 1000 },
-            ReputationTransfer { from_peer: "B".into(), to_peer: "A".into(), delta: 2_000_000.0, at_unix: 1500 },
-            ReputationTransfer { from_peer: "B".into(), to_peer: "C".into(), delta: 2_000_000.0, at_unix: 2000 },
-            ReputationTransfer { from_peer: "C".into(), to_peer: "A".into(), delta: 2_000_000.0, at_unix: 2500 },
+            ReputationTransfer {
+                from_peer: "A".into(),
+                to_peer: "B".into(),
+                delta: 2_000_000.0,
+                at_unix: 1000,
+            },
+            ReputationTransfer {
+                from_peer: "B".into(),
+                to_peer: "A".into(),
+                delta: 2_000_000.0,
+                at_unix: 1500,
+            },
+            ReputationTransfer {
+                from_peer: "B".into(),
+                to_peer: "C".into(),
+                delta: 2_000_000.0,
+                at_unix: 2000,
+            },
+            ReputationTransfer {
+                from_peer: "C".into(),
+                to_peer: "A".into(),
+                delta: 2_000_000.0,
+                at_unix: 2500,
+            },
         ];
         let report = detect_reputation_laundering(&transfers, LAUNDERING_CYCLE_WINDOW_SECS);
-        assert!(!report.bilateral.is_empty(), "bilateral cycle must be detected");
+        assert!(
+            !report.bilateral.is_empty(),
+            "bilateral cycle must be detected"
+        );
         assert!(!report.rings.is_empty(), "collusion ring must be detected");
         assert!(!report.is_clean());
     }
@@ -1047,7 +1169,9 @@ mod tests {
     fn pairwise_update_isolated_from_global() {
         let dir = tempdir().unwrap();
         let mut ledger = karma_journal(&dir);
-        ledger.update_pairwise("requester-1", "mech-1", 20, 0).unwrap();
+        ledger
+            .update_pairwise("requester-1", "mech-1", 20, 0)
+            .unwrap();
         // global unaffected
         assert_eq!(ledger.effective_global("requester-1", 0), 0);
         // pairwise present
@@ -1058,7 +1182,9 @@ mod tests {
     fn karma_ejection_threshold() {
         let dir = tempdir().unwrap();
         let mut ledger = karma_journal(&dir);
-        ledger.update_global("bad-peer", KARMA_EJECTION_THRESHOLD, 0).unwrap();
+        ledger
+            .update_global("bad-peer", KARMA_EJECTION_THRESHOLD, 0)
+            .unwrap();
         assert!(ledger.should_eject("bad-peer", 0));
         assert!(!ledger.is_active("bad-peer", 0));
     }
@@ -1079,7 +1205,10 @@ mod tests {
         ledger.update_global("decaying-peer", 100, 0).unwrap();
         // After exactly one half-life, score should round to 50.
         let decayed = ledger.effective_global("decaying-peer", KARMA_HALF_LIFE_EPOCHS);
-        assert_eq!(decayed, 50, "score should halve after one half-life, got {decayed}");
+        assert_eq!(
+            decayed, 50,
+            "score should halve after one half-life, got {decayed}"
+        );
     }
 
     #[test]
@@ -1105,23 +1234,33 @@ mod tests {
         assert_eq!(baseline, 0.0);
 
         // Accepted task → positive delta.
-        store.update_reputation_from_outcome("peer-live", true, 1.0).unwrap();
+        store
+            .update_reputation_from_outcome("peer-live", true, 1.0)
+            .unwrap();
         let after_accept = store.score("peer-live").unwrap();
-        assert!(after_accept > baseline, "score must increase after accepted task");
+        assert!(
+            after_accept > baseline,
+            "score must increase after accepted task"
+        );
 
         // Rejected task → negative delta.
-        store.update_reputation_from_outcome("peer-live", false, 0.5).unwrap();
+        store
+            .update_reputation_from_outcome("peer-live", false, 0.5)
+            .unwrap();
         let after_reject = store.score("peer-live").unwrap();
-        assert!(after_reject < after_accept, "score must decrease after rejected task");
+        assert!(
+            after_reject < after_accept,
+            "score must decrease after rejected task"
+        );
     }
 
     #[test]
     fn reputation_update_carries_goal_id() {
         let dir = tempdir().unwrap();
         let store = open(&dir);
-        let entry = store.update_reputation_from_outcome_for_goal(
-            "peer-goal", true, 2.0, "goal-abc"
-        ).unwrap();
+        let entry = store
+            .update_reputation_from_outcome_for_goal("peer-goal", true, 2.0, "goal-abc")
+            .unwrap();
         assert_eq!(entry.peer_id, "peer-goal");
         assert!(entry.delta > 0.0);
     }

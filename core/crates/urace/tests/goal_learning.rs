@@ -3,7 +3,7 @@
 //! Verifies GoalLearner builds scope weights from mint outcomes and that
 //! apply_to_goals produces higher adjusted priority for minting scopes.
 
-use urace_goals::{Goal, GoalLearner, GoalStatus, GoalStore, current_unix_secs};
+use urace_goals::{current_unix_secs, Goal, GoalLearner, GoalStatus, GoalStore};
 
 fn pending_goal(id: &str, scope: &str) -> Goal {
     Goal {
@@ -17,7 +17,7 @@ fn pending_goal(id: &str, scope: &str) -> Goal {
         updated_at_secs: current_unix_secs(),
         pass_count: 0,
         priority: 0,
-    ..Default::default()
+        ..Default::default()
     }
 }
 
@@ -54,8 +54,16 @@ fn mint_signal_reprioritizes_goals() {
     let priorities = learner.apply_to_goals(&goals);
     assert_eq!(priorities.len(), 2);
 
-    let cov_pri = priorities.iter().find(|(id, _)| id == "pending-cov").map(|(_, p)| *p).unwrap();
-    let gen_pri = priorities.iter().find(|(id, _)| id == "pending-gen").map(|(_, p)| *p).unwrap();
+    let cov_pri = priorities
+        .iter()
+        .find(|(id, _)| id == "pending-cov")
+        .map(|(_, p)| *p)
+        .unwrap();
+    let gen_pri = priorities
+        .iter()
+        .find(|(id, _)| id == "pending-gen")
+        .map(|(_, p)| *p)
+        .unwrap();
     assert!(
         cov_pri > gen_pri,
         "coverage adjusted priority {cov_pri} should exceed general {gen_pri}"

@@ -1,8 +1,8 @@
 //! Sell-side RPC pricing tests.
 
-use urace_work::work_market_rpc::SellSideRpc;
-use urace_p2p::peer_task_router::TaskBidRequest;
 use urace_cost::DirectCallBaseline;
+use urace_p2p::peer_task_router::TaskBidRequest;
+use urace_work::work_market_rpc::SellSideRpc;
 
 #[test]
 fn sell_side_rpc_pricing() {
@@ -10,12 +10,16 @@ fn sell_side_rpc_pricing() {
     let estimated_tokens: u64 = 1000;
 
     let bid_usd = rpc.compute_bid("planning", estimated_tokens);
-    let direct = DirectCallBaseline::new().estimate_direct_cost("claude-sonnet-4-6", estimated_tokens, 0);
+    let direct =
+        DirectCallBaseline::new().estimate_direct_cost("claude-sonnet-4-6", estimated_tokens, 0);
 
     assert!(bid_usd > 0.0, "bid must be positive");
     let expected = direct * 0.5;
     let diff = (bid_usd - expected).abs();
-    assert!(diff < 1e-9, "bid must equal direct * 0.5; got {bid_usd}, expected {expected}");
+    assert!(
+        diff < 1e-9,
+        "bid must equal direct * 0.5; got {bid_usd}, expected {expected}"
+    );
 }
 
 #[test]
@@ -59,7 +63,9 @@ fn sell_side_rpc_enabled_returns_bid() {
         transaction_id: "tx-3".to_string(),
     };
 
-    let bid = rpc.handle_bid_request(&req, "my-peer", true).expect("must return bid");
+    let bid = rpc
+        .handle_bid_request(&req, "my-peer", true)
+        .expect("must return bid");
     assert_eq!(bid.peer_id, "my-peer");
     assert_eq!(bid.task_id, "task-3");
     assert!(bid.bid_usd > 0.0);

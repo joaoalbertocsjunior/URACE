@@ -11,7 +11,10 @@ use urace_config::CustodyConfig;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum RebalanceAction {
     /// Cold fraction > target+tolerance: schedule cold→hot release.
-    ScheduledReleaseToHot { amount_usdc: u128, activation_ts: u64 },
+    ScheduledReleaseToHot {
+        amount_usdc: u128,
+        activation_ts: u64,
+    },
     /// Cold fraction < target-tolerance: propose hot→cold deposit.
     HotToColdDepositProposed { amount_usdc: u128 },
     /// Within tolerance or pending release already in-flight.
@@ -84,11 +87,17 @@ pub fn compute_rebalance_action(
     let upper = target + tolerance;
 
     if actual_cold_fraction >= lower && actual_cold_fraction <= upper {
-        return (RebalanceAction::NoActionWithinTolerance, actual_cold_fraction);
+        return (
+            RebalanceAction::NoActionWithinTolerance,
+            actual_cold_fraction,
+        );
     }
 
     if pending_release_exists {
-        return (RebalanceAction::NoActionWithinTolerance, actual_cold_fraction);
+        return (
+            RebalanceAction::NoActionWithinTolerance,
+            actual_cold_fraction,
+        );
     }
 
     if actual_cold_fraction > upper {
@@ -97,7 +106,10 @@ pub fn compute_rebalance_action(
         let excess = cold_balance_usdc.saturating_sub(target_cold);
         let activation_ts = now_secs.saturating_add(config.cold_to_hot_timelock_secs);
         (
-            RebalanceAction::ScheduledReleaseToHot { amount_usdc: excess, activation_ts },
+            RebalanceAction::ScheduledReleaseToHot {
+                amount_usdc: excess,
+                activation_ts,
+            },
             actual_cold_fraction,
         )
     } else {
@@ -105,7 +117,9 @@ pub fn compute_rebalance_action(
         let target_cold = (total as f64 * target) as u128;
         let deficit = target_cold.saturating_sub(cold_balance_usdc);
         (
-            RebalanceAction::HotToColdDepositProposed { amount_usdc: deficit },
+            RebalanceAction::HotToColdDepositProposed {
+                amount_usdc: deficit,
+            },
             actual_cold_fraction,
         )
     }
@@ -123,7 +137,9 @@ pub fn compute_reserve_ratio(
     }
     let total_usdc = cold_balance_usdc.saturating_add(hot_balance_usdc);
     let required = outstanding_ucr_units as u128 * peg_rate;
-    if required == 0 { return f64::INFINITY; }
+    if required == 0 {
+        return f64::INFINITY;
+    }
     total_usdc as f64 / required as f64
 }
 
@@ -150,8 +166,12 @@ impl HotMultisigClient {
         }
     }
 
-    pub fn hot_address(&self) -> &str { &self.hot_address }
-    pub fn rpc_url(&self) -> &str { &self.rpc_url }
+    pub fn hot_address(&self) -> &str {
+        &self.hot_address
+    }
+    pub fn rpc_url(&self) -> &str {
+        &self.rpc_url
+    }
 }
 
 // ── CustodyReconciler ─────────────────────────────────────────────────────────
@@ -253,7 +273,10 @@ impl CustodyReconciler {
         // Idempotency guard: skip if a non-failed intent already exists for this epoch.
         {
             let journal = self.pending_journal.lock();
-            if journal.iter().any(|j| j.epoch == epoch && j.rpc_result.as_deref() != Some("failed")) {
+            if journal
+                .iter()
+                .any(|j| j.epoch == epoch && j.rpc_result.as_deref() != Some("failed"))
+            {
                 let cold_balance_usdc = 0u128;
                 let hot_balance_usdc = 0u128;
                 return Ok(ReconciliationReport {
@@ -288,7 +311,11 @@ impl CustodyReconciler {
             compute_rebalance_action(cold, hot, &self.config, pending_exists, now);
 
         // Journal intent before issuing any RPC side-effect for ScheduledReleaseToHot.
-        if let RebalanceAction::ScheduledReleaseToHot { amount_usdc, activation_ts } = &action {
+        if let RebalanceAction::ScheduledReleaseToHot {
+            amount_usdc,
+            activation_ts,
+        } = &action
+        {
             let intent = ReconcilerIntent {
                 epoch,
                 amount: *amount_usdc as u64,
@@ -321,8 +348,7 @@ impl CustodyReconciler {
     fn persist_intent(&self, intent: &ReconcilerIntent) -> Result<(), ReconError> {
         use std::io::Write;
         let path = self.state_dir.join("custody_pending.jsonl");
-        let line = serde_json::to_string(intent)
-            .map_err(|e| ReconError::Io(e.to_string()))?;
+        let line = serde_json::to_string(intent).map_err(|e| ReconError::Io(e.to_string()))?;
         let mut f = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -422,10 +448,14 @@ mod tests {
     #[test]
     fn cold_too_high_schedule_release() {
         // cold=90, hot=10 → actual=0.90 > 0.85 → ScheduledReleaseToHot
-        let (action, fraction) = compute_rebalance_action(90, 10, &default_config(), false, 1_000_000);
+        let (action, fraction) =
+            compute_rebalance_action(90, 10, &default_config(), false, 1_000_000);
         assert!((fraction - 0.90).abs() < 1e-9);
         match action {
-            RebalanceAction::ScheduledReleaseToHot { amount_usdc, activation_ts } => {
+            RebalanceAction::ScheduledReleaseToHot {
+                amount_usdc,
+                activation_ts,
+            } => {
                 // target_cold = 100 * 0.80 = 80; excess = 90 - 80 = 10
                 assert_eq!(amount_usdc, 10);
                 // activation = 1_000_000 + 86400 (default timelock)
@@ -473,7 +503,10 @@ mod tests {
         assert_eq!(report.hot_balance_usdc, 20);
         assert_eq!(report.target_cold_fraction, 0.80);
         assert!(report.action_taken.is_some());
-        assert_eq!(report.action_taken.unwrap(), RebalanceAction::NoActionWithinTolerance);
+        assert_eq!(
+            report.action_taken.unwrap(),
+            RebalanceAction::NoActionWithinTolerance
+        );
     }
 }
 
@@ -502,9 +535,9 @@ mod live_tests {
         let r = reconciler();
         {
             let mut p = r.pending_releases.lock();
-            p.push(10);     // expired at now=1000
-            p.push(50);     // expired at now=1000
-            p.push(5000);   // still pending at now=1000
+            p.push(10); // expired at now=1000
+            p.push(50); // expired at now=1000
+            p.push(5000); // still pending at now=1000
         }
         assert!(r.has_pending_release(1000));
         // Pruning retained only the future activation.

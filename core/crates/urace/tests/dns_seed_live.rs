@@ -16,7 +16,9 @@ async fn dns_seed_resolves_to_live_bootstrap_peer() {
     let domain = match std::env::var("URACE_DNS_SEED") {
         Ok(v) if !v.trim().is_empty() => v,
         _ => {
-            eprintln!("dns_seed_resolves_to_live_bootstrap_peer: URACE_DNS_SEED not set — skipping");
+            eprintln!(
+                "dns_seed_resolves_to_live_bootstrap_peer: URACE_DNS_SEED not set — skipping"
+            );
             return;
         }
     };
@@ -63,7 +65,10 @@ async fn dns_seed_resolves_to_live_bootstrap_peer() {
 
     match result {
         Ok(Some(msg)) => {
-            eprintln!("dns_seed_resolves_to_live_bootstrap_peer: got response from {first}: {:?}", msg.message);
+            eprintln!(
+                "dns_seed_resolves_to_live_bootstrap_peer: got response from {first}: {:?}",
+                msg.message
+            );
         }
         Ok(None) => panic!("channel closed before response from {host_port}"),
         Err(_) => panic!(
@@ -84,8 +89,10 @@ fn dns_seed_resolution_is_graceful_on_nonexistent_domain() {
     match result {
         Ok(peers) => {
             // No peers expected; just verify the return type is correct.
-            assert!(peers.iter().all(|p| p.contains('@') && p.contains(':')),
-                "all returned entries must be in peer_id@host:port format");
+            assert!(
+                peers.iter().all(|p| p.contains('@') && p.contains(':')),
+                "all returned entries must be in peer_id@host:port format"
+            );
         }
         Err(_) => {
             // dig not available or timeout — acceptable graceful failure.

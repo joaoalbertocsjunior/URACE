@@ -170,7 +170,10 @@ mod tests {
     fn fingerprint_is_case_insensitive() {
         let d1 = desc("Tokenize", &["Text-Processing"], &["Input:String"]);
         let d2 = desc("tokenize", &["text-processing"], &["input:string"]);
-        assert_eq!(SemanticFingerprint::compute(&d1), SemanticFingerprint::compute(&d2));
+        assert_eq!(
+            SemanticFingerprint::compute(&d1),
+            SemanticFingerprint::compute(&d2)
+        );
     }
 
     #[test]
@@ -178,7 +181,10 @@ mod tests {
         // coord order must not affect fingerprint.
         let d1 = desc("tok", &["b", "a"], &["c"]);
         let d2 = desc("tok", &["a", "b"], &["c"]);
-        assert_eq!(SemanticFingerprint::compute(&d1), SemanticFingerprint::compute(&d2));
+        assert_eq!(
+            SemanticFingerprint::compute(&d1),
+            SemanticFingerprint::compute(&d2)
+        );
     }
 
     #[test]

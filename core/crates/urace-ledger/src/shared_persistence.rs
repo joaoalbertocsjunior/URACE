@@ -6,9 +6,9 @@ use rusqlite::{params, Connection};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use urace_economics::EconomicEntitlement;
-use urace_economics::double_entry::{AccountType, LedgerEntry};
 use crate::persistent_ledger::PersistenceError;
+use urace_economics::double_entry::{AccountType, LedgerEntry};
+use urace_economics::EconomicEntitlement;
 
 /// Single SQLite connection shared by the ledger and economic schemas.
 ///
@@ -58,7 +58,9 @@ impl SharedPersistence {
             );
             "#,
         )?;
-        Ok(Self { conn: Arc::new(Mutex::new(conn)) })
+        Ok(Self {
+            conn: Arc::new(Mutex::new(conn)),
+        })
     }
 
     /// Write a ledger entry and its corresponding economic entitlement atomically.
@@ -69,7 +71,9 @@ impl SharedPersistence {
         entitlement: &EconomicEntitlement,
     ) -> Result<(), PersistenceError> {
         let mut c = self.conn.lock().expect("shared persistence lock poisoned");
-        let tx = c.transaction().map_err(|e| PersistenceError::Query(e.to_string()))?;
+        let tx = c
+            .transaction()
+            .map_err(|e| PersistenceError::Query(e.to_string()))?;
 
         tx.execute(
             "INSERT INTO ledger_entries
@@ -105,7 +109,8 @@ impl SharedPersistence {
         )
         .map_err(|e| PersistenceError::Query(e.to_string()))?;
 
-        tx.commit().map_err(|e| PersistenceError::Query(e.to_string()))
+        tx.commit()
+            .map_err(|e| PersistenceError::Query(e.to_string()))
     }
 
     /// Open (or create) a SQLite database at `db_path`, run both schema
@@ -327,7 +332,9 @@ impl SharedPersistence {
         tokio::task::spawn_blocking(move || -> Result<u64, PersistenceError> {
             let c = conn.lock().expect("shared persistence lock poisoned");
             let n: i64 = c
-                .query_row("SELECT COUNT(*) FROM economic_entitlements", [], |r| r.get(0))
+                .query_row("SELECT COUNT(*) FROM economic_entitlements", [], |r| {
+                    r.get(0)
+                })
                 .map_err(|e| PersistenceError::Query(e.to_string()))?;
             Ok(n as u64)
         })
@@ -360,12 +367,7 @@ mod tests {
 
     fn tmp_db() -> (tempfile::TempDir, String) {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir
-            .path()
-            .join("shared.db")
-            .to_str()
-            .unwrap()
-            .to_owned();
+        let path = dir.path().join("shared.db").to_str().unwrap().to_owned();
         (dir, path)
     }
 
@@ -376,7 +378,9 @@ mod tests {
         // Open, provision accounts, write entry + entitlement atomically.
         let sp = SharedPersistence::open(&db).await.unwrap();
         sp.create_account("src", AccountType::Asset).await.unwrap();
-        sp.create_account("dst", AccountType::Liability).await.unwrap();
+        sp.create_account("dst", AccountType::Liability)
+            .await
+            .unwrap();
         sp.seed_balance("src", 1_000).await.unwrap();
 
         let entry = LedgerEntry::new("src", "dst", 400, "mint-transfer", Some("work-1".into()));
@@ -393,15 +397,23 @@ mod tests {
             peg_rate_at_creation: 0,
         };
 
-        sp.record_with_entitlement(entry, &entitlement).await.unwrap();
+        sp.record_with_entitlement(entry, &entitlement)
+            .await
+            .unwrap();
 
         // Reopen DB and verify both rows exist — proves atomicity survives restart.
         drop(sp);
         let sp2 = SharedPersistence::open(&db).await.unwrap();
-        assert_eq!(sp2.ledger_entry_count().await.unwrap(), 1,
-            "ledger entry must persist across reopen");
-        assert_eq!(sp2.entitlement_count().await.unwrap(), 1,
-            "entitlement must persist across reopen");
+        assert_eq!(
+            sp2.ledger_entry_count().await.unwrap(),
+            1,
+            "ledger entry must persist across reopen"
+        );
+        assert_eq!(
+            sp2.entitlement_count().await.unwrap(),
+            1,
+            "entitlement must persist across reopen"
+        );
         // Single SQLite transaction means crash between the two inserts is impossible:
         // rusqlite::Transaction::commit() is atomic at the WAL level.
     }
@@ -439,7 +451,9 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM ledger_entries", [], |r| r.get(0))
             .unwrap();
         let ent_count: i64 = c
-            .query_row("SELECT COUNT(*) FROM economic_entitlements", [], |r| r.get(0))
+            .query_row("SELECT COUNT(*) FROM economic_entitlements", [], |r| {
+                r.get(0)
+            })
             .unwrap();
         assert_eq!(entry_count, 1, "ledger entry must be persisted");
         assert_eq!(ent_count, 1, "entitlement must be persisted");
@@ -450,7 +464,12 @@ mod tests {
     #[test]
     fn test_shared_persistence_rollback_on_partial_failure() {
         let dir = tempfile::tempdir().unwrap();
-        let db_path = dir.path().join("rollback_test.db").to_str().unwrap().to_owned();
+        let db_path = dir
+            .path()
+            .join("rollback_test.db")
+            .to_str()
+            .unwrap()
+            .to_owned();
 
         let sp = SharedPersistence::new(&db_path).expect("SharedPersistence::new must succeed");
 
@@ -497,12 +516,13 @@ mod tests {
         let (_g, db) = tmp_db();
         let sp = SharedPersistence::open(&db).await.unwrap();
         sp.create_account("src", AccountType::Asset).await.unwrap();
-        sp.create_account("dst", AccountType::Liability).await.unwrap();
+        sp.create_account("dst", AccountType::Liability)
+            .await
+            .unwrap();
         sp.seed_balance("src", 2_000).await.unwrap();
 
-        let make_entry = || {
-            LedgerEntry::new("src", "dst", 100, "idempotent-test", Some("work-2".into()))
-        };
+        let make_entry =
+            || LedgerEntry::new("src", "dst", 100, "idempotent-test", Some("work-2".into()));
         let entitlement = EconomicEntitlement {
             entitlement_id: "ent-idem".into(),
             account_id: "dst".into(),
@@ -516,11 +536,15 @@ mod tests {
             peg_rate_at_creation: 0,
         };
 
-        sp.record_with_entitlement(make_entry(), &entitlement).await.unwrap();
+        sp.record_with_entitlement(make_entry(), &entitlement)
+            .await
+            .unwrap();
         // Second call with same entitlement_id: INSERT OR IGNORE keeps count at 1.
         sp.create_account("src", AccountType::Asset).await.unwrap(); // idempotent
         sp.seed_balance("src", 100).await.unwrap();
-        sp.record_with_entitlement(make_entry(), &entitlement).await.unwrap_or(());
+        sp.record_with_entitlement(make_entry(), &entitlement)
+            .await
+            .unwrap_or(());
 
         // Only one entitlement row regardless of second attempt.
         assert_eq!(sp.entitlement_count().await.unwrap(), 1);

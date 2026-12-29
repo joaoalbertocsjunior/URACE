@@ -51,19 +51,22 @@ impl ExecutorPoolAdapter {
 
 impl ExecutorAdapter for ExecutorPoolAdapter {
     fn capabilities(&self) -> Vec<Capability> {
-        vec![Capability::CodeEditing, Capability::ShellExecution, Capability::Sandboxed]
+        vec![
+            Capability::CodeEditing,
+            Capability::ShellExecution,
+            Capability::Sandboxed,
+        ]
     }
 
-    fn submit(
-        &self,
-        request: BoundedWorkRequest,
-    ) -> Result<ExecutionHandle, ExecutorAdapterError> {
+    fn submit(&self, request: BoundedWorkRequest) -> Result<ExecutionHandle, ExecutorAdapterError> {
         // On Linux, assert that seccomp is accessible before admitting work.
         #[cfg(target_os = "linux")]
         {
             use crate::seccomp::{assert_sandbox_active, check_seccomp_supported};
             if let Err(e) = assert_sandbox_active(check_seccomp_supported(), true) {
-                return Err(ExecutorAdapterError::Internal(format!("sandbox assert failed: {e}")));
+                return Err(ExecutorAdapterError::Internal(format!(
+                    "sandbox assert failed: {e}"
+                )));
             }
         }
 
@@ -130,10 +133,7 @@ impl ExecutorAdapter for ExecutorPoolAdapter {
         }
     }
 
-    fn status(
-        &self,
-        handle: &ExecutionHandle,
-    ) -> Result<ExecutionStatus, ExecutorAdapterError> {
+    fn status(&self, handle: &ExecutionHandle) -> Result<ExecutionStatus, ExecutorAdapterError> {
         let handles = self.handles.lock().expect("handles mutex poisoned");
         let state = handles
             .get(&handle.handle_id)
@@ -143,14 +143,13 @@ impl ExecutorAdapter for ExecutorPoolAdapter {
         }
         match &state.result {
             Some(_) => Ok(ExecutionStatus::Completed),
-            None => Ok(ExecutionStatus::Failed { reason: "execution failed".into() }),
+            None => Ok(ExecutionStatus::Failed {
+                reason: "execution failed".into(),
+            }),
         }
     }
 
-    fn collect(
-        &self,
-        handle: &ExecutionHandle,
-    ) -> Result<ContractResult, ExecutorAdapterError> {
+    fn collect(&self, handle: &ExecutionHandle) -> Result<ContractResult, ExecutorAdapterError> {
         let handles = self.handles.lock().expect("handles mutex poisoned");
         let state = handles
             .get(&handle.handle_id)
@@ -158,9 +157,10 @@ impl ExecutorAdapter for ExecutorPoolAdapter {
         if state.cancelled {
             return Err(ExecutorAdapterError::NotTerminal(handle.handle_id.clone()));
         }
-        let r = state.result.as_ref().ok_or_else(|| {
-            ExecutorAdapterError::Internal("no result stored for handle".into())
-        })?;
+        let r = state
+            .result
+            .as_ref()
+            .ok_or_else(|| ExecutorAdapterError::Internal("no result stored for handle".into()))?;
         Ok(ContractResult {
             handle_id: handle.handle_id.clone(),
             request_id: state.request_id.clone(),
@@ -248,7 +248,10 @@ mod tests {
                 handle.handle_id.clone(),
                 HandleState {
                     request_id: handle.request_id.clone(),
-                    result: Some(StoredResult { output: Some("ok".into()), wall_seconds: 0 }),
+                    result: Some(StoredResult {
+                        output: Some("ok".into()),
+                        wall_seconds: 0,
+                    }),
                     cancelled: false,
                 },
             );
@@ -269,7 +272,10 @@ mod tests {
                 handle.handle_id.clone(),
                 HandleState {
                     request_id: handle.request_id.clone(),
-                    result: Some(StoredResult { output: None, wall_seconds: 0 }),
+                    result: Some(StoredResult {
+                        output: None,
+                        wall_seconds: 0,
+                    }),
                     cancelled: false,
                 },
             );
@@ -310,7 +316,10 @@ mod tests {
         use crate::seccomp::assert_sandbox_active;
         let fail: Result<(), String> = Err("sandbox not available".into());
         let err = assert_sandbox_active(fail, true);
-        assert!(err.is_err(), "assert_sandbox_active must propagate error when require=true");
+        assert!(
+            err.is_err(),
+            "assert_sandbox_active must propagate error when require=true"
+        );
         // require=false with error → Ok
         let fail2: Result<(), String> = Err("sandbox not available".into());
         assert!(assert_sandbox_active(fail2, false).is_ok());

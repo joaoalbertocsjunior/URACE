@@ -166,11 +166,22 @@ mod tests {
     #[test]
     fn blocking_risk_not_cached() {
         let mut cache = PromptCache::new(10, 60);
-        cache.insert("dangerous", true, Some("output".to_owned()), RiskLevel::High);
-        assert!(cache.get("dangerous").is_none(), "High risk must not be cached");
+        cache.insert(
+            "dangerous",
+            true,
+            Some("output".to_owned()),
+            RiskLevel::High,
+        );
+        assert!(
+            cache.get("dangerous").is_none(),
+            "High risk must not be cached"
+        );
 
         cache.insert("crit", true, Some("x".to_owned()), RiskLevel::Critical);
-        assert!(cache.get("crit").is_none(), "Critical risk must not be cached");
+        assert!(
+            cache.get("crit").is_none(),
+            "Critical risk must not be cached"
+        );
     }
 
     #[test]

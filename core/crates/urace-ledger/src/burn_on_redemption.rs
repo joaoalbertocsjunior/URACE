@@ -35,7 +35,9 @@ pub struct BurnOnRedemptionLedger {
 }
 
 impl Default for BurnOnRedemptionLedger {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl BurnOnRedemptionLedger {
@@ -89,7 +91,12 @@ impl BurnOnRedemptionLedger {
         scope: EconomyScope,
     ) -> Result<String, BurnError> {
         check_burn_scope(scope)?;
-        self.burn(holder_id, amount_units, current_epoch, triggering_request_id)
+        self.burn(
+            holder_id,
+            amount_units,
+            current_epoch,
+            triggering_request_id,
+        )
     }
 }
 
@@ -109,7 +116,10 @@ mod tests {
     #[test]
     fn zero_amount_errors() {
         let mut ledger = BurnOnRedemptionLedger::new();
-        assert_eq!(ledger.burn("peer-1", 0, 1, "req-1"), Err(BurnError::ZeroAmount));
+        assert_eq!(
+            ledger.burn("peer-1", 0, 1, "req-1"),
+            Err(BurnError::ZeroAmount)
+        );
     }
 
     #[test]
@@ -169,6 +179,9 @@ mod tests {
         assert!(!entry_id.is_empty());
         assert_eq!(ledger.cumulative_burned(), 60);
         assert_eq!(ledger.entries()[0].holder_id, "peer-1");
-        assert_eq!(ledger.entries()[0].triggering_request_id, "req-redemption-1");
+        assert_eq!(
+            ledger.entries()[0].triggering_request_id,
+            "req-redemption-1"
+        );
     }
 }

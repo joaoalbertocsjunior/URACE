@@ -1,6 +1,8 @@
 use rust_decimal::Decimal;
 use sha2::{Digest, Sha256};
-use urace_governance::{ReconciliationEngine, ReconciliationInput, ReconciliationStage, ReconciliationVerdict};
+use urace_governance::{
+    ReconciliationEngine, ReconciliationInput, ReconciliationStage, ReconciliationVerdict,
+};
 use urace_qualification::evidence_admissibility::{EvidenceRecord, SourceType};
 use urace_state::accepted_state::{AcceptedProductState, AcceptedStateResolver};
 use urace_state::accepted_state_store::AcceptedStateStore;
@@ -45,13 +47,22 @@ fn fabricated_evidence_rejected() {
     let state = make_state("h1");
     let mut input = base_input("h1");
     // Replace valid evidence with executor-claim only (fabricated self-attestation).
-    input.evidence_records = vec![
-        EvidenceRecord::new("work-adv", SourceType::ExecutorClaim, "fabricated-hash", 0),
-    ];
+    input.evidence_records = vec![EvidenceRecord::new(
+        "work-adv",
+        SourceType::ExecutorClaim,
+        "fabricated-hash",
+        0,
+    )];
 
     let verdict = engine.reconcile(&input, &state, 1_000).unwrap();
     assert!(
-        matches!(verdict, ReconciliationVerdict::Rejected { stage: ReconciliationStage::Evidence, .. }),
+        matches!(
+            verdict,
+            ReconciliationVerdict::Rejected {
+                stage: ReconciliationStage::Evidence,
+                ..
+            }
+        ),
         "fabricated executor-claim evidence must be rejected at Evidence stage, got {verdict:?}"
     );
 }
@@ -65,7 +76,13 @@ fn stale_baseline_reconciliation_rejects() {
 
     let verdict = engine.reconcile(&input, &state, 1_000).unwrap();
     assert!(
-        matches!(verdict, ReconciliationVerdict::Rejected { stage: ReconciliationStage::Baseline, .. }),
+        matches!(
+            verdict,
+            ReconciliationVerdict::Rejected {
+                stage: ReconciliationStage::Baseline,
+                ..
+            }
+        ),
         "stale baseline must reject at Baseline stage, got {verdict:?}"
     );
 }
@@ -106,7 +123,13 @@ fn concurrent_executor_reconciliation() {
         "valid input must be Accepted, got {valid_verdict:?}"
     );
     assert!(
-        matches!(stale_verdict, ReconciliationVerdict::Rejected { stage: ReconciliationStage::Baseline, .. }),
+        matches!(
+            stale_verdict,
+            ReconciliationVerdict::Rejected {
+                stage: ReconciliationStage::Baseline,
+                ..
+            }
+        ),
         "stale input must be Rejected(Baseline), got {stale_verdict:?}"
     );
 }
@@ -118,7 +141,9 @@ fn governance_path_full_cycle() {
     let path = dir.path().join("state.json");
     let store = AcceptedStateStore::open(&path).unwrap();
 
-    let cid = store.register_candidate("work-full".to_string(), vec![]).unwrap();
+    let cid = store
+        .register_candidate("work-full".to_string(), vec![])
+        .unwrap();
     let evidence = vec![det_ev("work-full")];
     let snap = store
         .accept_candidate(&cid, true, &evidence, 0.92, Some("daemon"), 0.0)
@@ -131,5 +156,8 @@ fn governance_path_full_cycle() {
         (snap.accepted_contributions[0].quality_gate_score - 0.92).abs() < f64::EPSILON,
         "quality score must round-trip"
     );
-    assert!(snap.pending_candidates.is_empty(), "pending must be empty after acceptance");
+    assert!(
+        snap.pending_candidates.is_empty(),
+        "pending must be empty after acceptance"
+    );
 }

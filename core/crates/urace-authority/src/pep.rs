@@ -21,7 +21,10 @@ pub enum AuthorizationError {
     /// Request was denied because the node's `ParticipationPolicy` forbids the
     /// requested axis+scope combination (A3 — dual-rail PEP gate).
     #[error("economy scope blocked: axis={axis}, scope={scope:?}")]
-    EconomyScopeBlocked { axis: EconomyAxis, scope: EconomyScope },
+    EconomyScopeBlocked {
+        axis: EconomyAxis,
+        scope: EconomyScope,
+    },
     /// Request was denied because the operation required an economy scope but
     /// none was supplied on the request.
     #[error("economy scope missing for operation {operation}")]
@@ -72,7 +75,9 @@ fn decision_to_result(decision: AuthorizationDecision) -> Result<(), Authorizati
         // epoch window has already been checked, so it maps to Ok(()).
         AuthorizationDecision::AllowBounded { .. } => Ok(()),
         AuthorizationDecision::Deny(reason) => Err(classify_deny(reason)),
-        AuthorizationDecision::Escalate(reason) => Err(AuthorizationError::EscalationRequired(reason)),
+        AuthorizationDecision::Escalate(reason) => {
+            Err(AuthorizationError::EscalationRequired(reason))
+        }
     }
 }
 
@@ -105,8 +110,14 @@ fn classify_deny(reason: String) -> AuthorizationError {
                 }
             }
         }
-        if let Some(op_fragment) = body.strip_prefix("operation ").and_then(|s| s.strip_suffix(" is mint but missing economy_scope").or_else(|| s.strip_suffix(" is borrow but missing economy_scope")).or_else(|| s.strip_suffix(" is attest but missing economy_scope"))) {
-            return AuthorizationError::EconomyScopeMissing { operation: op_fragment.trim_matches('"').to_owned() };
+        if let Some(op_fragment) = body.strip_prefix("operation ").and_then(|s| {
+            s.strip_suffix(" is mint but missing economy_scope")
+                .or_else(|| s.strip_suffix(" is borrow but missing economy_scope"))
+                .or_else(|| s.strip_suffix(" is attest but missing economy_scope"))
+        }) {
+            return AuthorizationError::EconomyScopeMissing {
+                operation: op_fragment.trim_matches('"').to_owned(),
+            };
         }
     }
     AuthorizationError::Denied(reason)
@@ -197,17 +208,20 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn fresh_req() -> AuthorizationRequest {
-        AuthorizationRequest { principal_id: PrincipalId("peer-bob".to_owned()),
-        operation: Operation("write".to_owned()),
-        resource: Resource("ledger/mint".to_owned()),
-        authority_ref: AuthorityRef("chain:genesis".to_owned()),
-        nonce: [1u8; 16],
-        timestamp: SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0),
-        delegation_ref: None,
-        grant_epoch: None, economy_scope: None }
+        AuthorizationRequest {
+            principal_id: PrincipalId("peer-bob".to_owned()),
+            operation: Operation("write".to_owned()),
+            resource: Resource("ledger/mint".to_owned()),
+            authority_ref: AuthorityRef("chain:genesis".to_owned()),
+            nonce: [1u8; 16],
+            timestamp: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0),
+            delegation_ref: None,
+            grant_epoch: None,
+            economy_scope: None,
+        }
     }
 
     #[test]
@@ -310,9 +324,21 @@ mod tests {
         let p2p = P2PEnforcementPoint::new(AuthorizationPipeline::permissive());
         let eco = EconomicLedgerEnforcementPoint::new(AuthorizationPipeline::permissive());
 
-        assert!(cli.enforce(&req).is_ok(), "CLI PEP must allow valid request");
-        assert!(http.enforce(&req).is_ok(), "HTTP PEP must allow valid request");
-        assert!(p2p.enforce(&req).is_ok(), "P2P PEP must allow valid request");
-        assert!(eco.enforce(&req).is_ok(), "Economic PEP must allow valid request");
+        assert!(
+            cli.enforce(&req).is_ok(),
+            "CLI PEP must allow valid request"
+        );
+        assert!(
+            http.enforce(&req).is_ok(),
+            "HTTP PEP must allow valid request"
+        );
+        assert!(
+            p2p.enforce(&req).is_ok(),
+            "P2P PEP must allow valid request"
+        );
+        assert!(
+            eco.enforce(&req).is_ok(),
+            "Economic PEP must allow valid request"
+        );
     }
 }

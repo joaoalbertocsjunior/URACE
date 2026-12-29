@@ -137,7 +137,10 @@ pub struct Launcher {
 }
 
 impl Launcher {
-    pub fn new(validator: Box<dyn CandidateValidator>, governance_gate: Arc<GovernanceVoteGate>) -> Self {
+    pub fn new(
+        validator: Box<dyn CandidateValidator>,
+        governance_gate: Arc<GovernanceVoteGate>,
+    ) -> Self {
         Launcher {
             validator,
             governance_gate,
@@ -178,13 +181,15 @@ impl Launcher {
         match self.validator.validate(candidate_path) {
             Ok(()) => {
                 // Load manifest sidecar; fall back to Routine scope when absent.
-                let manifest = CandidateManifest::load_from_sidecar(candidate_path)
-                    .unwrap_or_else(|_| CandidateManifest {
-                        binary_hash: String::new(),
-                        scope: UpgradeScope::Routine,
-                        protocol_version: "unknown".into(),
-                        source_commit: String::new(),
-                        canary_epochs: None,
+                let manifest =
+                    CandidateManifest::load_from_sidecar(candidate_path).unwrap_or_else(|_| {
+                        CandidateManifest {
+                            binary_hash: String::new(),
+                            scope: UpgradeScope::Routine,
+                            protocol_version: "unknown".into(),
+                            source_commit: String::new(),
+                            canary_epochs: None,
+                        }
                     });
 
                 // SecurityHotfix bypasses governance gate; all other scopes must be approved.
@@ -205,7 +210,10 @@ impl Launcher {
                 }
 
                 // Equity veto check for economics-touching and constitutional upgrades.
-                if matches!(manifest.scope, UpgradeScope::EconomicsTouching | UpgradeScope::Constitutional) {
+                if matches!(
+                    manifest.scope,
+                    UpgradeScope::EconomicsTouching | UpgradeScope::Constitutional
+                ) {
                     if let Some(ref eq_reg) = self.equity_registry {
                         // TODO: wire total_shares and genesis_shares from live state once
                         // ShareRegistry is accessible here; using placeholder values for now.
@@ -381,7 +389,11 @@ mod tests {
         let mut launcher = Launcher::new(Box::new(DefaultValidator), gate);
         let result = launcher.launch(path.to_str().unwrap());
         assert!(!result.validated);
-        assert!(result.message.contains("governance"), "expected governance error, got: {}", result.message);
+        assert!(
+            result.message.contains("governance"),
+            "expected governance error, got: {}",
+            result.message
+        );
     }
 
     #[test]
@@ -401,14 +413,17 @@ mod tests {
         let gate = Arc::new(GovernanceVoteGate::new(3));
         let mut launcher = Launcher::new(Box::new(DefaultValidator), gate);
         let result = launcher.launch(path.to_str().unwrap());
-        assert!(result.validated, "SecurityHotfix must bypass governance gate");
+        assert!(
+            result.validated,
+            "SecurityHotfix must bypass governance gate"
+        );
         assert_eq!(result.exit_code, EXIT_REVALIDATE);
     }
 
     #[test]
     fn economics_touching_blocked_when_equity_vetoes() {
-        use urace_economics::equity_veto::{EquityVetoBallot, EquityVetoRegistry, ShareClass};
         use crate::evolution_guard::GovernanceApproval;
+        use urace_economics::equity_veto::{EquityVetoBallot, EquityVetoRegistry, ShareClass};
 
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("candidate");

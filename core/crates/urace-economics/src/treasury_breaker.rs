@@ -70,11 +70,7 @@ impl TreasuryBreaker {
     /// Returns `true` if the breaker just tripped on this call (caller must emit
     /// `EmergencyProposal::FreezeMinting`).
     /// Idempotent: a second call with the same epoch number is a no-op (returns `false`).
-    pub fn record_epoch(
-        &mut self,
-        sample: EpochFlowSample,
-        current_reserve_ratio: f64,
-    ) -> bool {
+    pub fn record_epoch(&mut self, sample: EpochFlowSample, current_reserve_ratio: f64) -> bool {
         if self.recorded_epochs.contains(&sample.epoch) {
             return false;
         }
@@ -85,7 +81,9 @@ impl TreasuryBreaker {
             return false;
         }
 
-        let window = (self.config.consecutive_negative_epochs_to_trip
+        let window = (self
+            .config
+            .consecutive_negative_epochs_to_trip
             .max(self.config.recovery_positive_epochs)) as usize;
         self.history.push_back(sample);
         while self.history.len() > window.max(1) {
@@ -105,7 +103,9 @@ impl TreasuryBreaker {
             }
             TreasuryBreakerState::Open => {
                 // Stay Open until recovery criteria met.
-                let latest_positive = self.history.back()
+                let latest_positive = self
+                    .history
+                    .back()
                     .map(|s| s.net_units() >= 0)
                     .unwrap_or(false);
                 if latest_positive {
@@ -114,7 +114,9 @@ impl TreasuryBreaker {
                 false
             }
             TreasuryBreakerState::Recovering { positive_epochs } => {
-                let latest_positive = self.history.back()
+                let latest_positive = self
+                    .history
+                    .back()
                     .map(|s| s.net_units() >= 0)
                     .unwrap_or(false);
                 if !latest_positive {
@@ -136,8 +138,12 @@ impl TreasuryBreaker {
         }
     }
 
-    pub fn state(&self) -> TreasuryBreakerState { self.state }
-    pub fn is_tripped(&self) -> bool { self.state != TreasuryBreakerState::Closed }
+    pub fn state(&self) -> TreasuryBreakerState {
+        self.state
+    }
+    pub fn is_tripped(&self) -> bool {
+        self.state != TreasuryBreakerState::Closed
+    }
 
     /// Governance override — forcibly close the breaker.
     pub fn force_close(&mut self) {
@@ -145,8 +151,12 @@ impl TreasuryBreaker {
         self.opened_at_epoch = None;
     }
 
-    pub fn latest_sample(&self) -> Option<&EpochFlowSample> { self.history.back() }
-    pub fn opened_at_epoch(&self) -> Option<u64> { self.opened_at_epoch }
+    pub fn latest_sample(&self) -> Option<&EpochFlowSample> {
+        self.history.back()
+    }
+    pub fn opened_at_epoch(&self) -> Option<u64> {
+        self.opened_at_epoch
+    }
 
     /// D7 — Scope-aware `record_epoch`. `MetaOnly` flow is a no-op: the
     /// free rail carries no UCR consideration, so it cannot be a sample
@@ -212,7 +222,9 @@ mod tests {
         }
     }
 
-    fn healthy_ratio() -> f64 { 1.5 } // well above floor
+    fn healthy_ratio() -> f64 {
+        1.5
+    } // well above floor
 
     #[test]
     fn three_consecutive_negative_trips() {
@@ -250,7 +262,10 @@ mod tests {
         let mut b = TreasuryBreaker::new(config());
         // Single epoch with ratio below floor=1.02
         let tripped = b.record_epoch(sample(0, 1000), 1.01);
-        assert!(tripped, "ratio below floor must trip immediately regardless of flow");
+        assert!(
+            tripped,
+            "ratio below floor must trip immediately regardless of flow"
+        );
         assert_eq!(b.state(), TreasuryBreakerState::Open);
     }
 
@@ -266,16 +281,24 @@ mod tests {
         for i in 3..10 {
             b.record_epoch(sample(i, 1), healthy_ratio());
         }
-        assert_eq!(b.state(), TreasuryBreakerState::Closed, "7 positive epochs must close breaker");
+        assert_eq!(
+            b.state(),
+            TreasuryBreakerState::Closed,
+            "7 positive epochs must close breaker"
+        );
     }
 
     #[test]
     fn recovery_reset_on_negative() {
         let mut b = TreasuryBreaker::new(config());
-        for i in 0..3 { b.record_epoch(sample(i, -1), healthy_ratio()); }
+        for i in 0..3 {
+            b.record_epoch(sample(i, -1), healthy_ratio());
+        }
         assert_eq!(b.state(), TreasuryBreakerState::Open);
         // 5 positive
-        for i in 3..8 { b.record_epoch(sample(i, 1), healthy_ratio()); }
+        for i in 3..8 {
+            b.record_epoch(sample(i, 1), healthy_ratio());
+        }
         // should be Recovering { positive_epochs: 5 }
         assert!(matches!(b.state(), TreasuryBreakerState::Recovering { .. }));
         // 1 negative → resets
@@ -290,7 +313,9 @@ mod tests {
     #[test]
     fn force_close_while_open() {
         let mut b = TreasuryBreaker::new(config());
-        for i in 0..3 { b.record_epoch(sample(i, -1), healthy_ratio()); }
+        for i in 0..3 {
+            b.record_epoch(sample(i, -1), healthy_ratio());
+        }
         assert!(b.is_tripped());
         b.force_close();
         assert_eq!(b.state(), TreasuryBreakerState::Closed);
@@ -362,12 +387,12 @@ mod tests {
         let mut b = TreasuryBreaker::new(config());
         // 5 consecutive "negative" samples routed as MetaOnly must be no-ops.
         for e in 0..5 {
-            let tripped = b.record_epoch_scoped(
-                sample(e, -1),
-                healthy_ratio(),
-                EconomyScope::MetaOnly,
+            let tripped =
+                b.record_epoch_scoped(sample(e, -1), healthy_ratio(), EconomyScope::MetaOnly);
+            assert!(
+                !tripped,
+                "MetaOnly scope must never trip the treasury breaker"
             );
-            assert!(!tripped, "MetaOnly scope must never trip the treasury breaker");
         }
         assert_eq!(b.state(), TreasuryBreakerState::Closed);
         // No history recorded for MetaOnly.
@@ -379,11 +404,7 @@ mod tests {
         let mut b = TreasuryBreaker::new(config());
         b.record_epoch_scoped(sample(0, -1), healthy_ratio(), EconomyScope::Required);
         b.record_epoch_scoped(sample(1, -1), healthy_ratio(), EconomyScope::Required);
-        let tripped = b.record_epoch_scoped(
-            sample(2, -1),
-            healthy_ratio(),
-            EconomyScope::Required,
-        );
+        let tripped = b.record_epoch_scoped(sample(2, -1), healthy_ratio(), EconomyScope::Required);
         assert!(tripped, "Required scope preserves the normal trip path");
         assert_eq!(b.state(), TreasuryBreakerState::Open);
     }

@@ -12,7 +12,9 @@ pub struct CedarPolicyAdapter {
 
 impl CedarPolicyAdapter {
     pub fn new(policy_set: impl Into<String>) -> Self {
-        CedarPolicyAdapter { policy_set: policy_set.into() }
+        CedarPolicyAdapter {
+            policy_set: policy_set.into(),
+        }
     }
 
     /// Evaluate whether `principal` can perform `action` on `resource`.

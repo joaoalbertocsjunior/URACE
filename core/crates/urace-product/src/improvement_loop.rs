@@ -23,8 +23,8 @@ use thiserror::Error;
 use urace_authority::authority::{resolve_with_budget, Objective, SessionBudget};
 use urace_benchmarking::benchmark_runner::{record_kpi, KpiDashboard};
 use urace_executor::{ExecutionRequest, ExecutorPool, ResourceLimits};
-use urace_goals::product_goal::{ProductDeltaRecord, ProductGoal};
 use urace_goals::planner_model::PlannerModel;
+use urace_goals::product_goal::{ProductDeltaRecord, ProductGoal};
 use urace_ledger::{Journal, JournalError, KarmaLedger};
 use urace_settlement::settlement_manager::SettlementManager;
 use urace_types::AuthorityOutcome;
@@ -355,10 +355,8 @@ impl ImprovementLoop {
                 autonomous,
                 recorded_at: now_iso(),
             };
-            self.journal.append(
-                "improvement_cycle",
-                serde_json::to_value(&outcome)?,
-            )?;
+            self.journal
+                .append("improvement_cycle", serde_json::to_value(&outcome)?)?;
 
             // Phase 0-B: karma update after qualifying acceptance.
             if record.is_improvement && record.delta > 0.0 {
@@ -483,12 +481,17 @@ mod tests {
         let journal_f = NamedTempFile::new().unwrap();
         let planner_f = NamedTempFile::new().unwrap();
 
-        let goal = ProductGoal::new("test_pass_rate", GoalDirection::Maximize, None, 0.005).unwrap();
+        let goal =
+            ProductGoal::new("test_pass_rate", GoalDirection::Maximize, None, 0.005).unwrap();
         let journal = Journal::open(journal_f.path(), [0u8; 32]).unwrap();
         let pool = ExecutorPool::new(make_authority_config(), vec![]);
 
-        let sampler = SteppingMetric { value: Arc::clone(&metric_val) };
-        let generator = AlwaysImprovingGenerator { value: Arc::clone(&metric_val) };
+        let sampler = SteppingMetric {
+            value: Arc::clone(&metric_val),
+        };
+        let generator = AlwaysImprovingGenerator {
+            value: Arc::clone(&metric_val),
+        };
 
         let mut planner = PlannerModel::open(planner_f.path(), [0u8; 32]).unwrap();
         let mut lp = ImprovementLoop::new("prod-1", goal, pool, journal);
@@ -499,7 +502,9 @@ mod tests {
             session_budget: SessionBudget::new(1000, "test-session"),
         };
 
-        let outcomes = lp.run(&mut config, &sampler, &generator, &mut planner).unwrap();
+        let outcomes = lp
+            .run(&mut config, &sampler, &generator, &mut planner)
+            .unwrap();
         assert_eq!(outcomes.len(), 5);
         // All cycles are autonomous
         assert!(outcomes.iter().all(|o| o.autonomous));
@@ -527,12 +532,17 @@ mod tests {
         let journal_f = NamedTempFile::new().unwrap();
         let planner_f = NamedTempFile::new().unwrap();
 
-        let goal = ProductGoal::new("test_pass_rate", GoalDirection::Maximize, None, 0.005).unwrap();
+        let goal =
+            ProductGoal::new("test_pass_rate", GoalDirection::Maximize, None, 0.005).unwrap();
         let journal = Journal::open(journal_f.path(), [0u8; 32]).unwrap();
         let pool = ExecutorPool::new(make_authority_config(), vec![]);
 
-        let sampler = SteppingMetric { value: Arc::clone(&metric_val) };
-        let generator = AlwaysImprovingGenerator { value: Arc::clone(&metric_val) };
+        let sampler = SteppingMetric {
+            value: Arc::clone(&metric_val),
+        };
+        let generator = AlwaysImprovingGenerator {
+            value: Arc::clone(&metric_val),
+        };
 
         let mut planner = PlannerModel::open(planner_f.path(), [0u8; 32]).unwrap();
         let mut lp = ImprovementLoop::new("prod-net", goal, pool, journal)
@@ -545,8 +555,14 @@ mod tests {
         };
 
         // Degraded network must NOT halt the loop — it logs and continues.
-        let outcomes = lp.run(&mut config, &sampler, &generator, &mut planner).unwrap();
-        assert_eq!(outcomes.len(), 3, "loop should complete all cycles despite degraded network");
+        let outcomes = lp
+            .run(&mut config, &sampler, &generator, &mut planner)
+            .unwrap();
+        assert_eq!(
+            outcomes.len(),
+            3,
+            "loop should complete all cycles despite degraded network"
+        );
     }
 
     #[test]
@@ -559,8 +575,12 @@ mod tests {
         let journal = Journal::open(journal_f.path(), [0u8; 32]).unwrap();
         let pool = ExecutorPool::new(make_authority_config(), vec![]);
 
-        let sampler = SteppingMetric { value: Arc::clone(&metric_val) };
-        let generator = AlwaysImprovingGenerator { value: Arc::clone(&metric_val) };
+        let sampler = SteppingMetric {
+            value: Arc::clone(&metric_val),
+        };
+        let generator = AlwaysImprovingGenerator {
+            value: Arc::clone(&metric_val),
+        };
 
         let mut planner = PlannerModel::open(planner_f.path(), [0u8; 32]).unwrap();
         let mut lp = ImprovementLoop::new("prod-healthy", goal, pool, journal)
@@ -572,7 +592,9 @@ mod tests {
             session_budget: SessionBudget::new(1000, "healthy-test"),
         };
 
-        let outcomes = lp.run(&mut config, &sampler, &generator, &mut planner).unwrap();
+        let outcomes = lp
+            .run(&mut config, &sampler, &generator, &mut planner)
+            .unwrap();
         assert_eq!(outcomes.len(), 2);
     }
 
@@ -585,12 +607,17 @@ mod tests {
         let journal_f = NamedTempFile::new().unwrap();
         let planner_f = NamedTempFile::new().unwrap();
 
-        let goal = ProductGoal::new("test_pass_rate", GoalDirection::Maximize, None, 0.005).unwrap();
+        let goal =
+            ProductGoal::new("test_pass_rate", GoalDirection::Maximize, None, 0.005).unwrap();
         let journal = Journal::open(journal_f.path(), [0u8; 32]).unwrap();
         let pool = ExecutorPool::new(make_authority_config(), vec![]);
 
-        let sampler = SteppingMetric { value: Arc::clone(&metric_val) };
-        let generator = AlwaysImprovingGenerator { value: Arc::clone(&metric_val) };
+        let sampler = SteppingMetric {
+            value: Arc::clone(&metric_val),
+        };
+        let generator = AlwaysImprovingGenerator {
+            value: Arc::clone(&metric_val),
+        };
 
         let mut planner = PlannerModel::open(planner_f.path(), [0u8; 32]).unwrap();
         let dashboard = Arc::new(Mutex::new(new_dashboard(false)));
@@ -604,11 +631,22 @@ mod tests {
             session_budget: SessionBudget::new(1000, "bench-test"),
         };
 
-        lp.run(&mut config, &sampler, &generator, &mut planner).unwrap();
+        lp.run(&mut config, &sampler, &generator, &mut planner)
+            .unwrap();
 
         let d = dashboard.lock().unwrap();
-        assert!(d.kpis.contains_key("product_delta"), "product_delta KPI must be recorded");
-        assert!(d.kpis.contains_key("velocity_ratio"), "velocity_ratio KPI must be recorded");
-        assert_eq!(d.phases_run.len(), 3, "3 cycles must be recorded in phases_run");
+        assert!(
+            d.kpis.contains_key("product_delta"),
+            "product_delta KPI must be recorded"
+        );
+        assert!(
+            d.kpis.contains_key("velocity_ratio"),
+            "velocity_ratio KPI must be recorded"
+        );
+        assert_eq!(
+            d.phases_run.len(),
+            3,
+            "3 cycles must be recorded in phases_run"
+        );
     }
 }

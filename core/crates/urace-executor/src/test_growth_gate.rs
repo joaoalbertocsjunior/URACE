@@ -129,59 +129,110 @@ mod tests {
 
     #[test]
     fn sublinear_growth_passes() {
-        let base = TestSuiteMeasurement { total_runtime_ms: 10_000, total_loc: 1_000 };
-        let post = TestSuiteMeasurement { total_runtime_ms: 10_500, total_loc: 1_200 };
+        let base = TestSuiteMeasurement {
+            total_runtime_ms: 10_000,
+            total_loc: 1_000,
+        };
+        let post = TestSuiteMeasurement {
+            total_runtime_ms: 10_500,
+            total_loc: 1_200,
+        };
         matches_pass(gate().evaluate(&base, &post));
     }
 
     #[test]
     fn linear_growth_passes_within_tolerance() {
-        let base = TestSuiteMeasurement { total_runtime_ms: 10_000, total_loc: 1_000 };
-        let post = TestSuiteMeasurement { total_runtime_ms: 12_000, total_loc: 1_200 };
+        let base = TestSuiteMeasurement {
+            total_runtime_ms: 10_000,
+            total_loc: 1_000,
+        };
+        let post = TestSuiteMeasurement {
+            total_runtime_ms: 12_000,
+            total_loc: 1_200,
+        };
         matches_pass(gate().evaluate(&base, &post));
     }
 
     #[test]
     fn superlinear_growth_fails() {
-        let base = TestSuiteMeasurement { total_runtime_ms: 10_000, total_loc: 1_000 };
-        let post = TestSuiteMeasurement { total_runtime_ms: 20_000, total_loc: 1_100 };
+        let base = TestSuiteMeasurement {
+            total_runtime_ms: 10_000,
+            total_loc: 1_000,
+        };
+        let post = TestSuiteMeasurement {
+            total_runtime_ms: 20_000,
+            total_loc: 1_100,
+        };
         matches_fail(gate().evaluate(&base, &post));
     }
 
     #[test]
     fn loc_shrink_skips_gate() {
-        let base = TestSuiteMeasurement { total_runtime_ms: 10_000, total_loc: 1_000 };
-        let post = TestSuiteMeasurement { total_runtime_ms: 50_000, total_loc: 500 };
+        let base = TestSuiteMeasurement {
+            total_runtime_ms: 10_000,
+            total_loc: 1_000,
+        };
+        let post = TestSuiteMeasurement {
+            total_runtime_ms: 50_000,
+            total_loc: 500,
+        };
         matches_pass(gate().evaluate(&base, &post));
     }
 
     #[test]
     fn tiny_loc_delta_skips_gate() {
-        let base = TestSuiteMeasurement { total_runtime_ms: 10_000, total_loc: 1_000 };
-        let post = TestSuiteMeasurement { total_runtime_ms: 50_000, total_loc: 1_003 };
+        let base = TestSuiteMeasurement {
+            total_runtime_ms: 10_000,
+            total_loc: 1_000,
+        };
+        let post = TestSuiteMeasurement {
+            total_runtime_ms: 50_000,
+            total_loc: 1_003,
+        };
         matches_pass(gate().evaluate(&base, &post));
     }
 
     #[test]
     fn runtime_dropped_passes() {
-        let base = TestSuiteMeasurement { total_runtime_ms: 10_000, total_loc: 1_000 };
-        let post = TestSuiteMeasurement { total_runtime_ms: 9_000, total_loc: 1_200 };
+        let base = TestSuiteMeasurement {
+            total_runtime_ms: 10_000,
+            total_loc: 1_000,
+        };
+        let post = TestSuiteMeasurement {
+            total_runtime_ms: 9_000,
+            total_loc: 1_200,
+        };
         matches_pass(gate().evaluate(&base, &post));
     }
 
     #[test]
     fn tolerance_boundary_passes() {
-        let p = TestGrowthGateParams { tolerance: 1.2, min_loc_delta: 10 };
+        let p = TestGrowthGateParams {
+            tolerance: 1.2,
+            min_loc_delta: 10,
+        };
         let g = TestGrowthGate::new(p);
-        let base = TestSuiteMeasurement { total_runtime_ms: 10_000, total_loc: 1_000 };
-        let post = TestSuiteMeasurement { total_runtime_ms: 11_200, total_loc: 1_100 };
+        let base = TestSuiteMeasurement {
+            total_runtime_ms: 10_000,
+            total_loc: 1_000,
+        };
+        let post = TestSuiteMeasurement {
+            total_runtime_ms: 11_200,
+            total_loc: 1_100,
+        };
         matches_pass(g.evaluate(&base, &post));
     }
 
     #[test]
     fn zero_baseline_skipped() {
-        let base = TestSuiteMeasurement { total_runtime_ms: 0, total_loc: 0 };
-        let post = TestSuiteMeasurement { total_runtime_ms: 1, total_loc: 1 };
+        let base = TestSuiteMeasurement {
+            total_runtime_ms: 0,
+            total_loc: 0,
+        };
+        let post = TestSuiteMeasurement {
+            total_runtime_ms: 1,
+            total_loc: 1,
+        };
         matches_pass(gate().evaluate(&base, &post));
     }
 
@@ -189,6 +240,10 @@ mod tests {
         assert!(matches!(o, GateOutcome::Pass), "expected Pass, got {:?}", o);
     }
     fn matches_fail(o: GateOutcome) {
-        assert!(matches!(o, GateOutcome::Fail { .. }), "expected Fail, got {:?}", o);
+        assert!(
+            matches!(o, GateOutcome::Fail { .. }),
+            "expected Fail, got {:?}",
+            o
+        );
     }
 }

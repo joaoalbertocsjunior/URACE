@@ -38,8 +38,9 @@ pub struct UdpTransportAdapter {
 impl UdpTransportAdapter {
     /// Bind to `addr` (e.g. `"127.0.0.1:0"` to let the OS pick a free port).
     pub fn bind(addr: &str) -> Result<Self, NetError> {
-        let socket = UdpSocket::bind(addr)
-            .map_err(|_| NetError::ConnectionRefused { addr: addr.to_string() })?;
+        let socket = UdpSocket::bind(addr).map_err(|_| NetError::ConnectionRefused {
+            addr: addr.to_string(),
+        })?;
         socket
             .set_read_timeout(Some(Duration::from_secs(RECV_TIMEOUT_SECS)))
             .map_err(|e| NetError::RecvFailed(e.to_string()))?;
@@ -111,7 +112,6 @@ impl TransportAdapter for UdpTransportAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     fn adapter() -> UdpTransportAdapter {
         UdpTransportAdapter::bind("127.0.0.1:0").expect("bind should succeed on loopback")

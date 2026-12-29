@@ -12,8 +12,8 @@ use rust_decimal::Decimal;
 use secrecy::SecretString;
 use sha2::{Digest, Sha256};
 use std::time::{SystemTime, UNIX_EPOCH};
-use urace_executor::openhands_adapter::{OpenHandsAdapter, OpenHandsConfig};
 use urace_executor::mock_openhands_server::{MockOpenHandsServer, MockScenario};
+use urace_executor::openhands_adapter::{OpenHandsAdapter, OpenHandsConfig};
 use urace_governance::reconciliation::{
     ReconciliationEngine, ReconciliationInput, ReconciliationStage, ReconciliationVerdict,
 };
@@ -111,7 +111,10 @@ async fn e2e_happy_path() {
 
     // 3. Assert adapter-level outcomes.
     assert_eq!(result.tokens_used, 50, "tokens_used must come from mock");
-    assert!(result.actual_cost_usd > Decimal::ZERO, "actual_cost_usd must be positive");
+    assert!(
+        result.actual_cost_usd > Decimal::ZERO,
+        "actual_cost_usd must be positive"
+    );
 
     let work_id = result.request_id.0.clone();
 
@@ -195,12 +198,8 @@ async fn e2e_self_cert_rejected() {
 
     let engine = ReconciliationEngine::new(0.8);
     let state = fresh_accepted_state("abc123");
-    let input = build_reconciliation_input(
-        &work_id,
-        "abc123",
-        vec![evidence],
-        result.actual_cost_usd,
-    );
+    let input =
+        build_reconciliation_input(&work_id, "abc123", vec![evidence], result.actual_cost_usd);
     let verdict = engine
         .reconcile(&input, &state, now_secs())
         .expect("reconcile must not error");

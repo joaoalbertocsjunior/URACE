@@ -6,7 +6,7 @@
 //! All resolutions must be AutonomouslyAuthorized throughout.
 
 use urace_authority::authority::{
-    AuthorityConfig, Autonomy, BudgetWindow, Objective, resolve_with_config,
+    resolve_with_config, AuthorityConfig, Autonomy, BudgetWindow, Objective,
 };
 use urace_types::AuthorityOutcome;
 
@@ -70,7 +70,11 @@ fn full_autonomy_hard_block_stops_cycle() {
         subset_ref: None,
     };
     let r = resolve_with_config(&blocked, &config, None, &[], &budget);
-    assert_eq!(r.outcome, AuthorityOutcome::Denied, "hard-block phrase must deny");
+    assert_eq!(
+        r.outcome,
+        AuthorityOutcome::Denied,
+        "hard-block phrase must deny"
+    );
 }
 
 #[test]
@@ -118,6 +122,12 @@ fn conservative_autonomy_respects_budget() {
         }
     }
 
-    assert_eq!(authorized, 3, "exactly 3 ops authorized before budget exhausted");
-    assert_eq!(required_decision, 2, "remaining 2 ops require human decision");
+    assert_eq!(
+        authorized, 3,
+        "exactly 3 ops authorized before budget exhausted"
+    );
+    assert_eq!(
+        required_decision, 2,
+        "remaining 2 ops require human decision"
+    );
 }

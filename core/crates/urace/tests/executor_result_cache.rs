@@ -16,16 +16,34 @@ fn result_cache_avoids_duplicate_execution() {
     let hash_2 = ResultCache::hash_prompt("prompt: add unit tests to parser module");
 
     // Cold miss.
-    assert!(cache.get(&hash_1).is_none(), "hash_1 must miss before first put");
-    assert!(cache.get(&hash_2).is_none(), "hash_2 must miss before first put");
+    assert!(
+        cache.get(&hash_1).is_none(),
+        "hash_1 must miss before first put"
+    );
+    assert!(
+        cache.get(&hash_2).is_none(),
+        "hash_2 must miss before first put"
+    );
 
     // Store a result for hash_1.
-    cache.put(&hash_1, "/// Format the input string for display.\npub fn format_output(...)".into(), 0.001);
+    cache.put(
+        &hash_1,
+        "/// Format the input string for display.\npub fn format_output(...)".into(),
+        0.001,
+    );
 
     // Hash_1 is now a hit.
-    let hit = cache.get(&hash_1).expect("hash_1 must be a cache hit after put");
-    assert!(hit.output.contains("format_output"), "cached output must match");
-    assert!((hit.cost_usd - 0.001).abs() < 1e-10, "cost_usd must round-trip");
+    let hit = cache
+        .get(&hash_1)
+        .expect("hash_1 must be a cache hit after put");
+    assert!(
+        hit.output.contains("format_output"),
+        "cached output must match"
+    );
+    assert!(
+        (hit.cost_usd - 0.001).abs() < 1e-10,
+        "cost_usd must round-trip"
+    );
 
     // Hash_2 is still a miss.
     assert!(cache.get(&hash_2).is_none(), "hash_2 must remain a miss");
@@ -96,14 +114,19 @@ fn openhands_real_cache_hit_avoids_executor_call() {
 
     // First call: cache miss — record time including simulated executor work.
     let t0 = std::time::Instant::now();
-    assert!(cache.get(&hash).is_none(), "must be a cache miss on first call");
+    assert!(
+        cache.get(&hash).is_none(),
+        "must be a cache miss on first call"
+    );
     std::thread::sleep(std::time::Duration::from_millis(50)); // simulated executor
     cache.put(&hash, "/// Formats the input.".into(), 0.002);
     let elapsed_1 = t0.elapsed();
 
     // Second call: cache hit — must complete in < 10 ms.
     let t1 = std::time::Instant::now();
-    let hit = cache.get(&hash).expect("must be a cache hit on second call");
+    let hit = cache
+        .get(&hash)
+        .expect("must be a cache hit on second call");
     let elapsed_2 = t1.elapsed();
 
     assert!(hit.output.contains("Formats"), "cached output must match");

@@ -104,10 +104,7 @@ fn strip_comments(s: &str) -> String {
         .join("\n")
 }
 
-fn find_error_position<E>(
-    _input: &str,
-    _err: &nom::Err<E>,
-) -> (usize, usize) {
+fn find_error_position<E>(_input: &str, _err: &nom::Err<E>) -> (usize, usize) {
     (1, 1)
 }
 
@@ -117,10 +114,7 @@ fn ws(input: &str) -> IResult<&str, ()> {
 
 fn parse_identifier(input: &str) -> IResult<&str, String> {
     map(
-        recognize(pair(
-            alpha1,
-            many0(alt((alphanumeric1, tag("_")))),
-        )),
+        recognize(pair(alpha1, many0(alt((alphanumeric1, tag("_")))))),
         |s: &str| s.to_string(),
     )(input)
 }
@@ -403,11 +397,9 @@ fn render_pred(p: &Predicate) -> String {
             render_pred(&preds[0]),
             render_pred(&preds[1])
         ),
-        Predicate::Or(preds) => format!(
-            "({} or {})",
-            render_pred(&preds[0]),
-            render_pred(&preds[1])
-        ),
+        Predicate::Or(preds) => {
+            format!("({} or {})", render_pred(&preds[0]), render_pred(&preds[1]))
+        }
     }
 }
 

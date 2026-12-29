@@ -33,7 +33,9 @@ pub struct AutoGoalEngine {
 
 impl AutoGoalEngine {
     pub fn new() -> Self {
-        AutoGoalEngine { scope_boosts: dashmap::DashMap::new() }
+        AutoGoalEngine {
+            scope_boosts: dashmap::DashMap::new(),
+        }
     }
 
     /// Record that feature tags were borrowed; boost priority of matching pending goals.
@@ -186,7 +188,9 @@ impl AutoGoalEngine {
         parent_trigger_chain: &[String],
         outcome_record_id: Option<&str>,
     ) {
-        use urace_authority::authority::{AuthorityConfig, BudgetWindow, Objective, resolve_with_config};
+        use urace_authority::authority::{
+            resolve_with_config, AuthorityConfig, BudgetWindow, Objective,
+        };
         use urace_types::AuthorityOutcome;
 
         let config = AuthorityConfig::default();
@@ -229,11 +233,7 @@ impl AutoGoalEngine {
     }
 
     /// Create a goal from a market price signal. Sets `market_signal_id` for provenance.
-    pub fn suggest_goal_from_market_signal(
-        &self,
-        signal_id: &str,
-        capability: &str,
-    ) -> Goal {
+    pub fn suggest_goal_from_market_signal(&self, signal_id: &str, capability: &str) -> Goal {
         Goal {
             goal_id: format!("market-signal-{}-{}", capability, Uuid::new_v4()),
             title: format!("Improve cost efficiency for capability: {capability}"),

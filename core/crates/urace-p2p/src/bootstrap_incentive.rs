@@ -9,13 +9,20 @@
 use serde::{Deserialize, Serialize};
 
 /// One-time introduction reward paid to the bootstrap peer: 100 × UNIT.
-#[deprecated(since = "0.11.0", note = "use bootstrap_reward() with borrow_price × volume")]
+#[deprecated(
+    since = "0.11.0",
+    note = "use bootstrap_reward() with borrow_price × volume"
+)]
 pub const BOOTSTRAP_REWARD: u64 = 100 * urace_economics::UNIT;
 
 /// Volume-based bootstrap reward for introducing peers to the network.
 ///
 /// `borrow_price_ucr` × `introduced_peer_borrow_count` × `rate`.
-pub fn bootstrap_reward(borrow_price_ucr: u64, introduced_peer_borrow_count: u64, rate: f64) -> u64 {
+pub fn bootstrap_reward(
+    borrow_price_ucr: u64,
+    introduced_peer_borrow_count: u64,
+    rate: f64,
+) -> u64 {
     (borrow_price_ucr as f64 * introduced_peer_borrow_count as f64 * rate).round() as u64
 }
 
@@ -55,13 +62,18 @@ impl IntroductionLedger {
     }
 
     /// Record that `new_peer` was introduced to the network by `bootstrap_peer`.
-    pub fn record_introduction(&mut self, new_peer: impl Into<String>, bootstrap_peer: impl Into<String>) {
+    pub fn record_introduction(
+        &mut self,
+        new_peer: impl Into<String>,
+        bootstrap_peer: impl Into<String>,
+    ) {
         let new_peer = new_peer.into();
         // Avoid duplicate records for the same new peer.
         if self.records.iter().any(|r| r.new_peer == new_peer) {
             return;
         }
-        self.records.push(IntroductionRecord::new(new_peer, bootstrap_peer));
+        self.records
+            .push(IntroductionRecord::new(new_peer, bootstrap_peer));
     }
 
     /// Called after `new_peer` completes their first APS-accepted task.
@@ -104,7 +116,10 @@ mod tests {
         ledger.record_introduction("new-peer-1", "bootstrap-node-A");
 
         let result = ledger.on_first_task("new-peer-1");
-        assert!(result.is_some(), "bootstrap reward must be issued on first task");
+        assert!(
+            result.is_some(),
+            "bootstrap reward must be issued on first task"
+        );
         let (bootstrap_peer, reward) = result.unwrap();
         assert_eq!(bootstrap_peer, "bootstrap-node-A");
         assert_eq!(reward, BOOTSTRAP_REWARD);
@@ -123,7 +138,10 @@ mod tests {
         let second = ledger.on_first_task("new-peer-2");
 
         assert!(first.is_some(), "first task must yield reward");
-        assert!(second.is_none(), "second task must NOT yield a second reward");
+        assert!(
+            second.is_none(),
+            "second task must NOT yield a second reward"
+        );
     }
 
     #[test]
@@ -138,7 +156,7 @@ mod tests {
         let mut ledger = IntroductionLedger::new();
         ledger.record_introduction("new-peer-3", "bootstrap-node-C");
         ledger.record_introduction("new-peer-3", "bootstrap-node-D"); // duplicate
-        // Only one record kept; original bootstrap peer preserved.
+                                                                      // Only one record kept; original bootstrap peer preserved.
         assert_eq!(ledger.records().len(), 1);
         assert_eq!(ledger.records()[0].introduced_by, "bootstrap-node-C");
     }

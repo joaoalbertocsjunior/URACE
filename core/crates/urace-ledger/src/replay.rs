@@ -11,7 +11,9 @@ pub struct JournalReplayer {
 
 impl JournalReplayer {
     pub fn new(path: impl AsRef<Path>) -> Self {
-        JournalReplayer { path: path.as_ref().to_owned() }
+        JournalReplayer {
+            path: path.as_ref().to_owned(),
+        }
     }
 
     /// Return all journal rows whose `seq` field is in `[from, to]`.

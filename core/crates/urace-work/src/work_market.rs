@@ -8,8 +8,8 @@
 
 use crate::matching::{select_best_bid, DemandCounter, WorkBid, WorkTask};
 use crate::work_policy::{PolicyViolation, WorkPolicy};
-use sha2::{Digest, Sha256};
 use dashmap::DashMap;
+use sha2::{Digest, Sha256};
 use thiserror::Error;
 use tracing::{debug, warn};
 use urace_p2p::peer_task_router::{PeerTaskRouter, TaskBid};
@@ -52,7 +52,11 @@ pub enum WorkError {
 
     /// Peer has exceeded the per-window bid submission rate limit.
     #[error("bid rate limit exceeded for peer {peer_id}: {count} bids in window (max {max})")]
-    BidRateLimitExceeded { peer_id: String, count: usize, max: usize },
+    BidRateLimitExceeded {
+        peer_id: String,
+        count: usize,
+        max: usize,
+    },
 
     /// Peer has already submitted a bid for this task.
     #[error("duplicate bid: peer {peer_id} already has a bid for task {task_id}")]
@@ -60,9 +64,7 @@ pub enum WorkError {
 
     /// D6 — Bid economy scope does not match task scope. Cross-scope bids
     /// are auto-declined at the market boundary.
-    #[error(
-        "scope mismatch: task {task_id} scope={task_scope:?}, bid scope={bid_scope:?}"
-    )]
+    #[error("scope mismatch: task {task_id} scope={task_scope:?}, bid scope={bid_scope:?}")]
     ScopeMismatch {
         task_id: String,
         task_scope: urace_types::EconomyScope,
@@ -93,7 +95,12 @@ impl PriceAttestation {
         let task_id = task_id.into();
         let attester = attester_peer_id.into();
         let hash = Self::compute_hash(&task_id, amount_ucr, &attester);
-        PriceAttestation { task_id, amount_ucr, attester_peer_id: attester, attestation_hash: hash }
+        PriceAttestation {
+            task_id,
+            amount_ucr,
+            attester_peer_id: attester,
+            attestation_hash: hash,
+        }
     }
 
     pub fn compute_hash(task_id: &str, amount_ucr: i64, attester_peer_id: &str) -> String {
@@ -156,16 +163,24 @@ impl WorkMarket {
     pub fn post_task(&self, task: WorkTask, authority_checked: bool) -> Result<(), WorkError> {
         // Input validation at system boundary.
         if task.task_id.is_empty() {
-            return Err(WorkError::InvalidTask { reason: "task_id is empty" });
+            return Err(WorkError::InvalidTask {
+                reason: "task_id is empty",
+            });
         }
         if task.poster_peer_id.is_empty() {
-            return Err(WorkError::InvalidTask { reason: "poster_peer_id is empty" });
+            return Err(WorkError::InvalidTask {
+                reason: "poster_peer_id is empty",
+            });
         }
         if task.budget_ucr < 0 {
-            return Err(WorkError::InvalidTask { reason: "budget_ucr must be >= 0" });
+            return Err(WorkError::InvalidTask {
+                reason: "budget_ucr must be >= 0",
+            });
         }
         if task.required_capabilities.is_empty() {
-            return Err(WorkError::InvalidTask { reason: "required_capabilities must not be empty" });
+            return Err(WorkError::InvalidTask {
+                reason: "required_capabilities must not be empty",
+            });
         }
 
         let active = self
@@ -198,16 +213,24 @@ impl WorkMarket {
     ) -> Result<(), WorkError> {
         // Input validation at system boundary.
         if task.task_id.is_empty() {
-            return Err(WorkError::InvalidTask { reason: "task_id is empty" });
+            return Err(WorkError::InvalidTask {
+                reason: "task_id is empty",
+            });
         }
         if task.poster_peer_id.is_empty() {
-            return Err(WorkError::InvalidTask { reason: "poster_peer_id is empty" });
+            return Err(WorkError::InvalidTask {
+                reason: "poster_peer_id is empty",
+            });
         }
         if task.budget_ucr <= 0 {
-            return Err(WorkError::InvalidTask { reason: "budget_ucr must be > 0 for governed tasks" });
+            return Err(WorkError::InvalidTask {
+                reason: "budget_ucr must be > 0 for governed tasks",
+            });
         }
         if task.required_capabilities.is_empty() {
-            return Err(WorkError::InvalidTask { reason: "required_capabilities must not be empty" });
+            return Err(WorkError::InvalidTask {
+                reason: "required_capabilities must not be empty",
+            });
         }
 
         let active = self
@@ -238,7 +261,11 @@ impl WorkMarket {
         local_cost_usd: f64,
     ) -> Result<TaskBid, WorkError> {
         let task_id = task.task_id.clone();
-        let task_type = task.required_capabilities.first().cloned().unwrap_or_else(|| "general".to_owned());
+        let task_type = task
+            .required_capabilities
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "general".to_owned());
         let estimated_tokens = task.budget_ucr.unsigned_abs() / 10; // rough token estimate
         self.post_task(task, authority_checked)?;
 
@@ -284,7 +311,9 @@ impl WorkMarket {
         {
             let existing = self.active_bids.get(&bid.task_id);
             if let Some(bids) = existing {
-                let already_bid = bids.iter().any(|b| b.executor_peer_id == bid.executor_peer_id);
+                let already_bid = bids
+                    .iter()
+                    .any(|b| b.executor_peer_id == bid.executor_peer_id);
                 if already_bid {
                     return Err(WorkError::DuplicateBid {
                         peer_id: bid.executor_peer_id.clone(),
@@ -297,9 +326,13 @@ impl WorkMarket {
         // Phase 3.2: global per-peer rate limit — MAX_BIDS_PER_PEER_PER_WINDOW bids per window.
         {
             let now = unix_now();
-            let mut entry = self.bid_rate
+            let mut entry = self
+                .bid_rate
                 .entry(bid.executor_peer_id.clone())
-                .or_insert_with(|| BidRateWindow { window_start_unix: now, count: 0 });
+                .or_insert_with(|| BidRateWindow {
+                    window_start_unix: now,
+                    count: 0,
+                });
 
             // Slide the window if it has expired.
             if now.saturating_sub(entry.window_start_unix) >= BID_RATE_WINDOW_SECS {
@@ -341,9 +374,7 @@ impl WorkMarket {
             Err(_) => return vec![],
         };
         log.iter()
-            .filter(|(ts, bid)| {
-                *ts >= cutoff && bid.capabilities.iter().any(|c| c == capability)
-            })
+            .filter(|(ts, bid)| *ts >= cutoff && bid.capabilities.iter().any(|c| c == capability))
             .map(|(_, bid)| bid.bid_price_ucr as f64)
             .collect()
     }
@@ -395,7 +426,11 @@ impl WorkMarket {
     ///
     /// If no bids meet the quality threshold, falls back to the global minimum across all bids.
     /// Returns `None` when no bids exist at all.
-    pub fn min_qualified_executor_cost(&self, capability: &str, quality_threshold: f64) -> Option<i64> {
+    pub fn min_qualified_executor_cost(
+        &self,
+        capability: &str,
+        quality_threshold: f64,
+    ) -> Option<i64> {
         let costs = self.recent_bids_for_capability(capability, 300);
         if costs.is_empty() {
             return None;
@@ -560,21 +595,27 @@ mod tests {
     }
 
     fn task(id: &str) -> WorkTask {
-        WorkTask { task_id: id.to_owned(),
-        required_capabilities: vec!["rust".to_owned()],
-        budget_ucr: 500,
-        posted_at: "2026-01-01T00:00:00Z".to_owned(),
-        poster_peer_id: "poster".to_owned(), economy_scope: urace_types::EconomyScope::default() }
+        WorkTask {
+            task_id: id.to_owned(),
+            required_capabilities: vec!["rust".to_owned()],
+            budget_ucr: 500,
+            posted_at: "2026-01-01T00:00:00Z".to_owned(),
+            poster_peer_id: "poster".to_owned(),
+            economy_scope: urace_types::EconomyScope::default(),
+        }
     }
 
     fn bid(id: &str, task_id: &str) -> WorkBid {
-        WorkBid { bid_id: id.to_owned(),
-        // Use bid_id as peer suffix so each bid comes from a distinct peer.
-        executor_peer_id: format!("exec-{id}"),
-        task_id: task_id.to_owned(),
-        bid_price_ucr: 400,
-        capabilities: vec!["rust".to_owned()],
-        submitted_at: "2026-01-01T00:01:00Z".to_owned(), economy_scope: urace_types::EconomyScope::default() }
+        WorkBid {
+            bid_id: id.to_owned(),
+            // Use bid_id as peer suffix so each bid comes from a distinct peer.
+            executor_peer_id: format!("exec-{id}"),
+            task_id: task_id.to_owned(),
+            bid_price_ucr: 400,
+            capabilities: vec!["rust".to_owned()],
+            submitted_at: "2026-01-01T00:01:00Z".to_owned(),
+            economy_scope: urace_types::EconomyScope::default(),
+        }
     }
 
     #[test]
@@ -619,7 +660,10 @@ mod tests {
     #[test]
     fn list_active_returns_pending_tasks() {
         let market = WorkMarket::new(open_policy());
-        assert!(market.list_active().is_empty(), "empty market must return empty list");
+        assert!(
+            market.list_active().is_empty(),
+            "empty market must return empty list"
+        );
 
         market.post_task(task("t1"), false).unwrap();
         market.post_task(task("t2"), false).unwrap();
@@ -663,7 +707,10 @@ mod tests {
     #[test]
     fn empty_task_id_rejected() {
         let market = WorkMarket::new(open_policy());
-        let t = WorkTask { task_id: "".into(), ..task("placeholder") };
+        let t = WorkTask {
+            task_id: "".into(),
+            ..task("placeholder")
+        };
         assert!(matches!(
             market.post_task(t, false),
             Err(WorkError::InvalidTask { .. })
@@ -673,7 +720,10 @@ mod tests {
     #[test]
     fn empty_poster_peer_id_rejected() {
         let market = WorkMarket::new(open_policy());
-        let t = WorkTask { poster_peer_id: "".into(), ..task("t-val") };
+        let t = WorkTask {
+            poster_peer_id: "".into(),
+            ..task("t-val")
+        };
         assert!(matches!(
             market.post_task(t, false),
             Err(WorkError::InvalidTask { .. })
@@ -683,7 +733,10 @@ mod tests {
     #[test]
     fn negative_budget_rejected() {
         let market = WorkMarket::new(open_policy());
-        let t = WorkTask { budget_ucr: -1, ..task("t-neg") };
+        let t = WorkTask {
+            budget_ucr: -1,
+            ..task("t-neg")
+        };
         assert!(matches!(
             market.post_task(t, false),
             Err(WorkError::InvalidTask { .. })
@@ -693,7 +746,10 @@ mod tests {
     #[test]
     fn empty_capabilities_rejected() {
         let market = WorkMarket::new(open_policy());
-        let t = WorkTask { required_capabilities: vec![], ..task("t-cap") };
+        let t = WorkTask {
+            required_capabilities: vec![],
+            ..task("t-cap")
+        };
         assert!(matches!(
             market.post_task(t, false),
             Err(WorkError::InvalidTask { .. })
@@ -715,12 +771,15 @@ mod tests {
     // ── Market clearing price tests ───────────────────────────────────────────
 
     fn code_gen_bid(id: &str, task_id: &str, price: i64) -> WorkBid {
-        WorkBid { bid_id: id.to_owned(),
-        executor_peer_id: format!("peer-{id}"),
-        task_id: task_id.to_owned(),
-        bid_price_ucr: price,
-        capabilities: vec!["code-gen".to_owned()],
-        submitted_at: "2026-01-01T00:01:00Z".to_owned(), economy_scope: urace_types::EconomyScope::default() }
+        WorkBid {
+            bid_id: id.to_owned(),
+            executor_peer_id: format!("peer-{id}"),
+            task_id: task_id.to_owned(),
+            bid_price_ucr: price,
+            capabilities: vec!["code-gen".to_owned()],
+            submitted_at: "2026-01-01T00:01:00Z".to_owned(),
+            economy_scope: urace_types::EconomyScope::default(),
+        }
     }
 
     #[test]
@@ -730,17 +789,31 @@ mod tests {
         let prices = [100i64, 200, 300, 400, 500];
         for (i, &price) in prices.iter().enumerate() {
             let tid = format!("t-mcp-{i}");
-            market.post_task(WorkTask { task_id: tid.clone(),
-            required_capabilities: vec!["code-gen".to_owned()],
-            budget_ucr: 1_000_000,
-            posted_at: "2026-01-01T00:00:00Z".to_owned(),
-            poster_peer_id: "poster".to_owned(), economy_scope: urace_types::EconomyScope::default() }, false).unwrap();
-            market.submit_bid(code_gen_bid(&format!("b{i}"), &tid, price)).unwrap();
+            market
+                .post_task(
+                    WorkTask {
+                        task_id: tid.clone(),
+                        required_capabilities: vec!["code-gen".to_owned()],
+                        budget_ucr: 1_000_000,
+                        posted_at: "2026-01-01T00:00:00Z".to_owned(),
+                        poster_peer_id: "poster".to_owned(),
+                        economy_scope: urace_types::EconomyScope::default(),
+                    },
+                    false,
+                )
+                .unwrap();
+            market
+                .submit_bid(code_gen_bid(&format!("b{i}"), &tid, price))
+                .unwrap();
         }
         // Median of [100, 200, 300, 400, 500] is 300.
-        let price = market.market_clearing_price("code-gen")
+        let price = market
+            .market_clearing_price("code-gen")
             .expect("must return Some with 5 bids");
-        assert!((price - 300.0).abs() < 1.0, "median must be 300, got {price}");
+        assert!(
+            (price - 300.0).abs() < 1.0,
+            "median must be 300, got {price}"
+        );
     }
 
     #[test]
@@ -748,12 +821,22 @@ mod tests {
         let market = WorkMarket::new(open_policy());
         for i in 0..2usize {
             let tid = format!("t-low-{i}");
-            market.post_task(WorkTask { task_id: tid.clone(),
-            required_capabilities: vec!["code-gen".to_owned()],
-            budget_ucr: 1_000_000,
-            posted_at: "2026-01-01T00:00:00Z".to_owned(),
-            poster_peer_id: "poster".to_owned(), economy_scope: urace_types::EconomyScope::default() }, false).unwrap();
-            market.submit_bid(code_gen_bid(&format!("blow{i}"), &tid, 100)).unwrap();
+            market
+                .post_task(
+                    WorkTask {
+                        task_id: tid.clone(),
+                        required_capabilities: vec!["code-gen".to_owned()],
+                        budget_ucr: 1_000_000,
+                        posted_at: "2026-01-01T00:00:00Z".to_owned(),
+                        poster_peer_id: "poster".to_owned(),
+                        economy_scope: urace_types::EconomyScope::default(),
+                    },
+                    false,
+                )
+                .unwrap();
+            market
+                .submit_bid(code_gen_bid(&format!("blow{i}"), &tid, 100))
+                .unwrap();
         }
         // 1–2 bids: single-node fallback returns geometric mean, not None.
         assert!(
@@ -763,11 +846,14 @@ mod tests {
     }
 
     fn expensive_task(id: &str) -> WorkTask {
-        WorkTask { task_id: id.to_owned(),
-        required_capabilities: vec!["rust".to_owned()],
-        budget_ucr: 5_000, // above governance threshold of 1_000
-        posted_at: "2026-01-01T00:00:00Z".to_owned(),
-        poster_peer_id: "poster".to_owned(), economy_scope: urace_types::EconomyScope::default() }
+        WorkTask {
+            task_id: id.to_owned(),
+            required_capabilities: vec!["rust".to_owned()],
+            budget_ucr: 5_000, // above governance threshold of 1_000
+            posted_at: "2026-01-01T00:00:00Z".to_owned(),
+            poster_peer_id: "poster".to_owned(),
+            economy_scope: urace_types::EconomyScope::default(),
+        }
     }
 
     #[test]
@@ -776,14 +862,18 @@ mod tests {
         // governance_approved=false → GovernanceRequired
         assert!(matches!(
             market.post_task_governed(expensive_task("gov-t1"), false, false),
-            Err(WorkError::PolicyViolation(PolicyViolation::GovernanceRequired { .. }))
+            Err(WorkError::PolicyViolation(
+                PolicyViolation::GovernanceRequired { .. }
+            ))
         ));
     }
 
     #[test]
     fn high_budget_allowed_with_governance_approval() {
         let market = WorkMarket::new(governed_policy());
-        market.post_task_governed(expensive_task("gov-t2"), false, true).unwrap();
+        market
+            .post_task_governed(expensive_task("gov-t2"), false, true)
+            .unwrap();
         assert!(market.pending_tasks.contains_key("gov-t2"));
     }
 
@@ -791,21 +881,37 @@ mod tests {
     fn single_node_market_price_fallback() {
         let market = WorkMarket::new(open_policy());
         let task_id = "task-sn-1".to_owned();
-        market.post_task(WorkTask { task_id: task_id.clone(),
-        required_capabilities: vec!["test-cap".to_owned()],
-        budget_ucr: 1_000_000,
-        posted_at: "2026-01-01T00:00:00Z".to_owned(),
-        poster_peer_id: "poster".to_owned(), economy_scope: urace_types::EconomyScope::default() }, false).unwrap();
-        market.submit_bid(WorkBid { bid_id: "bid-sn-1".to_owned(),
-        executor_peer_id: "peer-1".to_owned(),
-        task_id: task_id.clone(),
-        bid_price_ucr: 100,
-        capabilities: vec!["test-cap".to_owned()],
-        submitted_at: "2026-01-01T00:01:00Z".to_owned(), economy_scope: urace_types::EconomyScope::default() }).unwrap();
+        market
+            .post_task(
+                WorkTask {
+                    task_id: task_id.clone(),
+                    required_capabilities: vec!["test-cap".to_owned()],
+                    budget_ucr: 1_000_000,
+                    posted_at: "2026-01-01T00:00:00Z".to_owned(),
+                    poster_peer_id: "poster".to_owned(),
+                    economy_scope: urace_types::EconomyScope::default(),
+                },
+                false,
+            )
+            .unwrap();
+        market
+            .submit_bid(WorkBid {
+                bid_id: "bid-sn-1".to_owned(),
+                executor_peer_id: "peer-1".to_owned(),
+                task_id: task_id.clone(),
+                bid_price_ucr: 100,
+                capabilities: vec!["test-cap".to_owned()],
+                submitted_at: "2026-01-01T00:01:00Z".to_owned(),
+                economy_scope: urace_types::EconomyScope::default(),
+            })
+            .unwrap();
         let price = market.market_clearing_price("test-cap");
         assert!(price.is_some(), "single-node: must return Some with 1 bid");
         let p = price.unwrap();
-        assert!((p - 100.0).abs() < 1.0, "geometric mean of [100] = 100, got {p}");
+        assert!(
+            (p - 100.0).abs() < 1.0,
+            "geometric mean of [100] = 100, got {p}"
+        );
     }
 
     #[test]
@@ -819,21 +925,34 @@ mod tests {
         // market_priority_signal: price $0.10 → boost 30, price $0.05 → boost 15.
         let market = WorkMarket::new(open_policy());
         let task_id = "task-ms-1".to_owned();
-        market.post_task(WorkTask { task_id: task_id.clone(),
-        required_capabilities: vec!["code_generation".to_owned()],
-        budget_ucr: 1_000_000,
-        posted_at: "2026-01-01T00:00:00Z".to_owned(),
-        poster_peer_id: "poster".to_owned(), economy_scope: urace_types::EconomyScope::default() }, false).unwrap();
+        market
+            .post_task(
+                WorkTask {
+                    task_id: task_id.clone(),
+                    required_capabilities: vec!["code_generation".to_owned()],
+                    budget_ucr: 1_000_000,
+                    posted_at: "2026-01-01T00:00:00Z".to_owned(),
+                    poster_peer_id: "poster".to_owned(),
+                    economy_scope: urace_types::EconomyScope::default(),
+                },
+                false,
+            )
+            .unwrap();
         // Submit 3 bids at ~$0.10 (100 units at 1 unit = $0.001 each, so 10000 = $10).
         // Use a small value: 100 units to get price ~100 → boost = min(30, (100/0.10*30)) which overflows.
         // Use bid_price 10 → signal = (10/0.10*30).round().min(30) = 30.
         for i in 0..3 {
-            market.submit_bid(WorkBid { bid_id: format!("bid-ms-{i}"),
-            executor_peer_id: format!("peer-{i}"),
-            task_id: task_id.clone(),
-            bid_price_ucr: 10,
-            capabilities: vec!["code_generation".to_owned()],
-            submitted_at: "2026-01-01T00:01:00Z".to_owned(), economy_scope: urace_types::EconomyScope::default() }).unwrap();
+            market
+                .submit_bid(WorkBid {
+                    bid_id: format!("bid-ms-{i}"),
+                    executor_peer_id: format!("peer-{i}"),
+                    task_id: task_id.clone(),
+                    bid_price_ucr: 10,
+                    capabilities: vec!["code_generation".to_owned()],
+                    submitted_at: "2026-01-01T00:01:00Z".to_owned(),
+                    economy_scope: urace_types::EconomyScope::default(),
+                })
+                .unwrap();
         }
         let signal = market.market_priority_signal("code_generation");
         assert!(signal <= 30, "signal must not exceed 30, got {signal}");
@@ -846,18 +965,31 @@ mod tests {
         assert_eq!(market.bid_volume_last_n_secs(300), 0);
 
         // Post a task and submit 3 bids.
-        market.post_task(WorkTask { task_id: "vol-task".to_owned(),
-        required_capabilities: vec!["perf".to_owned()],
-        budget_ucr: 500_000,
-        posted_at: "2026-01-01T00:00:00Z".to_owned(),
-        poster_peer_id: "poster".to_owned(), economy_scope: urace_types::EconomyScope::default() }, false).unwrap();
+        market
+            .post_task(
+                WorkTask {
+                    task_id: "vol-task".to_owned(),
+                    required_capabilities: vec!["perf".to_owned()],
+                    budget_ucr: 500_000,
+                    posted_at: "2026-01-01T00:00:00Z".to_owned(),
+                    poster_peer_id: "poster".to_owned(),
+                    economy_scope: urace_types::EconomyScope::default(),
+                },
+                false,
+            )
+            .unwrap();
         for i in 0..3u64 {
-            market.submit_bid(WorkBid { bid_id: format!("vol-bid-{i}"),
-            task_id: "vol-task".to_owned(),
-            executor_peer_id: format!("peer-{i}"),
-            bid_price_ucr: 100_000,
-            capabilities: vec!["perf".to_owned()],
-            submitted_at: "2026-01-01T00:00:30Z".to_owned(), economy_scope: urace_types::EconomyScope::default() }).unwrap();
+            market
+                .submit_bid(WorkBid {
+                    bid_id: format!("vol-bid-{i}"),
+                    task_id: "vol-task".to_owned(),
+                    executor_peer_id: format!("peer-{i}"),
+                    bid_price_ucr: 100_000,
+                    capabilities: vec!["perf".to_owned()],
+                    submitted_at: "2026-01-01T00:00:30Z".to_owned(),
+                    economy_scope: urace_types::EconomyScope::default(),
+                })
+                .unwrap();
         }
         // All 3 bids are within the last 300 s window.
         assert_eq!(market.bid_volume_last_n_secs(300), 3);
@@ -869,20 +1001,34 @@ mod tests {
         let prices = [100i64, 200, 300, 400, 500];
         for (i, &price) in prices.iter().enumerate() {
             let tid = format!("t-mec-{i}");
-            market.post_task(WorkTask { task_id: tid.clone(),
-            required_capabilities: vec!["mec-cap".to_owned()],
-            budget_ucr: 1_000_000,
-            posted_at: "2026-01-01T00:00:00Z".to_owned(),
-            poster_peer_id: "poster".to_owned(), economy_scope: urace_types::EconomyScope::default() }, false).unwrap();
-            market.submit_bid(WorkBid { bid_id: format!("b-mec-{i}"),
-            executor_peer_id: format!("peer-mec-{i}"),
-            task_id: tid,
-            bid_price_ucr: price,
-            capabilities: vec!["mec-cap".to_owned()],
-            submitted_at: "2026-01-01T00:01:00Z".to_owned(), economy_scope: urace_types::EconomyScope::default() }).unwrap();
+            market
+                .post_task(
+                    WorkTask {
+                        task_id: tid.clone(),
+                        required_capabilities: vec!["mec-cap".to_owned()],
+                        budget_ucr: 1_000_000,
+                        posted_at: "2026-01-01T00:00:00Z".to_owned(),
+                        poster_peer_id: "poster".to_owned(),
+                        economy_scope: urace_types::EconomyScope::default(),
+                    },
+                    false,
+                )
+                .unwrap();
+            market
+                .submit_bid(WorkBid {
+                    bid_id: format!("b-mec-{i}"),
+                    executor_peer_id: format!("peer-mec-{i}"),
+                    task_id: tid,
+                    bid_price_ucr: price,
+                    capabilities: vec!["mec-cap".to_owned()],
+                    submitted_at: "2026-01-01T00:01:00Z".to_owned(),
+                    economy_scope: urace_types::EconomyScope::default(),
+                })
+                .unwrap();
         }
         // Median of [100, 200, 300, 400, 500] = 300.
-        let median = market.median_executor_cost("mec-cap")
+        let median = market
+            .median_executor_cost("mec-cap")
             .expect("must return Some with 5 bids");
         assert_eq!(median, 300, "median must be 300, got {median}");
     }
@@ -913,30 +1059,43 @@ mod tests {
     // ── D6: cross-scope bids auto-decline ────────────────────────────────
 
     fn task_scoped(id: &str, scope: urace_types::EconomyScope) -> WorkTask {
-        WorkTask { task_id: id.to_owned(),
-        required_capabilities: vec!["rust".to_owned()],
-        budget_ucr: 500,
-        posted_at: "2026-01-01T00:00:00Z".to_owned(),
-        poster_peer_id: "poster".to_owned(), economy_scope: scope }
+        WorkTask {
+            task_id: id.to_owned(),
+            required_capabilities: vec!["rust".to_owned()],
+            budget_ucr: 500,
+            posted_at: "2026-01-01T00:00:00Z".to_owned(),
+            poster_peer_id: "poster".to_owned(),
+            economy_scope: scope,
+        }
     }
 
     fn bid_scoped(id: &str, task_id: &str, scope: urace_types::EconomyScope) -> WorkBid {
-        WorkBid { bid_id: id.to_owned(),
-        executor_peer_id: format!("exec-{id}"),
-        task_id: task_id.to_owned(),
-        bid_price_ucr: 400,
-        capabilities: vec!["rust".to_owned()],
-        submitted_at: "2026-01-01T00:01:00Z".to_owned(), economy_scope: scope }
+        WorkBid {
+            bid_id: id.to_owned(),
+            executor_peer_id: format!("exec-{id}"),
+            task_id: task_id.to_owned(),
+            bid_price_ucr: 400,
+            capabilities: vec!["rust".to_owned()],
+            submitted_at: "2026-01-01T00:01:00Z".to_owned(),
+            economy_scope: scope,
+        }
     }
 
     #[test]
     fn d6_bid_matching_scope_accepted() {
         let market = WorkMarket::new(open_policy());
         market
-            .post_task(task_scoped("t-r", urace_types::EconomyScope::Required), false)
+            .post_task(
+                task_scoped("t-r", urace_types::EconomyScope::Required),
+                false,
+            )
             .unwrap();
         market
-            .submit_bid(bid_scoped("b-r", "t-r", urace_types::EconomyScope::Required))
+            .submit_bid(bid_scoped(
+                "b-r",
+                "t-r",
+                urace_types::EconomyScope::Required,
+            ))
             .unwrap();
         assert_eq!(market.active_bid_count("t-r"), 1);
     }
@@ -945,10 +1104,17 @@ mod tests {
     fn d6_bid_cross_scope_declined_meta_task_required_bid() {
         let market = WorkMarket::new(open_policy());
         market
-            .post_task(task_scoped("t-m", urace_types::EconomyScope::MetaOnly), false)
+            .post_task(
+                task_scoped("t-m", urace_types::EconomyScope::MetaOnly),
+                false,
+            )
             .unwrap();
         let err = market
-            .submit_bid(bid_scoped("b-r", "t-m", urace_types::EconomyScope::Required))
+            .submit_bid(bid_scoped(
+                "b-r",
+                "t-m",
+                urace_types::EconomyScope::Required,
+            ))
             .unwrap_err();
         assert!(matches!(err, WorkError::ScopeMismatch { .. }));
         assert_eq!(market.active_bid_count("t-m"), 0);
@@ -958,10 +1124,17 @@ mod tests {
     fn d6_bid_cross_scope_declined_required_task_meta_bid() {
         let market = WorkMarket::new(open_policy());
         market
-            .post_task(task_scoped("t-r", urace_types::EconomyScope::Required), false)
+            .post_task(
+                task_scoped("t-r", urace_types::EconomyScope::Required),
+                false,
+            )
             .unwrap();
         let err = market
-            .submit_bid(bid_scoped("b-m", "t-r", urace_types::EconomyScope::MetaOnly))
+            .submit_bid(bid_scoped(
+                "b-m",
+                "t-r",
+                urace_types::EconomyScope::MetaOnly,
+            ))
             .unwrap_err();
         assert!(matches!(err, WorkError::ScopeMismatch { .. }));
         assert_eq!(market.active_bid_count("t-r"), 0);

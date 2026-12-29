@@ -166,7 +166,10 @@ mod tests {
             assert!(
                 alphas[i] >= alphas[i - 1],
                 "α must be non-decreasing with rate; α({}) = {} < α({}) = {}",
-                rates[i], alphas[i], rates[i-1], alphas[i-1]
+                rates[i],
+                alphas[i],
+                rates[i - 1],
+                alphas[i - 1]
             );
         }
     }
@@ -224,9 +227,7 @@ mod tests {
         let reduction_per_borrow = price_before.saturating_sub(price_after);
 
         // Total cost the attacker pays for 10 fake borrows.
-        let attacker_cost: u64 = (5..15)
-            .map(|n| epoch_price_ucr(base, n, rate))
-            .sum();
+        let attacker_cost: u64 = (5..15).map(|n| epoch_price_ucr(base, n, rate)).sum();
 
         // For the attack to be profitable, the attacker would need to benefit
         // from price reduction more than they spent. Since they don't earn from
@@ -261,7 +262,10 @@ mod tests {
         let f15 = implement_overhead_fraction(15);
         let f_max = implement_overhead_fraction(MAX_PROVEN_DEPS);
         assert!(f0 < f5 && f5 < f15, "overhead must grow before cap");
-        assert_eq!(f_max, IMPLEMENT_OVERHEAD_MAX, "must hit cap at MAX_PROVEN_DEPS");
+        assert_eq!(
+            f_max, IMPLEMENT_OVERHEAD_MAX,
+            "must hit cap at MAX_PROVEN_DEPS"
+        );
     }
 
     #[test]

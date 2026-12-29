@@ -94,7 +94,10 @@ impl OciCapabilityPackage {
     pub fn manifest_digest(&self) -> String {
         use sha2::Digest;
         let manifest_bytes = serde_json::to_vec(&self.manifest).unwrap_or_default();
-        format!("sha256:{}", hex::encode(sha2::Sha256::digest(&manifest_bytes)))
+        format!(
+            "sha256:{}",
+            hex::encode(sha2::Sha256::digest(&manifest_bytes))
+        )
     }
 
     pub fn verify_integrity(&self) -> bool {
@@ -130,7 +133,10 @@ mod tests {
     fn test_oci_descriptor_from_bytes() {
         let data = b"test data for descriptor";
         let desc = OciDescriptor::from_bytes(OCI_MEDIA_TYPE_CONFIG, data);
-        assert!(desc.digest.starts_with("sha256:"), "digest must start with sha256:");
+        assert!(
+            desc.digest.starts_with("sha256:"),
+            "digest must start with sha256:"
+        );
         assert_eq!(desc.size, data.len() as u64);
         assert_eq!(desc.media_type, OCI_MEDIA_TYPE_CONFIG);
     }
@@ -155,7 +161,10 @@ mod tests {
         let config = sample_config();
         let impl_bytes = b"implementation bytecode".to_vec();
         let pkg = OciCapabilityPackage::new(config, impl_bytes);
-        assert!(pkg.verify_integrity(), "fresh package must have valid integrity");
+        assert!(
+            pkg.verify_integrity(),
+            "fresh package must have valid integrity"
+        );
     }
 
     #[test]
@@ -163,7 +172,14 @@ mod tests {
         let config = sample_config();
         let pkg = OciCapabilityPackage::new(config, b"impl".to_vec());
         let digest = pkg.manifest_digest();
-        assert!(digest.starts_with("sha256:"), "manifest digest must start with sha256:");
-        assert_eq!(digest.len(), "sha256:".len() + 64, "hex-encoded SHA-256 must be 64 chars");
+        assert!(
+            digest.starts_with("sha256:"),
+            "manifest digest must start with sha256:"
+        );
+        assert_eq!(
+            digest.len(),
+            "sha256:".len() + 64,
+            "hex-encoded SHA-256 must be 64 chars"
+        );
     }
 }

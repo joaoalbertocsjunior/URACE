@@ -21,7 +21,9 @@ pub struct AutoApprovalPolicy {
     pub require_proof: bool,
 }
 
-fn default_require_proof() -> bool { true }
+fn default_require_proof() -> bool {
+    true
+}
 
 impl Default for AutoApprovalPolicy {
     fn default() -> Self {
@@ -238,7 +240,7 @@ mod tests {
     #[test]
     fn test_requires_review_when_budget_exceeded() {
         let policy = default_policy(); // cap = 10_000_000_000
-        // epoch already spent 9_500_000_000, new entitlement would push over cap
+                                       // epoch already spent 9_500_000_000, new entitlement would push over cap
         let decision = AutoApprover::evaluate(&policy, 0.20, 2, 3, 600_000_000, 9_500_000_000);
         assert!(
             matches!(decision, AutoApprovalDecision::RequiresManualReview { ref reason } if reason.contains("epoch spend")),
@@ -257,7 +259,7 @@ mod tests {
             0.20,
             2,
             3,
-            u64::MAX,  // enormous entitlement
+            u64::MAX, // enormous entitlement
             u64::MAX / 2,
         );
         assert!(
@@ -270,13 +272,12 @@ mod tests {
     fn test_deprecated_feature_always_denied() {
         let policy = default_policy();
         let decision = AutoApprover::evaluate_with_deprecation_check(
-            &policy,
-            0.99,  // excellent score
-            3,     // highest evidence grade
-            10,    // many attestations
-            1,     // tiny entitlement
-            0,     // no prior spend
-            true,  // feature is deprecated
+            &policy, 0.99, // excellent score
+            3,    // highest evidence grade
+            10,   // many attestations
+            1,    // tiny entitlement
+            0,    // no prior spend
+            true, // feature is deprecated
         );
         assert!(
             matches!(decision, AutoApprovalDecision::RequiresManualReview { ref reason } if reason.contains("force-deprecated")),
@@ -288,7 +289,10 @@ mod tests {
 
     #[test]
     fn require_proof_true_no_proof_denied() {
-        let policy = AutoApprovalPolicy { require_proof: true, ..default_policy() };
+        let policy = AutoApprovalPolicy {
+            require_proof: true,
+            ..default_policy()
+        };
         let decision = AutoApprover::evaluate_full(&policy, 0.99, 3, 10, 1, 0, false, false);
         assert!(
             matches!(decision, AutoApprovalDecision::RequiresManualReview { ref reason } if reason.contains("payment proof")),
@@ -298,7 +302,10 @@ mod tests {
 
     #[test]
     fn require_proof_true_with_proof_approved() {
-        let policy = AutoApprovalPolicy { require_proof: true, ..default_policy() };
+        let policy = AutoApprovalPolicy {
+            require_proof: true,
+            ..default_policy()
+        };
         let decision = AutoApprover::evaluate_full(&policy, 0.99, 3, 10, 1, 0, false, true);
         assert!(
             matches!(decision, AutoApprovalDecision::Approved { .. }),
@@ -308,7 +315,10 @@ mod tests {
 
     #[test]
     fn require_proof_false_no_proof_allowed() {
-        let policy = AutoApprovalPolicy { require_proof: false, ..default_policy() };
+        let policy = AutoApprovalPolicy {
+            require_proof: false,
+            ..default_policy()
+        };
         let decision = AutoApprover::evaluate_full(&policy, 0.99, 3, 10, 1, 0, false, false);
         assert!(
             matches!(decision, AutoApprovalDecision::Approved { .. }),

@@ -125,8 +125,8 @@ impl AcceptanceRewardEngine {
         }
         let total_issued = *self.total_issued_ucr.lock();
         #[allow(deprecated)]
-        let scaled_delta = (score_delta.unsigned_abs() as u64)
-            .saturating_mul(BASE_REWARD_PER_SCORE_DELTA) as i64;
+        let scaled_delta =
+            (score_delta.unsigned_abs() as u64).saturating_mul(BASE_REWARD_PER_SCORE_DELTA) as i64;
         let effective_max = if self.volume_borrow_total > 0 {
             volume_scaled_supply_cap(self.volume_borrow_total, 10.0, self.max_supply_ucr)
         } else {
@@ -148,9 +148,7 @@ impl AcceptanceRewardEngine {
         Some(EconomicEntitlement::new(
             peer_id,
             amount as u64,
-            EntitlementReason::ContributionReward {
-                score_delta,
-            },
+            EntitlementReason::ContributionReward { score_delta },
             epoch,
             format!("{authority_ref}:{work_ref}"),
         ))
@@ -204,7 +202,12 @@ impl AcceptanceRewardEngine {
             } else {
                 self.peg_rate_stablecoin_per_ucr
             };
-            if !within_pool_backing(total_issued as u64, mint_amount as u64, self.pool_balance_units, peg_rate) {
+            if !within_pool_backing(
+                total_issued as u64,
+                mint_amount as u64,
+                self.pool_balance_units,
+                peg_rate,
+            ) {
                 tracing::warn!(
                     total_issued,
                     mint_amount,
@@ -217,7 +220,12 @@ impl AcceptanceRewardEngine {
         }
 
         self.credit_ledger
-            .credit(peer_id, mint_amount as i64, "acceptance_reward", Some(work_id))
+            .credit(
+                peer_id,
+                mint_amount as i64,
+                "acceptance_reward",
+                Some(work_id),
+            )
             .map_err(|e| {
                 if e.to_string().contains("peer cap") {
                     RewardError::PeerCapExceeded(peer_id.to_owned())
@@ -285,7 +293,12 @@ impl AcceptanceRewardEngine {
             } else {
                 self.peg_rate_stablecoin_per_ucr
             };
-            if !within_pool_backing(total_issued as u64, total_mint as u64, self.pool_balance_units, peg_rate) {
+            if !within_pool_backing(
+                total_issued as u64,
+                total_mint as u64,
+                self.pool_balance_units,
+                peg_rate,
+            ) {
                 tracing::warn!(
                     total_issued,
                     total_mint,
@@ -327,7 +340,12 @@ impl AcceptanceRewardEngine {
                 continue;
             }
             self.credit_ledger
-                .credit(peer_id, share as i64, "acceptance_reward_weighted", Some(work_id))
+                .credit(
+                    peer_id,
+                    share as i64,
+                    "acceptance_reward_weighted",
+                    Some(work_id),
+                )
                 .map_err(|e| {
                     if e.to_string().contains("peer cap") {
                         RewardError::PeerCapExceeded(peer_id.clone())
@@ -353,14 +371,9 @@ mod tests {
     const KEY: [u8; 32] = *b"acceptance-reward-test-key------";
 
     fn make_engine(tmp_path: &std::path::Path) -> (Arc<CreditLedger>, AcceptanceRewardEngine) {
-        let ledger = Arc::new(
-            CreditLedger::open(tmp_path.join("credit.jsonl"), KEY).unwrap(),
-        );
-        let engine = AcceptanceRewardEngine::new(
-            Arc::clone(&ledger),
-            DEFAULT_MAX_SUPPLY_UCR,
-            1_000_000,
-        );
+        let ledger = Arc::new(CreditLedger::open(tmp_path.join("credit.jsonl"), KEY).unwrap());
+        let engine =
+            AcceptanceRewardEngine::new(Arc::clone(&ledger), DEFAULT_MAX_SUPPLY_UCR, 1_000_000);
         (ledger, engine)
     }
 
@@ -453,9 +466,7 @@ mod tests {
     #[test]
     fn near_max_supply_mint_approaches_zero() {
         let dir = tempdir().unwrap();
-        let ledger = Arc::new(
-            CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap(),
-        );
+        let ledger = Arc::new(CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap());
         let max_supply = DEFAULT_MAX_SUPPLY_UCR;
         let engine = AcceptanceRewardEngine::new(Arc::clone(&ledger), max_supply, 1_000_000);
 
@@ -546,12 +557,11 @@ mod tests {
     #[test]
     fn reward_acceptance_blocked_at_epoch_cap() {
         let dir = tempdir().unwrap();
-        let ledger = Arc::new(
-            CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap(),
-        );
+        let ledger = Arc::new(CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap());
         // epoch_supply_cap = 100 — small cap; epoch_target_ucr kept at 1_000_000 for emission scaling.
-        let engine = AcceptanceRewardEngine::new(Arc::clone(&ledger), DEFAULT_MAX_SUPPLY_UCR, 1_000_000)
-            .with_epoch_supply_cap(100);
+        let engine =
+            AcceptanceRewardEngine::new(Arc::clone(&ledger), DEFAULT_MAX_SUPPLY_UCR, 1_000_000)
+                .with_epoch_supply_cap(100);
 
         // Pre-fill total_issued right at the cap so any further mint is blocked.
         *engine.total_issued_ucr.lock() = 100;
@@ -560,7 +570,10 @@ mod tests {
             .reward_acceptance("peer-cap", 0.9, 0.5, "work-cap")
             .unwrap();
 
-        assert_eq!(mint, 0, "reward_acceptance must return 0 when epoch cap is reached");
+        assert_eq!(
+            mint, 0,
+            "reward_acceptance must return 0 when epoch cap is reached"
+        );
         assert_eq!(
             ledger.balance("peer-cap").unwrap(),
             0,
@@ -571,12 +584,11 @@ mod tests {
     #[test]
     fn compute_entitlement_blocked_at_epoch_cap() {
         let dir = tempdir().unwrap();
-        let ledger = Arc::new(
-            CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap(),
-        );
+        let ledger = Arc::new(CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap());
         // epoch_supply_cap = 100 — small cap; emission scaling unaffected.
-        let engine = AcceptanceRewardEngine::new(Arc::clone(&ledger), DEFAULT_MAX_SUPPLY_UCR, 1_000_000)
-            .with_epoch_supply_cap(100);
+        let engine =
+            AcceptanceRewardEngine::new(Arc::clone(&ledger), DEFAULT_MAX_SUPPLY_UCR, 1_000_000)
+                .with_epoch_supply_cap(100);
 
         // Pre-fill total_issued right at the cap.
         *engine.total_issued_ucr.lock() = 100;
@@ -593,13 +605,14 @@ mod tests {
     #[test]
     fn zero_peg_rate_blocks_mint() {
         let dir = tempdir().unwrap();
-        let ledger = Arc::new(
-            CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap(),
-        );
-        let engine = AcceptanceRewardEngine::new(Arc::clone(&ledger), DEFAULT_MAX_SUPPLY_UCR, 1_000_000)
-            .with_peg_rates(0, 0); // both rails unconfigured
+        let ledger = Arc::new(CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap());
+        let engine =
+            AcceptanceRewardEngine::new(Arc::clone(&ledger), DEFAULT_MAX_SUPPLY_UCR, 1_000_000)
+                .with_peg_rates(0, 0); // both rails unconfigured
 
-        let err = engine.reward_acceptance("peer-peg", 0.9, 0.5, "work-peg").unwrap_err();
+        let err = engine
+            .reward_acceptance("peer-peg", 0.9, 0.5, "work-peg")
+            .unwrap_err();
         assert!(matches!(err, RewardError::ZeroPegRate), "got: {err:?}");
         assert_eq!(ledger.balance("peer-peg").unwrap_or(0), 0);
     }
@@ -609,7 +622,9 @@ mod tests {
         let dir = tempdir().unwrap();
         let (_ledger, engine) = make_engine(dir.path());
         let engine = engine.with_peg_rates(5, 0); // Lightning configured, EVM not
-        let mint = engine.reward_acceptance("peer-peg2", 0.9, 0.5, "work-peg2").unwrap();
+        let mint = engine
+            .reward_acceptance("peer-peg2", 0.9, 0.5, "work-peg2")
+            .unwrap();
         assert!(mint > 0);
     }
 
@@ -618,7 +633,9 @@ mod tests {
         let dir = tempdir().unwrap();
         let (ledger, engine) = make_engine(dir.path());
         let engine = engine.with_peg_rates(0, 100); // EVM configured, Lightning not
-        let mint = engine.reward_acceptance("peer-peg3", 0.9, 0.5, "work-peg3").unwrap();
+        let mint = engine
+            .reward_acceptance("peer-peg3", 0.9, 0.5, "work-peg3")
+            .unwrap();
         assert!(mint > 0);
         let _ = ledger;
     }
@@ -628,27 +645,31 @@ mod tests {
     #[test]
     fn genesis_pool_seeded_on_first_mint() {
         let dir = tempdir().unwrap();
-        let ledger = Arc::new(
-            CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap(),
-        );
-        let engine = AcceptanceRewardEngine::new(Arc::clone(&ledger), DEFAULT_MAX_SUPPLY_UCR, 1_000_000)
-            .with_genesis_pool(500_000);
+        let ledger = Arc::new(CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap());
+        let engine =
+            AcceptanceRewardEngine::new(Arc::clone(&ledger), DEFAULT_MAX_SUPPLY_UCR, 1_000_000)
+                .with_genesis_pool(500_000);
 
-        engine.reward_acceptance("peer-gen", 0.9, 0.5, "work-gen").unwrap();
+        engine
+            .reward_acceptance("peer-gen", 0.9, 0.5, "work-gen")
+            .unwrap();
         assert_eq!(ledger.balance("genesis").unwrap_or(0), 500_000);
     }
 
     #[test]
     fn genesis_pool_seeded_only_once() {
         let dir = tempdir().unwrap();
-        let ledger = Arc::new(
-            CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap(),
-        );
-        let engine = AcceptanceRewardEngine::new(Arc::clone(&ledger), DEFAULT_MAX_SUPPLY_UCR, 1_000_000)
-            .with_genesis_pool(100);
+        let ledger = Arc::new(CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap());
+        let engine =
+            AcceptanceRewardEngine::new(Arc::clone(&ledger), DEFAULT_MAX_SUPPLY_UCR, 1_000_000)
+                .with_genesis_pool(100);
 
-        engine.reward_acceptance("peer-gen2", 0.9, 0.5, "work-gen2").unwrap();
-        engine.reward_acceptance("peer-gen2", 0.95, 0.5, "work-gen3").unwrap();
+        engine
+            .reward_acceptance("peer-gen2", 0.9, 0.5, "work-gen2")
+            .unwrap();
+        engine
+            .reward_acceptance("peer-gen2", 0.95, 0.5, "work-gen3")
+            .unwrap();
         // Genesis credited exactly once — not again on second mint.
         assert_eq!(ledger.balance("genesis").unwrap_or(0), 100);
     }
@@ -657,7 +678,9 @@ mod tests {
     fn zero_genesis_pool_does_not_seed() {
         let dir = tempdir().unwrap();
         let (ledger, engine) = make_engine(dir.path()); // genesis_pool_units = 0 by default
-        engine.reward_acceptance("peer-gen3", 0.9, 0.5, "work-gen4").unwrap();
+        engine
+            .reward_acceptance("peer-gen3", 0.9, 0.5, "work-gen4")
+            .unwrap();
         assert_eq!(ledger.balance("genesis").unwrap_or(0), 0);
     }
 
@@ -666,43 +689,50 @@ mod tests {
     #[test]
     fn reward_acceptance_blocked_when_pool_underfunded() {
         let dir = tempdir().unwrap();
-        let ledger = Arc::new(
-            CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap(),
-        );
+        let ledger = Arc::new(CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap());
         // pool_balance=0, peg_rate=1 → any new issuance violates backing
-        let engine = AcceptanceRewardEngine::new(Arc::clone(&ledger), DEFAULT_MAX_SUPPLY_UCR, 1_000_000)
-            .with_pool_balance(0)
-            .with_peg_rates(1, 0);
+        let engine =
+            AcceptanceRewardEngine::new(Arc::clone(&ledger), DEFAULT_MAX_SUPPLY_UCR, 1_000_000)
+                .with_pool_balance(0)
+                .with_peg_rates(1, 0);
         // pool_balance=0 means unchecked (0 disables the guard) — set a tiny pool instead
         drop(engine);
 
-        let ledger2 = Arc::new(
-            CreditLedger::open(dir.path().join("credit2.jsonl"), KEY).unwrap(),
-        );
+        let ledger2 = Arc::new(CreditLedger::open(dir.path().join("credit2.jsonl"), KEY).unwrap());
         // pool_balance=1, peg_rate=1 → capacity=1 UCR base unit; first emission > 1 → blocked
-        let engine2 = AcceptanceRewardEngine::new(Arc::clone(&ledger2), DEFAULT_MAX_SUPPLY_UCR, 1_000_000)
-            .with_pool_balance(1)
-            .with_peg_rates(1, 0);
+        let engine2 =
+            AcceptanceRewardEngine::new(Arc::clone(&ledger2), DEFAULT_MAX_SUPPLY_UCR, 1_000_000)
+                .with_pool_balance(1)
+                .with_peg_rates(1, 0);
 
-        let mint = engine2.reward_acceptance("peer-pb", 0.9, 0.5, "work-pb").unwrap();
+        let mint = engine2
+            .reward_acceptance("peer-pb", 0.9, 0.5, "work-pb")
+            .unwrap();
         // Emission >> 1 base unit, so pool backing cannot cover it.
-        assert_eq!(mint, 0, "reward must be suppressed when pool cannot back the emission");
+        assert_eq!(
+            mint, 0,
+            "reward must be suppressed when pool cannot back the emission"
+        );
         assert_eq!(ledger2.balance("peer-pb").unwrap_or(0), 0);
     }
 
     #[test]
     fn reward_acceptance_allowed_when_pool_sufficiently_funded() {
         let dir = tempdir().unwrap();
-        let ledger = Arc::new(
-            CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap(),
-        );
+        let ledger = Arc::new(CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap());
         // Large pool — backing is not a constraint
-        let engine = AcceptanceRewardEngine::new(Arc::clone(&ledger), DEFAULT_MAX_SUPPLY_UCR, 1_000_000)
-            .with_pool_balance(u64::MAX / 2)
-            .with_peg_rates(1, 0);
+        let engine =
+            AcceptanceRewardEngine::new(Arc::clone(&ledger), DEFAULT_MAX_SUPPLY_UCR, 1_000_000)
+                .with_pool_balance(u64::MAX / 2)
+                .with_peg_rates(1, 0);
 
-        let mint = engine.reward_acceptance("peer-pb2", 0.9, 0.5, "work-pb2").unwrap();
-        assert!(mint > 0, "reward must proceed when pool is sufficiently funded");
+        let mint = engine
+            .reward_acceptance("peer-pb2", 0.9, 0.5, "work-pb2")
+            .unwrap();
+        assert!(
+            mint > 0,
+            "reward must proceed when pool is sufficiently funded"
+        );
     }
 
     /// SEC-5 (ECO-01): credit must not be issued when APS acceptance fails
@@ -730,7 +760,10 @@ mod tests {
         let mint = engine
             .reward_acceptance("peer-aps", 0.9, 0.5, "work-aps-pos")
             .unwrap();
-        assert!(mint > 0, "quality above baseline must issue credit after acceptance");
+        assert!(
+            mint > 0,
+            "quality above baseline must issue credit after acceptance"
+        );
         assert_eq!(ledger.balance("peer-aps").unwrap(), mint as i64);
     }
 
@@ -739,20 +772,27 @@ mod tests {
     #[test]
     fn compute_entitlement_uses_volume_scaled_cap() {
         let dir = tempdir().unwrap();
-        let ledger = Arc::new(
-            CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap(),
-        );
+        let ledger = Arc::new(CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap());
         // With a large volume, the effective cap is volume × 10 = 100_000.
-        let engine_vol = AcceptanceRewardEngine::new(Arc::clone(&ledger), DEFAULT_MAX_SUPPLY_UCR, 1_000_000)
-            .with_volume(10_000);
+        let engine_vol =
+            AcceptanceRewardEngine::new(Arc::clone(&ledger), DEFAULT_MAX_SUPPLY_UCR, 1_000_000)
+                .with_volume(10_000);
         // With zero volume, the effective cap is DEFAULT_MAX_SUPPLY_UCR.
-        let engine_no_vol = AcceptanceRewardEngine::new(Arc::clone(&ledger), DEFAULT_MAX_SUPPLY_UCR, 1_000_000);
+        let engine_no_vol =
+            AcceptanceRewardEngine::new(Arc::clone(&ledger), DEFAULT_MAX_SUPPLY_UCR, 1_000_000);
 
         let ent_vol = engine_vol.compute_entitlement("peer-vol", 100, "work-v", 0, "auth");
-        let ent_no_vol = engine_no_vol.compute_entitlement("peer-no-vol", 100, "work-nv", 0, "auth");
+        let ent_no_vol =
+            engine_no_vol.compute_entitlement("peer-no-vol", 100, "work-nv", 0, "auth");
 
-        assert!(ent_vol.is_some(), "positive delta must yield entitlement with volume");
-        assert!(ent_no_vol.is_some(), "positive delta must yield entitlement without volume");
+        assert!(
+            ent_vol.is_some(),
+            "positive delta must yield entitlement with volume"
+        );
+        assert!(
+            ent_no_vol.is_some(),
+            "positive delta must yield entitlement without volume"
+        );
     }
 
     #[test]
@@ -800,26 +840,53 @@ mod tests {
         // Case 1: total_mint=7 with 3 publishers of equal weight (non-divisible: 7/3=2 each, dust=1).
         let weights_equal = [("alice", 1u64), ("bob", 1u64), ("carol", 1u64)];
         let payouts = redistribute(7, &weights_equal);
-        assert_eq!(payouts.iter().sum::<u128>(), 7, "sum must equal total_mint=7 for equal weights");
+        assert_eq!(
+            payouts.iter().sum::<u128>(),
+            7,
+            "sum must equal total_mint=7 for equal weights"
+        );
 
         // Case 2: total_mint=10 with 3 unequal weights (5000+3000+2000 bps).
-        let weights_bps = [("peer-a", 5000u64), ("peer-b", 3000u64), ("peer-c", 2000u64)];
+        let weights_bps = [
+            ("peer-a", 5000u64),
+            ("peer-b", 3000u64),
+            ("peer-c", 2000u64),
+        ];
         let payouts2 = redistribute(10, &weights_bps);
-        assert_eq!(payouts2.iter().sum::<u128>(), 10, "sum must equal total_mint=10 for bps weights");
+        assert_eq!(
+            payouts2.iter().sum::<u128>(),
+            10,
+            "sum must equal total_mint=10 for bps weights"
+        );
 
         // Case 3: total_mint=1 with 3 publishers — only one gets the unit.
         let payouts3 = redistribute(1, &weights_equal);
-        assert_eq!(payouts3.iter().sum::<u128>(), 1, "sum must equal total_mint=1");
-        assert_eq!(payouts3.iter().filter(|&&p| p > 0).count(), 1, "exactly one publisher receives the unit");
+        assert_eq!(
+            payouts3.iter().sum::<u128>(),
+            1,
+            "sum must equal total_mint=1"
+        );
+        assert_eq!(
+            payouts3.iter().filter(|&&p| p > 0).count(),
+            1,
+            "exactly one publisher receives the unit"
+        );
 
         // Case 4: total_mint=0 — no dust, all payouts zero.
         let payouts4 = redistribute(0, &weights_equal);
-        assert_eq!(payouts4.iter().sum::<u128>(), 0, "sum must equal total_mint=0");
+        assert_eq!(
+            payouts4.iter().sum::<u128>(),
+            0,
+            "sum must equal total_mint=0"
+        );
 
         // Case 5: total_mint=100 exactly divisible by 4 equal weights — no dust.
         let weights4 = [("p1", 1u64), ("p2", 1u64), ("p3", 1u64), ("p4", 1u64)];
         let payouts5 = redistribute(100, &weights4);
         assert_eq!(payouts5.iter().sum::<u128>(), 100);
-        assert!(payouts5.iter().all(|&p| p == 25), "equal weights on divisible total must produce equal payouts");
+        assert!(
+            payouts5.iter().all(|&p| p == 25),
+            "equal weights on divisible total must produce equal payouts"
+        );
     }
 }

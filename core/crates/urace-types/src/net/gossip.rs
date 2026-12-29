@@ -21,8 +21,16 @@ pub const GOSSIP_MAX_AGE_SECS: u64 = 300;
 ///
 /// Adding a new application message type here does not require any change in
 /// `urace-p2p` — the P2P layer routes by tag byte, not by semantic meaning.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize,
-         strum_macros::Display, strum_macros::IntoStaticStr)]
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    strum_macros::Display,
+    strum_macros::IntoStaticStr,
+)]
 pub enum GossipMessageKind {
     /// Peer joining or updating DHT state.
     PeerAnnounce,
@@ -55,13 +63,13 @@ impl GossipMessageKind {
     /// Unique tag byte for signature domain separation.
     pub fn tag_byte(&self) -> u8 {
         match self {
-            GossipMessageKind::PeerAnnounce             => 0x01,
-            GossipMessageKind::OutcomeSignal            => 0x02,
-            GossipMessageKind::SkillDeclaration         => 0x03,
-            GossipMessageKind::GoalBroadcast            => 0x04,
-            GossipMessageKind::ReputationUpdate         => 0x05,
-            GossipMessageKind::WorkListing              => 0x06,
-            GossipMessageKind::StateRoot                => 0x07,
+            GossipMessageKind::PeerAnnounce => 0x01,
+            GossipMessageKind::OutcomeSignal => 0x02,
+            GossipMessageKind::SkillDeclaration => 0x03,
+            GossipMessageKind::GoalBroadcast => 0x04,
+            GossipMessageKind::ReputationUpdate => 0x05,
+            GossipMessageKind::WorkListing => 0x06,
+            GossipMessageKind::StateRoot => 0x07,
             GossipMessageKind::CapabilityDeprecation { .. } => 0x08,
             GossipMessageKind::BorrowAnnouncement { .. } => 0x09,
         }
@@ -84,15 +92,15 @@ impl std::str::FromStr for GossipMessageKind {
 
     fn from_str(s: &str) -> Result<Self, GossipRegistryError> {
         match s {
-            "PeerAnnounce"           => Ok(GossipMessageKind::PeerAnnounce),
-            "OutcomeSignal"          => Ok(GossipMessageKind::OutcomeSignal),
-            "SkillDeclaration"       => Ok(GossipMessageKind::SkillDeclaration),
-            "GoalBroadcast"          => Ok(GossipMessageKind::GoalBroadcast),
-            "ReputationUpdate"       => Ok(GossipMessageKind::ReputationUpdate),
-            "WorkListing"            => Ok(GossipMessageKind::WorkListing),
-            "StateRoot"              => Ok(GossipMessageKind::StateRoot),
+            "PeerAnnounce" => Ok(GossipMessageKind::PeerAnnounce),
+            "OutcomeSignal" => Ok(GossipMessageKind::OutcomeSignal),
+            "SkillDeclaration" => Ok(GossipMessageKind::SkillDeclaration),
+            "GoalBroadcast" => Ok(GossipMessageKind::GoalBroadcast),
+            "ReputationUpdate" => Ok(GossipMessageKind::ReputationUpdate),
+            "WorkListing" => Ok(GossipMessageKind::WorkListing),
+            "StateRoot" => Ok(GossipMessageKind::StateRoot),
             // CapabilityDeprecation carries fields; parse by prefix tag only.
-            "CapabilityDeprecation"  => Ok(GossipMessageKind::CapabilityDeprecation {
+            "CapabilityDeprecation" => Ok(GossipMessageKind::CapabilityDeprecation {
                 feature_id: String::new(),
                 floor_hit_epoch: 0,
             }),
@@ -102,7 +110,7 @@ impl std::str::FromStr for GossipMessageKind {
                 proof_id: String::new(),
                 amount_ucr: 0,
             }),
-            other                    => Err(GossipRegistryError::UnknownKind(other.to_string())),
+            other => Err(GossipRegistryError::UnknownKind(other.to_string())),
         }
     }
 }
@@ -153,8 +161,14 @@ mod tests {
     #[test]
     fn kind_roundtrip_all_variants() {
         let names = [
-            "PeerAnnounce", "OutcomeSignal", "SkillDeclaration", "GoalBroadcast",
-            "ReputationUpdate", "WorkListing", "StateRoot", "CapabilityDeprecation",
+            "PeerAnnounce",
+            "OutcomeSignal",
+            "SkillDeclaration",
+            "GoalBroadcast",
+            "ReputationUpdate",
+            "WorkListing",
+            "StateRoot",
+            "CapabilityDeprecation",
             "BorrowAnnouncement",
         ];
         for name in &names {

@@ -9,12 +9,22 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-pub use urace_config::{RewardRatesConfig, validate_reward_rates};
+pub use urace_config::{validate_reward_rates, RewardRatesConfig};
 
 // ── Constrained string enums — invalid values fail at deserialise time ───────
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[derive(strum_macros::Display, strum_macros::EnumString)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Default,
+    strum_macros::Display,
+    strum_macros::EnumString,
+)]
 #[serde(rename_all = "lowercase")]
 #[strum(serialize_all = "lowercase")]
 pub enum NetworkMode {
@@ -24,8 +34,18 @@ pub enum NetworkMode {
     Internet,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[derive(strum_macros::Display, strum_macros::EnumString)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Default,
+    strum_macros::Display,
+    strum_macros::EnumString,
+)]
 #[serde(rename_all = "lowercase")]
 #[strum(serialize_all = "lowercase")]
 pub enum Effort {
@@ -36,8 +56,18 @@ pub enum Effort {
     Inherit,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[derive(strum_macros::Display, strum_macros::EnumString)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Default,
+    strum_macros::Display,
+    strum_macros::EnumString,
+)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 #[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
 pub enum EvolutionMode {
@@ -47,8 +77,18 @@ pub enum EvolutionMode {
     Disabled,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[derive(strum_macros::Display, strum_macros::EnumString)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Default,
+    strum_macros::Display,
+    strum_macros::EnumString,
+)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 #[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
 pub enum LogLevel {
@@ -197,9 +237,15 @@ pub struct RuntimeConfig {
     pub economy: urace_config::EconomyConfig,
 }
 
-fn default_attestation_threshold() -> u8 { 2 }
-fn default_require_borrow_payment() -> bool { true }
-fn default_borrow_payment_timeout_secs() -> u64 { 300 }
+fn default_attestation_threshold() -> u8 {
+    2
+}
+fn default_require_borrow_payment() -> bool {
+    true
+}
+fn default_borrow_payment_timeout_secs() -> u64 {
+    300
+}
 
 /// Circuit breaker and retry resilience tuning — configures per-class backoff and
 /// the breaker thresholds so operators can adapt to their infrastructure's reliability.
@@ -220,10 +266,18 @@ pub struct ResilienceConfig {
     pub network_error_max_attempts: u32,
 }
 
-fn default_cb_failure_threshold() -> u32 { 5 }
-fn default_cb_reset_timeout_secs() -> u64 { 60 }
-fn default_rate_limit_initial_backoff_secs() -> u64 { 120 }
-fn default_network_error_max_attempts() -> u32 { 8 }
+fn default_cb_failure_threshold() -> u32 {
+    5
+}
+fn default_cb_reset_timeout_secs() -> u64 {
+    60
+}
+fn default_rate_limit_initial_backoff_secs() -> u64 {
+    120
+}
+fn default_network_error_max_attempts() -> u32 {
+    8
+}
 
 impl Default for ResilienceConfig {
     fn default() -> Self {
@@ -276,12 +330,24 @@ pub struct AutoTuneConfig {
     pub change_threshold_pct: f64,
 }
 
-fn bool_true() -> bool { true }
-fn default_auto_tune_decay() -> f64 { 0.99 }
-fn default_auto_tune_prior_weight() -> f64 { 10.0 }
-fn default_auto_tune_min_obs() -> u32 { 5 }
-fn default_auto_tune_interval() -> u32 { 10 }
-fn default_auto_tune_change_pct() -> f64 { 5.0 }
+fn bool_true() -> bool {
+    true
+}
+fn default_auto_tune_decay() -> f64 {
+    0.99
+}
+fn default_auto_tune_prior_weight() -> f64 {
+    10.0
+}
+fn default_auto_tune_min_obs() -> u32 {
+    5
+}
+fn default_auto_tune_interval() -> u32 {
+    10
+}
+fn default_auto_tune_change_pct() -> f64 {
+    5.0
+}
 
 impl Default for AutoTuneConfig {
     fn default() -> Self {
@@ -331,8 +397,7 @@ fn glob_match_inner(p: &[char], s: &[char]) -> bool {
     match (p.first(), s.first()) {
         (None, None) => true,
         (Some(&'*'), _) => {
-            glob_match_inner(&p[1..], s)
-                || (!s.is_empty() && glob_match_inner(p, &s[1..]))
+            glob_match_inner(&p[1..], s) || (!s.is_empty() && glob_match_inner(p, &s[1..]))
         }
         (Some(pc), Some(sc)) if pc == sc => glob_match_inner(&p[1..], &s[1..]),
         _ => false,
@@ -588,9 +653,15 @@ pub struct NetworkConfig {
     pub mdns_disabled: bool,
 }
 
-fn default_stun_server() -> String { "stun.l.google.com:19302".to_owned() }
-fn default_max_bids_per_peer() -> usize { 100 }
-fn default_bid_rate_window_secs() -> u64 { 60 }
+fn default_stun_server() -> String {
+    "stun.l.google.com:19302".to_owned()
+}
+fn default_max_bids_per_peer() -> usize {
+    100
+}
+fn default_bid_rate_window_secs() -> u64 {
+    60
+}
 
 impl Default for NetworkConfig {
     fn default() -> Self {
@@ -647,9 +718,15 @@ pub struct ExecutorConfig {
     pub semantic_injection_check: bool,
 }
 
-fn default_request_timeout_secs() -> u64 { 120 }
-fn default_max_output_bytes() -> usize { 1_048_576 }
-fn default_intent_confidence_threshold() -> f32 { 0.7 }
+fn default_request_timeout_secs() -> u64 {
+    120
+}
+fn default_max_output_bytes() -> usize {
+    1_048_576
+}
+fn default_intent_confidence_threshold() -> f32 {
+    0.7
+}
 
 impl Default for ExecutorConfig {
     fn default() -> Self {
@@ -722,11 +799,21 @@ pub struct AutoGoalsConfig {
     pub quality_threshold: f64,
 }
 
-fn default_max_task_age_cycles() -> u64 { 100 }
-fn default_stuck_goal_timeout_secs() -> u64 { 300 }
-fn default_max_concurrent_tasks() -> u64 { 8 }
-fn default_max_passes() -> u32 { 5 }
-fn default_quality_threshold() -> f64 { 0.6 }
+fn default_max_task_age_cycles() -> u64 {
+    100
+}
+fn default_stuck_goal_timeout_secs() -> u64 {
+    300
+}
+fn default_max_concurrent_tasks() -> u64 {
+    8
+}
+fn default_max_passes() -> u32 {
+    5
+}
+fn default_quality_threshold() -> f64 {
+    0.6
+}
 
 impl Default for AutoGoalsConfig {
     fn default() -> Self {
@@ -863,10 +950,18 @@ pub struct ValidationError {
 
 impl ValidationError {
     fn warn(path: &str, message: impl Into<String>) -> Self {
-        Self { path: path.into(), message: message.into(), hard: false }
+        Self {
+            path: path.into(),
+            message: message.into(),
+            hard: false,
+        }
     }
     fn error(path: &str, message: impl Into<String>) -> Self {
-        Self { path: path.into(), message: message.into(), hard: true }
+        Self {
+            path: path.into(),
+            message: message.into(),
+            hard: true,
+        }
     }
 }
 
@@ -886,39 +981,67 @@ pub fn validate(cfg: &RuntimeConfig) -> Vec<ValidationError> {
         errors.push(ValidationError::warn("config_version", "must be >= 1"));
     }
     if cfg.network.port == 0 {
-        errors.push(ValidationError::warn("network.port", "must be in [1, 65535]"));
+        errors.push(ValidationError::warn(
+            "network.port",
+            "must be in [1, 65535]",
+        ));
     }
     if !(0.0..=1.0).contains(&cfg.executor.freeform_confidence_threshold) {
-        errors.push(ValidationError::warn("executor.freeform_confidence_threshold", "must be in [0.0, 1.0]"));
+        errors.push(ValidationError::warn(
+            "executor.freeform_confidence_threshold",
+            "must be in [0.0, 1.0]",
+        ));
     }
     if !(0.0..=1.0).contains(&cfg.executor.agora_quorum_threshold) {
-        errors.push(ValidationError::warn("executor.agora_quorum_threshold", "must be in [0.0, 1.0]"));
+        errors.push(ValidationError::warn(
+            "executor.agora_quorum_threshold",
+            "must be in [0.0, 1.0]",
+        ));
     }
     if cfg.executor.agora_proposal_ttl_hours < 1 {
-        errors.push(ValidationError::warn("executor.agora_proposal_ttl_hours", "must be >= 1"));
+        errors.push(ValidationError::warn(
+            "executor.agora_proposal_ttl_hours",
+            "must be >= 1",
+        ));
     }
     let iv = cfg.runtime_workflow.interval_seconds;
     if !(60..=86400).contains(&iv) {
-        errors.push(ValidationError::warn("runtime_workflow.interval_seconds",
-            format!("must be in [60, 86400], got {iv}")));
+        errors.push(ValidationError::warn(
+            "runtime_workflow.interval_seconds",
+            format!("must be in [60, 86400], got {iv}"),
+        ));
     }
 
     // auto_goals — hard errors block startup
     if !(0.0..=1.0).contains(&cfg.auto_goals.quality_threshold) {
-        errors.push(ValidationError::error("auto_goals.quality_threshold",
-            format!("must be in [0.0, 1.0], got {}", cfg.auto_goals.quality_threshold)));
+        errors.push(ValidationError::error(
+            "auto_goals.quality_threshold",
+            format!(
+                "must be in [0.0, 1.0], got {}",
+                cfg.auto_goals.quality_threshold
+            ),
+        ));
     }
     if cfg.auto_goals.max_concurrent_tasks == 0 {
-        errors.push(ValidationError::error("auto_goals.max_concurrent_tasks",
-            "must be >= 1; value 0 prevents all work dispatch"));
+        errors.push(ValidationError::error(
+            "auto_goals.max_concurrent_tasks",
+            "must be >= 1; value 0 prevents all work dispatch",
+        ));
     }
     if cfg.auto_goals.stuck_goal_timeout_secs > 0 && cfg.auto_goals.stuck_goal_timeout_secs < 60 {
-        errors.push(ValidationError::error("auto_goals.stuck_goal_timeout_secs",
-            format!("must be 0 (disabled) or >= 60, got {}", cfg.auto_goals.stuck_goal_timeout_secs)));
+        errors.push(ValidationError::error(
+            "auto_goals.stuck_goal_timeout_secs",
+            format!(
+                "must be 0 (disabled) or >= 60, got {}",
+                cfg.auto_goals.stuck_goal_timeout_secs
+            ),
+        ));
     }
     if cfg.resources.max_total_usd < 0.0 {
-        errors.push(ValidationError::error("resources.max_total_usd",
-            format!("must be >= 0.0, got {}", cfg.resources.max_total_usd)));
+        errors.push(ValidationError::error(
+            "resources.max_total_usd",
+            format!("must be >= 0.0, got {}", cfg.resources.max_total_usd),
+        ));
     }
 
     errors
@@ -1024,11 +1147,18 @@ pub fn resolve_bootstrap_peers(config_peers: &[String]) -> Vec<String> {
     // Priority 3: DNS TXT seed fallback
     match resolve_dns_seed_peers(DNS_SEED_DOMAIN) {
         Ok(peers) if !peers.is_empty() => {
-            tracing::info!(domain = DNS_SEED_DOMAIN, count = peers.len(), "bootstrap peers resolved via DNS seed");
+            tracing::info!(
+                domain = DNS_SEED_DOMAIN,
+                count = peers.len(),
+                "bootstrap peers resolved via DNS seed"
+            );
             peers
         }
         Ok(_) => {
-            tracing::debug!(domain = DNS_SEED_DOMAIN, "DNS seed returned no peers — standalone mode");
+            tracing::debug!(
+                domain = DNS_SEED_DOMAIN,
+                "DNS seed returned no peers — standalone mode"
+            );
             vec![]
         }
         Err(e) => {
@@ -1061,7 +1191,9 @@ fn resolve_dns_seed_peers(domain: &str) -> anyhow::Result<Vec<String>> {
         .flat_map(|line| {
             // TXT records arrive as `"peer_id@host:port"` — strip surrounding quotes.
             let stripped = line.trim().trim_matches('"');
-            stripped.split_whitespace().map(|s| s.trim_matches('"').to_owned())
+            stripped
+                .split_whitespace()
+                .map(|s| s.trim_matches('"').to_owned())
         })
         .filter(|s| s.contains('@') && s.contains(':'))
         .collect();
@@ -1072,8 +1204,7 @@ fn resolve_dns_seed_peers(domain: &str) -> anyhow::Result<Vec<String>> {
 pub fn summarize(cfg: &RuntimeConfig) -> String {
     format!(
         "RuntimeConfig {{ max_concurrent_tasks={}, attestation_threshold={} }}",
-        cfg.auto_goals.max_concurrent_tasks,
-        cfg.attestation_threshold,
+        cfg.auto_goals.max_concurrent_tasks, cfg.attestation_threshold,
     )
 }
 
@@ -1082,7 +1213,8 @@ pub fn summarize(cfg: &RuntimeConfig) -> String {
 pub fn validate_config_coherence(cfg: &RuntimeConfig) -> Vec<String> {
     let mut warnings = Vec::new();
     if cfg.attestation_threshold == 0 {
-        warnings.push("attestation_threshold is 0 — all peers accepted without attestation".to_owned());
+        warnings
+            .push("attestation_threshold is 0 — all peers accepted without attestation".to_owned());
     }
     warnings
 }
@@ -1223,9 +1355,11 @@ mod tests {
 
     #[test]
     fn with_p2p_enables_network_and_wires_peers() {
-        let cfg = RuntimeConfig::default()
-            .with_p2p(7401, vec!["peer@127.0.0.1:7402".into()]);
-        assert!(cfg.network.enabled, "network should be enabled after with_p2p");
+        let cfg = RuntimeConfig::default().with_p2p(7401, vec!["peer@127.0.0.1:7402".into()]);
+        assert!(
+            cfg.network.enabled,
+            "network should be enabled after with_p2p"
+        );
         assert_eq!(cfg.network.port, 7401);
         assert_eq!(cfg.network.bootstrap_peers, vec!["peer@127.0.0.1:7402"]);
     }
@@ -1235,7 +1369,10 @@ mod tests {
         let base = RuntimeConfig::default();
         let cfg = base.with_p2p(7401, vec![]);
         // Non-network fields should be unchanged from default.
-        assert_eq!(cfg.sources.auto_sync_interval_s, RuntimeConfig::default().sources.auto_sync_interval_s);
+        assert_eq!(
+            cfg.sources.auto_sync_interval_s,
+            RuntimeConfig::default().sources.auto_sync_interval_s
+        );
         assert_eq!(cfg.logging.level, RuntimeConfig::default().logging.level);
     }
 
@@ -1267,40 +1404,61 @@ mod tests {
 
         // Default config must be valid.
         let issues = super::validate(&cfg);
-        assert!(issues.iter().filter(|e| e.hard).count() == 0, "default config must have no hard errors");
+        assert!(
+            issues.iter().filter(|e| e.hard).count() == 0,
+            "default config must have no hard errors"
+        );
 
         // quality_threshold out of range → hard error.
         cfg.auto_goals.quality_threshold = 2.0;
         let issues = super::validate(&cfg);
         let hard: Vec<_> = issues.iter().filter(|e| e.hard).collect();
-        assert!(hard.iter().any(|e| e.path == "auto_goals.quality_threshold"),
-            "quality_threshold 2.0 must produce a hard error");
+        assert!(
+            hard.iter()
+                .any(|e| e.path == "auto_goals.quality_threshold"),
+            "quality_threshold 2.0 must produce a hard error"
+        );
 
         // max_concurrent_tasks = 0 → hard error.
         cfg.auto_goals.quality_threshold = 0.5;
         cfg.auto_goals.max_concurrent_tasks = 0;
         let issues = super::validate(&cfg);
-        assert!(issues.iter().any(|e| e.hard && e.path == "auto_goals.max_concurrent_tasks"),
-            "max_concurrent_tasks 0 must produce a hard error");
+        assert!(
+            issues
+                .iter()
+                .any(|e| e.hard && e.path == "auto_goals.max_concurrent_tasks"),
+            "max_concurrent_tasks 0 must produce a hard error"
+        );
 
         // stuck_goal_timeout_secs = 1 → hard error.
         cfg.auto_goals.max_concurrent_tasks = 1;
         cfg.auto_goals.stuck_goal_timeout_secs = 1;
         let issues = super::validate(&cfg);
-        assert!(issues.iter().any(|e| e.hard && e.path == "auto_goals.stuck_goal_timeout_secs"),
-            "stuck_goal_timeout_secs 1 must produce a hard error");
+        assert!(
+            issues
+                .iter()
+                .any(|e| e.hard && e.path == "auto_goals.stuck_goal_timeout_secs"),
+            "stuck_goal_timeout_secs 1 must produce a hard error"
+        );
 
         // stuck_goal_timeout_secs = 0 (disabled) → no error.
         cfg.auto_goals.stuck_goal_timeout_secs = 0;
         let issues = super::validate(&cfg);
-        assert!(!issues.iter().any(|e| e.path == "auto_goals.stuck_goal_timeout_secs"),
-            "stuck_goal_timeout_secs 0 (disabled) must not produce an error");
+        assert!(
+            !issues
+                .iter()
+                .any(|e| e.path == "auto_goals.stuck_goal_timeout_secs"),
+            "stuck_goal_timeout_secs 0 (disabled) must not produce an error"
+        );
     }
 
     #[test]
     fn resolve_bootstrap_peers_env_wins() {
         // env var takes priority over config_peers and DNS seed
-        std::env::set_var("URACE_BOOTSTRAP_PEERS", "peerA@1.2.3.4:7301,peerB@5.6.7.8:7301");
+        std::env::set_var(
+            "URACE_BOOTSTRAP_PEERS",
+            "peerA@1.2.3.4:7301,peerB@5.6.7.8:7301",
+        );
         let peers = super::resolve_bootstrap_peers(&["config_peer@9.9.9.9:7301".to_owned()]);
         std::env::remove_var("URACE_BOOTSTRAP_PEERS");
         assert_eq!(peers, vec!["peerA@1.2.3.4:7301", "peerB@5.6.7.8:7301"]);
@@ -1328,13 +1486,22 @@ mod tests {
     fn safe_mode_config_preset() {
         let cfg = super::RuntimeConfig::safe_mode();
         assert!(cfg.safe_mode, "safe_mode flag must be set");
-        assert!((cfg.resources.max_total_usd - 1.0).abs() < 1e-9, "daily budget must be $1.00");
-        assert!(!cfg.runtime_workflow.auto_deploy, "auto_deploy must be disabled");
+        assert!(
+            (cfg.resources.max_total_usd - 1.0).abs() < 1e-9,
+            "daily budget must be $1.00"
+        );
+        assert!(
+            !cfg.runtime_workflow.auto_deploy,
+            "auto_deploy must be disabled"
+        );
         assert!(!cfg.mcp.enabled, "MCP must be disabled in safe mode");
         // Validate passes (safe_mode preset must be internally consistent).
         let issues = super::validate(&cfg);
         let hard: Vec<_> = issues.iter().filter(|e| e.hard).collect();
-        assert!(hard.is_empty(), "safe_mode preset must pass validation; hard errors: {hard:?}");
+        assert!(
+            hard.is_empty(),
+            "safe_mode preset must pass validation; hard errors: {hard:?}"
+        );
     }
 
     // G218 — Sprint 327: scope executor pins
@@ -1355,30 +1522,42 @@ mod tests {
         assert_eq!(cfg.scope_executor_pins.len(), 2);
 
         // Find the pin matching "code*" and confirm it routes to "codex".
-        let code_pin = cfg.scope_executor_pins.iter()
+        let code_pin = cfg
+            .scope_executor_pins
+            .iter()
             .find(|p| p.matches("code_generation"));
         assert!(code_pin.is_some(), "code_generation should match code* pin");
         assert_eq!(code_pin.unwrap().executor_id, "codex");
 
         // "planning" should match "plan*" → "claude".
-        let plan_pin = cfg.scope_executor_pins.iter()
+        let plan_pin = cfg
+            .scope_executor_pins
+            .iter()
             .find(|p| p.matches("planning"));
         assert!(plan_pin.is_some());
         assert_eq!(plan_pin.unwrap().executor_id, "claude");
 
         // "review" should not match either pin.
-        let no_pin = cfg.scope_executor_pins.iter()
-            .find(|p| p.matches("review"));
+        let no_pin = cfg.scope_executor_pins.iter().find(|p| p.matches("review"));
         assert!(no_pin.is_none());
     }
 
     #[test]
     fn glob_match_star_wildcard() {
-        assert!(ScopeExecutorPin { scope_glob: "code*".into(), executor_id: "x".into() }
-            .matches("code_generation"));
-        assert!(ScopeExecutorPin { scope_glob: "code*".into(), executor_id: "x".into() }
-            .matches("code"));
-        assert!(!ScopeExecutorPin { scope_glob: "code*".into(), executor_id: "x".into() }
-            .matches("planning"));
+        assert!(ScopeExecutorPin {
+            scope_glob: "code*".into(),
+            executor_id: "x".into()
+        }
+        .matches("code_generation"));
+        assert!(ScopeExecutorPin {
+            scope_glob: "code*".into(),
+            executor_id: "x".into()
+        }
+        .matches("code"));
+        assert!(!ScopeExecutorPin {
+            scope_glob: "code*".into(),
+            executor_id: "x".into()
+        }
+        .matches("planning"));
     }
 }

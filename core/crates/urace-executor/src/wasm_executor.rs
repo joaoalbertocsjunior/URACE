@@ -17,12 +17,24 @@ use wasmtime_wasi::WasiCtxBuilder;
 
 /// Env keys that are safe to forward into a WASM module.
 /// Only env keys in WASM_ALLOWED_ENV_KEYS are forwarded; all host credentials are stripped.
-const WASM_ALLOWED_ENV_KEYS: &[&str] = &["RUST_LOG", "WASM_BACKTRACE_DETAILS", "HOME", "PATH", "TMPDIR", "TEMP", "TMP"];
+const WASM_ALLOWED_ENV_KEYS: &[&str] = &[
+    "RUST_LOG",
+    "WASM_BACKTRACE_DETAILS",
+    "HOME",
+    "PATH",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+];
 
 /// Filter an env map down to only the keys on the allowlist.
 pub fn filter_env_for_wasm(env: &[(String, String)]) -> Vec<(String, String)> {
     env.iter()
-        .filter(|(k, _)| WASM_ALLOWED_ENV_KEYS.iter().any(|safe| k.eq_ignore_ascii_case(safe)))
+        .filter(|(k, _)| {
+            WASM_ALLOWED_ENV_KEYS
+                .iter()
+                .any(|safe| k.eq_ignore_ascii_case(safe))
+        })
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect()
 }
@@ -71,7 +83,15 @@ impl WasmExecutor {
         let wasi: WasiP1Ctx = builder.build_p1();
 
         // Store carries the WASI context plus the memory limiter.
-        let mut store = Store::new(&self.engine, StoreData { wasi, limiter: MemoryLimiter { max_bytes: self.memory_limit_bytes } });
+        let mut store = Store::new(
+            &self.engine,
+            StoreData {
+                wasi,
+                limiter: MemoryLimiter {
+                    max_bytes: self.memory_limit_bytes,
+                },
+            },
+        );
         store
             .set_fuel(self.fuel_limit)
             .map_err(WasmExecutionError::WasmtimeError)?;
@@ -100,7 +120,9 @@ impl WasmExecutor {
             .await
             .map_err(WasmExecutionError::WasmtimeError)?;
 
-        let fuel_remaining = store.get_fuel().map_err(WasmExecutionError::WasmtimeError)?;
+        let fuel_remaining = store
+            .get_fuel()
+            .map_err(WasmExecutionError::WasmtimeError)?;
         let fuel_consumed = self.fuel_limit.saturating_sub(fuel_remaining);
         let captured = stdout_pipe.contents();
         let output = String::from_utf8_lossy(&captured).into_owned();
@@ -186,7 +208,10 @@ mod tests {
             ("RUST_LOG".to_string(), "debug".to_string()),
             ("SECRET_API_KEY".to_string(), "top-secret".to_string()),
             ("HOME".to_string(), "/home/user".to_string()),
-            ("AWS_SECRET_ACCESS_KEY".to_string(), "aws-secret".to_string()),
+            (
+                "AWS_SECRET_ACCESS_KEY".to_string(),
+                "aws-secret".to_string(),
+            ),
             ("PATH".to_string(), "/usr/bin".to_string()),
             ("DATABASE_PASSWORD".to_string(), "hunter2".to_string()),
         ];
@@ -195,9 +220,18 @@ mod tests {
         assert!(keys.contains(&"RUST_LOG"), "RUST_LOG should be allowed");
         assert!(keys.contains(&"HOME"), "HOME should be allowed");
         assert!(keys.contains(&"PATH"), "PATH should be allowed");
-        assert!(!keys.contains(&"SECRET_API_KEY"), "SECRET_API_KEY must be stripped");
-        assert!(!keys.contains(&"AWS_SECRET_ACCESS_KEY"), "AWS_SECRET_ACCESS_KEY must be stripped");
-        assert!(!keys.contains(&"DATABASE_PASSWORD"), "DATABASE_PASSWORD must be stripped");
+        assert!(
+            !keys.contains(&"SECRET_API_KEY"),
+            "SECRET_API_KEY must be stripped"
+        );
+        assert!(
+            !keys.contains(&"AWS_SECRET_ACCESS_KEY"),
+            "AWS_SECRET_ACCESS_KEY must be stripped"
+        );
+        assert!(
+            !keys.contains(&"DATABASE_PASSWORD"),
+            "DATABASE_PASSWORD must be stripped"
+        );
         assert_eq!(filtered.len(), 3);
     }
 
@@ -213,7 +247,10 @@ mod tests {
     fn sec_006_executor_cannot_access_host_credentials() {
         let env = vec![
             ("AWS_SECRET_KEY".to_string(), "AKIA1234SECRET".to_string()),
-            ("DATABASE_PASSWORD".to_string(), "s3cr3t-db-pass".to_string()),
+            (
+                "DATABASE_PASSWORD".to_string(),
+                "s3cr3t-db-pass".to_string(),
+            ),
             ("RUST_LOG".to_string(), "warn".to_string()),
             ("HOME".to_string(), "/root".to_string()),
         ];
@@ -245,10 +282,20 @@ mod tests {
         ];
         let safe_env = filter_env_for_wasm(&env);
         let keys: Vec<&str> = safe_env.iter().map(|(k, _)| k.as_str()).collect();
-        assert!(!keys.contains(&"AWS_SECRET_KEY"), "AWS_SECRET_KEY must be stripped");
-        assert!(!keys.contains(&"DATABASE_PASSWORD"), "DATABASE_PASSWORD must be stripped");
+        assert!(
+            !keys.contains(&"AWS_SECRET_KEY"),
+            "AWS_SECRET_KEY must be stripped"
+        );
+        assert!(
+            !keys.contains(&"DATABASE_PASSWORD"),
+            "DATABASE_PASSWORD must be stripped"
+        );
         assert!(keys.contains(&"RUST_LOG"), "RUST_LOG must be forwarded");
-        assert_eq!(safe_env.len(), 1, "only RUST_LOG passes the allowlist filter");
+        assert_eq!(
+            safe_env.len(),
+            1,
+            "only RUST_LOG passes the allowlist filter"
+        );
     }
 
     #[test]

@@ -78,7 +78,10 @@ pub struct ReconciliationInput {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ReconciliationVerdict {
     Accepted,
-    Rejected { stage: ReconciliationStage, reason: String },
+    Rejected {
+        stage: ReconciliationStage,
+        reason: String,
+    },
 }
 
 // ── ReconciliationError ───────────────────────────────────────────────────────
@@ -560,9 +563,11 @@ mod tests {
             &self,
             _input: &urace_qualification::quality_scorer::QualityScoringInput,
         ) -> Result<f64, urace_qualification::quality_scorer::QualityScorerError> {
-            Err(urace_qualification::quality_scorer::QualityScorerError::ScoringFailed(
-                "test error".to_string(),
-            ))
+            Err(
+                urace_qualification::quality_scorer::QualityScorerError::ScoringFailed(
+                    "test error".to_string(),
+                ),
+            )
         }
     }
 
@@ -614,7 +619,10 @@ mod tests {
         assert_eq!(result, BackingValidationResult::Ok);
         // request=101 > 100 → Breach
         let result2 = ReconciliationEngine::validate_backing_invariant(50, 4, 100, 101);
-        assert!(matches!(result2, BackingValidationResult::BackingInvariantBreach { .. }));
+        assert!(matches!(
+            result2,
+            BackingValidationResult::BackingInvariantBreach { .. }
+        ));
     }
 
     /// Scorer returning Err must fall back to `input.quality_score`.

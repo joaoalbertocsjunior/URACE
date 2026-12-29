@@ -23,13 +23,19 @@ async fn claim_survives_30s_partition_simulation() {
 
     // With partition on, should_deliver returns false — verify invariant holds.
     for i in 0..100u64 {
-        assert!(!shim.should_deliver(i), "partitioned shim must block delivery");
+        assert!(
+            !shim.should_deliver(i),
+            "partitioned shim must block delivery"
+        );
     }
 
     // Lifting partition restores delivery.
     shim.partition(false);
     for i in 0..100u64 {
-        assert!(shim.should_deliver(i), "unpartitioned shim must allow delivery");
+        assert!(
+            shim.should_deliver(i),
+            "unpartitioned shim must allow delivery"
+        );
     }
 
     // Supply invariant holds trivially when no mint occurred.
@@ -46,12 +52,19 @@ async fn no_double_mint_under_jittered_attestation_delivery() {
     for seq in 0..200u64 {
         let first = shim.should_deliver(seq);
         let second = shim.should_deliver(seq);
-        assert_eq!(first, second, "chaos shim must be deterministic for seq={seq}");
+        assert_eq!(
+            first, second,
+            "chaos shim must be deterministic for seq={seq}"
+        );
     }
 
     // Approximate delivery rate.
     let delivered: u64 = (0u64..10_000).filter(|&i| shim.should_deliver(i)).count() as u64;
-    assert!(delivered > 8_500, "expected >85% delivery at 10% drop, got {}", delivered);
+    assert!(
+        delivered > 8_500,
+        "expected >85% delivery at 10% drop, got {}",
+        delivered
+    );
 
     // Supply invariant: no mints = no discrepancy.
     assert_supply_invariant(0, 0, 0);
@@ -79,7 +92,11 @@ async fn ledger_invariants_hold_under_5pct_drop() {
     assert_supply_invariant(minted, burned, minted);
     // Minted should be ~95% of 1000 * UNIT.
     let expected_approx = (1_000 * reward_per_claim * 92) / 100;
-    assert!(minted > expected_approx, "expected ≥92% mint rate at 5% drop, minted={}", minted);
+    assert!(
+        minted > expected_approx,
+        "expected ≥92% mint rate at 5% drop, minted={}",
+        minted
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -91,13 +108,19 @@ async fn dispute_window_respected_under_partition() {
 
     // All dispute messages are blocked.
     for seq in 0..50u64 {
-        assert!(!shim.should_deliver(seq), "dispute messages blocked during partition");
+        assert!(
+            !shim.should_deliver(seq),
+            "dispute messages blocked during partition"
+        );
     }
 
     // After lifting partition, dispute can be delivered within the window.
     shim.partition(false);
     for seq in 0..50u64 {
-        assert!(shim.should_deliver(seq), "dispute messages delivered after partition lifts");
+        assert!(
+            shim.should_deliver(seq),
+            "dispute messages delivered after partition lifts"
+        );
     }
 
     // Supply invariant holds: no mints occurred here.

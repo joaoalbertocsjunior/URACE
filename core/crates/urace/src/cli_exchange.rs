@@ -918,10 +918,7 @@ fn handle_deprecations(root: &Path, json_mode: bool) -> Result<()> {
     } else if entries.is_empty() {
         println!("No force-deprecated features recorded.");
     } else {
-        println!(
-            "{:<40} {:<10} {}",
-            "feature_id", "epoch", "reason"
-        );
+        println!("{:<40} {:<10} {}", "feature_id", "epoch", "reason");
         println!("{}", "-".repeat(72));
         for e in &entries {
             let fid = e.get("feature_id").and_then(|v| v.as_str()).unwrap_or("?");
@@ -930,7 +927,10 @@ fn handle_deprecations(root: &Path, json_mode: bool) -> Result<()> {
                 .or_else(|| e.get("epoch"))
                 .and_then(|v| v.as_u64())
                 .unwrap_or(0);
-            let reason = e.get("reason").and_then(|v| v.as_str()).unwrap_or("decay floor");
+            let reason = e
+                .get("reason")
+                .and_then(|v| v.as_str())
+                .unwrap_or("decay floor");
             println!("{:<40} {:<10} {}", fid, epoch, reason);
         }
     }

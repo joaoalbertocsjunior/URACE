@@ -139,7 +139,10 @@ mod tests {
     fn proposal_before_timelock_fails() {
         let p = proposal(150); // 150 < 172
         let err = check_peg_change_timelock(&p, 100, 72).unwrap_err();
-        assert!(matches!(err, PegTimelockError::TimelockNotMet { earliest: 172, .. }));
+        assert!(matches!(
+            err,
+            PegTimelockError::TimelockNotMet { earliest: 172, .. }
+        ));
     }
 
     #[test]
@@ -182,24 +185,36 @@ mod tests {
         let p = proposal(150);
         let err = check_peg_change_timelock(&p, 100, 72).unwrap_err();
         let msg = err.to_string();
-        assert!(msg.contains("172"), "error message must include earliest epoch 172: {msg}");
+        assert!(
+            msg.contains("172"),
+            "error message must include earliest epoch 172: {msg}"
+        );
     }
 
     #[test]
     fn reserve_ratio_change_at_earliest_epoch_passes() {
-        let p = ReserveRatioChangeProposal { new_reserve_ratio: 1.2, activation_epoch: 172 };
+        let p = ReserveRatioChangeProposal {
+            new_reserve_ratio: 1.2,
+            activation_epoch: 172,
+        };
         assert!(check_reserve_ratio_change_timelock(&p, 100, 72).is_ok());
     }
 
     #[test]
     fn reserve_ratio_change_too_soon_fails() {
-        let p = ReserveRatioChangeProposal { new_reserve_ratio: 1.2, activation_epoch: 150 };
+        let p = ReserveRatioChangeProposal {
+            new_reserve_ratio: 1.2,
+            activation_epoch: 150,
+        };
         assert!(check_reserve_ratio_change_timelock(&p, 100, 72).is_err());
     }
 
     #[test]
     fn reserve_ratio_zero_or_negative_fails() {
-        let p = ReserveRatioChangeProposal { new_reserve_ratio: 0.0, activation_epoch: 200 };
+        let p = ReserveRatioChangeProposal {
+            new_reserve_ratio: 0.0,
+            activation_epoch: 200,
+        };
         assert!(check_reserve_ratio_change_timelock(&p, 100, 72).is_err());
     }
 }

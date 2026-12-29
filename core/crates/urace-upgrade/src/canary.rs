@@ -14,7 +14,10 @@ pub struct CanaryBaseline {
 
 impl Default for CanaryBaseline {
     fn default() -> Self {
-        Self { min_reserve_ratio: 1.0, max_protocol_debt_delta: u64::MAX }
+        Self {
+            min_reserve_ratio: 1.0,
+            max_protocol_debt_delta: u64::MAX,
+        }
     }
 }
 
@@ -52,7 +55,10 @@ impl CanaryShard {
     pub fn run(&self, epochs: u64) -> CanaryReport {
         let shadow_state = self.shadow_root.join("state");
         if let Err(e) = std::fs::create_dir_all(&shadow_state) {
-            return CanaryReport { passed: false, reason: format!("shadow state dir: {e}") };
+            return CanaryReport {
+                passed: false,
+                reason: format!("shadow state dir: {e}"),
+            };
         }
 
         let status = std::process::Command::new(&self.candidate_path)
@@ -63,7 +69,10 @@ impl CanaryShard {
             .status();
 
         match status {
-            Err(e) => CanaryReport { passed: false, reason: format!("spawn failed: {e}") },
+            Err(e) => CanaryReport {
+                passed: false,
+                reason: format!("spawn failed: {e}"),
+            },
             Ok(s) if !s.success() => CanaryReport {
                 passed: false,
                 reason: format!("canary exited with code {:?}", s.code()),
@@ -78,21 +87,38 @@ impl CanaryShard {
             Ok(c) => c,
             Err(_) => {
                 // If the binary doesn't write state.json (e.g. stub), assume pass.
-                return CanaryReport { passed: true, reason: "no state.json — canary pass by default".into() };
+                return CanaryReport {
+                    passed: true,
+                    reason: "no state.json — canary pass by default".into(),
+                };
             }
         };
         let val: serde_json::Value = match serde_json::from_str(&content) {
             Ok(v) => v,
-            Err(e) => return CanaryReport { passed: false, reason: format!("invalid state.json: {e}") },
+            Err(e) => {
+                return CanaryReport {
+                    passed: false,
+                    reason: format!("invalid state.json: {e}"),
+                }
+            }
         };
-        let reserve_ratio = val.get("reserve_ratio").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let reserve_ratio = val
+            .get("reserve_ratio")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
         if reserve_ratio < self.baseline.min_reserve_ratio {
             return CanaryReport {
                 passed: false,
-                reason: format!("reserve_ratio {reserve_ratio:.4} < baseline {:.4}", self.baseline.min_reserve_ratio),
+                reason: format!(
+                    "reserve_ratio {reserve_ratio:.4} < baseline {:.4}",
+                    self.baseline.min_reserve_ratio
+                ),
             };
         }
-        CanaryReport { passed: true, reason: "canary health check passed".into() }
+        CanaryReport {
+            passed: true,
+            reason: "canary health check passed".into(),
+        }
     }
 }
 
@@ -126,7 +152,10 @@ pub struct MultiNodeCanaryHarness {
 
 impl MultiNodeCanaryHarness {
     pub fn new(shards: Vec<CanaryShard>, max_divergence: f64) -> Self {
-        Self { shards, max_divergence }
+        Self {
+            shards,
+            max_divergence,
+        }
     }
 
     /// Run all shards for `epochs` epochs and check per-node health + divergence.
@@ -146,7 +175,11 @@ impl MultiNodeCanaryHarness {
                 all_passed = false;
                 fail_reasons.push(format!("node[{i}]: {}", report.reason));
             }
-            node_reports.push(NodeCanaryReport { node_index: i, report, reserve_ratio });
+            node_reports.push(NodeCanaryReport {
+                node_index: i,
+                report,
+                reserve_ratio,
+            });
         }
 
         if !all_passed {
@@ -158,7 +191,10 @@ impl MultiNodeCanaryHarness {
         }
 
         // Check reserve-ratio divergence across nodes.
-        let ratios: Vec<f64> = node_reports.iter().filter_map(|n| n.reserve_ratio).collect();
+        let ratios: Vec<f64> = node_reports
+            .iter()
+            .filter_map(|n| n.reserve_ratio)
+            .collect();
         if let Err(msg) = check_reserve_ratio_divergence(&ratios, self.max_divergence) {
             return MultiNodeCanaryReport {
                 passed: false,
@@ -218,14 +254,14 @@ mod tests {
     #[test]
     fn missing_state_json_passes_by_default() {
         let dir = TempDir::new().unwrap();
-        let shard = CanaryShard::new(
-            "/nonexistent/binary",
-            dir.path(),
-            CanaryBaseline::default(),
-        );
+        let shard = CanaryShard::new("/nonexistent/binary", dir.path(), CanaryBaseline::default());
         // We can't actually spawn the binary; test check_health directly.
         let report = shard.check_health(dir.path());
-        assert!(report.passed, "missing state.json should pass: {}", report.reason);
+        assert!(
+            report.passed,
+            "missing state.json should pass: {}",
+            report.reason
+        );
     }
 
     #[test]

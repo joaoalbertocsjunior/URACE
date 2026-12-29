@@ -82,7 +82,10 @@ mod tests {
     fn test_empty_entries_produce_consistent_root() {
         let r1 = compute_state_root(&[], 0, 1_000);
         let r2 = compute_state_root(&[], 0, 1_000);
-        assert_eq!(r1.root_hash, r2.root_hash, "empty root should be deterministic");
+        assert_eq!(
+            r1.root_hash, r2.root_hash,
+            "empty root should be deterministic"
+        );
         assert_eq!(r1.entry_count, 0);
     }
 
@@ -110,7 +113,13 @@ mod tests {
         // Provide only 2 of 3 entries.
         let truncated = &entries[..2];
         let err = assert_state_root(&root, truncated).unwrap_err();
-        assert!(matches!(err, StateRootError::CountMismatch { expected: 3, actual: 2 }));
+        assert!(matches!(
+            err,
+            StateRootError::CountMismatch {
+                expected: 3,
+                actual: 2
+            }
+        ));
     }
 
     #[test]
@@ -128,6 +137,9 @@ mod tests {
         let entries_b = ["a-first", "z-last"];
         let r_a = compute_state_root(&entries_a, 1, 1_000);
         let r_b = compute_state_root(&entries_b, 1, 1_000);
-        assert_eq!(r_a.root_hash, r_b.root_hash, "result must be order-independent");
+        assert_eq!(
+            r_a.root_hash, r_b.root_hash,
+            "result must be order-independent"
+        );
     }
 }

@@ -338,11 +338,7 @@ mod tests {
         assert!(!set.vectors.is_empty());
         for v in &set.vectors {
             assert!(!v.category.is_empty(), "{} missing category", v.id);
-            let kind = v
-                .payload
-                .get("kind")
-                .and_then(|k| k.as_str())
-                .unwrap_or("");
+            let kind = v.payload.get("kind").and_then(|k| k.as_str()).unwrap_or("");
             assert!(!kind.is_empty(), "{} missing payload.kind", v.id);
         }
     }
@@ -355,11 +351,7 @@ mod tests {
         assert!(!set.vectors.is_empty());
         for v in &set.vectors {
             assert!(!v.category.is_empty(), "{} missing category", v.id);
-            let kind = v
-                .payload
-                .get("kind")
-                .and_then(|k| k.as_str())
-                .unwrap_or("");
+            let kind = v.payload.get("kind").and_then(|k| k.as_str()).unwrap_or("");
             assert!(!kind.is_empty(), "{} missing payload.kind", v.id);
         }
     }
@@ -372,11 +364,7 @@ mod tests {
         assert!(!set.vectors.is_empty());
         for v in &set.vectors {
             assert!(!v.category.is_empty(), "{} missing category", v.id);
-            let kind = v
-                .payload
-                .get("kind")
-                .and_then(|k| k.as_str())
-                .unwrap_or("");
+            let kind = v.payload.get("kind").and_then(|k| k.as_str()).unwrap_or("");
             assert!(!kind.is_empty(), "{} missing payload.kind", v.id);
         }
     }
@@ -392,11 +380,7 @@ mod tests {
         // Spot-check: every vector carries a non-empty category and payload.kind.
         for v in &set.vectors {
             assert!(!v.category.is_empty(), "{} has empty category", v.id);
-            let kind = v
-                .payload
-                .get("kind")
-                .and_then(|k| k.as_str())
-                .unwrap_or("");
+            let kind = v.payload.get("kind").and_then(|k| k.as_str()).unwrap_or("");
             assert!(!kind.is_empty(), "{} missing payload.kind", v.id);
         }
     }

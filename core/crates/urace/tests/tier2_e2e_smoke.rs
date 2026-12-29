@@ -29,7 +29,11 @@ struct PlanningCache {
 
 impl CapabilityCache for PlanningCache {
     fn lookup_fresh(&self, capability: &str) -> Option<String> {
-        if capability == "planning" { Some(self.fingerprint.clone()) } else { None }
+        if capability == "planning" {
+            Some(self.fingerprint.clone())
+        } else {
+            None
+        }
     }
 }
 
@@ -49,12 +53,8 @@ async fn tier2_two_node_full_borrow_cycle() {
     let hmac = [42u8; 32];
 
     // ── Ledgers ───────────────────────────────────────────────────────────────
-    let ledger_a = Arc::new(
-        CreditLedger::open(dir.path().join("ledger_a.jsonl"), hmac).unwrap(),
-    );
-    let ledger_b = Arc::new(
-        CreditLedger::open(dir.path().join("ledger_b.jsonl"), hmac).unwrap(),
-    );
+    let ledger_a = Arc::new(CreditLedger::open(dir.path().join("ledger_a.jsonl"), hmac).unwrap());
+    let ledger_b = Arc::new(CreditLedger::open(dir.path().join("ledger_b.jsonl"), hmac).unwrap());
 
     // Seed A with 1 UNIT of UCR.
     ledger_a.credit("node-a", UNIT, "seed", None).unwrap();
@@ -74,7 +74,9 @@ async fn tier2_two_node_full_borrow_cycle() {
 
     // ── Node B: has "planning" capability + credit sink ───────────────────────
     let b_peer_id = "b-tier2-00000000000000000000000000000000000000000000000000000002";
-    let b_cache = Arc::new(PlanningCache { fingerprint: "fp-planning-tier2".to_string() });
+    let b_cache = Arc::new(PlanningCache {
+        fingerprint: "fp-planning-tier2".to_string(),
+    });
     let b_ledger_sink = Arc::new(Ledger(Arc::clone(&ledger_b)));
 
     let mut svc_b = P2PService::new(P2PServiceConfig {
@@ -97,7 +99,14 @@ async fn tier2_two_node_full_borrow_cycle() {
     // ── Step 3: A routes planning task — expects Borrow from B ───────────────
     let router_a = svc_a.task_router.as_ref().expect("A task_router not set");
     let decision = router_a
-        .route_with_cost_check("task-tier2-1", "planning", 0.01, "claude-sonnet-4-6", 500, 0)
+        .route_with_cost_check(
+            "task-tier2-1",
+            "planning",
+            0.01,
+            "claude-sonnet-4-6",
+            500,
+            0,
+        )
         .await;
 
     let peer_bid = match decision {
@@ -111,8 +120,7 @@ async fn tier2_two_node_full_borrow_cycle() {
 
     // ── Step 4: A dispatches to B via TaskExecutionRpc ────────────────────────
     let a_transport = Arc::new(UdpTransport::bind("127.0.0.1:0").await.unwrap());
-    let rpc = TaskExecutionRpc::new(Arc::clone(&a_transport))
-        .with_timeout(Duration::from_secs(6));
+    let rpc = TaskExecutionRpc::new(Arc::clone(&a_transport)).with_timeout(Duration::from_secs(6));
 
     let result = rpc
         .dispatch_to_peer(
@@ -141,7 +149,9 @@ async fn tier2_two_node_full_borrow_cycle() {
     // ── Step 5: UCR transfer — A debits, sends LedgerCredit to B ─────────────
     let bid_ucr: i64 = ((peer_bid.bid_usd * UNIT as f64) as i64).max(1);
 
-    ledger_a.debit("node-a", bid_ucr, "p2p_borrow", Some("task-tier2-1")).unwrap();
+    ledger_a
+        .debit("node-a", bid_ucr, "p2p_borrow", Some("task-tier2-1"))
+        .unwrap();
 
     use urace_p2p::transport::KademliaMessage;
     let credit_msg = KademliaMessage::LedgerCredit {
@@ -186,12 +196,19 @@ async fn tier2_two_node_full_borrow_cycle() {
         .unwrap();
 
     let a_assets = a_registry.find_by_capability("planning");
-    assert!(!a_assets.is_empty(), "A must have at least one 'planning' asset");
+    assert!(
+        !a_assets.is_empty(),
+        "A must have at least one 'planning' asset"
+    );
 
     // ── Steps 12–13: B's earn is tracked via CapabilityCache::record_earn ─────
     // The PlanningCache mock doesn't implement record_earn (uses no-op default).
     // We verify the lookup_fresh path works correctly (total_uses is tracked
     // in the production AssetRegistry; here the mock serves as a capability stub).
     let lookup = b_cache.lookup_fresh("planning");
-    assert_eq!(lookup.as_deref(), Some("fp-planning-tier2"), "B cache must still serve planning");
+    assert_eq!(
+        lookup.as_deref(),
+        Some("fp-planning-tier2"),
+        "B cache must still serve planning"
+    );
 }

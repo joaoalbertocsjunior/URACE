@@ -89,8 +89,9 @@ pub enum AttestError {
 impl std::fmt::Display for AttestError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            AttestError::CandidateMismatch { got, want } =>
-                write!(f, "candidate mismatch: got {got}, want {want}"),
+            AttestError::CandidateMismatch { got, want } => {
+                write!(f, "candidate mismatch: got {got}, want {want}")
+            }
             AttestError::DuplicatePeer(p) => write!(f, "duplicate response from peer {p}"),
             AttestError::Expired => write!(f, "attestation deadline expired"),
         }
@@ -216,10 +217,14 @@ impl QuorumAttestationCollector {
 
     /// Current verdict based on collected responses.
     pub fn verdict(&self) -> QuorumVerdict {
-        let accepts = self.responses.iter()
+        let accepts = self
+            .responses
+            .iter()
             .filter(|r| r.verdict == AttestVerdict::Accept)
             .count() as u32;
-        let rejects = self.responses.iter()
+        let rejects = self
+            .responses
+            .iter()
             .filter(|r| r.verdict == AttestVerdict::Reject)
             .count() as u32;
         let responding = self.responses.len() as u32;
@@ -290,7 +295,11 @@ mod tests {
     fn single_peer_mode_accepts_on_one_response() {
         let mut col = QuorumAttestationCollector::new(
             "cid-1",
-            QuorumConfig { min_peers: 1, quorum_fraction: 1.0, timeout_secs: 30 },
+            QuorumConfig {
+                min_peers: 1,
+                quorum_fraction: 1.0,
+                timeout_secs: 30,
+            },
         );
         col.collect(accept_response("cid-1", "peer-a")).unwrap();
         assert_eq!(col.verdict(), QuorumVerdict::Accept);
@@ -300,10 +309,18 @@ mod tests {
     fn two_peer_quorum_requires_both() {
         let mut col = QuorumAttestationCollector::new(
             "cid-2",
-            QuorumConfig { min_peers: 2, quorum_fraction: 0.67, timeout_secs: 30 },
+            QuorumConfig {
+                min_peers: 2,
+                quorum_fraction: 0.67,
+                timeout_secs: 30,
+            },
         );
         col.collect(accept_response("cid-2", "peer-a")).unwrap();
-        assert_eq!(col.verdict(), QuorumVerdict::Pending, "one accept is not enough for min_peers=2");
+        assert_eq!(
+            col.verdict(),
+            QuorumVerdict::Pending,
+            "one accept is not enough for min_peers=2"
+        );
         col.collect(accept_response("cid-2", "peer-b")).unwrap();
         assert_eq!(col.verdict(), QuorumVerdict::Accept);
     }
@@ -319,7 +336,8 @@ mod tests {
     fn duplicate_peer_rejected() {
         let mut col = QuorumAttestationCollector::new("cid-4", QuorumConfig::default());
         col.collect(accept_response("cid-4", "peer-a")).unwrap();
-        let err = col.collect(accept_response("cid-4", "peer-a"))
+        let err = col
+            .collect(accept_response("cid-4", "peer-a"))
             .expect_err("duplicate peer must be rejected");
         assert!(matches!(err, AttestError::DuplicatePeer(_)));
     }
@@ -327,7 +345,8 @@ mod tests {
     #[test]
     fn candidate_mismatch_rejected() {
         let mut col = QuorumAttestationCollector::new("cid-5", QuorumConfig::default());
-        let err = col.collect(accept_response("wrong-cid", "peer-a"))
+        let err = col
+            .collect(accept_response("wrong-cid", "peer-a"))
             .expect_err("mismatched candidate must be rejected");
         assert!(matches!(err, AttestError::CandidateMismatch { .. }));
     }
@@ -336,11 +355,16 @@ mod tests {
     fn expired_collector_rejects_new_responses() {
         let mut col = QuorumAttestationCollector::new(
             "cid-6",
-            QuorumConfig { min_peers: 1, quorum_fraction: 1.0, timeout_secs: 0 },
+            QuorumConfig {
+                min_peers: 1,
+                quorum_fraction: 1.0,
+                timeout_secs: 0,
+            },
         );
         // Sleep 1ms to ensure deadline has passed.
         std::thread::sleep(std::time::Duration::from_millis(1));
-        let err = col.collect(accept_response("cid-6", "peer-a"))
+        let err = col
+            .collect(accept_response("cid-6", "peer-a"))
             .expect_err("expired collector must reject new responses");
         assert!(matches!(err, AttestError::Expired));
     }
@@ -349,7 +373,11 @@ mod tests {
     fn no_quorum_when_expired_with_insufficient_accepts() {
         let col = QuorumAttestationCollector::new(
             "cid-7",
-            QuorumConfig { min_peers: 2, quorum_fraction: 0.67, timeout_secs: 0 },
+            QuorumConfig {
+                min_peers: 2,
+                quorum_fraction: 0.67,
+                timeout_secs: 0,
+            },
         );
         // Force deadline past — verdict should be NoQuorum with no responses.
         std::thread::sleep(std::time::Duration::from_millis(1));
@@ -369,11 +397,23 @@ mod tests {
             signature_hex: "00".repeat(32),
         };
         ivt.collect(accept_response("cid-ivt", "peer-a")).unwrap();
-        assert_eq!(ivt.verdict(), QuorumVerdict::Pending, "one accept is not quorum");
+        assert_eq!(
+            ivt.verdict(),
+            QuorumVerdict::Pending,
+            "one accept is not quorum"
+        );
         ivt.collect(accept_response("cid-ivt", "peer-b")).unwrap();
-        assert_eq!(ivt.verdict(), QuorumVerdict::Accept, "two accepts of three is quorum");
+        assert_eq!(
+            ivt.verdict(),
+            QuorumVerdict::Accept,
+            "two accepts of three is quorum"
+        );
         ivt.collect(abstain).unwrap();
-        assert_eq!(ivt.verdict(), QuorumVerdict::Accept, "quorum holds after abstain");
+        assert_eq!(
+            ivt.verdict(),
+            QuorumVerdict::Accept,
+            "quorum holds after abstain"
+        );
     }
 
     #[test]

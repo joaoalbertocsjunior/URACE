@@ -7,35 +7,39 @@
 //! - Mint triggers only on qualified acceptance — never on zero or negative score_delta.
 
 pub mod accounting;
+pub mod appeal;
 pub mod composition_rep;
 pub mod consensus_math;
+pub mod delivery_proof;
 pub mod distributed_evaluator;
 pub mod fast_path;
-pub mod skill_exporter;
-pub mod outcome_signal;
-pub mod score_discount;
-pub mod appeal;
-pub mod delivery_proof;
 pub mod multi_evaluator;
+pub mod outcome_signal;
 pub mod outcome_verification;
 pub mod post_delivery;
 pub mod preflight;
-pub mod quality_floor;
 pub mod qualification;
+pub mod quality_floor;
 pub mod receipt_handler;
+pub mod score_discount;
+pub mod skill_exporter;
 pub mod trial;
 pub mod trial_common;
 pub mod trial_receipt;
 
 pub use accounting::{within_budget, ResourceAccount, ResourceBudget};
-pub use composition_rep::{composed_rep, ComposedRep, ComposedRepInput, BOOST_THRESHOLD, MAX_BOOST_MULTIPLIER};
+pub use composition_rep::{
+    composed_rep, ComposedRep, ComposedRepInput, BOOST_THRESHOLD, MAX_BOOST_MULTIPLIER,
+};
 pub use outcome_verification::{
     verify as verify_outcome, verify_with_evaluators, EvidenceKind, MetricDirection,
     MultiEvaluatorOutcome, OutcomeContract, OutcomeObservation, OutcomeStatus,
     OutcomeVerificationError, OutcomeVerificationResult,
 };
 pub use preflight::{hints, Hint, HintLevel, PreflightError, FORMAT_VERSION, MIN_FORMAT_VERSION};
-pub use qualification::{QualificationEngine, QualificationError, QualificationResult, QualificationScore};
+pub use qualification::{
+    QualificationEngine, QualificationError, QualificationResult, QualificationScore,
+};
 pub use receipt_handler::{
     DeliveryOutcome, LocalReceiptHandler, P2PReceiptHandler, ReceiptHandler, ReceiptHandlerError,
     SettlementConfirmation,
@@ -45,7 +49,9 @@ pub use trial_common::{now_iso, trial_identifier, TrialContext};
 pub use trial_receipt::{ReceiptStore, TrialReceipt};
 
 // M31 — quality floor
-pub use quality_floor::{QualityFloor, QualityFloorError, QualityGateResult, DEFAULT_QUALITY_FLOOR};
+pub use quality_floor::{
+    QualityFloor, QualityFloorError, QualityGateResult, DEFAULT_QUALITY_FLOOR,
+};
 // M32 — mint gate bypass detection
 pub mod mint_gate_proof;
 pub use mint_gate_proof::{MintGateError, MintGateProof, MINT_GATE_MIN_SCORE_DELTA};
@@ -81,7 +87,7 @@ pub use evidence_admissibility::{
 // Phase 2 Step 2 — quality scorer trait and heuristic implementation
 pub mod quality_scorer;
 pub use quality_scorer::{
-    HeuristicQualityScorer, QualityScorer, QualityScoringInput, QualityScorerError,
+    HeuristicQualityScorer, QualityScorer, QualityScorerError, QualityScoringInput,
 };
 
 /// 1 UCR = 100_000_000 base units (10^8, satoshi-style). Single source: urace-economics.

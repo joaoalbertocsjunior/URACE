@@ -1,6 +1,8 @@
 use rust_decimal::Decimal;
 use sha2::{Digest, Sha256};
-use urace_governance::{ReconciliationEngine, ReconciliationInput, ReconciliationStage, ReconciliationVerdict};
+use urace_governance::{
+    ReconciliationEngine, ReconciliationInput, ReconciliationStage, ReconciliationVerdict,
+};
 use urace_qualification::evidence_admissibility::{EvidenceRecord, SourceType};
 use urace_state::accepted_state::AcceptedProductState;
 
@@ -47,7 +49,13 @@ fn reconciliation_rejects_stale_baseline() {
 
     let verdict = engine.reconcile(&input, &state, 1_000).unwrap();
     assert!(
-        matches!(verdict, ReconciliationVerdict::Rejected { stage: ReconciliationStage::Baseline, .. }),
+        matches!(
+            verdict,
+            ReconciliationVerdict::Rejected {
+                stage: ReconciliationStage::Baseline,
+                ..
+            }
+        ),
         "stale baseline must produce Rejected(Baseline), got {verdict:?}"
     );
 }
@@ -70,13 +78,22 @@ fn reconciliation_rejects_executor_claim_only_evidence() {
     let engine = ReconciliationEngine::new(0.5);
     let state = make_state("h1");
     let mut input = valid_input("h1");
-    input.evidence_records = vec![
-        EvidenceRecord::new("work-1", SourceType::ExecutorClaim, "hash1", 0),
-    ];
+    input.evidence_records = vec![EvidenceRecord::new(
+        "work-1",
+        SourceType::ExecutorClaim,
+        "hash1",
+        0,
+    )];
 
     let verdict = engine.reconcile(&input, &state, 1_000).unwrap();
     assert!(
-        matches!(verdict, ReconciliationVerdict::Rejected { stage: ReconciliationStage::Evidence, .. }),
+        matches!(
+            verdict,
+            ReconciliationVerdict::Rejected {
+                stage: ReconciliationStage::Evidence,
+                ..
+            }
+        ),
         "executor-claim-only must produce Rejected(Evidence), got {verdict:?}"
     );
 }

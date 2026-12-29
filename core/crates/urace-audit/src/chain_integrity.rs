@@ -52,14 +52,12 @@ pub struct ChainIntegrityReport {
 /// tampering.
 pub fn verify_audit_chain(ledger: &AuditLedger) -> Result<ChainIntegrityReport, AuditError> {
     match ledger.verify_chain_raw() {
-        Ok(n) => {
-            Ok(ChainIntegrityReport {
-                total_entries: n,
-                valid_entries: n,
-                first_broken_index: None,
-                is_intact: true,
-            })
-        }
+        Ok(n) => Ok(ChainIntegrityReport {
+            total_entries: n,
+            valid_entries: n,
+            first_broken_index: None,
+            is_intact: true,
+        }),
         Err(AuditError::Journal(journal_err)) => {
             // The journal detected an integrity violation.  Parse the broken
             // index from the error message if available (best effort).

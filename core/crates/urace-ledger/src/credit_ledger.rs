@@ -140,7 +140,10 @@ impl CreditLedger {
         let _guard = self.lock.lock();
         let free = self.balance(peer_id)?;
         if free < amount {
-            return Err(CreditError::InsufficientBalance { have: free, need: amount });
+            return Err(CreditError::InsufficientBalance {
+                have: free,
+                need: amount,
+            });
         }
         let payload = json!({
             "peer_id": peer_id,
@@ -400,7 +403,9 @@ mod tests {
         let dir = tempdir().unwrap();
         let ledger = CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap();
         // No per-peer balance ceiling — large credits must succeed.
-        ledger.credit("peer-1", 1_000 * UNIT, "large mint", None).unwrap();
+        ledger
+            .credit("peer-1", 1_000 * UNIT, "large mint", None)
+            .unwrap();
         assert_eq!(ledger.balance("peer-1").unwrap(), 1_000 * UNIT);
     }
 
@@ -408,9 +413,16 @@ mod tests {
     fn credit_entry_has_structured_cost_type() {
         let dir = tempdir().unwrap();
         let ledger = CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap();
-        let entry = ledger.credit_with_provenance(
-            "peer-prov", 1000, "mint", None, "execution", Some("trigger-1"),
-        ).unwrap();
+        let entry = ledger
+            .credit_with_provenance(
+                "peer-prov",
+                1000,
+                "mint",
+                None,
+                "execution",
+                Some("trigger-1"),
+            )
+            .unwrap();
         assert_eq!(entry.peer_id, "peer-prov");
         assert_eq!(entry.amount_ucr, 1000);
     }
@@ -441,7 +453,9 @@ mod tests {
         let ledger = CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap();
         ledger.credit("peer-1", UNIT, "initial", None).unwrap();
         ledger.lock_balance("peer-1", UNIT, "collateral").unwrap();
-        let err = ledger.unlock_balance("peer-1", 2 * UNIT, "over-release").unwrap_err();
+        let err = ledger
+            .unlock_balance("peer-1", 2 * UNIT, "over-release")
+            .unwrap_err();
         assert!(matches!(err, CreditError::InsufficientLockedBalance { .. }));
     }
 
@@ -450,8 +464,18 @@ mod tests {
         let dir = tempdir().unwrap();
         let ledger = CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap();
         let items = vec![
-            BatchCreditItem { peer_id: "peer-a", amount_ucr: UNIT, reason: "dag-direct", reference_id: None },
-            BatchCreditItem { peer_id: "peer-b", amount_ucr: UNIT / 2, reason: "dag-dep", reference_id: None },
+            BatchCreditItem {
+                peer_id: "peer-a",
+                amount_ucr: UNIT,
+                reason: "dag-direct",
+                reference_id: None,
+            },
+            BatchCreditItem {
+                peer_id: "peer-b",
+                amount_ucr: UNIT / 2,
+                reason: "dag-dep",
+                reference_id: None,
+            },
         ];
         let entries = ledger.credit_batch(&items).unwrap();
         assert_eq!(entries.len(), 2);
@@ -463,9 +487,12 @@ mod tests {
     fn credit_batch_rejects_non_positive_amount() {
         let dir = tempdir().unwrap();
         let ledger = CreditLedger::open(dir.path().join("credit.jsonl"), KEY).unwrap();
-        let items = vec![
-            BatchCreditItem { peer_id: "peer-a", amount_ucr: 0, reason: "bad", reference_id: None },
-        ];
+        let items = vec![BatchCreditItem {
+            peer_id: "peer-a",
+            amount_ucr: 0,
+            reason: "bad",
+            reference_id: None,
+        }];
         let err = ledger.credit_batch(&items).unwrap_err();
         assert!(matches!(err, CreditError::NonPositiveAmount(0)));
     }

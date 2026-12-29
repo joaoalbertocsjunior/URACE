@@ -279,7 +279,9 @@ pub fn score_task(
         Some(EconomicEntitlement::new(
             task_id,
             (score_delta * urace_economics::UNIT as f64) as u64,
-            EntitlementReason::ContributionReward { score_delta: score_delta as i64 },
+            EntitlementReason::ContributionReward {
+                score_delta: score_delta as i64,
+            },
             0,
             task_id,
         ))
@@ -346,7 +348,10 @@ mod tests {
             "passed task with zero baseline should yield an entitlement"
         );
         let no_mint = score_task("easy-001", GapKind::Bug, false, 0.0);
-        assert!(no_mint.mint_entitlement.is_none(), "failed task must not yield entitlement");
+        assert!(
+            no_mint.mint_entitlement.is_none(),
+            "failed task must not yield entitlement"
+        );
         let already_scored = score_task("easy-001", GapKind::Bug, true, 1.0);
         assert!(
             already_scored.mint_entitlement.is_none(),

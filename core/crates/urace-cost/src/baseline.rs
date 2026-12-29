@@ -111,9 +111,8 @@ impl DirectCallBaseline {
         let protocol_fee_usd = urace_winning_bid_usd * (PROTOCOL_FEE_BPS / 10_000.0);
         let urace_cost_usd = urace_winning_bid_usd + protocol_fee_usd;
 
-        let gross_savings_pct = (baseline_cost_usd - urace_winning_bid_usd)
-            / baseline_cost_usd
-            * 100.0;
+        let gross_savings_pct =
+            (baseline_cost_usd - urace_winning_bid_usd) / baseline_cost_usd * 100.0;
         let net_savings_pct =
             CostComparison::net_savings_pct_from(baseline_cost_usd, urace_cost_usd);
         let promise_kept = net_savings_pct >= (MIN_NET_SAVINGS_BPS / 100.0);
@@ -156,7 +155,11 @@ impl DirectCallBaseline {
 
     /// Return all model identifiers known to the pricing table.
     pub fn known_models(&self) -> Vec<String> {
-        self.table.models().into_iter().map(|s| s.to_owned()).collect()
+        self.table
+            .models()
+            .into_iter()
+            .map(|s| s.to_owned())
+            .collect()
     }
 
     // ── Cost comparison helpers ────────────────────────────────────────────────
@@ -168,9 +171,7 @@ impl DirectCallBaseline {
         match self.table.get(model) {
             Ok(rates) => rates.cost_usd(input_tokens, output_tokens, 0, 0),
             Err(e) => {
-                tracing::warn!(
-                    "estimate_direct_cost: unknown model {model:?}: {e}; returning 0.0"
-                );
+                tracing::warn!("estimate_direct_cost: unknown model {model:?}: {e}; returning 0.0");
                 0.0
             }
         }
@@ -423,18 +424,21 @@ mod tests {
         use crate::rate::UcrUsdRate;
         let bl = DirectCallBaseline::new();
         let rate = UcrUsdRate::default(); // 1 UCR = $0.001
-        // gpt-4o: $2.50/1M input. 1M input tokens → direct = $2.50.
-        // Ceiling = 1% of $2.50 = $0.025.
-        // $0.025 / $0.001 per UCR = 25 UCR = 25 * 10^8 base units.
+                                          // gpt-4o: $2.50/1M input. 1M input tokens → direct = $2.50.
+                                          // Ceiling = 1% of $2.50 = $0.025.
+                                          // $0.025 / $0.001 per UCR = 25 UCR = 25 * 10^8 base units.
         let ceiling = bl.borrow_cost_ceiling_ucr("gpt-4o", 1_000_000, 0, &rate);
         let expected = (0.025 / 0.001 * 1e8) as u64; // 25 * 10^8
-        assert_eq!(ceiling, expected, "ceiling should be 1% of direct cost in UCR");
+        assert_eq!(
+            ceiling, expected,
+            "ceiling should be 1% of direct cost in UCR"
+        );
     }
 
     #[test]
     fn borrow_cost_ceiling_drops_when_executor_prices_drop() {
-        use crate::rate::UcrUsdRate;
         use crate::cost_model::{ModelRates, PricingTable};
+        use crate::rate::UcrUsdRate;
         let rate = UcrUsdRate::default();
         let mut table = PricingTable::default_table();
         table.insert(
@@ -524,7 +528,9 @@ mod tests {
 
         for model in bl.known_models() {
             let direct = bl.estimate_direct_cost(&model, 500_000, 500);
-            if direct == 0.0 { continue; }
+            if direct == 0.0 {
+                continue;
+            }
             let direct_ucr = rate.usd_to_ucr(direct);
             // Even if someone proposes an absurdly high borrow cost, clamp brings it under.
             let clamped = bl.clamp_borrow_cost(u64::MAX, &model, 500_000, 500, &rate);

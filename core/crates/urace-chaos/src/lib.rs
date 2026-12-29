@@ -63,7 +63,9 @@ impl ChaosShim {
             return true;
         }
         // Deterministic LCG hash of seq to avoid rand dep.
-        let h = seq.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let h = seq
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         let slot = (h >> 48) as u32 % BPS_DENOMINATOR;
         slot >= bps
     }
@@ -115,8 +117,16 @@ mod tests {
         shim.set_drop_rate_bps(500); // 5%
         let delivered: u64 = (0u64..10_000).filter(|&i| shim.should_deliver(i)).count() as u64;
         // Expect ~95% delivery ± 2%
-        assert!(delivered > 9_200, "expected >92% delivery, got {}", delivered);
-        assert!(delivered < 9_800, "expected <98% delivery, got {}", delivered);
+        assert!(
+            delivered > 9_200,
+            "expected >92% delivery, got {}",
+            delivered
+        );
+        assert!(
+            delivered < 9_800,
+            "expected <98% delivery, got {}",
+            delivered
+        );
     }
 
     #[tokio::test]

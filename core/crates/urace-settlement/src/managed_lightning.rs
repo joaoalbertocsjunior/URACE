@@ -135,11 +135,7 @@ impl ManagedLightningClient {
     /// Auth errors (401/403) and bad-request errors are NOT retried.
     ///
     /// Returns a `SettlementResult` — does not panic on API errors.
-    pub fn pay_invoice_blocking(
-        &self,
-        bolt11: &str,
-        amount_msat: u64,
-    ) -> SettlementResult {
+    pub fn pay_invoice_blocking(&self, bolt11: &str, amount_msat: u64) -> SettlementResult {
         let url = format!("{}/v1/payments", self.base_url);
 
         let body = serde_json::json!({
@@ -173,7 +169,11 @@ impl ManagedLightningClient {
                 .map_err(|e| SettlementError::NetworkError(format!("response parse: {e}")))
         };
 
-        match attempt.retry(&lightning_retry()).when(|e| matches!(e, SettlementError::NetworkError(_))).call() {
+        match attempt
+            .retry(&lightning_retry())
+            .when(|e| matches!(e, SettlementError::NetworkError(_)))
+            .call()
+        {
             Ok(json) => {
                 let payment_id = json
                     .get("payment_id")
@@ -247,7 +247,10 @@ impl ManagedLightningClient {
                 .map_err(|e| SettlementError::NetworkError(format!("response parse: {e}")))
         };
 
-        let resp = attempt.retry(&lightning_retry()).when(|e| matches!(e, SettlementError::NetworkError(_))).call()?;
+        let resp = attempt
+            .retry(&lightning_retry())
+            .when(|e| matches!(e, SettlementError::NetworkError(_)))
+            .call()?;
 
         resp.get("bolt11")
             .or_else(|| resp.get("payment_request"))
@@ -346,9 +349,18 @@ mod tests {
 
     #[test]
     fn provider_env_var_names_are_valid() {
-        assert_eq!(LightningProvider::Strike.api_key_env_var(), "STRIKE_API_KEY");
-        assert_eq!(LightningProvider::Voltage.api_key_env_var(), "VOLTAGE_API_KEY");
-        assert_eq!(LightningProvider::Custom.api_key_env_var(), "LIGHTNING_API_KEY");
+        assert_eq!(
+            LightningProvider::Strike.api_key_env_var(),
+            "STRIKE_API_KEY"
+        );
+        assert_eq!(
+            LightningProvider::Voltage.api_key_env_var(),
+            "VOLTAGE_API_KEY"
+        );
+        assert_eq!(
+            LightningProvider::Custom.api_key_env_var(),
+            "LIGHTNING_API_KEY"
+        );
     }
 
     #[test]

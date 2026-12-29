@@ -64,9 +64,9 @@ pub fn should_relay(
     match mode {
         RelayMode::Client | RelayMode::Disabled => false,
         RelayMode::ServerVolunteer { min_reputation } => peer_reputation >= *min_reputation,
-        RelayMode::ServerPublic { max_bandwidth_bytes_per_sec } => {
-            request_bandwidth_bytes_per_sec <= *max_bandwidth_bytes_per_sec
-        }
+        RelayMode::ServerPublic {
+            max_bandwidth_bytes_per_sec,
+        } => request_bandwidth_bytes_per_sec <= *max_bandwidth_bytes_per_sec,
     }
 }
 
@@ -79,7 +79,10 @@ pub struct BandwidthGuard {
 
 impl BandwidthGuard {
     pub fn new(cap_bytes_per_sec: u64) -> Self {
-        Self { cap_bytes_per_sec, used_this_window: 0 }
+        Self {
+            cap_bytes_per_sec,
+            used_this_window: 0,
+        }
     }
 
     /// Request to forward `bytes`. Returns how many are allowed (may be less than
@@ -111,8 +114,10 @@ mod tests {
 
     #[test]
     fn relay_mode_volunteer_requires_reputation() {
-        let mode = RelayMode::ServerVolunteer { min_reputation: 0.7 };
-        assert!( should_relay(&mode, 0.8, 1_000));
+        let mode = RelayMode::ServerVolunteer {
+            min_reputation: 0.7,
+        };
+        assert!(should_relay(&mode, 0.8, 1_000));
         assert!(!should_relay(&mode, 0.5, 1_000));
         // Client mode never relays
         assert!(!should_relay(&RelayMode::Client, 1.0, 1_000));

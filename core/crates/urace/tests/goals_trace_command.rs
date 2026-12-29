@@ -30,23 +30,29 @@ fn goals_trace_returns_provenance_fields() {
     store.create(goal).unwrap();
 
     // Emit audit events.
-    audit.record(AuditEvent::new(
-        AuditKind::GoalCreatedByIntent, "daemon",
-        serde_json::json!({
-            "goal_id": "trace-g1",
-            "intent_id": "intent-trace-1",
-            "created_by": "intent_parser",
-        }),
-    )).unwrap();
-    audit.record(AuditEvent::new(
-        AuditKind::GoalAcceptedByEvidence, "daemon",
-        serde_json::json!({
-            "goal_id": "trace-g1",
-            "evidence_record_ids": ["ev-t1"],
-            "accepted_state_contribution_id": "cid-trace-1",
-            "quality_score": 0.88,
-        }),
-    )).unwrap();
+    audit
+        .record(AuditEvent::new(
+            AuditKind::GoalCreatedByIntent,
+            "daemon",
+            serde_json::json!({
+                "goal_id": "trace-g1",
+                "intent_id": "intent-trace-1",
+                "created_by": "intent_parser",
+            }),
+        ))
+        .unwrap();
+    audit
+        .record(AuditEvent::new(
+            AuditKind::GoalAcceptedByEvidence,
+            "daemon",
+            serde_json::json!({
+                "goal_id": "trace-g1",
+                "evidence_record_ids": ["ev-t1"],
+                "accepted_state_contribution_id": "cid-trace-1",
+                "quality_score": 0.88,
+            }),
+        ))
+        .unwrap();
 
     // Verify goal fields.
     let g = store.get("trace-g1").expect("goal must exist");
@@ -57,19 +63,35 @@ fn goals_trace_returns_provenance_fields() {
 
     // Verify audit events.
     let events = audit.all_events().unwrap();
-    let created_ev = events.iter().find(|e| e.kind == AuditKind::GoalCreatedByIntent).unwrap();
-    let accepted_ev = events.iter().find(|e| e.kind == AuditKind::GoalAcceptedByEvidence).unwrap();
+    let created_ev = events
+        .iter()
+        .find(|e| e.kind == AuditKind::GoalCreatedByIntent)
+        .unwrap();
+    let accepted_ev = events
+        .iter()
+        .find(|e| e.kind == AuditKind::GoalAcceptedByEvidence)
+        .unwrap();
 
     assert_eq!(
         created_ev.details.get("intent_id").and_then(|v| v.as_str()),
         Some("intent-trace-1")
     );
     assert_eq!(
-        accepted_ev.details.get("accepted_state_contribution_id").and_then(|v| v.as_str()),
+        accepted_ev
+            .details
+            .get("accepted_state_contribution_id")
+            .and_then(|v| v.as_str()),
         Some("cid-trace-1")
     );
     assert!(
-        (accepted_ev.details.get("quality_score").and_then(|v| v.as_f64()).unwrap_or(0.0) - 0.88).abs() < f64::EPSILON
+        (accepted_ev
+            .details
+            .get("quality_score")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0)
+            - 0.88)
+            .abs()
+            < f64::EPSILON
     );
 }
 

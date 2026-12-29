@@ -26,10 +26,7 @@ pub struct MintRecord {
 ///
 /// Returns the list of peer IDs whose share of total minted tokens in the
 /// provided window exceeds `max_share_fraction`.
-pub fn detect_siphon_anomalies(
-    records: &[MintRecord],
-    max_share_fraction: f64,
-) -> Vec<String> {
+pub fn detect_siphon_anomalies(records: &[MintRecord], max_share_fraction: f64) -> Vec<String> {
     let total: i64 = records.iter().map(|r| r.amount_ucr).sum();
     if total == 0 {
         return vec![];
@@ -116,9 +113,21 @@ mod tests {
     #[test]
     fn siphon_detection_flags_concentrated_peer() {
         let records = vec![
-            MintRecord { peer_id: "peer-siphon".into(), amount_ucr: 800, at_unix: 0 },
-            MintRecord { peer_id: "peer-normal-1".into(), amount_ucr: 100, at_unix: 0 },
-            MintRecord { peer_id: "peer-normal-2".into(), amount_ucr: 100, at_unix: 0 },
+            MintRecord {
+                peer_id: "peer-siphon".into(),
+                amount_ucr: 800,
+                at_unix: 0,
+            },
+            MintRecord {
+                peer_id: "peer-normal-1".into(),
+                amount_ucr: 100,
+                at_unix: 0,
+            },
+            MintRecord {
+                peer_id: "peer-normal-2".into(),
+                amount_ucr: 100,
+                at_unix: 0,
+            },
         ];
         // peer-siphon has 80% share → exceeds SIPHON_MAX_SHARE_FRACTION (25%)
         let flagged = detect_siphon_anomalies(&records, SIPHON_MAX_SHARE_FRACTION);
@@ -128,7 +137,11 @@ mod tests {
     #[test]
     fn siphon_detection_clean_distribution() {
         let records: Vec<MintRecord> = (0..5)
-            .map(|i| MintRecord { peer_id: format!("peer-{i}"), amount_ucr: 200, at_unix: 0 })
+            .map(|i| MintRecord {
+                peer_id: format!("peer-{i}"),
+                amount_ucr: 200,
+                at_unix: 0,
+            })
             .collect();
         // Equal 20% each — below 25% threshold.
         let flagged = detect_siphon_anomalies(&records, SIPHON_MAX_SHARE_FRACTION);

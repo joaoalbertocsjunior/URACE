@@ -26,7 +26,10 @@ mod tests {
 
     #[tokio::test]
     async fn review_list_runs_without_error() {
-        let args = ClaimReviewArgs { claim_id: None, approve_all: false };
+        let args = ClaimReviewArgs {
+            claim_id: None,
+            approve_all: false,
+        };
         run(args, None).await.unwrap();
     }
 

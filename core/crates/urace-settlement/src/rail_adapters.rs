@@ -86,7 +86,9 @@ impl RailAdapter for LightningSettlementAdapter {
                 got: format!("{:?}", instruction.rail),
             });
         }
-        let amount_sats = instruction.amount_units.saturating_mul(instruction.peg_rate_snapshot);
+        let amount_sats = instruction
+            .amount_units
+            .saturating_mul(instruction.peg_rate_snapshot);
         let now = now_ms();
         let invoice_id = format!("payment_hash:stub:{}", instruction.entitlement_id);
         let proof = PaymentProof::Lightning {
@@ -133,7 +135,9 @@ impl RailAdapter for EvmSettlementAdapter {
                 got: format!("{:?}", instruction.rail),
             });
         }
-        let amount_wei = instruction.amount_units.saturating_mul(instruction.peg_rate_snapshot);
+        let amount_wei = instruction
+            .amount_units
+            .saturating_mul(instruction.peg_rate_snapshot);
         let now = now_ms();
         let tx_hash = format!("0xstub:{}", instruction.entitlement_id);
         let proof = PaymentProof::Evm {

@@ -55,7 +55,9 @@ pub struct RagGossipRegistry {
 
 impl RagGossipRegistry {
     pub fn new() -> Self {
-        Self { entries: HashMap::new() }
+        Self {
+            entries: HashMap::new(),
+        }
     }
 
     /// Ingest a gossiped entry. Returns `true` if the entry was new (not a duplicate).
@@ -65,8 +67,12 @@ impl RagGossipRegistry {
         is_new
     }
 
-    pub fn len(&self) -> usize { self.entries.len() }
-    pub fn is_empty(&self) -> bool { self.entries.is_empty() }
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
 
     pub fn list_entries(&self) -> Vec<&RagGossipEntry> {
         self.entries.values().collect()
@@ -80,11 +86,8 @@ impl RagGossipRegistry {
     /// Produce a `RagMembershipProof` for a known claim, or `None` if not found.
     pub fn prove_membership(&self, claim_id: &str) -> Option<RagMembershipProof> {
         let entry = self.entries.get(claim_id)?;
-        let proof_hash = compute_proof_hash(
-            &entry.embedding_commitment,
-            claim_id,
-            entry.timestamp_ms,
-        );
+        let proof_hash =
+            compute_proof_hash(&entry.embedding_commitment, claim_id, entry.timestamp_ms);
         Some(RagMembershipProof {
             claim_id: claim_id.to_owned(),
             commitment: entry.embedding_commitment,
@@ -95,7 +98,9 @@ impl RagGossipRegistry {
 }
 
 impl Default for RagGossipRegistry {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────

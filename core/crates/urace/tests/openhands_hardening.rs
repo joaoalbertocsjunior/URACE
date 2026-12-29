@@ -11,8 +11,14 @@ use urace_executor::{
 fn layer_diff_allows_src_changes() {
     let enforcer = LayerDiffEnforcer::new(vec!["src/".into(), "tests/".into()]);
     let changes = vec![
-        FileChange { path: "src/lib.rs".into(), change_type: ChangeType::Modified },
-        FileChange { path: "tests/integration.rs".into(), change_type: ChangeType::Added },
+        FileChange {
+            path: "src/lib.rs".into(),
+            change_type: ChangeType::Modified,
+        },
+        FileChange {
+            path: "tests/integration.rs".into(),
+            change_type: ChangeType::Added,
+        },
     ];
     let result = enforcer.enforce(&changes);
     assert_eq!(result.allowed.len(), 2);
@@ -22,9 +28,10 @@ fn layer_diff_allows_src_changes() {
 #[test]
 fn layer_diff_rejects_docs_changes() {
     let enforcer = LayerDiffEnforcer::new(vec!["src/".into()]);
-    let changes = vec![
-        FileChange { path: "docs/QUICKSTART.md".into(), change_type: ChangeType::Modified },
-    ];
+    let changes = vec![FileChange {
+        path: "docs/QUICKSTART.md".into(),
+        change_type: ChangeType::Modified,
+    }];
     let result = enforcer.enforce(&changes);
     assert_eq!(result.allowed.len(), 0);
     assert_eq!(result.rejected.len(), 1);
@@ -33,9 +40,18 @@ fn layer_diff_rejects_docs_changes() {
 #[test]
 fn layer_diff_detects_protected_layer() {
     let changes = vec![
-        FileChange { path: ".github/workflows/ci.yml".into(), change_type: ChangeType::Modified },
-        FileChange { path: "state/state.json".into(), change_type: ChangeType::Modified },
-        FileChange { path: "scripts/deploy.sh".into(), change_type: ChangeType::Added },
+        FileChange {
+            path: ".github/workflows/ci.yml".into(),
+            change_type: ChangeType::Modified,
+        },
+        FileChange {
+            path: "state/state.json".into(),
+            change_type: ChangeType::Modified,
+        },
+        FileChange {
+            path: "scripts/deploy.sh".into(),
+            change_type: ChangeType::Added,
+        },
     ];
     assert!(LayerDiffEnforcer::touches_protected_layer(&changes));
 }

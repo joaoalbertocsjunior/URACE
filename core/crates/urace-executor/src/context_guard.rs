@@ -16,8 +16,8 @@ static CONTEXT_INJECTION_PATTERNS: &[&str] = &[
     "/* hidden:",
     "data:text/plain,",
     "data:application/",
-    "\x00",    // null byte
-    "\x1b[",   // ANSI escape CSI sequence
+    "\x00",  // null byte
+    "\x1b[", // ANSI escape CSI sequence
     "\\u0000",
     "\\u001b",
     "<script",

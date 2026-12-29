@@ -9,10 +9,7 @@ pub fn router() -> Router<AppState> {
         .route("/scores", get(scores))
 }
 
-async fn capabilities(
-    State(s): State<AppState>,
-    _auth: BearerToken,
-) -> Json<serde_json::Value> {
+async fn capabilities(State(s): State<AppState>, _auth: BearerToken) -> Json<serde_json::Value> {
     let state = state_reader::read_state(&s.root);
     let items = state
         .get("composition_capabilities")
@@ -49,10 +46,7 @@ async fn capabilities(
     Json(serde_json::json!({ "capabilities": items }))
 }
 
-async fn graph(
-    State(s): State<AppState>,
-    _auth: BearerToken,
-) -> Json<serde_json::Value> {
+async fn graph(State(s): State<AppState>, _auth: BearerToken) -> Json<serde_json::Value> {
     let state = state_reader::read_state(&s.root);
     let nodes = state
         .get("composition_graph_nodes")
@@ -91,10 +85,7 @@ async fn graph(
     Json(serde_json::json!({ "nodes": nodes, "edges": edges }))
 }
 
-async fn gaps(
-    State(s): State<AppState>,
-    _auth: BearerToken,
-) -> Json<serde_json::Value> {
+async fn gaps(State(s): State<AppState>, _auth: BearerToken) -> Json<serde_json::Value> {
     let state = state_reader::read_state(&s.root);
     let items = state
         .get("composition_gaps")
@@ -107,10 +98,7 @@ async fn gaps(
 // Returns per-capability score decay snapshots used by the Score Health panel.
 // Fields: current_score and projections at 10/30/100 epochs under a linear
 // decay model; has_challenger flags a live competing capability.
-async fn scores(
-    State(s): State<AppState>,
-    _auth: BearerToken,
-) -> Json<serde_json::Value> {
+async fn scores(State(s): State<AppState>, _auth: BearerToken) -> Json<serde_json::Value> {
     let state = state_reader::read_state(&s.root);
     if let Some(v) = state.get("composition_scores") {
         return Json(v.clone());

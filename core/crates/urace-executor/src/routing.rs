@@ -428,14 +428,15 @@ pub fn select_provider_by_value<'a>(
 
     let default_cost = available[0].2;
 
-    let best = available
-        .iter()
-        .filter(|(_, _, cost)| *cost > 0.0)
-        .max_by(|(_, m_a, cost_a), (_, m_b, cost_b)| {
+    let best = available.iter().filter(|(_, _, cost)| *cost > 0.0).max_by(
+        |(_, m_a, cost_a), (_, m_b, cost_b)| {
             let val_a = scorer.fit_score(m_a, task_type) / cost_a;
             let val_b = scorer.fit_score(m_b, task_type) / cost_b;
-            val_a.partial_cmp(&val_b).unwrap_or(std::cmp::Ordering::Equal)
-        })?;
+            val_a
+                .partial_cmp(&val_b)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        },
+    )?;
 
     let winner_cost = best.2;
     // savings_pct is only positive when winner costs LESS than default.
@@ -461,7 +462,9 @@ pub struct RotationTracker {
 
 impl RotationTracker {
     pub fn new() -> Self {
-        RotationTracker { counts: HashMap::new() }
+        RotationTracker {
+            counts: HashMap::new(),
+        }
     }
 
     /// Record a job completed by `executor_id`.
@@ -486,7 +489,9 @@ impl RotationTracker {
 }
 
 impl Default for RotationTracker {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 // ── M75: Version pinning ──────────────────────────────────────────────────────
@@ -518,10 +523,7 @@ pub fn version_satisfies(executor_version: &str, required_version: &str) -> bool
 /// Parses `"X.Y.Z"` triples; non-numeric parts parse as 0.
 fn semver_gte(a: &str, b: &str) -> bool {
     let parse = |s: &str| -> (u64, u64, u64) {
-        let parts: Vec<u64> = s
-            .splitn(3, '.')
-            .map(|p| p.parse().unwrap_or(0))
-            .collect();
+        let parts: Vec<u64> = s.splitn(3, '.').map(|p| p.parse().unwrap_or(0)).collect();
         (
             parts.first().copied().unwrap_or(0),
             parts.get(1).copied().unwrap_or(0),
@@ -808,8 +810,14 @@ mod tests {
 
     #[test]
     fn short_single_line_is_simple() {
-        assert_eq!(TaskComplexity::from_code("fix typo"), TaskComplexity::Simple);
-        assert_eq!(TaskComplexity::from_code("return x + 1"), TaskComplexity::Simple);
+        assert_eq!(
+            TaskComplexity::from_code("fix typo"),
+            TaskComplexity::Simple
+        );
+        assert_eq!(
+            TaskComplexity::from_code("return x + 1"),
+            TaskComplexity::Simple
+        );
     }
 
     #[test]

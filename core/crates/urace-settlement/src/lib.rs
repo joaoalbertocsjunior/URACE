@@ -30,7 +30,11 @@ pub enum SettlementError {
     SimulationFailed(String),
     /// Nonce is lower than the on-chain nonce — tx would be rejected.
     #[error("nonce too low for address {address}: submitted {submitted}, on-chain {on_chain}")]
-    NonceTooLow { address: String, submitted: u64, on_chain: u64 },
+    NonceTooLow {
+        address: String,
+        submitted: u64,
+        on_chain: u64,
+    },
     /// Gas price is too low to be included by miners.
     #[error("gas price too low: {price_gwei} gwei")]
     GasTooLow { price_gwei: u64 },
@@ -60,7 +64,11 @@ pub enum SettlementError {
     AlreadySettling,
     /// Settlement would drain the pool below what is needed to back outstanding UCR.
     #[error("pool underfunded: pool_balance {pool_balance} × peg_rate {peg_rate} < outstanding {outstanding}")]
-    PoolUnderfunded { pool_balance: u64, outstanding: u64, peg_rate: u64 },
+    PoolUnderfunded {
+        pool_balance: u64,
+        outstanding: u64,
+        peg_rate: u64,
+    },
     /// Payment proof failed verification — borrow rejected.
     #[error("payment proof invalid: {reason}")]
     PaymentProofInvalid { reason: String },
@@ -72,10 +80,13 @@ pub enum SettlementError {
 
 impl SettlementError {
     pub fn is_transient(&self) -> bool {
-        matches!(self, SettlementError::Transient(_)
-            | SettlementError::NetworkError(_)
-            | SettlementError::RpcUnavailable(_)
-            | SettlementError::NonceTooLow { .. })
+        matches!(
+            self,
+            SettlementError::Transient(_)
+                | SettlementError::NetworkError(_)
+                | SettlementError::RpcUnavailable(_)
+                | SettlementError::NonceTooLow { .. }
+        )
     }
 }
 
@@ -130,7 +141,12 @@ impl TopologyLock {
     /// Create a new topology lock, validating stages and computing the manifest SHA-256.
     pub fn new(model_ref: String, stages: Vec<TopologyStage>) -> Result<Self, String> {
         let manifest_sha256 = Self::compute_manifest_hash(&stages)?;
-        let lock = TopologyLock { version: 1, model_ref, manifest_sha256, stages };
+        let lock = TopologyLock {
+            version: 1,
+            model_ref,
+            manifest_sha256,
+            stages,
+        };
         lock.validate()?;
         Ok(lock)
     }
@@ -262,7 +278,11 @@ impl ArchitectureCertificate {
             _ => return false,
         };
         let sig = Signature::from_bytes(&sig_bytes);
-        let msg = Self::build_message(self.topology_version, &lock.manifest_sha256, &self.certified_at);
+        let msg = Self::build_message(
+            self.topology_version,
+            &lock.manifest_sha256,
+            &self.certified_at,
+        );
         vk.verify(&msg, &sig).is_ok()
     }
 
@@ -294,8 +314,8 @@ pub mod config_guard;
 pub mod custody_reconciliation;
 pub use bulk_router::{BulkSettlementRouter, DEFAULT_BULK_THRESHOLD_UNITS};
 pub use custody_reconciliation::{
-    CustodyReconciler, HotMultisigClient, RebalanceAction, ReconError, ReconciliationReport,
-    compute_rebalance_action, compute_reserve_ratio,
+    compute_rebalance_action, compute_reserve_ratio, CustodyReconciler, HotMultisigClient,
+    RebalanceAction, ReconError, ReconciliationReport,
 };
 pub mod evm;
 pub mod evm_alloy;
@@ -312,33 +332,33 @@ pub mod rail_adapters;
 pub mod scope_gate;
 pub mod settlement_manager;
 
-pub use instruction::{
-    InstructionStatus, SettlementInstruction as EcoSettlementInstruction,
-    SettlementInstructionBuilder, SettlementRail as EcoSettlementRail,
-};
-pub use rail_adapters::{
-    BankSettlementAdapter as BankRailAdapter, EvmSettlementAdapter as EvmRailAdapter,
-    RailAdapter, RailError, SubmitReceipt,
-};
-#[cfg(feature = "lightning")]
-pub use rail_adapters::LightningSettlementAdapter as LightningRailAdapter;
 pub use chain_anchor::{
     AnchorReceipt, AnchorStatus, AssetEarning, AssetTransfer, ChainAnchorAdapter,
     ChainAnchorConfig, ChainAnchorError, SealRow, StakeEvent, StakeKind,
 };
+pub use config_guard::{ConfigChanged, SettlementConfigGuard};
 pub use evm::{
     build_signed_erc20_tx, build_signed_erc20_tx_raw, ContractEntry, ContractRegistry, EvmConfig,
     EvmSettlementAdapter, POLYGON_CHAIN_ID, POLYGON_ERC20_GAS_LIMIT, POLYGON_GAS_PRICE_GWEI,
     POLYGON_MAINNET_RPC, POLYGON_USDC_ADDRESS,
 };
+pub use instruction::{
+    InstructionStatus, SettlementInstruction as EcoSettlementInstruction,
+    SettlementInstructionBuilder, SettlementRail as EcoSettlementRail,
+};
+pub use journal_reader::SettlementJournalReader;
 pub use lightning::LightningRail;
 #[cfg(feature = "lightning")]
 pub use managed_lightning::{
     LightningProvider, ManagedLightningClient, ManagedLightningReceipt, MANAGED_LIGHTNING_RAIL,
 };
-pub use config_guard::{ConfigChanged, SettlementConfigGuard};
-pub use journal_reader::SettlementJournalReader;
 pub use payment_proof::PaymentProof;
+#[cfg(feature = "lightning")]
+pub use rail_adapters::LightningSettlementAdapter as LightningRailAdapter;
+pub use rail_adapters::{
+    BankSettlementAdapter as BankRailAdapter, EvmSettlementAdapter as EvmRailAdapter, RailAdapter,
+    RailError, SubmitReceipt,
+};
 pub use settlement_manager::{
     PaymentSettler, SettlementConfig, SettlementConfigError, SettlementManager, SettlementReceipt,
     SettlementRecord, SimulateSettleResult,
@@ -361,7 +381,11 @@ mod tests {
     use super::*;
 
     fn make_stage(node: &str, start: u32, end: u32) -> TopologyStage {
-        TopologyStage { node: node.into(), layer_start: start, layer_end: end }
+        TopologyStage {
+            node: node.into(),
+            layer_start: start,
+            layer_end: end,
+        }
     }
 
     // ── TopologyLock (20-A) ───────────────────────────────────────────────────
@@ -376,10 +400,7 @@ mod tests {
 
     #[test]
     fn topology_lock_valid_multi_stage() {
-        let stages = vec![
-            make_stage("node1", 0, 5),
-            make_stage("node2", 6, 11),
-        ];
+        let stages = vec![make_stage("node1", 0, 5), make_stage("node2", 6, 11)];
         let lock = TopologyLock::new("model-b".into(), stages).unwrap();
         assert!(lock.validate().is_ok());
     }
@@ -393,10 +414,7 @@ mod tests {
     #[test]
     fn topology_lock_overlap_fails() {
         // stages [0,5] and [4,10] overlap because 5 >= 4.
-        let stages = vec![
-            make_stage("node1", 0, 5),
-            make_stage("node2", 4, 10),
-        ];
+        let stages = vec![make_stage("node1", 0, 5), make_stage("node2", 4, 10)];
         let err = TopologyLock::new("model-d".into(), stages).unwrap_err();
         assert!(err.contains("overlap"), "got: {err}");
     }
@@ -404,10 +422,7 @@ mod tests {
     #[test]
     fn topology_lock_gap_fails() {
         // stages [0,4] and [6,10] have a gap at layer 5.
-        let stages = vec![
-            make_stage("node1", 0, 4),
-            make_stage("node2", 6, 10),
-        ];
+        let stages = vec![make_stage("node1", 0, 4), make_stage("node2", 6, 10)];
         let err = TopologyLock::new("model-e".into(), stages).unwrap_err();
         assert!(err.contains("gap"), "got: {err}");
     }
@@ -492,9 +507,15 @@ mod tests {
         let lock = TopologyLock::new("model-m".into(), vec![make_stage("n", 0, 5)]).unwrap();
         let key = make_key();
         let cert = ArchitectureCertificate::new(lock.version, &key, &lock.manifest_sha256);
-        let bad_sig = ArchitectureCertificate { signature_hex: "not_hex!!".into(), ..cert.clone() };
+        let bad_sig = ArchitectureCertificate {
+            signature_hex: "not_hex!!".into(),
+            ..cert.clone()
+        };
         assert!(!bad_sig.verify_topology(&lock));
-        let bad_pk = ArchitectureCertificate { certifier_id: "zzzz".into(), ..cert };
+        let bad_pk = ArchitectureCertificate {
+            certifier_id: "zzzz".into(),
+            ..cert
+        };
         assert!(!bad_pk.verify_topology(&lock));
     }
 }

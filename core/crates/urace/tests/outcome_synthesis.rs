@@ -10,7 +10,10 @@ use urace_goals::{AutoGoalEngine, GoalStatus, GoalStore, OutcomeMiner};
 fn outcome_hint_creates_goal() {
     let output = "consider reducing cache TTL to improve latency";
     let hints = OutcomeMiner::mine(output);
-    assert!(!hints.is_empty(), "OutcomeMiner must find at least one hint");
+    assert!(
+        !hints.is_empty(),
+        "OutcomeMiner must find at least one hint"
+    );
     assert!(
         hints[0].title.to_lowercase().contains("consider"),
         "hint title should contain the trigger phrase"
@@ -24,11 +27,13 @@ fn outcome_hint_creates_goal() {
         !pending.is_empty(),
         "suggest_from_outcomes must insert at least one goal"
     );
-    let found = pending.iter().any(|g| {
-        g.title.to_lowercase().contains("consider")
-            && g.goal_id.starts_with("outcome-")
-    });
-    assert!(found, "goal title should contain hint text and have outcome- prefix");
+    let found = pending
+        .iter()
+        .any(|g| g.title.to_lowercase().contains("consider") && g.goal_id.starts_with("outcome-"));
+    assert!(
+        found,
+        "goal title should contain hint text and have outcome- prefix"
+    );
 }
 
 /// Multiple distinct hints produce multiple goals.
@@ -37,7 +42,11 @@ fn multiple_hints_create_multiple_goals() {
     let output =
         "consider reducing cache TTL\nTODO: fix memory leak in executor\nbottleneck in scheduler";
     let hints = OutcomeMiner::mine(output);
-    assert!(hints.len() >= 2, "expected at least 2 hints, got {}", hints.len());
+    assert!(
+        hints.len() >= 2,
+        "expected at least 2 hints, got {}",
+        hints.len()
+    );
 
     let store = GoalStore::in_memory();
     AutoGoalEngine::new().suggest_from_outcomes(&hints, &store);

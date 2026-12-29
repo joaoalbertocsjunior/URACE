@@ -100,7 +100,10 @@ impl RoiLedger {
         if entries.is_empty() {
             return None;
         }
-        let total_value: f64 = entries.iter().map(|e| e.quality_delta * self.value_weight).sum();
+        let total_value: f64 = entries
+            .iter()
+            .map(|e| e.quality_delta * self.value_weight)
+            .sum();
         let total_cost: f64 = entries.iter().map(|e| e.execution_cost_usd).sum();
         if total_cost == 0.0 {
             None

@@ -2,9 +2,9 @@
 //! Records executor input/output as a ReplayTape; re-runs with mocks to verify.
 
 use crate::executor_class::{ExecutorClass, TaskSpec};
-use urace_authority::AuthorizationDecision;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use urace_authority::AuthorizationDecision;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TapeEntry {
@@ -17,7 +17,10 @@ pub struct TapeEntry {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum TapeGateDecision { Pass, Fail { reason: String } }
+pub enum TapeGateDecision {
+    Pass,
+    Fail { reason: String },
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReplayTape {
@@ -36,7 +39,12 @@ pub struct ReplayRecorder {
 
 impl ReplayRecorder {
     pub fn new(claim_id: &str, rng_seed: u64, tape_path: std::path::PathBuf) -> Self {
-        Self { claim_id: claim_id.into(), rng_seed, entries: vec![], tape_path }
+        Self {
+            claim_id: claim_id.into(),
+            rng_seed,
+            entries: vec![],
+            tape_path,
+        }
     }
 
     pub fn record(&mut self, entry: TapeEntry) -> anyhow::Result<()> {
@@ -52,7 +60,9 @@ impl ReplayRecorder {
             expected_pass: pass,
         };
         let parent = self.tape_path.parent();
-        if let Some(p) = parent { std::fs::create_dir_all(p)?; }
+        if let Some(p) = parent {
+            std::fs::create_dir_all(p)?;
+        }
         let encoded = serde_json::to_string_pretty(&tape)?;
         atomic_write(&self.tape_path, encoded.as_bytes())?;
         Ok(())
@@ -99,7 +109,10 @@ impl ReplayHarness {
                 });
             }
         }
-        Ok(ReplayResult { ok: true, divergence: None })
+        Ok(ReplayResult {
+            ok: true,
+            divergence: None,
+        })
     }
 }
 
@@ -130,14 +143,16 @@ mod tests {
         let body = b"output content";
         use sha2::{Digest, Sha256};
         let hash = hex::encode(Sha256::digest(body));
-        recorder.record(TapeEntry {
-            step_idx: 0,
-            executor_class: ExecutorClass::AIAgent,
-            task_spec_hash: "abc".into(),
-            authority_hash: "def".into(),
-            output_hash: hash,
-            output_body: body.to_vec(),
-        }).unwrap();
+        recorder
+            .record(TapeEntry {
+                step_idx: 0,
+                executor_class: ExecutorClass::AIAgent,
+                task_spec_hash: "abc".into(),
+                authority_hash: "def".into(),
+                output_hash: hash,
+                output_body: body.to_vec(),
+            })
+            .unwrap();
         recorder.finalise(true).unwrap();
         let result = ReplayHarness::replay(&tape_path).await.unwrap();
         assert!(result.ok);
@@ -163,6 +178,9 @@ mod tests {
         std::fs::write(&tape_path, serde_json::to_string(&tape).unwrap()).unwrap();
         let result = ReplayHarness::replay(&tape_path).await.unwrap();
         assert!(!result.ok);
-        assert!(matches!(result.divergence, Some(ReplayDivergence::OutputHashMismatch { step: 0 })));
+        assert!(matches!(
+            result.divergence,
+            Some(ReplayDivergence::OutputHashMismatch { step: 0 })
+        ));
     }
 }

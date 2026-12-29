@@ -1,5 +1,5 @@
-use urace_config::SubPoolConfig;
 use crate::pool_shares::ConstitutionalWrapper;
+use urace_config::SubPoolConfig;
 
 /// Constitutional-tier split ratio config — requires 66% quorum to change.
 /// Values in basis points (10_000 = 100%). Must sum to 10_000.
@@ -56,8 +56,11 @@ impl SubPoolRegistry {
     /// Rounding: yield and insurance use floor(); operations gets any remaining dust.
     pub fn deposit(&mut self, amount_units: u64) {
         let yield_portion = (amount_units as f64 * self.config.yield_fraction).floor() as u64;
-        let insurance_portion = (amount_units as f64 * self.config.insurance_fraction).floor() as u64;
-        let ops_portion = amount_units.saturating_sub(yield_portion).saturating_sub(insurance_portion);
+        let insurance_portion =
+            (amount_units as f64 * self.config.insurance_fraction).floor() as u64;
+        let ops_portion = amount_units
+            .saturating_sub(yield_portion)
+            .saturating_sub(insurance_portion);
         self.yield_units = self.yield_units.saturating_add(yield_portion);
         self.insurance_units = self.insurance_units.saturating_add(insurance_portion);
         self.operations_units = self.operations_units.saturating_add(ops_portion);
@@ -94,7 +97,11 @@ impl SubPoolRegistry {
         let paid_from_insurance = remaining.min(self.insurance_units);
         self.insurance_units -= paid_from_insurance;
         let deficit_units = remaining - paid_from_insurance;
-        YieldPayoutResult { paid_from_yield, paid_from_insurance, deficit_units }
+        YieldPayoutResult {
+            paid_from_yield,
+            paid_from_insurance,
+            deficit_units,
+        }
     }
 
     pub fn total_units(&self) -> u64 {
@@ -138,7 +145,14 @@ mod tests {
         let mut r = default_registry();
         r.deposit(1_000); // yield=900, ins=50, ops=50
         let result = r.pay_yield(500);
-        assert_eq!(result, YieldPayoutResult { paid_from_yield: 500, paid_from_insurance: 0, deficit_units: 0 });
+        assert_eq!(
+            result,
+            YieldPayoutResult {
+                paid_from_yield: 500,
+                paid_from_insurance: 0,
+                deficit_units: 0
+            }
+        );
         assert_eq!(r.yield_units, 400);
         assert_eq!(r.operations_units, 50); // untouched
     }
@@ -149,7 +163,14 @@ mod tests {
         r.deposit(1_000); // yield=900, ins=50, ops=50
         let result = r.pay_yield(1_000);
         // yield=900, ins=50 → paid=950, deficit=50
-        assert_eq!(result, YieldPayoutResult { paid_from_yield: 900, paid_from_insurance: 50, deficit_units: 50 });
+        assert_eq!(
+            result,
+            YieldPayoutResult {
+                paid_from_yield: 900,
+                paid_from_insurance: 50,
+                deficit_units: 50
+            }
+        );
         assert_eq!(r.yield_units, 0);
         assert_eq!(r.insurance_units, 0);
         assert_eq!(r.operations_units, 50); // untouched
@@ -166,6 +187,9 @@ mod tests {
     #[test]
     fn sub_pool_ratios_sum_to_10000_bps() {
         let r = SubPoolConstitutionalRatios::default();
-        assert_eq!(r.operations_bps.get() + r.insurance_bps.get() + r.yield_bps.get(), 10_000);
+        assert_eq!(
+            r.operations_bps.get() + r.insurance_bps.get() + r.yield_bps.get(),
+            10_000
+        );
     }
 }

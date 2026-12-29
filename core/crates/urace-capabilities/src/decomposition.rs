@@ -36,12 +36,20 @@ impl DecompositionEngine {
                     domain: cap.semantic_descriptor.domain.clone(),
                     function: func.trim().to_owned(),
                     input_types: if i == 0 {
-                        cap.contract.inputs.iter().map(|p| p.type_name.clone()).collect()
+                        cap.contract
+                            .inputs
+                            .iter()
+                            .map(|p| p.type_name.clone())
+                            .collect()
                     } else {
                         vec![]
                     },
                     output_types: if i == total - 1 {
-                        cap.contract.outputs.iter().map(|p| p.type_name.clone()).collect()
+                        cap.contract
+                            .outputs
+                            .iter()
+                            .map(|p| p.type_name.clone())
+                            .collect()
                     } else {
                         vec![]
                     },
@@ -153,7 +161,9 @@ mod tests {
         cap.economy_scope = EconomyScope::Required;
         let frags = DecompositionEngine::decompose(&cap);
         assert_eq!(frags.len(), 2);
-        assert!(frags.iter().all(|f| f.economy_scope == EconomyScope::Required));
+        assert!(frags
+            .iter()
+            .all(|f| f.economy_scope == EconomyScope::Required));
     }
 
     #[test]

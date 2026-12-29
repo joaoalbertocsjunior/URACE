@@ -36,7 +36,10 @@ pub struct ProptestGate {
 
 impl ProptestGate {
     pub fn new(sandbox_root: PathBuf, params: ProptestGateParams) -> Self {
-        Self { sandbox_root, params }
+        Self {
+            sandbox_root,
+            params,
+        }
     }
 
     /// Parse each touched .rs file, emit proptest harnesses for public functions
@@ -114,11 +117,8 @@ impl ProptestGate {
                 continue;
             }
             let test_name = format!("proptest_{}", fn_info.name);
-            let strategy_lines: Vec<Option<&'static str>> = fn_info
-                .args
-                .iter()
-                .map(|a| strategy_for_type(a))
-                .collect();
+            let strategy_lines: Vec<Option<&'static str>> =
+                fn_info.args.iter().map(|a| strategy_for_type(a)).collect();
             if strategy_lines.iter().any(|s| s.is_none()) {
                 tracing::warn!(fn_name = %fn_info.name, "skipping: non-generatable arg type");
                 continue;

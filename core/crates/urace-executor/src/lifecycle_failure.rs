@@ -7,11 +7,20 @@ pub enum LifecycleFailureMode {
     /// Provider or network unavailable during execution.
     ProviderNetworkOutage { provider_id: String, attempt: u32 },
     /// Executor process crashed mid-execution.
-    ExecutorCrash { executor_id: String, checkpoint_id: Option<String> },
+    ExecutorCrash {
+        executor_id: String,
+        checkpoint_id: Option<String>,
+    },
     /// Executor returned output but it failed quality gate or output validation.
-    InvalidOutputFailedGate { work_id: String, gate_reason: String },
+    InvalidOutputFailedGate {
+        work_id: String,
+        gate_reason: String,
+    },
     /// Executor succeeded but evidence is insufficient for acceptance.
-    InsufficientEvidence { work_id: String, missing_source_types: Vec<String> },
+    InsufficientEvidence {
+        work_id: String,
+        missing_source_types: Vec<String>,
+    },
     /// Executor attempted to access out-of-scope paths or escalate privileges.
     PolicyScopeViolation {
         work_id: String,
@@ -66,13 +75,23 @@ pub enum LifecycleFailureAction {
     /// Defer pending independent validation.
     DeferPendingVerification { work_id: String },
     /// Block immediately, quarantine artifact, revoke delegation token.
-    BlockAndQuarantine { work_id: String, artifact_hash: Option<String> },
+    BlockAndQuarantine {
+        work_id: String,
+        artifact_hash: Option<String>,
+    },
     /// Checkpoint cleanly and pause awaiting re-authorization.
     PauseAwaitingAuthorization { work_id: String },
     /// Block, quarantine contaminated artifact, revoke delegate.
-    BlockQuarantineRevoke { work_id: String, artifact_hash: String },
+    BlockQuarantineRevoke {
+        work_id: String,
+        artifact_hash: String,
+    },
     /// Block, emit audit alert, revoke delegate.
-    BlockAuditRevoke { work_id: String, violated_rule: String, protected_path: String },
+    BlockAuditRevoke {
+        work_id: String,
+        violated_rule: String,
+        protected_path: String,
+    },
     /// Block, revoke ALL delegates for the executor, emit audit alert.
     BlockRevokeAllAudit { executor_id: String },
 }
@@ -97,13 +116,19 @@ pub struct LifecycleFailureHandler {
 
 impl Default for LifecycleFailureHandler {
     fn default() -> Self {
-        Self { max_retry_attempts: 5, backoff_base_secs: 2 }
+        Self {
+            max_retry_attempts: 5,
+            backoff_base_secs: 2,
+        }
     }
 }
 
 impl LifecycleFailureHandler {
     pub fn new(max_retry_attempts: u32, backoff_base_secs: u64) -> Self {
-        Self { max_retry_attempts, backoff_base_secs }
+        Self {
+            max_retry_attempts,
+            backoff_base_secs,
+        }
     }
 
     /// Map a failure mode to its prescribed action.
@@ -152,12 +177,14 @@ impl LifecycleFailureHandler {
                 })
             }
 
-            LifecycleFailureMode::PolicyScopeViolation { work_id, artifact_hash, .. } => {
-                Ok(LifecycleFailureAction::BlockAndQuarantine {
-                    work_id: work_id.clone(),
-                    artifact_hash: artifact_hash.clone(),
-                })
-            }
+            LifecycleFailureMode::PolicyScopeViolation {
+                work_id,
+                artifact_hash,
+                ..
+            } => Ok(LifecycleFailureAction::BlockAndQuarantine {
+                work_id: work_id.clone(),
+                artifact_hash: artifact_hash.clone(),
+            }),
 
             LifecycleFailureMode::BudgetExhaustedOrPaused { work_id, .. } => {
                 Ok(LifecycleFailureAction::PauseAwaitingAuthorization {
@@ -214,7 +241,10 @@ mod tests {
             attempt: 1,
         };
         let action = handler().prescribe(&mode).unwrap();
-        assert!(matches!(action, LifecycleFailureAction::RetryWithBackoff { .. }));
+        assert!(matches!(
+            action,
+            LifecycleFailureAction::RetryWithBackoff { .. }
+        ));
     }
 
     #[test]
@@ -316,7 +346,10 @@ mod tests {
             artifact_hash: Some("deadbeef".into()),
         };
         match handler().prescribe(&mode).unwrap() {
-            LifecycleFailureAction::BlockAndQuarantine { work_id, artifact_hash } => {
+            LifecycleFailureAction::BlockAndQuarantine {
+                work_id,
+                artifact_hash,
+            } => {
                 assert_eq!(work_id, "w3");
                 assert_eq!(artifact_hash, Some("deadbeef".into()));
             }

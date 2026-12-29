@@ -89,7 +89,9 @@ impl ProvenanceSigner {
             let arr: [u8; 32] = bytes[..32]
                 .try_into()
                 .map_err(|_| anyhow::anyhow!("bad key length"))?;
-            Ok(Self { key: SigningKey::from_bytes(&arr) })
+            Ok(Self {
+                key: SigningKey::from_bytes(&arr),
+            })
         } else {
             let key = SigningKey::generate(&mut OsRng);
             if let Some(p) = path.parent() {

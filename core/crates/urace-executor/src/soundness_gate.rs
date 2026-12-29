@@ -17,23 +17,44 @@ pub struct SoundnessGateParams {
     #[serde(default = "default_required_for_e3")]
     pub required_for_e3: bool,
 }
-fn default_true() -> bool { true }
-fn default_miri_timeout() -> u64 { 900 }
-fn default_loom_timeout() -> u64 { 600 }
-fn default_required_for_e3() -> bool { true }
+fn default_true() -> bool {
+    true
+}
+fn default_miri_timeout() -> u64 {
+    900
+}
+fn default_loom_timeout() -> u64 {
+    600
+}
+fn default_required_for_e3() -> bool {
+    true
+}
 impl Default for SoundnessGateParams {
-    fn default() -> Self { Self {
-        run_miri_on_unsafe: true, run_loom_on_concurrent: true,
-        miri_test_timeout_secs: 900, loom_timeout_secs: 600, required_for_e3: true,
-    } }
+    fn default() -> Self {
+        Self {
+            run_miri_on_unsafe: true,
+            run_loom_on_concurrent: true,
+            miri_test_timeout_secs: 900,
+            loom_timeout_secs: 600,
+            required_for_e3: true,
+        }
+    }
 }
 
-pub struct SoundnessGate { params: SoundnessGateParams }
+pub struct SoundnessGate {
+    params: SoundnessGateParams,
+}
 
 impl SoundnessGate {
-    pub fn new(params: SoundnessGateParams) -> Self { Self { params } }
+    pub fn new(params: SoundnessGateParams) -> Self {
+        Self { params }
+    }
 
-    pub async fn evaluate(&self, workspace: &Path, diff_files: &[PathBuf]) -> anyhow::Result<GateOutcome> {
+    pub async fn evaluate(
+        &self,
+        workspace: &Path,
+        diff_files: &[PathBuf],
+    ) -> anyhow::Result<GateOutcome> {
         let has_unsafe = self.touches_unsafe(diff_files).unwrap_or(false);
         let has_concurrent = self.touches_concurrency(diff_files).unwrap_or(false);
 
@@ -47,18 +68,28 @@ impl SoundnessGate {
                 tokio::process::Command::new("cargo")
                     .args(["+nightly", "miri", "test"])
                     .current_dir(workspace)
-                    .output()
-            ).await;
+                    .output(),
+            )
+            .await;
             match out {
                 Ok(Ok(o)) if !o.status.success() => {
                     return Ok(GateOutcome::Fail {
-                        reason: format!("miri found UB: {}", String::from_utf8_lossy(&o.stderr).chars().take(300).collect::<String>()),
+                        reason: format!(
+                            "miri found UB: {}",
+                            String::from_utf8_lossy(&o.stderr)
+                                .chars()
+                                .take(300)
+                                .collect::<String>()
+                        ),
                         score: 0.0,
                     });
                 }
                 Err(_) => {
                     if self.params.required_for_e3 {
-                        return Ok(GateOutcome::Fail { reason: "miri timed out".into(), score: 0.0 });
+                        return Ok(GateOutcome::Fail {
+                            reason: "miri timed out".into(),
+                            score: 0.0,
+                        });
                     }
                 }
                 _ => {}
@@ -81,7 +112,15 @@ impl SoundnessGate {
     }
 
     fn touches_concurrency(&self, files: &[PathBuf]) -> anyhow::Result<bool> {
-        let markers = ["Mutex", "RwLock", "Atomic", "Arc<Mutex", "parking_lot", "tokio::sync", "crossbeam"];
+        let markers = [
+            "Mutex",
+            "RwLock",
+            "Atomic",
+            "Arc<Mutex",
+            "parking_lot",
+            "tokio::sync",
+            "crossbeam",
+        ];
         for f in files {
             if f.extension().map(|e| e == "rs").unwrap_or(false) {
                 if let Ok(src) = std::fs::read_to_string(f) {

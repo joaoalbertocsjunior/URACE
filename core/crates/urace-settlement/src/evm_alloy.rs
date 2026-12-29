@@ -19,9 +19,9 @@ use alloy::{
 use std::str::FromStr;
 
 use crate::{
+    instruction::{InstructionStatus, SettlementInstruction, SettlementRail},
     rail_adapters::{RailAdapter, RailError, SubmitReceipt},
     SettlementError,
-    instruction::{InstructionStatus, SettlementInstruction, SettlementRail},
 };
 
 // ── Minimal ERC-20 ABI (transfer only) ───────────────────────────────────────
@@ -83,20 +83,16 @@ impl AlloyEvmAdapter {
         to_addr: &str,
         amount_units: u128,
     ) -> Result<TxHash, SettlementError> {
-        let signer = PrivateKeySigner::from_str(
-            self.private_key_hex.trim_start_matches("0x"),
-        )
-        .map_err(|e| SettlementError::Rpc(format!("invalid private key: {e}")))?;
+        let signer = PrivateKeySigner::from_str(self.private_key_hex.trim_start_matches("0x"))
+            .map_err(|e| SettlementError::Rpc(format!("invalid private key: {e}")))?;
 
         let wallet = EthereumWallet::from(signer);
 
-        let provider = ProviderBuilder::new()
-            .wallet(wallet)
-            .connect_http(
-                self.rpc_url
-                    .parse()
-                    .map_err(|e| SettlementError::Rpc(format!("invalid RPC URL: {e}")))?,
-            );
+        let provider = ProviderBuilder::new().wallet(wallet).connect_http(
+            self.rpc_url
+                .parse()
+                .map_err(|e| SettlementError::Rpc(format!("invalid RPC URL: {e}")))?,
+        );
 
         let token = Address::from_str(token_addr)
             .map_err(|e| SettlementError::Rpc(format!("invalid token address: {e}")))?;
@@ -142,11 +138,9 @@ impl RailAdapter for AlloyEvmAdapter {
         let token_addr = std::env::var("URACE_EVM_CONTRACT_ADDR").unwrap_or_default();
         let to_addr = instruction.destination.clone();
 
-        let handle = tokio::runtime::Handle::try_current().map_err(|_| {
-            RailError::WrongRail {
-                expected: "async runtime",
-                got: "no tokio runtime found".to_owned(),
-            }
+        let handle = tokio::runtime::Handle::try_current().map_err(|_| RailError::WrongRail {
+            expected: "async runtime",
+            got: "no tokio runtime found".to_owned(),
         })?;
 
         let tx_hash = handle
@@ -161,7 +155,9 @@ impl RailAdapter for AlloyEvmAdapter {
             .unwrap_or_default()
             .as_millis() as u64;
 
-        let amount_wei = instruction.amount_units.saturating_mul(instruction.peg_rate_snapshot);
+        let amount_wei = instruction
+            .amount_units
+            .saturating_mul(instruction.peg_rate_snapshot);
         let proof = crate::payment_proof::PaymentProof::Evm {
             tx_hash: tx_hash.0.clone(),
             block_num: 0,
@@ -206,7 +202,11 @@ pub struct ColdReserveClient {
 }
 
 impl ColdReserveClient {
-    pub fn new(address: &str, rpc_url: impl Into<String>, private_key_hex: impl Into<String>) -> Result<Self, SettlementError> {
+    pub fn new(
+        address: &str,
+        rpc_url: impl Into<String>,
+        private_key_hex: impl Into<String>,
+    ) -> Result<Self, SettlementError> {
         let _addr = Address::from_str(address)
             .map_err(|e| SettlementError::Rpc(format!("invalid address: {e}")))?;
         Ok(Self {
@@ -216,17 +216,20 @@ impl ColdReserveClient {
         })
     }
 
-    pub fn contract_address(&self) -> Address { self.address }
-    pub fn rpc_url(&self) -> &str { &self.rpc_url }
+    pub fn contract_address(&self) -> Address {
+        self.address
+    }
+    pub fn rpc_url(&self) -> &str {
+        &self.rpc_url
+    }
 
     /// Query the USDC balance held by the cold reserve contract.
     pub async fn query_balance(&self) -> Result<U256, SettlementError> {
-        let provider = ProviderBuilder::new()
-            .connect_http(
-                self.rpc_url
-                    .parse()
-                    .map_err(|e| SettlementError::Rpc(format!("invalid RPC URL: {e}")))?,
-            );
+        let provider = ProviderBuilder::new().connect_http(
+            self.rpc_url
+                .parse()
+                .map_err(|e| SettlementError::Rpc(format!("invalid RPC URL: {e}")))?,
+        );
         let contract = IUraceColdReserve::new(self.address, &provider);
         contract
             .balance()
@@ -244,12 +247,11 @@ impl ColdReserveClient {
 
     /// Query whether the contract is paused.
     pub async fn query_is_paused(&self) -> Result<bool, SettlementError> {
-        let provider = ProviderBuilder::new()
-            .connect_http(
-                self.rpc_url
-                    .parse()
-                    .map_err(|e| SettlementError::Rpc(format!("invalid RPC URL: {e}")))?,
-            );
+        let provider = ProviderBuilder::new().connect_http(
+            self.rpc_url
+                .parse()
+                .map_err(|e| SettlementError::Rpc(format!("invalid RPC URL: {e}")))?,
+        );
         let contract = IUraceColdReserve::new(self.address, &provider);
         contract
             .isPaused()
@@ -320,12 +322,8 @@ mod tests {
             peg_rate_at_creation: 0,
         };
         let funding = EntitlementFundingSource::new("pool-1", "pool-acct", 10_000);
-        let instr = SettlementInstructionBuilder::build(
-            &ent,
-            &funding,
-            "lnbc1...",
-            InstrRail::Lightning,
-        );
+        let instr =
+            SettlementInstructionBuilder::build(&ent, &funding, "lnbc1...", InstrRail::Lightning);
         let err = adapter.submit(&instr).unwrap_err();
         assert!(matches!(err, RailError::WrongRail { .. }));
     }

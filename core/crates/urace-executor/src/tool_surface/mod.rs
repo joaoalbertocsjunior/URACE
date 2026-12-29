@@ -10,15 +10,15 @@
 //!   `RuntimeBudget::guard()`.
 //! - Parent environment is NEVER forwarded to tool processes.
 
-pub mod debugger;
-pub mod profiler;
 pub mod browser;
 pub mod db_inspector;
+pub mod debugger;
+pub mod profiler;
 
-pub use debugger::{DebuggerOutput, DebuggerTool, DebuggerError};
-pub use profiler::{ProfilerOutput, ProfilerTool, ProfilerError};
-pub use browser::{BrowserOutput, BrowserTool, BrowserError};
-pub use db_inspector::{DbInspectorOutput, DbInspectorTool, DbInspectorError};
+pub use browser::{BrowserError, BrowserOutput, BrowserTool};
+pub use db_inspector::{DbInspectorError, DbInspectorOutput, DbInspectorTool};
+pub use debugger::{DebuggerError, DebuggerOutput, DebuggerTool};
+pub use profiler::{ProfilerError, ProfilerOutput, ProfilerTool};
 
 use urace_authority::AuthorizationDecision;
 
@@ -37,7 +37,10 @@ pub fn require_allow(decision: &AuthorizationDecision, tool: ToolKind) -> Result
     if decision.is_allow() {
         Ok(())
     } else {
-        Err(format!("tool {:?} denied: authority decision is not Allow", tool))
+        Err(format!(
+            "tool {:?} denied: authority decision is not Allow",
+            tool
+        ))
     }
 }
 

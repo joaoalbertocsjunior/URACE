@@ -20,7 +20,12 @@ pub struct DimensionWeights {
 
 impl Default for DimensionWeights {
     fn default() -> Self {
-        Self { correctness: 0.40, security: 0.30, performance: 0.15, maintainability: 0.15 }
+        Self {
+            correctness: 0.40,
+            security: 0.30,
+            performance: 0.15,
+            maintainability: 0.15,
+        }
     }
 }
 
@@ -28,7 +33,10 @@ impl DimensionWeights {
     /// Panics in debug if weights don't sum to ~1.0 (tolerance 0.001).
     pub fn validate(&self) {
         let sum = self.correctness + self.security + self.performance + self.maintainability;
-        debug_assert!((sum - 1.0).abs() < 0.001, "DimensionWeights must sum to 1.0, got {sum}");
+        debug_assert!(
+            (sum - 1.0).abs() < 0.001,
+            "DimensionWeights must sum to 1.0, got {sum}"
+        );
     }
 }
 
@@ -93,7 +101,10 @@ mod tests {
         let weights = DimensionWeights::default();
         let expected = 0.9 * 0.40 + 0.8 * 0.30 + 0.7 * 0.15 + 0.6 * 0.15;
         let got = dims.composite(&weights);
-        assert!((got - expected).abs() < 1e-10, "composite={got}, expected={expected}");
+        assert!(
+            (got - expected).abs() < 1e-10,
+            "composite={got}, expected={expected}"
+        );
     }
 
     #[test]

@@ -16,9 +16,18 @@ pub enum TemporalAdapterError {
 /// Wraps an outer lifecycle execution in a Temporal workflow for crash recovery.
 pub trait LifecycleDurabilityAdapter: Send + Sync {
     /// Start a durable lifecycle workflow. Returns a workflow run ID.
-    fn start_workflow(&self, lifecycle_id: &str, payload: &str) -> Result<String, TemporalAdapterError>;
+    fn start_workflow(
+        &self,
+        lifecycle_id: &str,
+        payload: &str,
+    ) -> Result<String, TemporalAdapterError>;
     /// Signal a running workflow with an event.
-    fn signal_workflow(&self, run_id: &str, signal: &str, payload: &str) -> Result<(), TemporalAdapterError>;
+    fn signal_workflow(
+        &self,
+        run_id: &str,
+        signal: &str,
+        payload: &str,
+    ) -> Result<(), TemporalAdapterError>;
     /// Query the current status of a workflow.
     fn query_status(&self, run_id: &str) -> Result<String, TemporalAdapterError>;
     /// Cancel a workflow cleanly.
@@ -29,10 +38,19 @@ pub trait LifecycleDurabilityAdapter: Send + Sync {
 pub struct NoOpLifecycleDurabilityAdapter;
 
 impl LifecycleDurabilityAdapter for NoOpLifecycleDurabilityAdapter {
-    fn start_workflow(&self, _lifecycle_id: &str, _payload: &str) -> Result<String, TemporalAdapterError> {
+    fn start_workflow(
+        &self,
+        _lifecycle_id: &str,
+        _payload: &str,
+    ) -> Result<String, TemporalAdapterError> {
         Err(TemporalAdapterError::NotEnabled)
     }
-    fn signal_workflow(&self, _run_id: &str, _signal: &str, _payload: &str) -> Result<(), TemporalAdapterError> {
+    fn signal_workflow(
+        &self,
+        _run_id: &str,
+        _signal: &str,
+        _payload: &str,
+    ) -> Result<(), TemporalAdapterError> {
         Err(TemporalAdapterError::NotEnabled)
     }
     fn query_status(&self, _run_id: &str) -> Result<String, TemporalAdapterError> {

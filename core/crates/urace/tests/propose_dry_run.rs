@@ -1,6 +1,6 @@
 //! Sprint 203 — propose --dry-run shows extracted intent without persisting.
 
-use urace_goals::{IntentParser, GoalStore};
+use urace_goals::{GoalStore, IntentParser};
 
 /// dry-run prints extracted intent fields without touching the goal store.
 #[test]

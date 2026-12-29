@@ -172,7 +172,8 @@ mod tests {
 
     #[test]
     fn threshold_met() {
-        let g = ProductGoal::new("coverage_pct", GoalDirection::Maximize, Some(90.0), 0.01).unwrap();
+        let g =
+            ProductGoal::new("coverage_pct", GoalDirection::Maximize, Some(90.0), 0.01).unwrap();
         assert!(g.threshold_met(90.0));
         assert!(g.threshold_met(95.0));
         assert!(!g.threshold_met(89.9));

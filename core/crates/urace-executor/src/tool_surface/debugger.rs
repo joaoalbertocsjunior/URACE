@@ -1,9 +1,9 @@
 //! A10 — Debugger tool (gdb/lldb) for executor use.
 
+use super::{require_allow, ToolKind};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use urace_authority::AuthorizationDecision;
-use super::{require_allow, ToolKind};
 
 #[derive(Debug)]
 pub struct DebuggerOutput {
@@ -33,8 +33,7 @@ impl DebuggerTool {
         script_path: &Path,
         decision: &AuthorizationDecision,
     ) -> Result<DebuggerOutput, DebuggerError> {
-        require_allow(decision, ToolKind::Debugger)
-            .map_err(DebuggerError::AuthDenied)?;
+        require_allow(decision, ToolKind::Debugger).map_err(DebuggerError::AuthDenied)?;
 
         let out = Command::new("gdb")
             .args(["-batch", "-x", script_path.to_str().unwrap_or("")])

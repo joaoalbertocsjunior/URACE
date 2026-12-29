@@ -77,7 +77,10 @@ pub struct MetaLogicEvidence {
 impl MetaLogicEvidence {
     /// No meta-logic evidence; multiplier = 1.0 (no boost, no penalty).
     pub fn none() -> Self {
-        Self { confidence: 0.0, language_implementations: 0 }
+        Self {
+            confidence: 0.0,
+            language_implementations: 0,
+        }
     }
 
     /// Quality multiplier for mint-amount computation.
@@ -174,9 +177,7 @@ impl SemanticFingerprinter {
 
         let mut tokens = Vec::new();
 
-        for raw_token in normalized.split(|c: char| {
-            !c.is_alphanumeric() && c != '_' && c != '-'
-        }) {
+        for raw_token in normalized.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '-') {
             if raw_token.is_empty() {
                 continue;
             }
@@ -216,7 +217,11 @@ impl SemanticFingerprinter {
         }
         let intersection = ka.intersection(&kb).count();
         let union = ka.union(&kb).count();
-        if union == 0 { 0.0 } else { intersection as f64 / union as f64 }
+        if union == 0 {
+            0.0
+        } else {
+            intersection as f64 / union as f64
+        }
     }
 }
 
@@ -238,8 +243,7 @@ fn split_camel_digits(s: &str) -> Vec<String> {
     for (i, &c) in chars.iter().enumerate() {
         let prev = i.checked_sub(1).map(|j| chars[j]);
         let should_split = prev.is_some_and(|p| {
-            (p.is_alphabetic() && c.is_ascii_digit())
-                || (p.is_ascii_digit() && c.is_alphabetic())
+            (p.is_alphabetic() && c.is_ascii_digit()) || (p.is_ascii_digit() && c.is_alphabetic())
         });
 
         if should_split && !current.is_empty() {
@@ -256,14 +260,11 @@ fn split_camel_digits(s: &str) -> Vec<String> {
 #[allow(dead_code)]
 pub(crate) fn extract_tokens_case_preserving(text: &str) -> Vec<String> {
     // Normalize unicode but NOT lowercase yet
-    let normalized: String =
-        unicode_normalization::UnicodeNormalization::nfkc(text).collect();
+    let normalized: String = unicode_normalization::UnicodeNormalization::nfkc(text).collect();
 
     let mut tokens = Vec::new();
 
-    for raw_token in normalized.split(|c: char| {
-        !c.is_alphanumeric() && c != '_' && c != '-'
-    }) {
+    for raw_token in normalized.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '-') {
         if raw_token.is_empty() {
             continue;
         }
@@ -371,10 +372,7 @@ impl SemanticDedup {
     }
 
     /// With executor backend for gray-zone disambiguation.
-    pub fn new_with_backend(
-        backend: impl SemanticBackend + 'static,
-        budget: u32,
-    ) -> Self {
+    pub fn new_with_backend(backend: impl SemanticBackend + 'static, budget: u32) -> Self {
         Self {
             backend: Some(Box::new(backend)),
             content_index: HashMap::new(),
@@ -394,11 +392,7 @@ impl SemanticDedup {
     // ── Registration ─────────────────────────────────────────────────────────
 
     /// Check L2 (content contract) for duplicates.
-    pub fn check_content(
-        &self,
-        interface_sha384: &str,
-        acceptance_sha384: &str,
-    ) -> Option<String> {
+    pub fn check_content(&self, interface_sha384: &str, acceptance_sha384: &str) -> Option<String> {
         let key = content_key(interface_sha384, acceptance_sha384);
         self.content_index.get(&key).cloned()
     }
@@ -435,10 +429,14 @@ impl SemanticDedup {
         capability: &str,
     ) -> Result<(), SemanticDupError> {
         if let Some(existing) = self.check_content(interface_sha384, acceptance_sha384) {
-            return Err(SemanticDupError::ContentDuplicate { existing_atom: existing });
+            return Err(SemanticDupError::ContentDuplicate {
+                existing_atom: existing,
+            });
         }
         if let Some(existing) = self.check_semantic(capability) {
-            return Err(SemanticDupError::SemanticDuplicate { existing_atom: existing });
+            return Err(SemanticDupError::SemanticDuplicate {
+                existing_atom: existing,
+            });
         }
         Ok(())
     }
@@ -458,11 +456,7 @@ impl SemanticDedup {
     ///
     /// This keeps executor cost bounded: the common case (clear match or clear
     /// mismatch) incurs zero executor cost.
-    pub fn score_match_with_executor(
-        &mut self,
-        query: &str,
-        candidate: &str,
-    ) -> f64 {
+    pub fn score_match_with_executor(&mut self, query: &str, candidate: &str) -> f64 {
         let static_score = Self::score_match(query, candidate);
 
         // Outside gray zone: skip executor entirely
@@ -573,27 +567,43 @@ mod tests {
 
     #[test]
     fn single_language_no_boost() {
-        let ev = MetaLogicEvidence { confidence: 1.0, language_implementations: 1 };
+        let ev = MetaLogicEvidence {
+            confidence: 1.0,
+            language_implementations: 1,
+        };
         assert_eq!(ev.multiplier(), 1.0, "single lang: no cross-lang bonus");
     }
 
     #[test]
     fn two_languages_half_confidence_boost() {
         // multiplier = 1 + clamp(0.80 × 0.50, 0, 0.30) = 1 + 0.30 = 1.30 (capped)
-        let ev = MetaLogicEvidence { confidence: 0.80, language_implementations: 2 };
-        assert!((ev.multiplier() - 1.30).abs() < 1e-10, "got {}", ev.multiplier());
+        let ev = MetaLogicEvidence {
+            confidence: 0.80,
+            language_implementations: 2,
+        };
+        assert!(
+            (ev.multiplier() - 1.30).abs() < 1e-10,
+            "got {}",
+            ev.multiplier()
+        );
     }
 
     #[test]
     fn three_languages_full_confidence() {
-        let ev = MetaLogicEvidence { confidence: 0.90, language_implementations: 3 };
+        let ev = MetaLogicEvidence {
+            confidence: 0.90,
+            language_implementations: 3,
+        };
         // 1 + clamp(0.90 × 1.0, 0, 0.30) = 1.30
         assert!((ev.multiplier() - 1.30).abs() < 1e-10);
     }
 
     #[test]
     fn multiplier_capped_at_1_30() {
-        let ev = MetaLogicEvidence { confidence: 1.0, language_implementations: 100 };
+        let ev = MetaLogicEvidence {
+            confidence: 1.0,
+            language_implementations: 100,
+        };
         assert!(ev.multiplier() <= 1.30 + 1e-10);
     }
 
@@ -618,8 +628,10 @@ mod tests {
     #[test]
     fn pascal_case_splitting_works() {
         let tokens = extract_tokens_case_preserving("HTTPSRequest");
-        assert!(tokens.contains(&"https".to_owned()) || tokens.contains(&"http".to_owned()),
-            "tokens: {tokens:?}");
+        assert!(
+            tokens.contains(&"https".to_owned()) || tokens.contains(&"http".to_owned()),
+            "tokens: {tokens:?}"
+        );
         assert!(tokens.contains(&"request".to_owned()));
     }
 
@@ -673,35 +685,64 @@ mod tests {
         let mut dedup = SemanticDedup::new_without_backend();
         dedup.register("atom-1", &"a".repeat(96), &"b".repeat(96), "some feature");
         let result = dedup.pre_declare_check(&"a".repeat(96), &"b".repeat(96), "different wording");
-        assert!(matches!(result, Err(SemanticDupError::ContentDuplicate { .. })));
+        assert!(matches!(
+            result,
+            Err(SemanticDupError::ContentDuplicate { .. })
+        ));
     }
 
     #[test]
     fn l3_duplicate_detected() {
         let mut dedup = SemanticDedup::new_without_backend();
-        dedup.register("atom-1", &"a".repeat(96), &"b".repeat(96), "binary search sorted array");
-        let result = dedup.pre_declare_check(&"c".repeat(96), &"d".repeat(96), "binary search sorted array");
-        assert!(matches!(result, Err(SemanticDupError::SemanticDuplicate { .. })));
+        dedup.register(
+            "atom-1",
+            &"a".repeat(96),
+            &"b".repeat(96),
+            "binary search sorted array",
+        );
+        let result = dedup.pre_declare_check(
+            &"c".repeat(96),
+            &"d".repeat(96),
+            "binary search sorted array",
+        );
+        assert!(matches!(
+            result,
+            Err(SemanticDupError::SemanticDuplicate { .. })
+        ));
     }
 
     #[test]
     fn distinct_features_pass_checks() {
         let mut dedup = SemanticDedup::new_without_backend();
-        dedup.register("atom-1", &"a".repeat(96), &"b".repeat(96), "binary search sorted array");
-        let result = dedup.pre_declare_check(&"c".repeat(96), &"d".repeat(96), "merge sort algorithm");
+        dedup.register(
+            "atom-1",
+            &"a".repeat(96),
+            &"b".repeat(96),
+            "binary search sorted array",
+        );
+        let result =
+            dedup.pre_declare_check(&"c".repeat(96), &"d".repeat(96), "merge sort algorithm");
         assert!(result.is_ok(), "distinct features should not trigger dedup");
     }
 
     struct AlwaysMatch;
     impl SemanticBackend for AlwaysMatch {
-        fn extract_tags(&self, _: &str) -> Result<Vec<String>, String> { Ok(vec!["sort".into()]) }
-        fn is_equivalent(&self, _: &str, _: &str) -> Result<bool, String> { Ok(true) }
+        fn extract_tags(&self, _: &str) -> Result<Vec<String>, String> {
+            Ok(vec!["sort".into()])
+        }
+        fn is_equivalent(&self, _: &str, _: &str) -> Result<bool, String> {
+            Ok(true)
+        }
     }
 
     struct AlwaysFail;
     impl SemanticBackend for AlwaysFail {
-        fn extract_tags(&self, _: &str) -> Result<Vec<String>, String> { Err("network".into()) }
-        fn is_equivalent(&self, _: &str, _: &str) -> Result<bool, String> { Err("network".into()) }
+        fn extract_tags(&self, _: &str) -> Result<Vec<String>, String> {
+            Err("network".into())
+        }
+        fn is_equivalent(&self, _: &str, _: &str) -> Result<bool, String> {
+            Err("network".into())
+        }
     }
 
     #[test]
@@ -723,24 +764,24 @@ mod tests {
         let budget_before = dedup.budget_remaining();
         // Same text → score 1.0 → above GRAY_ZONE_HIGH → skip executor
         dedup.score_match_with_executor("binary search array", "binary search array");
-        assert_eq!(dedup.budget_remaining(), budget_before, "budget unchanged for clear match");
+        assert_eq!(
+            dedup.budget_remaining(),
+            budget_before,
+            "budget unchanged for clear match"
+        );
     }
 
     #[test]
     fn budget_zero_skips_executor() {
         let mut dedup = SemanticDedup::new_with_backend(AlwaysMatch, 0);
         // No budget → executor never called
-        let _ = dedup.score_match_with_executor(
-            "compute hash value",
-            "hash calculation produce",
-        );
+        let _ = dedup.score_match_with_executor("compute hash value", "hash calculation produce");
         assert_eq!(dedup.budget_remaining(), 0);
     }
 
     #[test]
     fn circuit_breaker_opens_after_max_failures() {
-        let mut dedup = SemanticDedup::new_with_backend(AlwaysFail, 100)
-            .with_max_retries(1);
+        let mut dedup = SemanticDedup::new_with_backend(AlwaysFail, 100).with_max_retries(1);
         // Use inputs that score in the gray zone (0.3–0.7) so the executor is called.
         // "hash sort ascending" vs "hash sort ascending order" → Jaccard = 3/4 = 0.75
         // → too high; try "hash sort array" vs "hash sort ascending" → {hash,sort}∩{hash,sort,array,ascending}=2/4=0.5 ✓
@@ -752,6 +793,10 @@ mod tests {
         assert!(dedup.circuit_open());
         let budget_before = dedup.budget_remaining();
         dedup.score_match_with_executor(q, c);
-        assert_eq!(dedup.budget_remaining(), budget_before, "circuit open: no budget spent");
+        assert_eq!(
+            dedup.budget_remaining(),
+            budget_before,
+            "circuit open: no budget spent"
+        );
     }
 }

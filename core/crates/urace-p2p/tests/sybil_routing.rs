@@ -3,7 +3,6 @@
 /// Zero-collateral peers must be excluded from the candidate list before
 /// bid requests are broadcast. With all candidates filtered out, route_task
 /// returns a self-bid immediately (no network round-trip / timeout).
-
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use urace_p2p::kademlia::{KademliaTable, NodeInfo, MIN_COLLATERAL_UCR};
@@ -40,7 +39,10 @@ async fn sybil_routing_excludes_zero_collateral() {
     // Sybil registry has peer-A (sufficient collateral) but NOT peer-B.
     let mut registry = SybilRegistry::new(MIN_COLLATERAL_UCR as u128);
     registry
-        .register(collateral_record("peer-a-sufficient", MIN_COLLATERAL_UCR as u128))
+        .register(collateral_record(
+            "peer-a-sufficient",
+            MIN_COLLATERAL_UCR as u128,
+        ))
         .unwrap();
 
     let router = PeerTaskRouter::new(transport, table, "router-sybil")
@@ -66,6 +68,13 @@ fn sybil_registry_collateral_for_returns_correct_value() {
         .register(collateral_record("peer-a", MIN_COLLATERAL_UCR as u128))
         .unwrap();
 
-    assert_eq!(registry.collateral_for("peer-a"), MIN_COLLATERAL_UCR as u128);
-    assert_eq!(registry.collateral_for("unknown"), 0, "unknown peer → 0 collateral");
+    assert_eq!(
+        registry.collateral_for("peer-a"),
+        MIN_COLLATERAL_UCR as u128
+    );
+    assert_eq!(
+        registry.collateral_for("unknown"),
+        0,
+        "unknown peer → 0 collateral"
+    );
 }

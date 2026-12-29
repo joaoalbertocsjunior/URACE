@@ -4,9 +4,9 @@
 //! both ledger sides (debit on A, credit on B) settle correctly.
 
 use std::time::Duration;
+use urace_ledger::credit_ledger::{CreditLedger, UNIT};
 use urace_p2p::p2p_service::{P2PService, P2PServiceConfig};
 use urace_p2p::peer_task_router::RoutingDecision;
-use urace_ledger::credit_ledger::{CreditLedger, UNIT};
 
 #[tokio::test]
 async fn two_nodes_route_and_settle() {
@@ -35,12 +35,15 @@ async fn two_nodes_route_and_settle() {
     tokio::time::sleep(Duration::from_millis(300)).await;
 
     // ── A routes a task; B's bid responder should reply ──────────────────────
-    let router_a = svc_a.task_router.as_ref().expect("task_router not set after start_async");
+    let router_a = svc_a
+        .task_router
+        .as_ref()
+        .expect("task_router not set after start_async");
     let decision = router_a
         .route_with_cost_check(
             "task-p47-001",
             "inference",
-            0.01,   // local_cost_usd — B's bid (0.0001) must beat this
+            0.01, // local_cost_usd — B's bid (0.0001) must beat this
             "gpt-4",
             1_000,
             500,
@@ -51,12 +54,20 @@ async fn two_nodes_route_and_settle() {
     let peer_bid = match decision {
         RoutingDecision::Borrow { peer } => peer,
         RoutingDecision::ExecuteLocally => {
-            panic!("expected RoutingDecision::Borrow but got ExecuteLocally — \
-                    bid responder may not have replied in time");
+            panic!(
+                "expected RoutingDecision::Borrow but got ExecuteLocally — \
+                    bid responder may not have replied in time"
+            );
         }
     };
-    assert_eq!(peer_bid.peer_id, "nodedddd", "winning bid should come from Node B");
-    assert!(peer_bid.bid_usd < 0.01, "bid must be cheaper than local cost");
+    assert_eq!(
+        peer_bid.peer_id, "nodedddd",
+        "winning bid should come from Node B"
+    );
+    assert!(
+        peer_bid.bid_usd < 0.01,
+        "bid must be cheaper than local cost"
+    );
 
     // ── Ledger settlement — debit A, credit B ────────────────────────────────
     let dir = tempfile::tempdir().unwrap();
@@ -72,8 +83,12 @@ async fn two_nodes_route_and_settle() {
     // Floor at 1 to avoid NonPositiveAmount.
     let bid_ucr = ((peer_bid.bid_usd * UNIT as f64) as i64).max(1);
 
-    ledger_a.debit("nodeaaaa", bid_ucr, "p2p_borrow", Some(&peer_bid.task_id)).unwrap();
-    ledger_b.credit("nodedddd", bid_ucr, "p2p_earn", Some(&peer_bid.task_id)).unwrap();
+    ledger_a
+        .debit("nodeaaaa", bid_ucr, "p2p_borrow", Some(&peer_bid.task_id))
+        .unwrap();
+    ledger_b
+        .credit("nodedddd", bid_ucr, "p2p_earn", Some(&peer_bid.task_id))
+        .unwrap();
 
     let bal_a = ledger_a.balance("nodeaaaa").unwrap();
     let bal_b = ledger_b.balance("nodedddd").unwrap();

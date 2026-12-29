@@ -256,9 +256,7 @@ impl ReputationStore {
     }
 
     /// Load a store from `path`, keeping `persist_path` set for auto-persistence.
-    pub fn load_with_path(
-        path: &std::path::Path,
-    ) -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn load_with_path(path: &std::path::Path) -> Result<Self, Box<dyn std::error::Error>> {
         let mut store = Self::load(path)?;
         store.persist_path = Some(path.to_path_buf());
         Ok(store)

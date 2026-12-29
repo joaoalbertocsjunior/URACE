@@ -1,6 +1,8 @@
 //! Cycle 38 — Mesh-LLM + LangGraph + Olas adapter tests (Sprints 267–269).
 
-use urace_adapters::langgraph::{AgentGraph, GraphEdge, GraphNode, GraphRunStatus, LangGraphAdapter};
+use urace_adapters::langgraph::{
+    AgentGraph, GraphEdge, GraphNode, GraphRunStatus, LangGraphAdapter,
+};
 use urace_adapters::mesh_llm::{InferenceRequest, MeshLlmAdapter};
 use urace_adapters::olas::{OlasAdapter, OlasStatus};
 
@@ -51,10 +53,19 @@ fn langgraph_run_completes_all_nodes() {
     let adapter = LangGraphAdapter::new(None);
     let graph = AgentGraph {
         nodes: vec![
-            GraphNode { id: "n1".into(), agent_type: "planner".into() },
-            GraphNode { id: "n2".into(), agent_type: "executor".into() },
+            GraphNode {
+                id: "n1".into(),
+                agent_type: "planner".into(),
+            },
+            GraphNode {
+                id: "n2".into(),
+                agent_type: "executor".into(),
+            },
         ],
-        edges: vec![GraphEdge { from: "n1".into(), to: "n2".into() }],
+        edges: vec![GraphEdge {
+            from: "n1".into(),
+            to: "n2".into(),
+        }],
     };
     let result = adapter.run(&graph);
     assert_eq!(result.status, GraphRunStatus::Completed);
@@ -65,7 +76,10 @@ fn langgraph_run_completes_all_nodes() {
 fn langgraph_node_outputs_keyed_by_id() {
     let adapter = LangGraphAdapter::new(None);
     let graph = AgentGraph {
-        nodes: vec![GraphNode { id: "agent-x".into(), agent_type: "tool".into() }],
+        nodes: vec![GraphNode {
+            id: "agent-x".into(),
+            agent_type: "tool".into(),
+        }],
         edges: vec![],
     };
     let result = adapter.run(&graph);

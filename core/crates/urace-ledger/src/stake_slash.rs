@@ -134,7 +134,8 @@ mod tests {
 
     #[test]
     fn apply_slash_returns_correct_remaining_and_record() {
-        let (remaining, record) = apply_slash("peer-x", 2_000, SlashReason::ProtocolViolation, 99_000);
+        let (remaining, record) =
+            apply_slash("peer-x", 2_000, SlashReason::ProtocolViolation, 99_000);
         assert_eq!(record.amount_slashed, 500, "25% of 2000 = 500");
         assert_eq!(remaining, 1_500, "2000 - 500 = 1500");
         assert_eq!(record.peer_id, "peer-x");

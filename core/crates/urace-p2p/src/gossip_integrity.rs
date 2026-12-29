@@ -78,9 +78,7 @@ pub fn verify_typed_gossip(env: &GossipEnvelope, now_secs: u64) -> GossipVerifyR
     use crate::gossip_registry::GossipRegistryError;
     match validate_envelope_structural(env, now_secs) {
         Ok(()) => GossipVerifyResult::Valid,
-        Err(GossipRegistryError::Expired { age_secs }) => {
-            GossipVerifyResult::Expired { age_secs }
-        }
+        Err(GossipRegistryError::Expired { age_secs }) => GossipVerifyResult::Expired { age_secs },
         Err(GossipRegistryError::SignatureInvalid) => GossipVerifyResult::InvalidSignature,
         Err(GossipRegistryError::PayloadTooLarge { .. }) => GossipVerifyResult::InvalidSignature,
         Err(GossipRegistryError::UnknownKind(_)) => GossipVerifyResult::WrongMessageKind,
@@ -181,8 +179,8 @@ mod tests {
 
     // ── SEC-11 — Live inbound gate ────────────────────────────────────────────
 
-    use crate::gossip_registry::GossipMessageKind;
     use crate::gossip_registry::GossipEnvelope;
+    use crate::gossip_registry::GossipMessageKind;
 
     fn make_envelope(sig: &str, signed_at: u64) -> GossipEnvelope {
         GossipEnvelope {

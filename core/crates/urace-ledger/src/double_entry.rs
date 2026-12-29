@@ -78,10 +78,14 @@ impl DoubleEntryLedger {
             self.idempotency_index
                 .insert(event.idempotency_key.clone(), event.event_id.clone());
         }
-        *self.balances.entry(event.debit_account.clone()).or_insert(0) -=
-            event.amount_units as i64;
-        *self.balances.entry(event.credit_account.clone()).or_insert(0) +=
-            event.amount_units as i64;
+        *self
+            .balances
+            .entry(event.debit_account.clone())
+            .or_insert(0) -= event.amount_units as i64;
+        *self
+            .balances
+            .entry(event.credit_account.clone())
+            .or_insert(0) += event.amount_units as i64;
         self.events.push(event);
         Ok(())
     }
@@ -145,7 +149,10 @@ mod tests {
         let mut ledger = DoubleEntryLedger::new();
         ledger.record(make_event("A", "B", 100, "dup-key")).unwrap();
         let result = ledger.record(make_event("A", "B", 50, "dup-key"));
-        assert!(matches!(result, Err(LedgerError::DuplicateIdempotencyKey(_))));
+        assert!(matches!(
+            result,
+            Err(LedgerError::DuplicateIdempotencyKey(_))
+        ));
     }
 
     #[test]

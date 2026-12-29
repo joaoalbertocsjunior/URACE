@@ -7,11 +7,11 @@ use std::path::Path;
 
 use crate::cli::{ExecutorCommands, SourceCommands, TelemetryArgs, TuiArgs, WebArgs, WorkCommands};
 use crate::config;
+use crate::runtime_loop;
 use crate::state::RuntimeState;
+use urace_mcp::server::{handle_daemon_request, DaemonRequest, DaemonResponse, RuntimeHandle};
 #[allow(unused_imports)]
 use urace_tui::{App, Panel, SettlementEntry, SourceEntry, WorkTask as TuiWorkTask};
-use crate::runtime_loop;
-use urace_mcp::server::{DaemonRequest, DaemonResponse, RuntimeHandle, handle_daemon_request};
 
 fn uuid_v4() -> String {
     uuid::Uuid::new_v4().to_string()
@@ -104,26 +104,47 @@ pub async fn handle_work(root: &Path, cmd: WorkCommands, json_mode: bool) -> Res
     handle_work_with_handle(root, cmd, json_mode, None).await
 }
 
-pub async fn handle_work_with_handle(root: &Path, cmd: WorkCommands, json_mode: bool, handle: Option<&RuntimeHandle>) -> Result<()> {
+pub async fn handle_work_with_handle(
+    root: &Path,
+    cmd: WorkCommands,
+    json_mode: bool,
+    handle: Option<&RuntimeHandle>,
+) -> Result<()> {
     match cmd {
         WorkCommands::List { status } => {
             let filter = status.as_deref().unwrap_or("open");
-            let capability = if filter == "open" { None } else { Some(filter.to_owned()) };
+            let capability = if filter == "open" {
+                None
+            } else {
+                Some(filter.to_owned())
+            };
             if let Some(h) = handle {
                 match handle_daemon_request(h, DaemonRequest::WorkList { capability }) {
                     DaemonResponse::Ok { data } => {
                         if json_mode {
-                            println!("{}", serde_json::to_string_pretty(&data).unwrap_or_default());
+                            println!(
+                                "{}",
+                                serde_json::to_string_pretty(&data).unwrap_or_default()
+                            );
                         } else {
                             let items = data.as_array().map(|a| a.len()).unwrap_or(0);
                             println!("work items (filter={filter}): {items} open");
                             if let Some(arr) = data.as_array() {
                                 for t in arr {
-                                    let id = t.get("task_id").and_then(|v| v.as_str()).unwrap_or("?");
-                                    let caps = t.get("required_capabilities").and_then(|v| v.as_array())
-                                        .map(|a| a.iter().filter_map(|c| c.as_str()).collect::<Vec<_>>().join(", "))
+                                    let id =
+                                        t.get("task_id").and_then(|v| v.as_str()).unwrap_or("?");
+                                    let caps = t
+                                        .get("required_capabilities")
+                                        .and_then(|v| v.as_array())
+                                        .map(|a| {
+                                            a.iter()
+                                                .filter_map(|c| c.as_str())
+                                                .collect::<Vec<_>>()
+                                                .join(", ")
+                                        })
                                         .unwrap_or_default();
-                                    let budget = t.get("budget_ucr").and_then(|v| v.as_i64()).unwrap_or(0);
+                                    let budget =
+                                        t.get("budget_ucr").and_then(|v| v.as_i64()).unwrap_or(0);
                                     println!("  {id}: caps=[{caps}] budget={budget}");
                                 }
                             }
@@ -134,7 +155,10 @@ pub async fn handle_work_with_handle(root: &Path, cmd: WorkCommands, json_mode: 
                 }
             }
             if json_mode {
-                println!("{}", serde_json::json!({"work_items": [], "filter": filter}));
+                println!(
+                    "{}",
+                    serde_json::json!({"work_items": [], "filter": filter})
+                );
             } else {
                 println!("work items (filter={filter}): (none — work market not yet wired)");
             }
@@ -142,10 +166,19 @@ pub async fn handle_work_with_handle(root: &Path, cmd: WorkCommands, json_mode: 
 
         WorkCommands::Bid { id, amount } => {
             if let Some(h) = handle {
-                match handle_daemon_request(h, DaemonRequest::WorkBid { task_id: id.clone(), price_ucr: amount }) {
+                match handle_daemon_request(
+                    h,
+                    DaemonRequest::WorkBid {
+                        task_id: id.clone(),
+                        price_ucr: amount,
+                    },
+                ) {
                     DaemonResponse::Ok { data } => {
                         if json_mode {
-                            println!("{}", serde_json::to_string_pretty(&data).unwrap_or_default());
+                            println!(
+                                "{}",
+                                serde_json::to_string_pretty(&data).unwrap_or_default()
+                            );
                         } else {
                             println!("bid submitted: id={id} amount={amount} UCR");
                         }
@@ -163,7 +196,10 @@ pub async fn handle_work_with_handle(root: &Path, cmd: WorkCommands, json_mode: 
                 }
             }
             if json_mode {
-                println!("{}", serde_json::json!({"status": "bid_submitted", "id": id, "amount": amount}));
+                println!(
+                    "{}",
+                    serde_json::json!({"status": "bid_submitted", "id": id, "amount": amount})
+                );
             } else {
                 println!("bid submitted: id={id} amount={amount} UCR");
             }
@@ -181,7 +217,10 @@ pub async fn handle_work_with_handle(root: &Path, cmd: WorkCommands, json_mode: 
             let quarantine_path = root.join("state").join("quarantine_log.jsonl");
             if !quarantine_path.exists() {
                 if json_mode {
-                    println!("{}", serde_json::json!({"status": "not_found", "task_id": task_id}));
+                    println!(
+                        "{}",
+                        serde_json::json!({"status": "not_found", "task_id": task_id})
+                    );
                 } else {
                     println!("quarantine log not found — task '{task_id}' is not quarantined");
                 }
@@ -193,16 +232,28 @@ pub async fn handle_work_with_handle(root: &Path, cmd: WorkCommands, json_mode: 
                 .filter(|line| {
                     serde_json::from_str::<serde_json::Value>(line)
                         .ok()
-                        .and_then(|v| v.get("work_id").and_then(|w| w.as_str()).map(|w| w != task_id.as_str()))
+                        .and_then(|v| {
+                            v.get("work_id")
+                                .and_then(|w| w.as_str())
+                                .map(|w| w != task_id.as_str())
+                        })
                         .unwrap_or(true)
                 })
                 .collect();
             let removed = raw.lines().count() - kept.len();
-            std::fs::write(&quarantine_path, kept.join("\n") + if kept.is_empty() { "" } else { "\n" })?;
+            std::fs::write(
+                &quarantine_path,
+                kept.join("\n") + if kept.is_empty() { "" } else { "\n" },
+            )?;
             if json_mode {
-                println!("{}", serde_json::json!({"status": "cleared", "task_id": task_id, "entries_removed": removed}));
+                println!(
+                    "{}",
+                    serde_json::json!({"status": "cleared", "task_id": task_id, "entries_removed": removed})
+                );
             } else if removed > 0 {
-                println!("quarantine cleared: task '{task_id}' unblocked ({removed} entries removed)");
+                println!(
+                    "quarantine cleared: task '{task_id}' unblocked ({removed} entries removed)"
+                );
             } else {
                 println!("task '{task_id}' was not found in quarantine log");
             }
@@ -214,16 +265,24 @@ pub async fn handle_work_with_handle(root: &Path, cmd: WorkCommands, json_mode: 
             match market.market_clearing_price(&capability) {
                 Some(price) => {
                     if json_mode {
-                        println!("{}", serde_json::json!({"capability": capability, "market_clearing_price_ucr": price}));
+                        println!(
+                            "{}",
+                            serde_json::json!({"capability": capability, "market_clearing_price_ucr": price})
+                        );
                     } else {
                         println!("market clearing price for '{capability}': {price:.0} UCR");
                     }
                 }
                 None => {
                     if json_mode {
-                        println!("{}", serde_json::json!({"capability": capability, "market_clearing_price_ucr": null, "reason": "insufficient market data"}));
+                        println!(
+                            "{}",
+                            serde_json::json!({"capability": capability, "market_clearing_price_ucr": null, "reason": "insufficient market data"})
+                        );
                     } else {
-                        println!("insufficient market data (need \u{2265} 3 bids for '{capability}')");
+                        println!(
+                            "insufficient market data (need \u{2265} 3 bids for '{capability}')"
+                        );
                     }
                 }
             }
@@ -333,11 +392,15 @@ pub async fn handle_executor(
         ExecutorCommands::Configure { openhands_url } => {
             // Health-check the URL (async GET /health).
             let health_url = format!("{}/health", openhands_url.trim_end_matches('/'));
-            let reachable = reqwest::get(&health_url).await
+            let reachable = reqwest::get(&health_url)
+                .await
                 .map(|r| r.status().is_success())
                 .unwrap_or(false);
             println!("URL:       {openhands_url}");
-            println!("Health:    {}", if reachable { "OK" } else { "UNREACHABLE" });
+            println!(
+                "Health:    {}",
+                if reachable { "OK" } else { "UNREACHABLE" }
+            );
 
             // Write the URL to config.
             cfg.executor.openhands_base_url = Some(openhands_url.clone());
@@ -349,30 +412,38 @@ pub async fn handle_executor(
                     let _ = std::fs::create_dir_all(parent);
                 }
                 if let Err(e) = std::fs::write(&resolved, json) {
-                    eprintln!("warning: failed to write config to {}: {e}", resolved.display());
+                    eprintln!(
+                        "warning: failed to write config to {}: {e}",
+                        resolved.display()
+                    );
                 } else {
                     println!("Config:    written to {}", resolved.display());
                 }
             }
             println!("Next step: restart `urace run` to apply.");
         }
-        ExecutorCommands::Status => {
-            match cfg.executor.openhands_base_url {
-                Some(ref url) => {
-                    let health_url = format!("{}/health", url.trim_end_matches('/'));
-                    let reachable = reqwest::get(&health_url).await
-                        .map(|r| r.status().is_success())
-                        .unwrap_or(false);
-                    println!("Mode:      OpenHands @ {url} [{}]",
-                        if reachable { "reachable" } else { "unreachable" });
-                }
-                None => {
-                    println!("Mode:      mock (NativeBootstrapExecutor)");
-                    println!("Warning:   mock executor cannot perform real code changes");
-                    println!("Next step: urace executor configure --openhands-url <url>");
-                }
+        ExecutorCommands::Status => match cfg.executor.openhands_base_url {
+            Some(ref url) => {
+                let health_url = format!("{}/health", url.trim_end_matches('/'));
+                let reachable = reqwest::get(&health_url)
+                    .await
+                    .map(|r| r.status().is_success())
+                    .unwrap_or(false);
+                println!(
+                    "Mode:      OpenHands @ {url} [{}]",
+                    if reachable {
+                        "reachable"
+                    } else {
+                        "unreachable"
+                    }
+                );
             }
-        }
+            None => {
+                println!("Mode:      mock (NativeBootstrapExecutor)");
+                println!("Warning:   mock executor cannot perform real code changes");
+                println!("Next step: urace executor configure --openhands-url <url>");
+            }
+        },
     }
     Ok(())
 }
@@ -395,16 +466,24 @@ pub async fn handle_telemetry(root: &Path, args: &TelemetryArgs) -> Result<()> {
         return Ok(());
     }
 
-    println!("{:<30}  {:<30}  {:<20}  {}", "timestamp", "event_type", "peer_id", "detail");
+    println!(
+        "{:<30}  {:<30}  {:<20}  {}",
+        "timestamp", "event_type", "peer_id", "detail"
+    );
     println!("{}", "─".repeat(110));
 
     for line in &tail {
-        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
         let at = v.get("at").and_then(|x| x.as_str()).unwrap_or("-");
         let event_type = v.get("event_type").and_then(|x| x.as_str()).unwrap_or("-");
         let peer_id = v.get("peer_id").and_then(|x| x.as_str()).unwrap_or("-");
         let payload = v.get("payload").cloned().unwrap_or(serde_json::Value::Null);
-        let task_id = payload.get("task_id").and_then(|x| x.as_str()).unwrap_or("");
+        let task_id = payload
+            .get("task_id")
+            .and_then(|x| x.as_str())
+            .unwrap_or("");
         let detail = if task_id.is_empty() {
             format!("{payload}")
         } else {

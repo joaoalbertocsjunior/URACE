@@ -32,10 +32,13 @@ fn openhands_real_integration_goal_dispatch() {
     let store = urace_goals::GoalStore::open(dir.path().join("goals.jsonl"), hmac_key)
         .expect("open GoalStore");
 
-    let goal_id = format!("test-openhands-{}", std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs());
+    let goal_id = format!(
+        "test-openhands-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs()
+    );
 
     let goal = urace_goals::Goal {
         goal_id: goal_id.clone(),
@@ -158,8 +161,14 @@ fn openhands_real_quality_score_live() {
 
     let scorer = HeuristicQualityScorer;
     let score = scorer.score(&input).expect("live score must not error");
-    assert!(score > 0.0 && score <= 1.0, "live score out of range: {score}");
-    assert!(score >= 0.5, "live executor score must be >= 0.5, got {score}");
+    assert!(
+        score > 0.0 && score <= 1.0,
+        "live score out of range: {score}"
+    );
+    assert!(
+        score >= 0.5,
+        "live executor score must be >= 0.5, got {score}"
+    );
     println!("live quality score: {score:.3}");
 }
 
@@ -219,7 +228,10 @@ fn openhands_real_requeue_below_quality_threshold() {
     let mut pass_count = 0u32;
     for _ in 0..max_passes {
         let goals = store.goals_by_status(urace_goals::GoalStatus::Pending);
-        let goal = goals.iter().find(|g| g.goal_id == goal_id).expect("goal exists");
+        let goal = goals
+            .iter()
+            .find(|g| g.goal_id == goal_id)
+            .expect("goal exists");
 
         if goal.pass_count >= max_passes {
             break;
@@ -229,9 +241,14 @@ fn openhands_real_requeue_below_quality_threshold() {
     }
 
     // After max_passes, cancel further requeues.
-    store.cancel_max_passes(&goal_id).expect("cancel_max_passes");
+    store
+        .cancel_max_passes(&goal_id)
+        .expect("cancel_max_passes");
 
-    assert!(pass_count > 0, "pass_count must have incremented at least once");
+    assert!(
+        pass_count > 0,
+        "pass_count must have incremented at least once"
+    );
     assert!(
         pass_count <= max_passes,
         "pass_count {pass_count} must not exceed max_passes {max_passes}"
@@ -268,9 +285,8 @@ fn openhands_real_requeue_live() {
 fn openhands_real_ucr_mint_on_acceptance() {
     let dir = tempfile::tempdir().expect("tempdir");
     let hmac_key = [11u8; 32];
-    let ledger =
-        urace_ledger::CreditLedger::open(dir.path().join("credit_ledger.jsonl"), hmac_key)
-            .expect("open CreditLedger");
+    let ledger = urace_ledger::CreditLedger::open(dir.path().join("credit_ledger.jsonl"), hmac_key)
+        .expect("open CreditLedger");
 
     let baseline = ledger.balance("daemon").expect("baseline balance");
 
@@ -305,7 +321,8 @@ fn openhands_real_ucr_mint_on_acceptance() {
         .expect("CREDIT entry must exist in journal");
     assert!(
         credit_entry.seq > 0 || entries.len() == 1,
-        "seq_monotonic must be valid (seq={})", credit_entry.seq
+        "seq_monotonic must be valid (seq={})",
+        credit_entry.seq
     );
 
     // 4. verify_sequence_integrity passes.
@@ -323,7 +340,9 @@ fn openhands_real_ucr_mint_live() {
         eprintln!("OPENHANDS_URL or ANTHROPIC_API_KEY not set — skipping");
         return;
     }
-    println!("live UCR mint test: state machine validated by openhands_real_ucr_mint_on_acceptance");
+    println!(
+        "live UCR mint test: state machine validated by openhands_real_ucr_mint_on_acceptance"
+    );
 }
 
 fn chrono_now() -> String {

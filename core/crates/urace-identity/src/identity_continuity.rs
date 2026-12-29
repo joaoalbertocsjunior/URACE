@@ -14,8 +14,7 @@ use urace_crypto::ed25519_verify;
 
 /// Signed payload: `"migrate:{new_key_id}:{timestamp_secs}"` as UTF-8 bytes.
 pub fn canonical_payload(new_key_id: &str, timestamp_secs: u64) -> Vec<u8> {
-    format!("migrate:{new_key_id}:{timestamp_secs}")
-        .into_bytes()
+    format!("migrate:{new_key_id}:{timestamp_secs}").into_bytes()
 }
 
 /// A claim that `new_key_id` is the legitimate continuation of `old_key_id`.
@@ -79,8 +78,8 @@ pub fn verify_migration(claim: &MigrationClaim) -> Result<(), ContinuityError> {
 
     let pub_bytes = hex::decode(&claim.old_public_key_hex)
         .map_err(|e| ContinuityError::HexDecode(e.to_string()))?;
-    let sig_bytes = hex::decode(&claim.signature_hex)
-        .map_err(|e| ContinuityError::HexDecode(e.to_string()))?;
+    let sig_bytes =
+        hex::decode(&claim.signature_hex).map_err(|e| ContinuityError::HexDecode(e.to_string()))?;
 
     let payload = canonical_payload(&claim.new_key_id, claim.timestamp_secs);
 

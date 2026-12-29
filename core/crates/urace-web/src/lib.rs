@@ -35,7 +35,13 @@ pub fn make_test_state(handle: Arc<urace_mcp::server::RuntimeHandle>) -> AppStat
 
 pub async fn serve(root: PathBuf, port: u16, bind: &str, token: String) -> Result<()> {
     let env = Arc::new(build_env());
-    let state = AppState { token, root, env, runtime_handle: None, event_tx: None };
+    let state = AppState {
+        token,
+        root,
+        env,
+        runtime_handle: None,
+        event_tx: None,
+    };
 
     let static_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("static");
 
@@ -61,10 +67,22 @@ pub async fn serve(root: PathBuf, port: u16, bind: &str, token: String) -> Resul
         .route("/settlement", axum::routing::get(routes::pages::settlement))
         .route("/onboarding", axum::routing::get(routes::pages::onboarding))
         .route("/economics", axum::routing::get(routes::pages::economics))
-        .route("/composition", axum::routing::get(routes::pages::composition))
-        .route("/autoapproval", axum::routing::get(routes::pages::autoapproval))
-        .route("/solo", axum::routing::get(routes::solo_dashboard::solo_dashboard_page))
-        .route("/reserve", axum::routing::get(routes::reserve::reserve_page))
+        .route(
+            "/composition",
+            axum::routing::get(routes::pages::composition),
+        )
+        .route(
+            "/autoapproval",
+            axum::routing::get(routes::pages::autoapproval),
+        )
+        .route(
+            "/solo",
+            axum::routing::get(routes::solo_dashboard::solo_dashboard_page),
+        )
+        .route(
+            "/reserve",
+            axum::routing::get(routes::reserve::reserve_page),
+        )
         // reserve public routes (no auth)
         .merge(routes::reserve::router())
         // api routes
@@ -94,10 +112,16 @@ pub async fn serve(root: PathBuf, port: u16, bind: &str, token: String) -> Resul
         .nest("/api/composition", routes::composition::router())
         .nest("/api/autoapproval", routes::autoapproval::router())
         .merge(routes::solo_dashboard::router())
-        .route("/api/events", axum::routing::get(routes::events::sse_events))
+        .route(
+            "/api/events",
+            axum::routing::get(routes::events::sse_events),
+        )
         .route("/healthz", axum::routing::get(routes::healthz))
         .route("/readyz", axum::routing::get(routes::readyz))
-        .route("/metrics", axum::routing::get(routes::prom::prometheus_metrics))
+        .route(
+            "/metrics",
+            axum::routing::get(routes::prom::prometheus_metrics),
+        )
         // static files
         .nest_service("/static", ServeDir::new(static_dir))
         .with_state(state);
@@ -171,16 +195,31 @@ fn build_env() -> Environment<'static> {
         .unwrap();
     env.add_template("index.html", include_str!("../templates/index.html"))
         .unwrap();
-    env.add_template("settlement.html", include_str!("../templates/settlement.html"))
-        .unwrap();
-    env.add_template("onboarding.html", include_str!("../templates/onboarding.html"))
-        .unwrap();
-    env.add_template("economics.html", include_str!("../templates/economics.html"))
-        .unwrap();
-    env.add_template("composition.html", include_str!("../templates/composition.html"))
-        .unwrap();
-    env.add_template("autoapproval.html", include_str!("../templates/autoapproval.html"))
-        .unwrap();
+    env.add_template(
+        "settlement.html",
+        include_str!("../templates/settlement.html"),
+    )
+    .unwrap();
+    env.add_template(
+        "onboarding.html",
+        include_str!("../templates/onboarding.html"),
+    )
+    .unwrap();
+    env.add_template(
+        "economics.html",
+        include_str!("../templates/economics.html"),
+    )
+    .unwrap();
+    env.add_template(
+        "composition.html",
+        include_str!("../templates/composition.html"),
+    )
+    .unwrap();
+    env.add_template(
+        "autoapproval.html",
+        include_str!("../templates/autoapproval.html"),
+    )
+    .unwrap();
     env.add_template("reserve.html", include_str!("../templates/reserve.html"))
         .unwrap();
     env
@@ -197,7 +236,13 @@ mod tests {
         // Verifies that all embedded templates parse correctly at startup.
         let env = build_env();
         // The environment must contain the core page templates.
-        for name in &["base.html", "index.html", "vitals.html", "goals.html", "audit.html"] {
+        for name in &[
+            "base.html",
+            "index.html",
+            "vitals.html",
+            "goals.html",
+            "audit.html",
+        ] {
             assert!(
                 env.get_template(name).is_ok(),
                 "template {name} should be present in the environment"
@@ -211,10 +256,16 @@ mod tests {
         // which is required to safely embed values in <script> blocks.
         let env = build_env();
         let tmpl = env
-            .render_str(r#"{{ value | tojson }}"#, minijinja::context!(value => "hello"))
+            .render_str(
+                r#"{{ value | tojson }}"#,
+                minijinja::context!(value => "hello"),
+            )
             .expect("template render");
         // The result should be JSON-quoted.
-        assert!(tmpl.contains('"'), "expected JSON-quoted output, got: {tmpl}");
+        assert!(
+            tmpl.contains('"'),
+            "expected JSON-quoted output, got: {tmpl}"
+        );
     }
 
     #[test]
@@ -251,12 +302,7 @@ mod tests {
         let token_value = "super-secret-bearer-token-12345";
 
         // Render all page templates that accept a `token` context variable.
-        let page_templates = [
-            "base.html",
-            "index.html",
-            "vitals.html",
-            "sources.html",
-        ];
+        let page_templates = ["base.html", "index.html", "vitals.html", "sources.html"];
 
         for name in &page_templates {
             let tmpl = env.get_template(name).expect("template must exist");

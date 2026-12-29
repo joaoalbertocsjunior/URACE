@@ -8,12 +8,16 @@ fn doctor_warns_low_attestor_count() {
     let threshold: usize = 2;
 
     let warned = attestor_count < threshold;
-    assert!(warned, "must warn when attestors ({attestor_count}) < threshold ({threshold})");
-
-    let msg = format!(
-        "Only {attestor_count} attestor(s) available, threshold is {threshold}."
+    assert!(
+        warned,
+        "must warn when attestors ({attestor_count}) < threshold ({threshold})"
     );
-    assert!(msg.contains("Only 1 attestor"), "warn message must contain 'Only 1 attestor'");
+
+    let msg = format!("Only {attestor_count} attestor(s) available, threshold is {threshold}.");
+    assert!(
+        msg.contains("Only 1 attestor"),
+        "warn message must contain 'Only 1 attestor'"
+    );
 }
 
 /// No warning when attestors >= threshold.

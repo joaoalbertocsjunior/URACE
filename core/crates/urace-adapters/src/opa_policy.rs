@@ -12,7 +12,11 @@ pub struct OpaQuery {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum OpaDecision { Allow, Deny, Unavailable }
+pub enum OpaDecision {
+    Allow,
+    Deny,
+    Unavailable,
+}
 
 pub struct OpaPolicyAdapter {
     /// OPA query endpoint URL (e.g. "http://localhost:8181/v1/data/urace/authz/allow").
@@ -50,14 +54,22 @@ mod tests {
     #[test]
     fn opa_allows_without_endpoint() {
         let adapter = OpaPolicyAdapter::new(None);
-        let q = OpaQuery { principal: "p".into(), action: "settle".into(), resource: "l".into() };
+        let q = OpaQuery {
+            principal: "p".into(),
+            action: "settle".into(),
+            resource: "l".into(),
+        };
         assert_eq!(adapter.evaluate(&q), OpaDecision::Allow);
     }
 
     #[test]
     fn opa_unavailable_with_endpoint() {
         let adapter = OpaPolicyAdapter::new(Some("http://localhost:8181".into()));
-        let q = OpaQuery { principal: "p".into(), action: "settle".into(), resource: "l".into() };
+        let q = OpaQuery {
+            principal: "p".into(),
+            action: "settle".into(),
+            resource: "l".into(),
+        };
         assert_eq!(adapter.evaluate(&q), OpaDecision::Unavailable);
     }
 }

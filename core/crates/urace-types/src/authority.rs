@@ -71,7 +71,10 @@ mod tests {
         assert!(json_denied.contains("DENIED"), "got: {json_denied}");
 
         let json_unresolved = serde_json::to_string(&AuthorityOutcome::Unresolved).unwrap();
-        assert!(json_unresolved.contains("UNRESOLVED"), "got: {json_unresolved}");
+        assert!(
+            json_unresolved.contains("UNRESOLVED"),
+            "got: {json_unresolved}"
+        );
     }
 
     #[test]

@@ -84,7 +84,11 @@ pub enum LedgerError {
     SameAccount,
     ZeroAmount,
     AccountNotFound(String),
-    InsufficientBalance { account: String, balance: i64, requested: u64 },
+    InsufficientBalance {
+        account: String,
+        balance: i64,
+        requested: u64,
+    },
 }
 
 /// In-memory double-entry ledger for economic events.
@@ -235,7 +239,13 @@ mod tests {
     fn multiple_events_maintain_invariant() {
         let mut ledger = setup();
         ledger
-            .record_event(EconomicEvent::new("pool", "contributor-alice", 100, "a", None))
+            .record_event(EconomicEvent::new(
+                "pool",
+                "contributor-alice",
+                100,
+                "a",
+                None,
+            ))
             .unwrap();
         ledger
             .record_event(EconomicEvent::new(

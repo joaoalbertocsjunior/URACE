@@ -33,7 +33,11 @@ pub enum SetBorrowError {
     PaymentDistributionFailed,
     /// PR-C: declared price exceeds the 10% executor median ceiling.
     #[error("borrow price {price} for atom {atom_id} exceeds executor median ceiling {ceiling}")]
-    CeilingExceeded { atom_id: String, price: u64, ceiling: u64 },
+    CeilingExceeded {
+        atom_id: String,
+        price: u64,
+        ceiling: u64,
+    },
     /// PR-D: atom is force-deprecated; borrowing is not permitted.
     #[error("atom {atom_id} is force-deprecated and cannot be borrowed")]
     DeprecatedFeature { atom_id: String },
@@ -104,7 +108,8 @@ impl SetEquityLedger {
 
     /// Register the capability string for an atom so market prices can be queried.
     pub fn register_atom_capability(&self, atom_id: &str, capability: &str) {
-        self.atom_capabilities.insert(atom_id.to_owned(), capability.to_owned());
+        self.atom_capabilities
+            .insert(atom_id.to_owned(), capability.to_owned());
     }
 
     /// Set the declared borrow price for an atom.
@@ -121,7 +126,8 @@ impl SetEquityLedger {
     /// `EXECUTOR_MEDIAN_CEILING_FRACTION` (10%) of the median executor cost reference derived
     /// from recent bids. When no market data exists, the price passes through unclamped.
     pub fn atom_borrow_price(&self, atom_id: &str) -> u64 {
-        let declared = self.declared_prices
+        let declared = self
+            .declared_prices
             .get(atom_id)
             .map(|p| *p)
             .unwrap_or(DEFAULT_ATOM_BORROW_PRICE);
@@ -151,8 +157,8 @@ impl SetEquityLedger {
             if let Some(market_f) = self.market.market_clearing_price(cap.as_str()) {
                 let market_ucr = market_f as u64;
                 if market_ucr > 0 {
-                    let threshold = market_ucr / 10;   // 10% of market
-                    let floor = market_ucr * 9 / 10;   // 90% of market
+                    let threshold = market_ucr / 10; // 10% of market
+                    let floor = market_ucr * 9 / 10; // 90% of market
                     if after_ceiling < threshold {
                         return floor;
                     }
@@ -167,11 +173,7 @@ impl SetEquityLedger {
     ///
     /// Returns `Err(SetBorrowError::CeilingExceeded)` when the price violates the ceiling.
     /// When no market data is available the price is accepted without restriction.
-    pub fn check_price_ceiling(
-        &self,
-        atom_id: &str,
-        price_ucr: u64,
-    ) -> Result<(), SetBorrowError> {
+    pub fn check_price_ceiling(&self, atom_id: &str, price_ucr: u64) -> Result<(), SetBorrowError> {
         let cap = match self.atom_capabilities.get(atom_id) {
             Some(c) => c.clone(),
             None => return Ok(()),
@@ -193,7 +195,10 @@ impl SetEquityLedger {
 
     /// Total borrow price for a set: sum of each atom's borrow price.
     pub fn set_borrow_price(&self, set: &FeatureSet) -> u64 {
-        set.atom_ids.iter().map(|id| self.atom_borrow_price(id)).sum()
+        set.atom_ids
+            .iter()
+            .map(|id| self.atom_borrow_price(id))
+            .sum()
     }
 
     /// Atomically borrow all atoms in a set for `borrower_id`.
@@ -218,7 +223,9 @@ impl SetEquityLedger {
         // Reject before any acquisition if any atom in the set is force-deprecated.
         for atom_id in &set.atom_ids {
             if self.deprecated_atoms.contains_key(atom_id.as_str()) {
-                return Err(SetBorrowError::DeprecatedFeature { atom_id: atom_id.clone() });
+                return Err(SetBorrowError::DeprecatedFeature {
+                    atom_id: atom_id.clone(),
+                });
             }
         }
 
@@ -231,7 +238,11 @@ impl SetEquityLedger {
                 return Err(SetBorrowError::PaymentNotVerified {
                     reason: format!(
                         "proof {} paid {} rail units, required {} ({} UCR × {} rate)",
-                        proof.proof_id(), paid, required, total_price, peg_rate
+                        proof.proof_id(),
+                        paid,
+                        required,
+                        total_price,
+                        peg_rate
                     ),
                 });
             }
@@ -246,7 +257,8 @@ impl SetEquityLedger {
                     // Rollback in reverse acquisition order.
                     for (prev_atom_id, _) in acquired.iter().rev() {
                         if let Err(rel_err) =
-                            self.atom_ledger.release(prev_atom_id, borrower_id, BORROW_UNITS)
+                            self.atom_ledger
+                                .release(prev_atom_id, borrower_id, BORROW_UNITS)
                         {
                             tracing::warn!(
                                 "borrow_set rollback: release failed for atom {prev_atom_id}: {rel_err}"
@@ -266,9 +278,16 @@ impl SetEquityLedger {
         let _splits = self.proportional_split_for_set(set, total_price);
 
         if let Some(tx) = &self.event_tx {
-            let tags: Vec<String> = set.atom_ids.iter().map(|id| {
-                self.atom_capabilities.get(id.as_str()).map(|c| c.clone()).unwrap_or_else(|| id.clone())
-            }).collect();
+            let tags: Vec<String> = set
+                .atom_ids
+                .iter()
+                .map(|id| {
+                    self.atom_capabilities
+                        .get(id.as_str())
+                        .map(|c| c.clone())
+                        .unwrap_or_else(|| id.clone())
+                })
+                .collect();
             let _ = tx.send(ExchangeEvent::FeatureBorrowed { tags });
         }
 
@@ -296,7 +315,7 @@ impl SetEquityLedger {
 
         for (i, atom_id) in set.atom_ids.iter().enumerate() {
             let share = if i == set.atom_ids.len() - 1 {
-                total_amount - total_distributed  // last atom absorbs remainder
+                total_amount - total_distributed // last atom absorbs remainder
             } else {
                 atom_share
             };
@@ -316,9 +335,9 @@ mod tests {
     use crate::feature_equity::FeatureEquityLedger;
     use crate::feature_set::build_set;
     use urace_settlement::payment_proof::PaymentProof;
+    use urace_types::{WorkBid, WorkTask};
     use urace_work::work_market::WorkMarket;
     use urace_work::work_policy::WorkPolicy;
-    use urace_types::{WorkBid, WorkTask};
 
     fn open_market() -> Arc<WorkMarket> {
         Arc::new(WorkMarket::new(WorkPolicy {
@@ -332,17 +351,30 @@ mod tests {
     fn seed_market_bids(market: &WorkMarket, capability: &str, prices: &[i64]) {
         for (i, &price) in prices.iter().enumerate() {
             let tid = format!("task-{capability}-{i}");
-            market.post_task(WorkTask { task_id: tid.clone(),
-            required_capabilities: vec![capability.to_owned()],
-            budget_ucr: 1_000_000,
-            posted_at: "2026-01-01T00:00:00Z".to_owned(),
-            poster_peer_id: "poster".to_owned(), economy_scope: urace_types::EconomyScope::default() }, false).unwrap();
-            market.submit_bid(WorkBid { bid_id: format!("bid-{capability}-{i}"),
-            executor_peer_id: format!("peer-{i}"),
-            task_id: tid,
-            bid_price_ucr: price,
-            capabilities: vec![capability.to_owned()],
-            submitted_at: "2026-01-01T00:01:00Z".to_owned(), economy_scope: urace_types::EconomyScope::default() }).unwrap();
+            market
+                .post_task(
+                    WorkTask {
+                        task_id: tid.clone(),
+                        required_capabilities: vec![capability.to_owned()],
+                        budget_ucr: 1_000_000,
+                        posted_at: "2026-01-01T00:00:00Z".to_owned(),
+                        poster_peer_id: "poster".to_owned(),
+                        economy_scope: urace_types::EconomyScope::default(),
+                    },
+                    false,
+                )
+                .unwrap();
+            market
+                .submit_bid(WorkBid {
+                    bid_id: format!("bid-{capability}-{i}"),
+                    executor_peer_id: format!("peer-{i}"),
+                    task_id: tid,
+                    bid_price_ucr: price,
+                    capabilities: vec![capability.to_owned()],
+                    submitted_at: "2026-01-01T00:01:00Z".to_owned(),
+                    economy_scope: urace_types::EconomyScope::default(),
+                })
+                .unwrap();
         }
     }
 
@@ -372,7 +404,10 @@ mod tests {
         sel.set_declared_price("atom-manip", 50);
 
         let price = sel.atom_borrow_price("atom-manip");
-        assert_eq!(price, 900, "declared at 5% of market must be floored to 90%");
+        assert_eq!(
+            price, 900,
+            "declared at 5% of market must be floored to 90%"
+        );
     }
 
     #[test]
@@ -399,9 +434,14 @@ mod tests {
 
         sel.set_declared_price("atom-bs-1", 300);
         sel.set_declared_price("atom-bs-2", 300);
-        let set = build_set(vec!["atom-bs-1".to_owned(), "atom-bs-2".to_owned()], "borrow-test");
+        let set = build_set(
+            vec!["atom-bs-1".to_owned(), "atom-bs-2".to_owned()],
+            "borrow-test",
+        );
 
-        let proof = PaymentProof::Solo { nonce: "test-solo".into() };
+        let proof = PaymentProof::Solo {
+            nonce: "test-solo".into(),
+        };
         let keys = sel.borrow_set(&set, "borrower-a", &proof, 1).unwrap();
         assert_eq!(keys.len(), 2, "must return one key per atom");
         assert_eq!(keys[0].atom_id, "atom-bs-1");
@@ -420,14 +460,18 @@ mod tests {
 
         // Pre-load atom-bs-fail to full capacity (10_000 bp) for the borrower.
         // acquire() rejects any further units beyond EQUITY_TOTAL_BP.
-        ledger.acquire("atom-bs-fail", "borrower-b", 10_000).unwrap();
+        ledger
+            .acquire("atom-bs-fail", "borrower-b", 10_000)
+            .unwrap();
 
         let set = build_set(
             vec!["atom-bs-ok".to_owned(), "atom-bs-fail".to_owned()],
             "partial-fail-test",
         );
 
-        let proof = PaymentProof::Solo { nonce: "rollback-solo".into() };
+        let proof = PaymentProof::Solo {
+            nonce: "rollback-solo".into(),
+        };
         let err = sel.borrow_set(&set, "borrower-b", &proof, 1).unwrap_err();
         assert!(
             matches!(err, SetBorrowError::AtomBorrowFailed { ref atom_id, .. } if atom_id == "atom-bs-fail"),
@@ -436,7 +480,8 @@ mod tests {
 
         // atom-bs-ok must have been rolled back — balance unchanged.
         assert_eq!(
-            ledger.balance("atom-bs-ok", "borrower-b"), 0,
+            ledger.balance("atom-bs-ok", "borrower-b"),
+            0,
             "rolled-back atom must have zero balance"
         );
     }
@@ -458,7 +503,10 @@ mod tests {
         sel.set_declared_price("atom-ceil", 500);
 
         let price = sel.atom_borrow_price("atom-ceil");
-        assert_eq!(price, 100, "price must be clamped to 10% of executor median (PR-C)");
+        assert_eq!(
+            price, 100,
+            "price must be clamped to 10% of executor median (PR-C)"
+        );
     }
 
     #[test]
@@ -474,7 +522,10 @@ mod tests {
         sel.set_declared_price("atom-below", 80);
         // No market data → ceiling absent, floor not triggered → declared passes through.
         let price = sel.atom_borrow_price("atom-below");
-        assert_eq!(price, 80, "price {price} must pass through unchanged when no market data");
+        assert_eq!(
+            price, 80,
+            "price {price} must pass through unchanged when no market data"
+        );
     }
 
     #[test]
@@ -488,7 +539,14 @@ mod tests {
         // Ceiling = 10% of 2000 = 200. Any price > 200 must be rejected.
         let result = sel.check_price_ceiling("atom-check", 500);
         assert!(
-            matches!(result, Err(SetBorrowError::CeilingExceeded { price: 500, ceiling: 200, .. })),
+            matches!(
+                result,
+                Err(SetBorrowError::CeilingExceeded {
+                    price: 500,
+                    ceiling: 200,
+                    ..
+                })
+            ),
             "expected CeilingExceeded, got {result:?}"
         );
     }
@@ -517,7 +575,10 @@ mod tests {
         sel.set_declared_price("atom-nmd", 9999);
         // No market data → ceiling not applied; price passes through.
         let price = sel.atom_borrow_price("atom-nmd");
-        assert_eq!(price, 9999, "no market data → price passes through unclamped");
+        assert_eq!(
+            price, 9999,
+            "no market data → price passes through unclamped"
+        );
     }
 
     #[test]
@@ -539,9 +600,21 @@ mod tests {
         // atom-a: alice=300 (60%), bob=200 (40%)
         // atom-b: carol=500 (100%)
         let splits = sel.proportional_split_for_set(&set, 1_000);
-        let alice: u64 = splits.iter().filter(|(h, _)| h == "alice").map(|(_, s)| s).sum();
-        let bob: u64   = splits.iter().filter(|(h, _)| h == "bob").map(|(_, s)| s).sum();
-        let carol: u64 = splits.iter().filter(|(h, _)| h == "carol").map(|(_, s)| s).sum();
+        let alice: u64 = splits
+            .iter()
+            .filter(|(h, _)| h == "alice")
+            .map(|(_, s)| s)
+            .sum();
+        let bob: u64 = splits
+            .iter()
+            .filter(|(h, _)| h == "bob")
+            .map(|(_, s)| s)
+            .sum();
+        let carol: u64 = splits
+            .iter()
+            .filter(|(h, _)| h == "carol")
+            .map(|(_, s)| s)
+            .sum();
 
         assert_eq!(alice, 300);
         assert_eq!(bob, 200);
@@ -560,7 +633,9 @@ mod tests {
         sel.mark_deprecated("atom-dep-x");
         let set = build_set(vec!["atom-dep-x".to_owned()], "depr-test");
 
-        let proof = PaymentProof::Solo { nonce: "dep-solo".into() };
+        let proof = PaymentProof::Solo {
+            nonce: "dep-solo".into(),
+        };
         let err = sel.borrow_set(&set, "borrower-z", &proof, 1).unwrap_err();
         assert!(
             matches!(err, SetBorrowError::DeprecatedFeature { ref atom_id } if atom_id == "atom-dep-x"),
@@ -576,9 +651,14 @@ mod tests {
 
         // Atom NOT marked deprecated — borrow must succeed.
         let set = build_set(vec!["atom-ok-x".to_owned()], "ok-test");
-        let proof = PaymentProof::Solo { nonce: "ok-solo".into() };
+        let proof = PaymentProof::Solo {
+            nonce: "ok-solo".into(),
+        };
         let result = sel.borrow_set(&set, "borrower-ok", &proof, 1);
-        assert!(result.is_ok(), "borrow of non-deprecated atom must succeed: {result:?}");
+        assert!(
+            result.is_ok(),
+            "borrow of non-deprecated atom must succeed: {result:?}"
+        );
     }
 
     // ── PR-A payment proof tests ──────────────────────────────────────────────
@@ -592,7 +672,10 @@ mod tests {
         let set = build_set(vec!["atom-pa-1".to_owned()], "pa-solo");
         let proof = PaymentProof::Solo { nonce: "s1".into() };
         let result = sel.borrow_set(&set, "borrower-pa", &proof, 10);
-        assert!(result.is_ok(), "Solo proof must bypass payment check: {result:?}");
+        assert!(
+            result.is_ok(),
+            "Solo proof must bypass payment check: {result:?}"
+        );
     }
 
     #[test]
@@ -609,7 +692,10 @@ mod tests {
             settled_at: 1_000_000,
         };
         let result = sel.borrow_set(&set, "borrower-ln", &proof, 2);
-        assert!(result.is_ok(), "sufficient Lightning payment must succeed: {result:?}");
+        assert!(
+            result.is_ok(),
+            "sufficient Lightning payment must succeed: {result:?}"
+        );
     }
 
     #[test]
@@ -625,7 +711,9 @@ mod tests {
             amount_sats: 1,
             settled_at: 1_000_000,
         };
-        let err = sel.borrow_set(&set, "borrower-ln-fail", &proof, 2).unwrap_err();
+        let err = sel
+            .borrow_set(&set, "borrower-ln-fail", &proof, 2)
+            .unwrap_err();
         assert!(
             matches!(err, SetBorrowError::PaymentNotVerified { .. }),
             "insufficient payment must be rejected: {err:?}"
@@ -641,6 +729,9 @@ mod tests {
         let set = build_set(vec!["atom-sys-1".to_owned()], "pa-sys");
         let proof = PaymentProof::SystemicRelease { nonce: "n1".into() };
         let result = sel.borrow_set(&set, "borrower-sys", &proof, 100);
-        assert!(result.is_ok(), "SystemicRelease proof must bypass payment check: {result:?}");
+        assert!(
+            result.is_ok(),
+            "SystemicRelease proof must bypass payment check: {result:?}"
+        );
     }
 }

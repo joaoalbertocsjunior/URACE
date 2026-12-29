@@ -1,21 +1,27 @@
 //! A12 — Python starter scaffold.
 
+use super::{write_if_absent, Scaffold};
 use std::path::{Path, PathBuf};
-use super::{Scaffold, write_if_absent};
 
 pub struct PythonScaffold;
 
 impl Scaffold for PythonScaffold {
-    fn lang_name(&self) -> &'static str { "python" }
+    fn lang_name(&self) -> &'static str {
+        "python"
+    }
 
     fn apply(&self, project_dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
         let mut created = Vec::new();
 
         let req = project_dir.join("requirements.txt");
-        if let Some(p) = write_if_absent(&req, REQUIREMENTS)? { created.push(p); }
+        if let Some(p) = write_if_absent(&req, REQUIREMENTS)? {
+            created.push(p);
+        }
 
         let agent = project_dir.join("agents").join("starter.py");
-        if let Some(p) = write_if_absent(&agent, STARTER_PY)? { created.push(p); }
+        if let Some(p) = write_if_absent(&agent, STARTER_PY)? {
+            created.push(p);
+        }
 
         Ok(created)
     }

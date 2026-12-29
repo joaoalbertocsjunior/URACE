@@ -8,7 +8,10 @@ pub struct ConstitutionalParam<T: Clone> {
 
 impl<T: Clone> ConstitutionalParam<T> {
     pub fn new(initial: T) -> Self {
-        Self { value: initial, last_changed_epoch: 0 }
+        Self {
+            value: initial,
+            last_changed_epoch: 0,
+        }
     }
 
     pub fn get(&self) -> &T {
@@ -30,7 +33,13 @@ mod tests {
         // Assert weighted_quorum_reached returns false against the 0.66 threshold.
         let required = crate::constitutional::CONSTITUTIONAL_QUORUM_FRACTION;
         let actual_quorum = 0.50f64;
-        assert!(actual_quorum < required, "50% quorum must not meet constitutional threshold");
-        assert!(0.70f64 >= required, "70% quorum must meet constitutional threshold");
+        assert!(
+            actual_quorum < required,
+            "50% quorum must not meet constitutional threshold"
+        );
+        assert!(
+            0.70f64 >= required,
+            "70% quorum must meet constitutional threshold"
+        );
     }
 }

@@ -39,7 +39,14 @@ pub struct ParsedIntent {
 /// Stateless parser — construct once, call `parse` many times.
 pub struct IntentParser;
 
-const URGENCY_KEYWORDS: &[&str] = &["urgent", "critical", "block", "blocking", "immediately", "asap"];
+const URGENCY_KEYWORDS: &[&str] = &[
+    "urgent",
+    "critical",
+    "block",
+    "blocking",
+    "immediately",
+    "asap",
+];
 
 // Connectors that indicate separate subtasks.
 const SPLIT_CONNECTORS: &[&str] = &[" and ", " then ", " also ", " plus ", " as well as "];
@@ -49,9 +56,21 @@ impl IntentParser {
         let lower = text.trim().to_lowercase();
         let title = truncate_title(text);
         let scope = scope_for(&lower);
-        let priority = if URGENCY_KEYWORDS.iter().any(|kw| lower.contains(kw)) { 80 } else { 50 };
+        let priority = if URGENCY_KEYWORDS.iter().any(|kw| lower.contains(kw)) {
+            80
+        } else {
+            50
+        };
         let subtasks = split_into_subtasks(&lower);
-        ParsedIntent { title, scope, priority, subtasks, confidence: 0.5, clarification_question: None, session_id: None }
+        ParsedIntent {
+            title,
+            scope,
+            priority,
+            subtasks,
+            confidence: 0.5,
+            clarification_question: None,
+            session_id: None,
+        }
     }
 }
 
@@ -82,7 +101,11 @@ fn subtask_from_clause(clause: &str) -> SubtaskSpec {
     let capability = scope_for(clause);
     let version_hint = extract_version(clause);
     let sla_ms = extract_sla_ms(clause);
-    SubtaskSpec { capability, version_hint, sla_ms }
+    SubtaskSpec {
+        capability,
+        version_hint,
+        sla_ms,
+    }
 }
 
 /// Extract version patterns: `v1.2`, `v2`, `version 3`.
@@ -90,10 +113,17 @@ fn extract_version(text: &str) -> Option<String> {
     // Try "v<digits>" or "v<digits>.<digits>"
     let v_prefix = text.find('v').and_then(|i| {
         let rest = &text[i + 1..];
-        let end = rest.find(|c: char| !c.is_ascii_digit() && c != '.')
+        let end = rest
+            .find(|c: char| !c.is_ascii_digit() && c != '.')
             .unwrap_or(rest.len());
         let ver = &rest[..end];
-        if ver.is_empty() || !ver.chars().next().map(|c| c.is_ascii_digit()).unwrap_or(false) {
+        if ver.is_empty()
+            || !ver
+                .chars()
+                .next()
+                .map(|c| c.is_ascii_digit())
+                .unwrap_or(false)
+        {
             None
         } else {
             Some(format!("v{ver}"))
@@ -106,7 +136,8 @@ fn extract_version(text: &str) -> Option<String> {
     // Try "version <digits>"
     if let Some(pos) = text.find("version ") {
         let rest = &text[pos + 8..];
-        let end = rest.find(|c: char| !c.is_ascii_digit() && c != '.')
+        let end = rest
+            .find(|c: char| !c.is_ascii_digit() && c != '.')
             .unwrap_or(rest.len());
         let ver = rest[..end].trim();
         if !ver.is_empty() {
@@ -122,7 +153,9 @@ fn extract_sla_ms(text: &str) -> Option<u64> {
     for prefix in &["within ", "under ", "in "] {
         if let Some(pos) = text.find(prefix) {
             let rest = &text[pos + prefix.len()..];
-            let num_end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+            let num_end = rest
+                .find(|c: char| !c.is_ascii_digit())
+                .unwrap_or(rest.len());
             let num_str = &rest[..num_end];
             let suffix = rest[num_end..].trim_start();
             if let Ok(n) = num_str.parse::<u64>() {
@@ -170,7 +203,8 @@ mod tests {
 
     #[test]
     fn splits_on_and_connector() {
-        let p = IntentParser::parse("reduce memory usage in executor and improve coverage in testing");
+        let p =
+            IntentParser::parse("reduce memory usage in executor and improve coverage in testing");
         assert_eq!(p.subtasks.len(), 2);
         let caps: Vec<&str> = p.subtasks.iter().map(|s| s.capability.as_str()).collect();
         assert!(caps[0] == "executor" || caps[0] == "memory");

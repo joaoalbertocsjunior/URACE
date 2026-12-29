@@ -24,10 +24,7 @@ impl std::fmt::Display for CodexExecutorError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             CodexExecutorError::MissingApiKey => write!(f, "OPENAI_API_KEY is not set"),
-            CodexExecutorError::InvalidApiKey => write!(
-                f,
-                "OPENAI_API_KEY is invalid (HTTP 401)"
-            ),
+            CodexExecutorError::InvalidApiKey => write!(f, "OPENAI_API_KEY is invalid (HTTP 401)"),
             CodexExecutorError::RateLimited => write!(f, "OpenAI API rate-limited (HTTP 429)"),
             CodexExecutorError::HttpError(msg) => write!(f, "HTTP error: {msg}"),
             CodexExecutorError::OutputValidationFailed(msg) => {
@@ -127,7 +124,10 @@ impl CodexExecutor {
         let response = self
             .client
             .post(OPENAI_API_URL)
-            .header("Authorization", format!("Bearer {}", self.api_key.expose_secret()))
+            .header(
+                "Authorization",
+                format!("Bearer {}", self.api_key.expose_secret()),
+            )
             .header("Content-Type", "application/json")
             .json(&body)
             .send()
@@ -142,7 +142,9 @@ impl CodexExecutor {
         }
         if !status.is_success() {
             let err = response.text().unwrap_or_else(|_| status.to_string());
-            return Err(CodexExecutorError::HttpError(format!("HTTP {status}: {err}")));
+            return Err(CodexExecutorError::HttpError(format!(
+                "HTTP {status}: {err}"
+            )));
         }
 
         let resp_json: serde_json::Value = response
