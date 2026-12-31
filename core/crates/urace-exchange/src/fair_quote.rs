@@ -89,6 +89,52 @@ pub enum DeprecationState {
     Force,
 }
 
+/// Caller-supplied axis context used by a ledger to build a `FairQuote`
+/// from a base price. The ledger fills in `base_price_ucr`, derives
+/// `anti_manip_floor_applied` / `executor_median_ceiling_applied` /
+/// `deprecation_state` from its own state, and copies the remaining 14
+/// axes verbatim from this context.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FairQuoteContext {
+    pub evidence_grade: EvidenceGrade,
+    pub composition_depth: u8,
+    pub economy_scope: EconomyScope,
+    pub settlement_rail: SettlementRail,
+    pub relay_hops: u8,
+    pub mint_vesting_unvested_pct: u8,
+    pub subsidy_phase: SubsidyPhase,
+    pub drift_bond_state: DriftBondState,
+    pub burn_supply_delta_bps: i32,
+    pub peg_rate_drift_bps: i32,
+    pub equity_concentration_bps: u16,
+    pub dust_redistribution_units: u64,
+    pub sybil_weight_bps: u16,
+    pub deprecation_state: DeprecationState,
+    pub time_delta_epochs: u32,
+}
+
+impl Default for FairQuoteContext {
+    fn default() -> Self {
+        Self {
+            evidence_grade: EvidenceGrade::E2,
+            composition_depth: 0,
+            economy_scope: EconomyScope::P2POnly,
+            settlement_rail: SettlementRail::EvmUsdc,
+            relay_hops: 0,
+            mint_vesting_unvested_pct: 0,
+            subsidy_phase: SubsidyPhase::SteadyState,
+            drift_bond_state: DriftBondState::Bonded,
+            burn_supply_delta_bps: 0,
+            peg_rate_drift_bps: 0,
+            equity_concentration_bps: 0,
+            dust_redistribution_units: 0,
+            sybil_weight_bps: BPS_SCALE as u16,
+            deprecation_state: DeprecationState::Active,
+            time_delta_epochs: 0,
+        }
+    }
+}
+
 /// Immutable snapshot of the 17 axes that qualify a borrow quote.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FairQuote {

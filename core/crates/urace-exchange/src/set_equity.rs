@@ -14,6 +14,7 @@ use std::sync::Arc;
 use dashmap::DashMap;
 use thiserror::Error;
 
+use crate::fair_quote::{DeprecationState, FairQuote, FairQuoteContext, FAIR_QUOTE_SCHEMA_VERSION};
 use crate::feature_equity::{FeatureEquityLedger, ReassemblyKey};
 use crate::feature_set::FeatureSet;
 use urace_settlement::payment_proof::PaymentProof;
@@ -191,6 +192,94 @@ impl SetEquityLedger {
             });
         }
         Ok(())
+    }
+
+    /// Build the canonical `FairQuote` for a single atom.
+    ///
+    /// The ledger supplies three ledger-derived axes — `base_price_ucr`
+    /// (via `atom_borrow_price`), `anti_manip_floor_applied`,
+    /// `executor_median_ceiling_applied` — and overrides `deprecation_state`
+    /// to `Force` when the atom is marked deprecated. The remaining 14 axes
+    /// are copied verbatim from `ctx`.
+    pub fn atom_fair_quote(&self, atom_id: &str, ctx: &FairQuoteContext) -> FairQuote {
+        let declared = self
+            .declared_prices
+            .get(atom_id)
+            .map(|p| *p)
+            .unwrap_or(DEFAULT_ATOM_BORROW_PRICE);
+
+        let (ceiling_fired, after_ceiling) = if let Some(cap) = self.atom_capabilities.get(atom_id)
+        {
+            if let Some(median) = self.market.median_executor_cost(cap.as_str()) {
+                let ceiling = (median as f64 * EXECUTOR_MEDIAN_CEILING_FRACTION) as u64;
+                if ceiling > 0 && declared > ceiling {
+                    (true, ceiling)
+                } else {
+                    (false, declared)
+                }
+            } else {
+                (false, declared)
+            }
+        } else {
+            (false, declared)
+        };
+
+        let (floor_fired, final_price) = if let Some(cap) = self.atom_capabilities.get(atom_id) {
+            if let Some(market_f) = self.market.market_clearing_price(cap.as_str()) {
+                let market_ucr = market_f as u64;
+                if market_ucr > 0 {
+                    let threshold = market_ucr / 10;
+                    let floor = market_ucr * 9 / 10;
+                    if after_ceiling < threshold {
+                        (true, floor)
+                    } else {
+                        (false, after_ceiling)
+                    }
+                } else {
+                    (false, after_ceiling)
+                }
+            } else {
+                (false, after_ceiling)
+            }
+        } else {
+            (false, after_ceiling)
+        };
+
+        let deprecation_state = if self.is_deprecated(atom_id) {
+            DeprecationState::Force
+        } else {
+            ctx.deprecation_state
+        };
+
+        FairQuote {
+            schema_version: FAIR_QUOTE_SCHEMA_VERSION,
+            base_price_ucr: final_price,
+            evidence_grade: ctx.evidence_grade,
+            composition_depth: ctx.composition_depth,
+            economy_scope: ctx.economy_scope,
+            settlement_rail: ctx.settlement_rail,
+            relay_hops: ctx.relay_hops,
+            mint_vesting_unvested_pct: ctx.mint_vesting_unvested_pct,
+            subsidy_phase: ctx.subsidy_phase,
+            drift_bond_state: ctx.drift_bond_state,
+            anti_manip_floor_applied: floor_fired,
+            executor_median_ceiling_applied: ceiling_fired,
+            burn_supply_delta_bps: ctx.burn_supply_delta_bps,
+            peg_rate_drift_bps: ctx.peg_rate_drift_bps,
+            equity_concentration_bps: ctx.equity_concentration_bps,
+            dust_redistribution_units: ctx.dust_redistribution_units,
+            sybil_weight_bps: ctx.sybil_weight_bps,
+            deprecation_state,
+            time_delta_epochs: ctx.time_delta_epochs,
+        }
+    }
+
+    /// Build one `FairQuote` per atom in `set`. Preserves atom order.
+    pub fn set_fair_quote(&self, set: &FeatureSet, ctx: &FairQuoteContext) -> Vec<FairQuote> {
+        set.atom_ids
+            .iter()
+            .map(|id| self.atom_fair_quote(id, ctx))
+            .collect()
     }
 
     /// Total borrow price for a set: sum of each atom's borrow price.
@@ -718,6 +807,85 @@ mod tests {
             matches!(err, SetBorrowError::PaymentNotVerified { .. }),
             "insufficient payment must be rejected: {err:?}"
         );
+    }
+
+    // ── FairQuote coupling tests (Parity #1 wiring) ─────────────────────────
+
+    #[test]
+    fn atom_fair_quote_base_price_equals_atom_borrow_price() {
+        let ledger = Arc::new(FeatureEquityLedger::new());
+        let market = open_market();
+        let sel = SetEquityLedger::new(Arc::clone(&ledger), Arc::clone(&market));
+        sel.set_declared_price("atom-fq-base", 1_234);
+
+        let q = sel.atom_fair_quote("atom-fq-base", &FairQuoteContext::default());
+        assert_eq!(q.base_price_ucr, 1_234);
+        assert!(!q.anti_manip_floor_applied);
+        assert!(!q.executor_median_ceiling_applied);
+        assert!(matches!(q.deprecation_state, DeprecationState::Active));
+        q.validate().unwrap();
+    }
+
+    #[test]
+    fn atom_fair_quote_marks_floor_fired() {
+        let ledger = Arc::new(FeatureEquityLedger::new());
+        let market = open_market();
+        seed_market_bids(&market, "cap-fq-floor", &[1000, 1000, 1000]);
+        let sel = SetEquityLedger::new(Arc::clone(&ledger), Arc::clone(&market));
+        sel.register_atom_capability("atom-fq-floor", "cap-fq-floor");
+        sel.set_declared_price("atom-fq-floor", 50);
+
+        let q = sel.atom_fair_quote("atom-fq-floor", &FairQuoteContext::default());
+        assert!(q.anti_manip_floor_applied, "floor must fire");
+        assert_eq!(q.base_price_ucr, 900);
+    }
+
+    #[test]
+    fn atom_fair_quote_marks_ceiling_fired() {
+        let ledger = Arc::new(FeatureEquityLedger::new());
+        let market = open_market();
+        seed_market_bids(&market, "cap-fq-ceil", &[1000, 1000, 1000]);
+        let sel = SetEquityLedger::new(Arc::clone(&ledger), Arc::clone(&market));
+        sel.register_atom_capability("atom-fq-ceil", "cap-fq-ceil");
+        sel.set_declared_price("atom-fq-ceil", 500);
+
+        let q = sel.atom_fair_quote("atom-fq-ceil", &FairQuoteContext::default());
+        assert!(q.executor_median_ceiling_applied, "ceiling must fire");
+        assert_eq!(q.base_price_ucr, 100);
+    }
+
+    #[test]
+    fn atom_fair_quote_force_deprecates() {
+        let ledger = Arc::new(FeatureEquityLedger::new());
+        let market = open_market();
+        let sel = SetEquityLedger::new(Arc::clone(&ledger), Arc::clone(&market));
+        sel.set_declared_price("atom-fq-dep", 500);
+        sel.mark_deprecated("atom-fq-dep");
+
+        let q = sel.atom_fair_quote("atom-fq-dep", &FairQuoteContext::default());
+        assert!(matches!(q.deprecation_state, DeprecationState::Force));
+        assert!(matches!(
+            q.validate(),
+            Err(crate::fair_quote::FairQuoteError::DeprecatedFeature)
+        ));
+    }
+
+    #[test]
+    fn set_fair_quote_preserves_atom_order() {
+        let ledger = Arc::new(FeatureEquityLedger::new());
+        let market = open_market();
+        let sel = SetEquityLedger::new(Arc::clone(&ledger), Arc::clone(&market));
+        sel.set_declared_price("atom-fq-a", 100);
+        sel.set_declared_price("atom-fq-b", 200);
+
+        let set = build_set(
+            vec!["atom-fq-a".to_owned(), "atom-fq-b".to_owned()],
+            "fq-set",
+        );
+        let quotes = sel.set_fair_quote(&set, &FairQuoteContext::default());
+        assert_eq!(quotes.len(), 2);
+        assert_eq!(quotes[0].base_price_ucr, 100);
+        assert_eq!(quotes[1].base_price_ucr, 200);
     }
 
     #[test]
