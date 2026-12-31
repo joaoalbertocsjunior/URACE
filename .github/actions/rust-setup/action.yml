@@ -1,5 +1,10 @@
 name: Rust setup
 description: Checkout, stable Rust toolchain, and Swatinem cargo cache (workspaces=core)
+inputs:
+  workspaces:
+    description: Workspaces passed through to Swatinem/rust-cache (default core)
+    required: false
+    default: core
 runs:
   using: composite
   steps:
@@ -7,4 +12,4 @@ runs:
     - uses: dtolnay/rust-toolchain@stable
     - uses: Swatinem/rust-cache@v2
       with:
-        workspaces: core
+        workspaces: ${{ inputs.workspaces }}
