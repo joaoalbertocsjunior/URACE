@@ -39,8 +39,8 @@ libc                  = "0.2"
 axum                  = { workspace = true, optional = true }
 secrecy.workspace     = true
 # Wave 5 — Wasmtime-based executor isolation + universal execution contract.
-wasmtime              = { version = "25", features = ["cranelift", "component-model", "async"] }
-wasmtime-wasi         = { version = "25" }
+wasmtime              = { version = "51", features = ["cranelift", "component-model", "async"] }
+wasmtime-wasi         = { version = "51" }
 uuid                  = { workspace = true }
 anyhow.workspace      = true
 futures.workspace     = true
