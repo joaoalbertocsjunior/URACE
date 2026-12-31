@@ -53,6 +53,20 @@ pub const KNOWN_SCOPES: &[(&str, &[&str])] = &[
         &["testing", "test", "spec", "assertion", "fixture"],
     ),
     ("cache", &["cache", "ttl", "evict", "hit rate"]),
+    (
+        "pricing",
+        &[
+            "fair quote",
+            "fairquote",
+            "borrow quote",
+            "borrow price",
+            "quote borrow",
+            "price borrow",
+            "price feature",
+            "parity",
+            "pricing",
+        ],
+    ),
 ];
 
 /// Return the best-matching scope for `lower` (already lowercased) or `"general"`.
@@ -91,6 +105,13 @@ mod tests {
     #[test]
     fn scope_matches_cache() {
         assert_eq!(scope_for("improve cache hit rate"), "cache");
+    }
+
+    #[test]
+    fn scope_matches_pricing() {
+        assert_eq!(scope_for("quote borrow for feature x"), "pricing");
+        assert_eq!(scope_for("get a fair quote on this"), "pricing");
+        assert_eq!(scope_for("parity check the borrow price"), "pricing");
     }
 
     #[test]
