@@ -2,7 +2,7 @@
 
 44 crates · arrows point from dependency → dependent (`A --> B` means `B` depends on `A`).
 
-Shows **regular `[dependencies]`** only; `[dev-dependencies]` are elided so the DAG stays acyclic. Known dev-only edges (used only by `cargo test`): `urace-ledger → urace-authority`, `urace-ledger → urace-p2p`, `urace-benchmarking → urace-authority`, `urace-benchmarking → urace-p2p`.
+Shows **regular `[dependencies]`** only; `[dev-dependencies]` are elided so the DAG stays acyclic. Known dev-only edges (used only by `cargo test`): `urace-ledger → urace-authority`, `urace-ledger → urace-p2p`, `urace-benchmarking → urace-authority`, `urace-benchmarking → urace-p2p`, `urace → urace-audit`, `urace → urace-audit-types`, `urace → urace-artifacts`, `urace → urace-adapters`, `urace → urace-chaos`, `urace → urace-governance`, `urace → urace-economics`, `urace → urace-qualification`, `urace → urace-executor`, `urace → urace-p2p`, `urace → urace-types`, `urace → urace-cost`, `urace → urace-web`.
 
 ## Overview — key bottlenecks
 
@@ -346,11 +346,7 @@ graph TD
     web   --> bin
     work  --> bin
     cfg   --> bin
-    audt  --> bin
-    art   --> bin
-    adp   --> bin
     conf  --> bin
-    chaos --> bin
 
     %% Highlight high fan-in bottlenecks
     style types fill:#1d4ed8,color:#fff
