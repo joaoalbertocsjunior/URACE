@@ -76,8 +76,12 @@ jobs:
         timeout-minutes: 5
 
       - name: Bootstrap node connectivity (optional, requires URACE_BOOTSTRAP_ADDR secret)
-        if: ${{ secrets.URACE_BOOTSTRAP_ADDR != '' }}
-        run: cargo test -p urace --test bootstrap_smoke -- --ignored bootstrap_connectivity
+        run: |
+          if [ -z "$URACE_BOOTSTRAP_ADDR" ]; then
+            echo "URACE_BOOTSTRAP_ADDR unset — skipping optional bootstrap connectivity test"
+            exit 0
+          fi
+          cargo test -p urace --test bootstrap_smoke -- --ignored bootstrap_connectivity
         working-directory: core
         env:
           URACE_BOOTSTRAP_ADDR: ${{ secrets.URACE_BOOTSTRAP_ADDR }}
@@ -199,9 +203,15 @@ jobs:
       - name: Verify SETTLEMENT_LIVE_TEST.md contains lightning_node_dir
         run: grep -q "lightning_node_dir" docs/SETTLEMENT_LIVE_TEST.md
       - name: Lightning round-trip (optional, requires LIGHTNING_REGTEST secret)
-        if: ${{ secrets.LIGHTNING_REGTEST != '' }}
-        run: cargo test -p urace-settlement --test lightning_roundtrip -- --ignored
+        run: |
+          if [ -z "$LIGHTNING_REGTEST" ]; then
+            echo "LIGHTNING_REGTEST unset — skipping optional lightning round-trip test"
+            exit 0
+          fi
+          cargo test -p urace-settlement --test lightning_roundtrip -- --ignored
         working-directory: core
+        env:
+          LIGHTNING_REGTEST: ${{ secrets.LIGHTNING_REGTEST }}
 
   cycle-11-gate:
     name: Cycle 11 release gate
@@ -404,7 +414,6 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-18-gate]
     timeout-minutes: 5
-    if: ${{ secrets.STRIKE_API_KEY != '' }}
     env:
       STRIKE_API_KEY: ${{ secrets.STRIKE_API_KEY }}
     steps:
@@ -412,10 +421,14 @@ jobs:
         with:
           workspaces: core
       - name: Lightning testnet credential validation
-        run: cargo test -p urace-settlement --test lightning_testnet
+        run: |
+          if [ -z "$STRIKE_API_KEY" ]; then echo "STRIKE_API_KEY unset — skipping"; exit 0; fi
+          cargo test -p urace-settlement --test lightning_testnet
         working-directory: core
       - name: Lightning E2E invoice→pay→ledger
-        run: cargo test -p urace-settlement --test lightning_e2e_full
+        run: |
+          if [ -z "$STRIKE_API_KEY" ]; then echo "STRIKE_API_KEY unset — skipping"; exit 0; fi
+          cargo test -p urace-settlement --test lightning_e2e_full
         working-directory: core
 
   evm-proof:
@@ -423,7 +436,6 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-18-gate]
     timeout-minutes: 5
-    if: ${{ secrets.EVM_RPC_URL != '' }}
     env:
       EVM_RPC_URL: ${{ secrets.EVM_RPC_URL }}
       EVM_DEPLOYER_KEY: ${{ secrets.EVM_DEPLOYER_KEY }}
@@ -432,7 +444,9 @@ jobs:
         with:
           workspaces: core
       - name: EVM testnet contract deployment
-        run: cargo test -p urace-settlement --test evm_deploy
+        run: |
+          if [ -z "$EVM_RPC_URL" ]; then echo "EVM_RPC_URL unset — skipping"; exit 0; fi
+          cargo test -p urace-settlement --test evm_deploy
         working-directory: core
 
   settlement-adversarial:
@@ -470,7 +484,6 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-19-gate]
     timeout-minutes: 5
-    if: ${{ secrets.URACE_DNS_SEED != '' }}
     env:
       URACE_DNS_SEED: ${{ secrets.URACE_DNS_SEED }}
     steps:
@@ -478,9 +491,9 @@ jobs:
         with:
           workspaces: core
       - name: DNS seed resolves to live bootstrap peer
-        run: >
-          cargo test -p urace --test dns_seed_live --
-          --ignored dns_seed_resolves_to_live_bootstrap_peer
+        run: |
+          if [ -z "$URACE_DNS_SEED" ]; then echo "URACE_DNS_SEED unset — skipping"; exit 0; fi
+          cargo test -p urace --test dns_seed_live -- --ignored dns_seed_resolves_to_live_bootstrap_peer
         working-directory: core
 
   external-borrow-proof:
@@ -488,7 +501,6 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-19-gate]
     timeout-minutes: 10
-    if: ${{ secrets.URACE_BOOTSTRAP_PEER != '' && secrets.URACE_LENDER_NODE != '' }}
     env:
       URACE_BOOTSTRAP_PEER: ${{ secrets.URACE_BOOTSTRAP_PEER }}
       URACE_LENDER_NODE: ${{ secrets.URACE_LENDER_NODE }}
@@ -497,9 +509,12 @@ jobs:
         with:
           workspaces: core
       - name: Cross-machine gossip pipeline proof
-        run: >
-          cargo test -p urace --test external_borrow --
-          --ignored two_node_external_borrow_transfers_ucr
+        run: |
+          if [ -z "$URACE_BOOTSTRAP_PEER" ] || [ -z "$URACE_LENDER_NODE" ]; then
+            echo "URACE_BOOTSTRAP_PEER or URACE_LENDER_NODE unset — skipping"
+            exit 0
+          fi
+          cargo test -p urace --test external_borrow -- --ignored two_node_external_borrow_transfers_ucr
         working-directory: core
 
   network-genesis-bootstrap:
@@ -533,7 +548,6 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-20-gate]
     timeout-minutes: 5
-    if: ${{ secrets.ANTHROPIC_API_KEY != '' }}
     env:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     steps:
@@ -541,9 +555,9 @@ jobs:
         with:
           workspaces: core
       - name: Claude extracts ambiguous intent
-        run: >
-          cargo test -p urace-goals --
-          claude_intent_parser_extracts_ambiguous_text --ignored
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then echo "ANTHROPIC_API_KEY unset — skipping"; exit 0; fi
+          cargo test -p urace-goals -- claude_intent_parser_extracts_ambiguous_text --ignored
         working-directory: core
 
   intent-clarification-proof:
@@ -646,7 +660,6 @@ jobs:
     runs-on: ubuntu-latest
     needs: [cycle-22-gate]
     timeout-minutes: 15
-    if: ${{ secrets.OPENHANDS_URL != '' && secrets.ANTHROPIC_API_KEY != '' }}
     env:
       OPENHANDS_URL: ${{ secrets.OPENHANDS_URL }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -655,9 +668,12 @@ jobs:
         with:
           workspaces: core
       - name: Real OpenHands executor integration
-        run: >
-          cargo test -p urace --test openhands_real --
-          --ignored openhands_real_integration_goal_dispatch
+        run: |
+          if [ -z "$OPENHANDS_URL" ] || [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "OPENHANDS_URL or ANTHROPIC_API_KEY unset — skipping"
+            exit 0
+          fi
+          cargo test -p urace --test openhands_real -- --ignored openhands_real_integration_goal_dispatch
         working-directory: core
 
   prometheus-metrics-proof:
