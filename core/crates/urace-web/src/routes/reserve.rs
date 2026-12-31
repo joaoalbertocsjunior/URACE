@@ -142,10 +142,23 @@ async fn reserve_json(State(s): State<AppState>) -> Json<serde_json::Value> {
 }
 
 /// `GET /proof-of-reserves/:date` — specific daily report (YYYY-MM-DD format).
+fn is_iso_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b[..4].iter().all(|c| c.is_ascii_digit())
+        && b[5..7].iter().all(|c| c.is_ascii_digit())
+        && b[8..].iter().all(|c| c.is_ascii_digit())
+}
+
 async fn proof_of_reserves_by_date(
     State(s): State<AppState>,
     Path(date): Path<String>,
 ) -> Response {
+    if !is_iso_date(&date) {
+        return (StatusCode::BAD_REQUEST, "date must be YYYY-MM-DD").into_response();
+    }
     let path = s
         .root
         .join("proof_of_reserves")
