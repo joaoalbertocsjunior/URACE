@@ -4,6 +4,18 @@
 // PR-C: borrow price ceiling enforcement.
 pub mod price_ceiling;
 
+// Parity #78 — 17-axis FairQuote model + quality/savings guarantee gate.
+pub mod borrow_quality_gate;
+pub mod fair_quote;
+pub use borrow_quality_gate::{
+    check_quality_and_savings, ExecutorDirectRef, QualityGateError, QualitySavingsOutcome,
+};
+pub use fair_quote::{
+    DeprecationState, DriftBondState, EconomyScope, EvidenceGrade, FairQuote, FairQuoteError,
+    SettlementRail, SubsidyPhase, BPS_SCALE, FAIR_QUOTE_SCHEMA_VERSION, MAX_AXIS_DELTA_BPS,
+    MAX_TOTAL_DELTA_BPS, MIN_AXIS_DELTA_BPS, MIN_TOTAL_DELTA_BPS,
+};
+
 // Compositional borrow pricing — mild discount compounding with DAG depth.
 pub mod composition_pricing;
 pub use composition_pricing::{composed_borrow_price, discount_factor, COMPOSITION_DISCOUNT};
