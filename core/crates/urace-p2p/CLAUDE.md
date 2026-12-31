@@ -10,6 +10,7 @@ P2P network layer: BEP-5 Kademlia DHT, libp2p transport, gossip, peer admission,
 - src/cartel_guard.rs, src/sybil_collateral*.rs (if present), src/peer_admission.rs — admission + abuse control
 - src/relay_incentive.rs — relay-fee pathing (`RelayPath::hop_payouts()`)
 - src/delegation_verifier.rs — FROST / delegation credential verification
+- src/graph_monitor.rs (M09), src/network_health.rs (M66), src/reputation_diversity.rs (M34) — reputation + health enforcement
 
 ## Local commands
 cd core && cargo build -p urace-p2p -j1

@@ -6,7 +6,7 @@ Sandboxed executor pool: runs LLM-generated code with credential isolation, capa
 ## Entry points
 - src/lib.rs — module surface and re-exports
 - src/executor_trait.rs — the `Executor` trait all adapters implement
-- src/claude_agent_adapter.rs, src/codex_adapter.rs, src/codex_executor.rs — concrete adapters
+- src/claude_agent_adapter.rs, src/codex_adapter.rs, src/codex_executor.rs, src/openai_adapter.rs, src/ollama_adapter.rs, src/aider_adapter.rs — concrete adapters
 - src/hybrid_router.rs — `HybridAIAgentRouter` (routing across adapters)
 - src/cgroup.rs, src/baseline_isolation.rs, src/capability_profile.rs — sandbox + capability gating
 - src/determinism_guard.rs, src/evidence_cache.rs, src/execution_contract.rs — reproducibility/evidence

@@ -21,3 +21,4 @@ cd core && cargo test --lib -p urace-types -j1
 - Leaf crate with only urace-crypto as internal dep; do not add heavy deps here — many crates sit downstream.
 - Types are serde-stable wire shapes; renaming fields breaks ledger replay and peer compatibility.
 - No business logic here — enforcement lives in urace-authority, urace-ledger, urace-economics.
+- `tests/wire_schema_tests.rs` is the Rule-B + version-discipline lint for `docs/spec/wire/*.proto`. Adding a denylisted field name (`private_key`, `secret_key`, `signing_key`, `nonce`, `seed`, `share`, `hmac_key`, …) or a top-level message without a `version` field breaks `cargo test -p urace-types`. Fix the schema, never the lint.

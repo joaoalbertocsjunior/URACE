@@ -1,35 +1,44 @@
 # URACE — Crate Dependency DAG
 
-34 crates · arrows point from dependent → dependency
+44 crates · arrows point from dependency → dependent (`A --> B` means `B` depends on `A`).
+
+Shows **regular `[dependencies]`** only; `[dev-dependencies]` are elided so the DAG stays acyclic. Known dev-only edges (used only by `cargo test`): `urace-ledger → urace-authority`, `urace-ledger → urace-p2p`, `urace-benchmarking → urace-authority`, `urace-benchmarking → urace-p2p`.
 
 ## Overview — key bottlenecks
 
-The five crates everything flows through:
+The six crates everything flows through:
 
 ```mermaid
 graph TD
-    ldgr["urace-ledger\n(17 dependents)"]
-    types["urace-types\n(16 dependents)"]
-    auth["urace-authority\n(14 dependents)"]
-    econ["urace-economics\n(12 dependents)"]
-    p2p["urace-p2p\n(9 dependents)"]
+    types["urace-types\n(24 dependents)"]
+    auth["urace-authority\n(16 dependents)"]
+    ldgr["urace-ledger\n(16 dependents)"]
+    econ["urace-economics\n(15 dependents)"]
+    cfg["urace-config\n(12 dependents)"]
+    p2p["urace-p2p\n(8 dependents)"]
     rt["urace-runtime"]
     bin(["urace ⬡ binary"])
 
-    econ --> ldgr
-    auth --> ldgr
-    ldgr --> p2p
-    auth --> p2p
-    p2p --> rt
-    ldgr --> rt
-    auth --> rt
-    econ --> rt
-    rt --> bin
+    types --> auth
+    cfg   --> auth
+    econ  --> auth
+    econ  --> ldgr
+    cfg   --> ldgr
+    auth  --> p2p
+    econ  --> p2p
+    p2p   --> rt
+    ldgr  --> rt
+    auth  --> rt
+    econ  --> rt
+    cfg   --> rt
+    types --> rt
+    rt    --> bin
 
     style ldgr  fill:#b45309,color:#fff
     style types fill:#1d4ed8,color:#fff
     style auth  fill:#1d4ed8,color:#fff
     style econ  fill:#065f46,color:#fff
+    style cfg   fill:#0369a1,color:#fff
     style p2p   fill:#6d28d9,color:#fff
     style bin   fill:#111,color:#fff
 ```
@@ -44,26 +53,41 @@ graph TD
 graph TD
     subgraph F["Foundation (no workspace deps)"]
         adp["urace-adapters"]
+        chaos["urace-chaos"]
+        conf["urace-conformance"]
+        crypt["urace-crypto"]
+        fuzz["urace-fuzz-gate"]
+        lints["urace-lints"]
+        proptest["urace-proptest-gate"]
+        semdiff["urace-semdiff-gate"]
+        specdsl["urace-spec-dsl"]
+    end
+
+    subgraph L1["Layer 1 — Types & thin wrappers (depend only on urace-crypto)"]
+        types["urace-types"]
+    end
+
+    subgraph L1b["Layer 1b — Thin types-consumers"]
         audt["urace-audit-types"]
         cap["urace-capabilities"]
         cfg["urace-config"]
-        crypt["urace-crypto"]
-        econ["urace-economics"]
-    end
-
-    subgraph L1["Layer 1 — Types & thin wrappers"]
-        types["urace-types"]
         net["urace-net"]
         sch["urace-schema"]
         tui["urace-tui"]
+    end
+
+    subgraph L1c["Layer 1c — Economics primitive"]
+        econ["urace-economics"]
     end
 
     subgraph L2["Layer 2"]
         auth["urace-authority"]
     end
 
-    subgraph L3["Layer 3"]
+    subgraph L3["Layer 3 — Ledger + narrow authority consumers"]
         ldgr["urace-ledger"]
+        credb["urace-credential-broker"]
+        ctx["urace-context"]
     end
 
     subgraph L4["Layer 4"]
@@ -72,6 +96,7 @@ graph TD
         exec["urace-executor"]
         goals["urace-goals"]
         id["urace-identity"]
+        intake["urace-intake"]
         sett["urace-settlement"]
     end
 
@@ -116,15 +141,36 @@ graph TD
     %% Foundation → L1
     crypt --> types
 
-    %% L1 → L2
+    %% L1 → L1b (every thin wrapper consumes urace-types)
+    types --> audt
+    types --> cap
+    types --> cfg
+    types --> net
+    types --> sch
+    types --> tui
+
+    %% L1/L1b → L1c
+    cfg   --> econ
+    types --> econ
+
+    %% L1b/L1c → L2
     crypt --> auth
     types --> auth
+    sch   --> auth
+    cfg   --> auth
+    econ  --> auth
 
-    %% L2/Foundation → L3
-    auth  --> ldgr
+    %% L2/L1c/L1b → L3  (urace-authority + urace-p2p are DEV deps of urace-ledger only, so elided)
     crypt --> ldgr
     econ  --> ldgr
     types --> ldgr
+    cfg   --> ldgr
+
+    auth  --> credb
+
+    auth  --> ctx
+    cfg   --> ctx
+    econ  --> ctx
 
     %% → L4
     auth  --> art
@@ -133,23 +179,33 @@ graph TD
     types --> art
 
     ldgr  --> cost
+    cfg   --> cost
+    types --> cost
 
     auth  --> exec
     ldgr  --> exec
     types --> exec
+    cfg   --> exec
+    sett  --> exec
 
     auth  --> goals
     econ  --> goals
     ldgr  --> goals
     types --> goals
+    cfg   --> goals
 
     crypt --> id
     ldgr  --> id
+
+    auth  --> intake
+    types --> intake
+    credb --> intake
 
     cfg   --> sett
     econ  --> sett
     ldgr  --> sett
     types --> sett
+    crypt --> sett
 
     %% → L5
     audt  --> aud
@@ -178,6 +234,7 @@ graph TD
     p2p   --> exch
     types --> exch
     work  --> exch
+    sett  --> exch
 
     auth  --> qual
     cost  --> qual
@@ -186,7 +243,7 @@ graph TD
     p2p   --> qual
     work  --> qual
 
-    %% → L8
+    %% → L8  (urace-authority + urace-p2p are DEV deps of urace-benchmarking only, so elided)
     cost  --> bench
     econ  --> bench
     ldgr  --> bench
@@ -206,6 +263,10 @@ graph TD
     p2p   --> gov
     qual  --> gov
     state --> gov
+    cfg   --> gov
+    sch   --> gov
+    audt  --> gov
+    types --> gov
 
     aud   --> mcp
     auth  --> mcp
@@ -256,6 +317,7 @@ graph TD
     types --> rt
     upg   --> rt
     work  --> rt
+    cfg   --> rt
 
     %% → binary
     aud   --> bin
@@ -283,19 +345,32 @@ graph TD
     upg   --> bin
     web   --> bin
     work  --> bin
+    cfg   --> bin
+    audt  --> bin
+    art   --> bin
+    adp   --> bin
+    conf  --> bin
+    chaos --> bin
 
     %% Highlight high fan-in bottlenecks
-    style ldgr  fill:#b45309,color:#fff
     style types fill:#1d4ed8,color:#fff
     style auth  fill:#1d4ed8,color:#fff
+    style ldgr  fill:#b45309,color:#fff
     style econ  fill:#065f46,color:#fff
+    style cfg   fill:#0369a1,color:#fff
     style p2p   fill:#6d28d9,color:#fff
     style bin   fill:#111,color:#fff
 ```
 
-> **Colour key**
-> - Brown — `urace-ledger` (highest fan-in: 17 dependents)
-> - Blue — `urace-types` / `urace-authority` (16 / 14 dependents)
-> - Green — `urace-economics` (12 dependents)
-> - Purple — `urace-p2p` (9 dependents)
+> **Colour key (fan-in reflects 44-crate workspace as of Phase 10a; counts exclude `[dev-dependencies]`)**
+> - Blue — `urace-types` (24 dependents, highest) / `urace-authority` (16)
+> - Brown — `urace-ledger` (16 dependents)
+> - Green — `urace-economics` (15 dependents)
+> - Sky — `urace-config` (12 dependents)
+> - Purple — `urace-p2p` (8 dependents)
 > - Black — binary entry point
+>
+> **Layer notes**
+> - Foundation now holds 9 no-workspace-dep crates: `urace-adapters`, `urace-chaos`, `urace-conformance`, `urace-crypto`, `urace-fuzz-gate`, `urace-lints`, `urace-proptest-gate`, `urace-semdiff-gate`, `urace-spec-dsl`. Only `urace-crypto` and `urace-conformance` are surfaced in the runtime; the *-gate crates are build-time lint harnesses, and `urace-spec-dsl`/`urace-lints` are tooling.
+> - `urace-ledger` references `urace-authority` + `urace-p2p` only through `[dev-dependencies]` for cross-layer integration tests; those edges are elided here to keep the DAG acyclic for production builds. Same pattern for `urace-benchmarking` → `{auth, p2p}`.
+> - Phase 10a / LAYOUT.md: `/impl` is the normative alias for `core/`. Every path above (`core/crates/<name>`) is also reachable as `impl/crates/<name>`.

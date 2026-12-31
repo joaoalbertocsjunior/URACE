@@ -1,6 +1,9 @@
 URACE — Intra-workspace Crate Dependency Map
-Generated: 2026-12-19
-34 crates total
+Generated: 2026-12-19 (stale — body does not yet reflect the 10 crates added since)
+44 crates total (canonical layering in docs/urace_crate_deps.md; this .txt is a convenience snapshot)
+Missing from the listing below (added post-generation): urace-chaos, urace-conformance,
+urace-context, urace-credential-broker, urace-fuzz-gate, urace-intake, urace-lints,
+urace-proptest-gate, urace-semdiff-gate, urace-spec-dsl.
 ============================================================
 
 FOUNDATION (no workspace deps)

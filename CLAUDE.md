@@ -4,9 +4,10 @@
 
 URACE is a governance-first P2P runtime for autonomous product improvement via AI agents (executors). Peers mint, list, and borrow verified software features on a P2P ledger; borrow cost is a small fraction of calling an executor directly.
 
-- **Language**: Rust — 34-crate workspace under `core/crates/`
+- **Language**: Rust — 44-crate workspace under `core/crates/` (also reachable via `impl/crates/` — see `LAYOUT.md`)
 - **Entry point**: `core/crates/urace/src/main.rs` → `runtime_loop.rs`
 - **State files** (gitignored — never commit): `state/state.json`, `exchange/config.json`, `exchange/audit.json`
+- **Repository layout (Phase 10a)**: three normative top-level pointers — `/spec` → `docs/spec`, `/impl` → `core`, `/conformance` → `core/crates/urace-conformance`. See `LAYOUT.md`.
 
 ## Build & test
 

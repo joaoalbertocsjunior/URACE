@@ -12,6 +12,9 @@ Token economics engine: bootstrap subsidy, mint vesting, treasury breaker, pool 
 - src/redemption_queue.rs — tranche order: `GenesisFloor → StandardFloor → Contributor`
 - src/sub_pools.rs — Operations / Insurance / Yield split
 - src/duties.rs — separation of duties; src/reconciliation.rs, src/reserve_oracle.rs — reserve
+- src/multi_party_payout.rs — split one reward across N contributors (bps weights, dust redistribution, idempotency)
+- src/drift.rs — bonded commit-reveal `DriftBondLedger` + EMA `DriftMarket`
+- src/drift_metrics.rs — lock-free `DriftMetrics` gauges + bps histogram (Drift #I)
 
 ## Local commands
 cd core && cargo build -p urace-economics -j1
@@ -19,6 +22,7 @@ cd core && cargo test --lib -p urace-economics -j1
 
 ## Owned invariants
 - Economic separation of duties: `duties.rs::check_contributor_not_verifier` forbids self-verification (Wave 9).
+- Multi-party payout invariant: `multi_party_payout::settle` rejects any `(op_id, epoch)` replay; weights must sum to exactly `BPS_FULL = 10_000`; no contributor may be the verifier; `Σ payout_units == total_units` with dust redistributed by descending weight then lexicographic id.
 - Bootstrap subsidy invariant: dynamic rate × `score_delta` × multiplier; three-condition exit (`NaturalDeath | AdoptionReached | CeilingReached`); max 2000-epoch ceiling; max 3 claims/contributor/epoch; min `score_delta` 0.1 (Wave 4).
 - Anti-gaming rate limit: ≤ 3 contributor subsidy claims per epoch in `BootstrapSubsidyLedger::claim_contributor_subsidy()`; min `score_delta` 0.1.
 - Funder market-value redemption: `PoolShareRegistry::redeem()` returns `max(invested_units, shares × current_share_price) + paid_yield`.
@@ -30,6 +34,8 @@ cd core && cargo test --lib -p urace-economics -j1
 - Treasury breaker invariant: `TreasuryBreaker::record_epoch` runs once per epoch at cycle tail; `true` emits `EmergencyProposal::FreezeMinting`.
 - D7 treasury breaker scope invariant: `TreasuryBreaker::record_epoch_scoped` no-ops on `EconomyScope::MetaOnly` — free-rail flow never enters the breaker.
 - Sub-pool separation invariant: `SubPoolRegistry` splits reserve per `SubPoolConfig`; yield draws from Yield then Insurance; Operations is never touched by yield flow.
+- Drift observability invariant (Drift #I): every `DriftBondLedger::post` and `resolve` call increments the ledger-owned `DriftMetrics`; counters + bps histogram are lock-free `AtomicU64`s with fixed buckets `[99, 499, 999, 2_499, 4_999, 9_999, u32::MAX]`; no float, no wall clock — snapshot via `metrics().snapshot()`.
+- Drift conformance + replay-determinism invariant (Drift #J): `tests/drift_conformance.rs` loads `urace-conformance/vectors/drift/drift.json` directly (no crate dep — keeps the harness invariant) and asserts each vector against `DriftBondLedger`; a 32-case proptest replays random op sequences on two independent ledgers and requires byte-identical metrics snapshots + bond states.
 
 ## Pitfalls
 - No dependency on `urace-ledger` engine — keep it that way; this crate owns constants and arithmetic only.

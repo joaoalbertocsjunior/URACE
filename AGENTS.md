@@ -7,7 +7,7 @@ URACE is a governance-first P2P runtime for autonomous product improvement via A
 ## Repository layout
 
 ```
-core/crates/          Rust workspace — 34 crates
+core/crates/          Rust workspace — 44 crates (see docs/urace_crate_deps.md)
   urace/              Binary entry point (main.rs → runtime_loop.rs)
   urace-runtime/      Runtime loop library (extracted from binary)
   urace-authority/    Governance gate — ALL execution passes through here

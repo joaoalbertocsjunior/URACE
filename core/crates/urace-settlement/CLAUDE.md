@@ -9,6 +9,7 @@ Economic settlement rails: EVM (USDC) via alloy, Lightning (ldk-node, feature-ga
 - src/evm.rs, src/evm_alloy.rs — EVM stablecoin rail
 - src/lightning.rs, src/managed_lightning.rs — Lightning rail (behind `lightning` feature)
 - src/hot_multisig_adapter.rs — hot-multisig custody
+- src/shamir_custody.rs — Shamir k-of-n signer-key custody + audit journal (Phase 7c)
 - src/bulk_router.rs — routes amounts ≥ bulk threshold
 - src/custody_reconciliation.rs — `CustodyReconciler::reconcile` (≤ once per epoch)
 - src/chain_anchor.rs, src/payment_proof.rs, src/journal_reader.rs, src/rail_adapters.rs
