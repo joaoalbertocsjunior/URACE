@@ -11,7 +11,6 @@
 //! sybil / cartel / collateral checks run before any application traffic is
 //! accepted.
 
-use async_trait::async_trait;
 use futures::StreamExt;
 use libp2p::core::{muxing::StreamMuxerBox, upgrade};
 use libp2p::gossipsub::{self, IdentTopic, MessageAuthenticity};
@@ -112,7 +111,6 @@ pub struct UraceCodec;
 
 const MAX_WIRE_BYTES: usize = 1024 * 1024; // 1 MiB hard cap per request/response
 
-#[async_trait]
 impl request_response::Codec for UraceCodec {
     type Protocol = StreamProtocol;
     type Request = UraceRequest;
@@ -462,7 +460,7 @@ impl Libp2pTransport {
                 // (`Libp2pGossipBridge`) wired by the P2PService layer.
             }
             SwarmEvent::Behaviour(UraceBehaviourEvent::RequestResponse(
-                request_response::Event::Message { peer, message },
+                request_response::Event::Message { peer, message, .. },
             )) => match message {
                 request_response::Message::Request {
                     request, channel, ..

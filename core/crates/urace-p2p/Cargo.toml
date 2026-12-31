@@ -40,7 +40,7 @@ flume                 = "0.11"
 # Replaces the custom JSON-over-UDP transport with Swarm + Gossipsub + Kademlia +
 # request-response. Preserves URACE authority/admission semantics as a middleware
 # layer on top of libp2p primitives.
-libp2p                = { version = "0.54", features = [
+libp2p                = { version = "0.57", features = [
     "tcp", "quic", "noise", "yamux",
     "kad", "gossipsub", "request-response",
     "mdns", "identify", "autonat",
@@ -49,7 +49,6 @@ libp2p                = { version = "0.54", features = [
 ] }
 frost-ed25519         = "2"
 futures               = { workspace = true }
-async-trait           = "0.1"
 
 [features]
 p2p_integration_test = []
