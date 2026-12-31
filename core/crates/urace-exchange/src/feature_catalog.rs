@@ -319,6 +319,11 @@ impl FeatureCatalog {
         }
     }
 
+    /// Snapshot every atom in the catalog. Order is not stable across calls.
+    pub fn list_atoms(&self) -> Vec<FeatureAtom> {
+        self.atoms.iter().map(|e| e.value().clone()).collect()
+    }
+
     /// Declare a new feature atom.
     ///
     /// `title` is the human-readable alias. `kind` is the descriptor (will be

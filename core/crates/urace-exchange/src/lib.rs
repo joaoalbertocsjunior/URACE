@@ -16,6 +16,13 @@ pub use fair_quote::{
     MAX_AXIS_DELTA_BPS, MAX_TOTAL_DELTA_BPS, MIN_AXIS_DELTA_BPS, MIN_TOTAL_DELTA_BPS,
 };
 
+// Cheaper-of selector (pr10): freeform prompt → cheapest admissible strategy.
+pub mod resolve_selector;
+pub use resolve_selector::{
+    resolve_freeform_prompt, FreeformCostInputs, ResolveDecision, ResolveError, ResolveOutcome,
+    ResolveStrategy,
+};
+
 // Compositional borrow pricing — mild discount compounding with DAG depth.
 pub mod composition_pricing;
 pub use composition_pricing::{composed_borrow_price, discount_factor, COMPOSITION_DISCOUNT};
