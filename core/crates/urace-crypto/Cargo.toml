@@ -18,7 +18,6 @@ rand_core.workspace    = true
 zeroize.workspace      = true
 hex.workspace          = true
 thiserror.workspace    = true
-getrandom.workspace    = true
 
 [dev-dependencies]
 rand.workspace = true
