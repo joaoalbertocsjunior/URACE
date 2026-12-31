@@ -5,6 +5,9 @@ use crate::credit_ledger::CreditLedger;
 use crate::tokenomics::{within_epoch_supply_cap, within_pool_backing};
 #[allow(deprecated)]
 use urace_economics::BASE_REWARD_PER_SCORE_DELTA;
+use urace_economics::multi_party_payout::{
+    settle as settle_multi_party, PayoutError, PayoutIdempotencyLedger, Weight,
+};
 use urace_economics::{
     log_emission_amount, volume_scaled_supply_cap, EconomicEntitlement, EntitlementReason,
     MINT_MIN_SCORE_DELTA,
@@ -22,6 +25,14 @@ pub enum RewardError {
     /// minting without a redeemable peg violates the UCR economic invariant.
     #[error("peg rate is zero for rail — configure PegConfig before minting")]
     ZeroPegRate,
+    #[error("multi-party payout rejected: {0}")]
+    MultiPartyPayout(String),
+}
+
+impl From<PayoutError> for RewardError {
+    fn from(e: PayoutError) -> Self {
+        RewardError::MultiPartyPayout(e.to_string())
+    }
 }
 
 pub struct AcceptanceRewardEngine {
@@ -354,6 +365,97 @@ impl AcceptanceRewardEngine {
                     }
                 })?;
             total_credited += share;
+        }
+        *self.total_issued_ucr.lock() += total_credited;
+        Ok(total_credited)
+    }
+
+    /// Multi-party acceptance reward (Phase 7d).
+    ///
+    /// Delegates validation, dust, and idempotency to
+    /// `urace_economics::multi_party_payout::settle` — the canonical engine.
+    /// Weights must sum to `BPS_FULL = 10_000`; `verifier_id` must not appear
+    /// in `contributors`; `(work_id, epoch)` must not have been settled.
+    ///
+    /// Each credit row is tagged `acceptance_reward_multiparty` so downstream
+    /// audit can distinguish it from the legacy weighted path.
+    pub fn reward_acceptance_multiparty(
+        &self,
+        payout_ledger: &mut PayoutIdempotencyLedger,
+        contributors: &[Weight],
+        verifier_id: &str,
+        quality_score: f64,
+        baseline_score: f64,
+        work_id: &str,
+        epoch: u64,
+    ) -> Result<u128, RewardError> {
+        let score_delta = quality_score - baseline_score;
+        if score_delta <= MINT_MIN_SCORE_DELTA {
+            return Ok(0);
+        }
+        let total_issued = *self.total_issued_ucr.lock();
+        let delta_base = (score_delta * self.epoch_target_ucr as f64) as i64;
+        let total_mint = urace_economics::log_emission_amount(
+            delta_base,
+            total_issued,
+            self.max_supply_ucr,
+        ) as u128;
+        if total_mint == 0 {
+            return Ok(0);
+        }
+
+        if self.pool_balance_units > 0 {
+            let peg_rate = if self.peg_rate_sat_per_ucr > 0 {
+                self.peg_rate_sat_per_ucr
+            } else {
+                self.peg_rate_stablecoin_per_ucr
+            };
+            if !within_pool_backing(
+                total_issued as u64,
+                total_mint as u64,
+                self.pool_balance_units,
+                peg_rate,
+            ) {
+                tracing::warn!(
+                    total_issued,
+                    total_mint,
+                    pool_balance = self.pool_balance_units,
+                    peg_rate,
+                    "pool backing invariant violated — multi-party reward suppressed"
+                );
+                return Ok(0);
+            }
+        }
+
+        let splits = settle_multi_party(
+            payout_ledger,
+            work_id.to_string(),
+            epoch,
+            verifier_id,
+            total_mint,
+            contributors,
+        )?;
+
+        let mut total_credited: u128 = 0;
+        for split in splits {
+            if split.units == 0 {
+                continue;
+            }
+            self.credit_ledger
+                .credit(
+                    &split.contributor_id,
+                    split.units as i64,
+                    "acceptance_reward_multiparty",
+                    Some(work_id),
+                )
+                .map_err(|e| {
+                    if e.to_string().contains("peer cap") {
+                        RewardError::PeerCapExceeded(split.contributor_id.clone())
+                    } else {
+                        RewardError::Ledger(e.to_string())
+                    }
+                })?;
+            total_credited += split.units;
         }
         *self.total_issued_ucr.lock() += total_credited;
         Ok(total_credited)
@@ -888,5 +990,137 @@ mod tests {
             payouts5.iter().all(|&p| p == 25),
             "equal weights on divisible total must produce equal payouts"
         );
+    }
+
+    fn mp_weights(pairs: &[(&str, u16)]) -> Vec<Weight> {
+        pairs
+            .iter()
+            .map(|(id, bps)| Weight {
+                contributor_id: (*id).to_string(),
+                weight_bps: *bps,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn multiparty_mints_and_splits() {
+        let dir = tempdir().unwrap();
+        let (ledger, engine) = make_engine(dir.path());
+        let mut pledger = PayoutIdempotencyLedger::new();
+        let weights = mp_weights(&[("alice", 6_000), ("bob", 4_000)]);
+        let minted = engine
+            .reward_acceptance_multiparty(
+                &mut pledger,
+                &weights,
+                "verifier",
+                0.9,
+                0.5,
+                "work-mp",
+                42,
+            )
+            .unwrap();
+        assert!(minted > 0);
+        let ba = ledger.balance("alice").unwrap() as u128;
+        let bb = ledger.balance("bob").unwrap() as u128;
+        assert_eq!(ba + bb, minted);
+        assert!(ba >= bb);
+    }
+
+    #[test]
+    fn multiparty_rejects_self_approval() {
+        let dir = tempdir().unwrap();
+        let (_ledger, engine) = make_engine(dir.path());
+        let mut pledger = PayoutIdempotencyLedger::new();
+        let weights = mp_weights(&[("alice", 10_000)]);
+        let err = engine
+            .reward_acceptance_multiparty(
+                &mut pledger,
+                &weights,
+                "alice",
+                0.9,
+                0.5,
+                "work-self",
+                1,
+            )
+            .unwrap_err();
+        match err {
+            RewardError::MultiPartyPayout(s) => assert!(s.contains("self-approval")),
+            other => panic!("expected MultiPartyPayout, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn multiparty_idempotent_on_replay() {
+        let dir = tempdir().unwrap();
+        let (_ledger, engine) = make_engine(dir.path());
+        let mut pledger = PayoutIdempotencyLedger::new();
+        let weights = mp_weights(&[("a", 5_000), ("b", 5_000)]);
+        let first = engine
+            .reward_acceptance_multiparty(
+                &mut pledger,
+                &weights,
+                "v",
+                0.9,
+                0.5,
+                "work-dup",
+                7,
+            )
+            .unwrap();
+        assert!(first > 0);
+        let err = engine
+            .reward_acceptance_multiparty(
+                &mut pledger,
+                &weights,
+                "v",
+                0.9,
+                0.5,
+                "work-dup",
+                7,
+            )
+            .unwrap_err();
+        match err {
+            RewardError::MultiPartyPayout(s) => assert!(s.contains("already settled")),
+            other => panic!("expected MultiPartyPayout, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn multiparty_weight_sum_enforced() {
+        let dir = tempdir().unwrap();
+        let (_ledger, engine) = make_engine(dir.path());
+        let mut pledger = PayoutIdempotencyLedger::new();
+        let weights = mp_weights(&[("a", 4_000), ("b", 4_000)]);
+        let err = engine
+            .reward_acceptance_multiparty(
+                &mut pledger,
+                &weights,
+                "v",
+                0.9,
+                0.5,
+                "work-sum",
+                3,
+            )
+            .unwrap_err();
+        assert!(matches!(err, RewardError::MultiPartyPayout(_)));
+    }
+
+    #[test]
+    fn multiparty_degenerate_single_contributor_equivalent() {
+        let dir = tempdir().unwrap();
+        let (ledger, engine) = make_engine(dir.path());
+        let mut pledger = PayoutIdempotencyLedger::new();
+        let weights = mp_weights(&[("solo", 10_000)]);
+        let minted = engine
+            .reward_acceptance_multiparty(
+                &mut pledger,
+                &weights,
+                "v",
+                0.9,
+                0.5,
+                "work-solo",
+                9,
+            )
+            .unwrap();
+        assert_eq!(ledger.balance("solo").unwrap() as u128, minted);
     }
 }

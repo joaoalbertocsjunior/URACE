@@ -26,7 +26,7 @@ pub trait ReservedRole: sealed::Sealed {
     const ALLOWED_OPS: &'static [&'static str];
 
     fn is_allowed_runtime(op: &str) -> bool {
-        Self::ALLOWED_OPS.iter().any(|allowed| *allowed == op)
+        Self::ALLOWED_OPS.contains(&op)
     }
 }
 

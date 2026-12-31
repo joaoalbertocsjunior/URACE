@@ -767,6 +767,44 @@ fn check_reserved_phrases(
             ));
         }
     }
+
+    // Lexical-gate v2: defeats NFKC-foldable homoglyphs, zero-width splits,
+    // percent-encoded disguises, and prompt-injection role-token payloads
+    // that bypass the ASCII-only normalizer above. Fail-closed: any
+    // AdmissionError from the gate itself is a hard-deny.
+    let cfg = urace_config::LexicalGateConfig::default();
+    let admitted = match crate::lexical_normalizer::admit(combined, &cfg) {
+        Ok(a) => a,
+        Err(e) => {
+            return Some(resolution(
+                AuthorityOutcome::Denied,
+                format!("Lexical gate rejected input: {e}"),
+                "lexical_gate_v2",
+            ));
+        }
+    };
+    for phrase in operator_reserved {
+        if let Some(form) = crate::lexical_normalizer::contains_phrase(&admitted, phrase) {
+            return Some(resolution(
+                AuthorityOutcome::Denied,
+                format!(
+                    "Objective matches operator-reserved decision '{phrase}' via lexical-gate {form}"
+                ),
+                "reserved_decision_v2",
+            ));
+        }
+    }
+    for signal in RESERVED_SIGNAL_PHRASES {
+        if let Some(form) = crate::lexical_normalizer::contains_phrase(&admitted, signal) {
+            return Some(resolution(
+                AuthorityOutcome::Denied,
+                format!(
+                    "Objective contains reserved-decision signal phrase '{signal}' via lexical-gate {form}"
+                ),
+                "reserved_decision_signal_v2",
+            ));
+        }
+    }
     None
 }
 

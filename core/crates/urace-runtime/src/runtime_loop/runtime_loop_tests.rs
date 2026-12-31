@@ -2266,7 +2266,7 @@ fn asset_cache_hit_skips_executor() {
             dispatch_work(&ctx).await.unwrap();
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 
-            let pending_after = ctx.work_market.pending_task_count();
+            let _pending_after = ctx.work_market.pending_task_count();
             let completed = ctx
                 .goal_store
                 .goals_by_status(urace_goals::GoalStatus::Completed)
@@ -2312,7 +2312,7 @@ fn asset_cache_staleness_respected() {
         .unwrap();
 
     // With max_age_secs = 0.0, registered_at < now - 0 = now, so it's always stale.
-    let fresh = registry.find_by_capability_fresh("code", 0.0);
+    let _fresh = registry.find_by_capability_fresh("code", 0.0);
     // The asset was registered this instant; registered_at ≈ now.
     // With max_age_secs=0.0, cutoff = now - 0 = now, so registered_at < cutoff (or ==).
     // This should return 0 items (stale boundary).
@@ -2413,7 +2413,7 @@ fn remote_asset_cache_lookup_skips_executor() {
             dispatch_work(&ctx).await.unwrap();
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
 
-            let pending_after = ctx.work_market.pending_task_count();
+            let _pending_after = ctx.work_market.pending_task_count();
             let completed = ctx
                 .goal_store
                 .goals_by_status(urace_goals::GoalStatus::Completed)
@@ -2550,7 +2550,7 @@ fn full_value_chain_smoke() {
             dispatch_work(&ctx).await.unwrap();
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
 
-            let completed_c2 = !ctx
+            let _completed_c2 = !ctx
                 .goal_store
                 .goals_by_status(urace_goals::GoalStatus::Completed)
                 .is_empty();

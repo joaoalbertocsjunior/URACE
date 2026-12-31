@@ -102,6 +102,9 @@ impl AutoApprover {
     ///
     /// When `policy.require_proof` is true and `proof_present` is false, the borrow
     /// is auto-denied unconditionally, regardless of score, grade, or attestations.
+    // Public evaluation API: 8 independent inputs by design; bundling into a struct
+    // would obscure the per-field threshold semantics documented above.
+    #[allow(clippy::too_many_arguments)]
     pub fn evaluate_full(
         policy: &AutoApprovalPolicy,
         score_delta: f64,

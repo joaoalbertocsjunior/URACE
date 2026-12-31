@@ -72,6 +72,25 @@ impl ExecutorAdapter for ExecutorPoolAdapter {
 
         let handle = ExecutionHandle::new(request.request_id.clone());
 
+        // Rule D: audit_mode suppresses every external side effect — never
+        // call pool.submit(). Record a synthetic empty result so status()
+        // reports Completed and collect() returns a trace-only payload.
+        if request.audit_mode {
+            let mut handles = self.handles.lock().expect("handles mutex poisoned");
+            handles.insert(
+                handle.handle_id.clone(),
+                HandleState {
+                    request_id: request.request_id,
+                    result: Some(StoredResult {
+                        output: Some("[audit_mode] no execution performed".into()),
+                        wall_seconds: 0,
+                    }),
+                    cancelled: false,
+                },
+            );
+            return Ok(handle);
+        }
+
         let exec_req = ExecutionRequest {
             executor_id: handle.handle_id.clone(),
             scope: request.intent_ref.clone(),
@@ -308,6 +327,40 @@ mod tests {
         let adapter = make_adapter();
         let caps = adapter.capabilities();
         assert!(caps.contains(&Capability::Sandboxed));
+    }
+
+    // Rule D: audit_mode must suppress the pool.submit() call and
+    // store a trace-only completed state.
+    #[test]
+    fn audit_mode_suppresses_side_effects() {
+        use rust_decimal::Decimal;
+        use secrecy::SecretString;
+        use urace_types::BoundedWorkRequestBuilder;
+
+        let adapter = make_adapter();
+        let request = BoundedWorkRequestBuilder::new(
+            "audit-intent",
+            SecretString::new("tok".to_string()),
+            Decimal::new(100, 2),
+            5,
+            "base-state",
+            "print('side effect that must not run')",
+        )
+        .audit_mode(true)
+        .build()
+        .expect("builder should succeed");
+
+        let handle = adapter
+            .submit(request)
+            .expect("audit_mode must succeed without touching the pool");
+        let status = adapter.status(&handle).expect("status");
+        assert_eq!(status, ExecutionStatus::Completed);
+        let result = adapter.collect(&handle).expect("collect");
+        assert_eq!(
+            result.output.as_deref(),
+            Some("[audit_mode] no execution performed")
+        );
+        assert_eq!(result.wall_seconds, 0);
     }
 
     // assert_sandbox_active rejects when require=true and result is Err

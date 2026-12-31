@@ -1,0 +1,104 @@
+syntax = "proto3";
+
+// URACE Executor ABI (Phase 4a).
+//
+// Canonical gRPC wire shape for third-party executor plugins (Fork A).
+// First-party Rust executors continue to use the in-process ExecutorAdapter
+// trait; this .proto is the cross-language boundary only.
+//
+// Spec reference: docs/spec/07-wire.md clauses 7.1–7.9.
+// Rule B (key isolation): NO field in this schema may transport a private
+// key, shared secret, auth nonce, or signing material. Public keys are
+// permitted. Attestation blobs must be opaque bytes and carry their own
+// Rule-B lint pin in docs/spec/07-wire.md.
+// Rule D (audit mode): TaskSpec.audit_mode = true tells the plugin to
+// capture trace evidence but MUST NOT produce side effects.
+
+package urace.executor.v1;
+
+// Protocol version carried in every message. Breaking changes bump the
+// major; conformance suite pins the major to the released SPEC_VERSION.
+// Minor-only extensions (new optional fields) do not require a bump.
+message Version {
+  uint32 major = 1;
+  uint32 minor = 2;
+}
+
+// Opaque capability token (Rule C). Caller obtains this from the
+// AuthorizationPipeline and plugin returns it verbatim in the result. Never
+// synthesized plugin-side — forwarded end-to-end so the resolver can
+// re-verify the chain.
+message AuthorityToken {
+  uint32 version = 1;
+  bytes token_bytes = 2;
+}
+
+// Capability advertisement — plugin tells the host what it can do. Scopes
+// are authority tags that must subset the AuthorityToken scope at dispatch.
+message CapabilityProfile {
+  uint32 version = 1;
+  string plugin_id = 2;
+  string plugin_version = 3;
+  repeated string authority_scopes = 4;
+  // Optional SPIFFE / remote-attestation blob. Opaque bytes; validation is
+  // out-of-band. MUST NOT contain a private key.
+  bytes attestation = 5;
+}
+
+message CapabilityRequest {
+  uint32 version = 1;
+}
+
+message CapabilityResponse {
+  uint32 version = 1;
+  CapabilityProfile profile = 2;
+}
+
+// Single unit of work. Mirrors BoundedWorkRequest fields but drops any
+// in-process handles. `audit_mode` is Rule D.
+message TaskSpec {
+  uint32 version = 1;
+  string request_id = 2;
+  string goal_id = 3;
+  string prompt = 4;
+  map<string, string> context = 5;
+  AuthorityToken authority = 6;
+  uint64 budget_ucr_units = 7;
+  // Rule D: when true, the plugin captures its trace and returns a result
+  // but MUST NOT perform any external side effect (no file writes, no
+  // network calls that mutate state, no key material access).
+  bool audit_mode = 8;
+}
+
+// Result payload. `output` is the user-visible textual answer. `trace`
+// is an opaque audit blob (e.g. prompt/response log) committed via digest
+// in `trace_digest_hex`; the host decides whether to persist the trace.
+message ExecutorResult {
+  uint32 version = 1;
+  string request_id = 2;
+  string output = 3;
+  // SHA-256 over canonical trace bytes; the trace itself is streamed via
+  // `trace` on the server side if the host asks for it.
+  string trace_digest_hex = 4;
+  bytes trace = 5;
+  uint64 tokens_in = 6;
+  uint64 tokens_out = 7;
+  uint64 cost_ucr_units = 8;
+  // Echo of the TaskSpec.authority bytes so the host can re-verify the
+  // chain against the issuing PDP. Rule C.
+  AuthorityToken authority_echo = 9;
+  // Non-zero when the plugin refused to execute; `error_message` describes
+  // why in human-readable terms. Fail-closed: hosts treat any `error_code`
+  // != 0 as rejection even if `output` is non-empty.
+  uint32 error_code = 10;
+  string error_message = 11;
+}
+
+service Executor {
+  // Health / capability probe. Called on plugin start and periodically.
+  rpc Capabilities(CapabilityRequest) returns (CapabilityResponse);
+
+  // One-shot execution. Streaming variants land in Phase 4 follow-ups;
+  // this unary RPC is the baseline every plugin must support.
+  rpc Execute(TaskSpec) returns (ExecutorResult);
+}

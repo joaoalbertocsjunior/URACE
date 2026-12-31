@@ -304,6 +304,64 @@ pub enum Commands {
         #[command(subcommand)]
         cmd: ConformanceCommands,
     },
+
+    /// Inspect, explain, and tune the drift / bonded-drift gate (Drift #H)
+    Drift {
+        #[command(subcommand)]
+        cmd: DriftCommands,
+    },
+}
+
+// ── drift ─────────────────────────────────────────────────────────────────────
+
+/// Subcommands under `urace drift`.
+#[derive(Subcommand)]
+pub enum DriftCommands {
+    /// Show the current drift config + live breaker state
+    Status(DriftStatusArgs),
+    /// Explain why the last bonded verdict fired (clean / warn / block + bond outcome)
+    Explain(DriftExplainArgs),
+    /// Apply a named preset profile (Strict / Default / Lenient)
+    SetProfile(DriftSetProfileArgs),
+    /// Submit a single-field `ConfigTune` proposal (Soft / Hard / Constitutional)
+    Tune(DriftTuneArgs),
+}
+
+#[derive(Debug, clap::Args)]
+pub struct DriftStatusArgs {
+    /// Optional path to a drift-breaker state file (default: state/drift_breaker.json)
+    #[arg(long, value_name = "PATH")]
+    pub state: Option<std::path::PathBuf>,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct DriftExplainArgs {
+    /// Scope digest (hex) to explain. Latest verdict is used when omitted.
+    #[arg(long, value_name = "HEX")]
+    pub digest: Option<String>,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct DriftSetProfileArgs {
+    /// Preset name: strict | default | lenient
+    #[arg(long, value_name = "NAME")]
+    pub profile: String,
+    /// Dry-run; print the resulting config but do not apply.
+    #[arg(long, default_value_t = false)]
+    pub dry_run: bool,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct DriftTuneArgs {
+    /// Config field path, e.g. `base.warn_bps` or `per_class.ExecLow.deny_bps`
+    #[arg(long, value_name = "PATH")]
+    pub field: String,
+    /// New integer value for the field
+    #[arg(long, value_name = "N")]
+    pub value: u64,
+    /// Authority tier: soft | hard | constitutional
+    #[arg(long, value_name = "TIER")]
+    pub tier: String,
 }
 
 // ── conformance ───────────────────────────────────────────────────────────────

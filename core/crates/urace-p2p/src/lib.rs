@@ -35,6 +35,7 @@ pub mod federation;
 pub mod freeform_routing;
 pub mod gossip_integrity;
 pub mod gossip_registry;
+pub mod graph_monitor;
 pub mod inbound_monitor;
 pub mod kademlia;
 pub mod libp2p_transport;
@@ -42,6 +43,7 @@ pub mod mdns;
 pub mod nat_traversal;
 pub mod net_rate_limit;
 pub mod net_utils;
+pub mod network_health;
 pub mod p2p_capabilities;
 pub mod p2p_service;
 pub mod pattern_registry;
@@ -60,6 +62,7 @@ pub mod regression_gossip;
 pub mod relay_incentive;
 pub mod replay_guard;
 pub mod reputation;
+pub mod reputation_diversity;
 pub mod service_registry;
 pub mod settlement_sink;
 pub mod state_root;
@@ -222,4 +225,18 @@ pub use dispute::{Dispute, DisputeArena, DisputeConfig, DisputeOutcome};
 // N7 — NAT traversal configuration via AutoNAT + DCUtR + circuit v2 relay.
 pub use nat_traversal::{
     can_direct_dial, should_relay, BandwidthGuard, NatConfig, NatType, RelayMode,
+};
+
+// M09 — Approval graph monitoring.
+pub use graph_monitor::ApprovalGraph;
+
+// M66 — Network health threshold gate.
+pub use network_health::{
+    HealthCondition, NetworkHealthSnapshot, NetworkHealthStatus, MAX_CLUSTER_FRACTION,
+    MAX_PEER_DECLINE_7D, MIN_ACTIVE_PEERS, MIN_COMPLETION_RATE_7D, MIN_DISTINCT_8_BLOCKS,
+};
+
+// M34 — Reputation source diversity.
+pub use reputation_diversity::{
+    adjusted_reputation, diversity_discount, DISCOUNT_FACTOR, MAX_SUBNET_FRACTION,
 };

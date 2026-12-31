@@ -386,25 +386,6 @@ mod tests {
             }
         }
 
-        /// Randomly upper/lowercase a string.
-        fn arb_mixed_case(s: &str) -> impl Strategy<Value = String> + '_ {
-            let chars: Vec<char> = s.chars().collect();
-            let n = chars.len();
-            proptest::collection::vec(any::<bool>(), n).prop_map(move |flips| {
-                chars
-                    .iter()
-                    .zip(flips.iter())
-                    .map(|(c, upper)| {
-                        if *upper {
-                            c.to_uppercase().next().unwrap_or(*c)
-                        } else {
-                            c.to_lowercase().next().unwrap_or(*c)
-                        }
-                    })
-                    .collect()
-            })
-        }
-
         proptest! {
             /// Invariant: a forbidden keyword embedded anywhere in a title (any
             /// capitalisation) must always be rejected by validate_task.

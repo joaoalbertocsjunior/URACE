@@ -1,20 +1,24 @@
 pub mod authority;
 pub mod cognitive_resume;
+pub mod config_tune;
 
 #[cfg(test)]
 mod adversarial_tests;
 pub mod delegation_credential;
 pub mod destination;
 pub mod dsse;
+pub mod evidence_grader;
 pub mod fleet_policy;
 pub mod governance_guard;
 pub mod intent_trace;
+pub mod lexical_normalizer;
 pub mod message_envelope;
 pub mod pdp;
 pub mod pep;
 pub mod policy_store;
 pub mod revocation;
 pub mod roles;
+pub mod token;
 
 pub use authority::{
     check_mtime_changed, classify_operation, resolve, resolve_with_budget, resolve_with_class,
@@ -43,6 +47,20 @@ pub use delegation_credential::{CapabilityAttenuation, DelegationCredential, Del
 pub use dsse::{DsseEnvelope, DsseError, DsseSignature};
 pub use message_envelope::{EnvelopeError, MessageEnvelope, MAX_ENVELOPE_BYTES};
 pub use revocation::RevocationRegistry;
+pub use token::{
+    AuthorityToken, NonceRegistry, TokenError, DEFAULT_NONCE_REGISTRY_CAPACITY,
+    MAX_LIFETIME_EPOCHS, TOKEN_DOMAIN, TOKEN_VERSION,
+};
+pub use evidence_grader::{
+    grade_or_e0, ArtifactRef, DefaultEvidenceGrader, EvidenceError, EvidenceGrade, EvidenceGrader,
+    EvidenceSource, GradedClaim, BPS_DENOMINATOR,
+};
+pub use lexical_normalizer::{admit, contains_phrase, AdmissionError, Normalized};
+pub use config_tune::{
+    apply as apply_config_tune, classify as classify_config_tune, ConfigTuneAuthority,
+    ConfigTuneError, ConfigTuneProposal, ConfigTuneTier, TuneDecision, TuneEvent, TuneField,
+    SOFT_WARN_TOLERANCE_BPS,
+};
 
 // regex_lite is a no-std-compatible regex engine (MIT), no PCRE dependency.
 // Used only in authority.rs for weakening-verb pattern matching.

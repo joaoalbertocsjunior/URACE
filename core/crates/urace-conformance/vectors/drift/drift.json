@@ -1,0 +1,220 @@
+{
+  "name": "drift",
+  "format_version": 1,
+  "vectors": [
+    {
+      "id": "drift.post.accepts_execution_balanced",
+      "category": "drift.post.accepts",
+      "description": "Post on bondable Execution class succeeds under Balanced preset.",
+      "expected": "pass",
+      "payload": {
+        "kind": "post_accepts",
+        "profile": "balanced",
+        "class": "execution",
+        "principal": "alice",
+        "amount_units": 1000000
+      }
+    },
+    {
+      "id": "drift.post.accepts_composition_balanced",
+      "category": "drift.post.accepts",
+      "description": "Post on bondable Composition class succeeds under Balanced preset.",
+      "expected": "pass",
+      "payload": {
+        "kind": "post_accepts",
+        "profile": "balanced",
+        "class": "composition",
+        "principal": "alice",
+        "amount_units": 1000000
+      }
+    },
+    {
+      "id": "drift.post.rejects_custody_hard_ceiling",
+      "category": "drift.post.hard_ceiling",
+      "description": "Post on Custody (hard-ceiling) must be refused.",
+      "expected": "pass",
+      "payload": {
+        "kind": "post_rejects_hard_ceiling",
+        "profile": "balanced",
+        "class": "custody",
+        "principal": "alice",
+        "amount_units": 1000000
+      }
+    },
+    {
+      "id": "drift.post.rejects_upgrade_hard_ceiling",
+      "category": "drift.post.hard_ceiling",
+      "description": "Post on Upgrade (hard-ceiling) must be refused.",
+      "expected": "pass",
+      "payload": {
+        "kind": "post_rejects_hard_ceiling",
+        "profile": "balanced",
+        "class": "upgrade",
+        "principal": "alice",
+        "amount_units": 1000000
+      }
+    },
+    {
+      "id": "drift.post.rejects_governance_hard_ceiling",
+      "category": "drift.post.hard_ceiling",
+      "description": "Post on Governance (hard-ceiling) must be refused.",
+      "expected": "pass",
+      "payload": {
+        "kind": "post_rejects_hard_ceiling",
+        "profile": "balanced",
+        "class": "governance",
+        "principal": "alice",
+        "amount_units": 1000000
+      }
+    },
+    {
+      "id": "drift.post.rejects_mint_hard_ceiling",
+      "category": "drift.post.hard_ceiling",
+      "description": "Post on Mint (hard-ceiling) must be refused.",
+      "expected": "pass",
+      "payload": {
+        "kind": "post_rejects_hard_ceiling",
+        "profile": "balanced",
+        "class": "mint",
+        "principal": "alice",
+        "amount_units": 1000000
+      }
+    },
+    {
+      "id": "drift.post.rejects_amount_below_required",
+      "category": "drift.post.rejects_amount",
+      "description": "Post with amount below required floor must be refused.",
+      "expected": "pass",
+      "payload": {
+        "kind": "post_rejects_amount_below",
+        "profile": "balanced",
+        "class": "execution",
+        "principal": "alice",
+        "amount_units": 1
+      }
+    },
+    {
+      "id": "drift.resolve.admitted_at_zero_drift",
+      "category": "drift.resolve.outcome",
+      "description": "Resolve with drift_bps=0 yields Admitted and refunds bond in full.",
+      "expected": "pass",
+      "payload": {
+        "kind": "resolve_admitted",
+        "profile": "balanced",
+        "class": "execution",
+        "principal": "alice",
+        "resolver": "bob",
+        "amount_units": 1000000
+      }
+    },
+    {
+      "id": "drift.resolve.warn_only_at_warn_threshold",
+      "category": "drift.resolve.outcome",
+      "description": "Resolve at warn_threshold_bps yields WarnOnly (bond refunded).",
+      "expected": "pass",
+      "payload": {
+        "kind": "resolve_warn_only",
+        "profile": "balanced",
+        "class": "execution",
+        "principal": "alice",
+        "resolver": "bob",
+        "amount_units": 1000000
+      }
+    },
+    {
+      "id": "drift.resolve.bond_covered_between_warn_and_deny",
+      "category": "drift.resolve.outcome",
+      "description": "Resolve in (warn, deny) band yields BondCovered + premium.",
+      "expected": "pass",
+      "payload": {
+        "kind": "resolve_bond_covered",
+        "profile": "balanced",
+        "class": "execution",
+        "principal": "alice",
+        "resolver": "bob",
+        "amount_units": 1000000
+      }
+    },
+    {
+      "id": "drift.resolve.shortfall_at_deny_threshold",
+      "category": "drift.resolve.outcome",
+      "description": "Resolve ≥ deny_threshold_bps yields Shortfall + slash.",
+      "expected": "pass",
+      "payload": {
+        "kind": "resolve_shortfall",
+        "profile": "balanced",
+        "class": "execution",
+        "principal": "alice",
+        "resolver": "bob",
+        "amount_units": 1000000
+      }
+    },
+    {
+      "id": "drift.resolve.rejects_self_resolution",
+      "category": "drift.resolve.separation_of_duties",
+      "description": "Resolver == principal must be refused (separation of duties).",
+      "expected": "pass",
+      "payload": {
+        "kind": "resolve_rejects_self_resolution",
+        "profile": "balanced",
+        "class": "execution",
+        "principal": "alice",
+        "resolver": "alice",
+        "amount_units": 1000000
+      }
+    },
+    {
+      "id": "drift.profile.conservative_tightens_warn",
+      "category": "drift.profile",
+      "description": "Conservative profile has stricter (lower) warn_threshold_bps than Balanced.",
+      "expected": "pass",
+      "payload": {
+        "kind": "profile_comparator",
+        "stricter": "conservative",
+        "looser": "balanced",
+        "class": "execution",
+        "field": "warn_threshold_bps"
+      }
+    },
+    {
+      "id": "drift.profile.exploratory_loosens_warn",
+      "category": "drift.profile",
+      "description": "Exploratory profile has looser (higher) warn_threshold_bps than Balanced.",
+      "expected": "pass",
+      "payload": {
+        "kind": "profile_comparator",
+        "stricter": "balanced",
+        "looser": "exploratory",
+        "class": "execution",
+        "field": "warn_threshold_bps"
+      }
+    },
+    {
+      "id": "drift.metrics.post_increments_posts_total",
+      "category": "drift.metrics",
+      "description": "Every successful post increments posts_total and bonded_units_total.",
+      "expected": "pass",
+      "payload": {
+        "kind": "metrics_posts_total",
+        "profile": "balanced",
+        "class": "execution",
+        "principal": "alice",
+        "amount_units": 1000000,
+        "repeat": 3
+      }
+    },
+    {
+      "id": "drift.metrics.self_resolution_increments_counter",
+      "category": "drift.metrics",
+      "description": "Self-resolution rejection increments rejected_self_resolution counter.",
+      "expected": "pass",
+      "payload": {
+        "kind": "metrics_self_resolution",
+        "profile": "balanced",
+        "class": "execution",
+        "principal": "alice",
+        "amount_units": 1000000
+      }
+    }
+  ]
+}

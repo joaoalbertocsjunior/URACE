@@ -12,10 +12,8 @@
 //! If the reserve cannot cover all simultaneous floor claims, the deficit accrues
 //! as protocol debt — the obligation is never eliminated, only deferred.
 
-use tracing;
-
-/// Shared market-value redemption formula used by both `redeem_direct` and
-/// the Contributor tranche in `RedemptionQueue`.
+/// Shared market-value redemption formula used by the Contributor tranche
+/// in `RedemptionQueue`.
 ///
 /// Returns `max(invested_units, floor(shares × current_share_price)) + paid_yield_units`.
 pub(crate) fn redemption_payout(
@@ -199,83 +197,47 @@ impl PoolShareRegistry {
             .floor() as u64
     }
 
-    /// Redeem a share: returns `market_value + accrued_floor_yield` if the pool allows.
-    ///
-    /// `market_value = max(invested_units, shares × current_share_price)` — the investor
-    /// captures upside when the pool has grown, and the floor guarantee ensures they never
-    /// receive less than their original principal.
-    ///
-    /// The pool must retain a solvency buffer = pool_balance × (1 − 1/reserve_ratio).
-    /// If `reserve_available` is insufficient to cover yield, the shortfall accrues
-    /// as `protocol_debt_units` and the caller receives market_value + partial yield.
-    ///
-    /// Raw settlement path — call only after redemption queue gates have passed.
-    pub(crate) fn redeem_direct(
+    /// Redeem a share directly: returns `market_value + accrued_floor_yield` if the
+    /// pool retains its solvency buffer. `market_value = max(invested_units, shares ×
+    /// current_share_price)`. Floor yield is drawn from sub-pools (Yield → Insurance);
+    /// any deficit accrues as `protocol_debt_units`.
+    pub fn redeem_direct(
         &mut self,
         share_id: &str,
-        pool_balance: u64,
-        reserve_ratio: f64,
+        pool_value: u64,
+        buffer_ratio: f64,
         epochs_elapsed: u64,
         sub_pools: &mut crate::sub_pools::SubPoolRegistry,
     ) -> Result<u64, ShareError> {
-        let pos = self
+        let share = self
             .shares
             .iter()
-            .position(|s| s.share_id == share_id)
-            .ok_or(ShareError::ShareNotFound)?;
-        let share = self.shares[pos].clone();
+            .find(|s| s.share_id == share_id)
+            .ok_or(ShareError::ShareNotFound)?
+            .clone();
 
-        // Market value: shares × current price, floored at original principal.
-        let current_price = self.share_price(pool_balance);
-        // Use the shared formula so redeem_direct and RedemptionQueue::Contributor agree.
-        let market_value =
-            redemption_payout(share.invested_units, share.shares, current_price as f64, 0);
+        let price = self.share_price(pool_value);
+        let market = share.shares.saturating_mul(price);
+        let principal_or_market = std::cmp::max(share.invested_units, market);
 
-        let yield_units =
-            self.accrued_floor_yield(&share.investor_id, epochs_elapsed, share.invested_units);
-
-        // Solvency buffer: pool must keep pool_balance × (1 − 1/reserve_ratio).
-        let buffer = (pool_balance as f64 * (1.0 - 1.0 / reserve_ratio)).ceil() as u64;
-        let redeemable_from_pool = pool_balance.saturating_sub(buffer);
-        if market_value > redeemable_from_pool {
+        let buffer = (pool_value as f64 * (1.0 - 1.0 / buffer_ratio)).ceil() as u64;
+        let redeemable = pool_value.saturating_sub(buffer);
+        if principal_or_market > redeemable {
             return Err(ShareError::InsufficientPoolForRedemption {
-                requested: market_value,
-                available: redeemable_from_pool,
+                requested: principal_or_market,
+                available: redeemable,
             });
         }
 
-        // Cover yield from sub-pools (yield → insurance → deficit).
-        let payout = sub_pools.pay_yield(yield_units);
-        let paid_yield = payout
-            .paid_from_yield
-            .saturating_add(payout.paid_from_insurance);
-        if payout.deficit_units > 0 {
-            let new_total = self
-                .protocol_debt_units
-                .saturating_add(payout.deficit_units);
-            tracing::warn!(
-                delta = payout.deficit_units,
-                cumulative = new_total,
-                "ProtocolDebtIncreased"
-            );
-            if new_total >= PROTOCOL_DEBT_ADVISORY_UCR_UNITS {
-                tracing::warn!(
-                    cumulative = new_total,
-                    threshold = PROTOCOL_DEBT_ADVISORY_UCR_UNITS,
-                    "ProtocolDebtAdvisoryThresholdCrossed"
-                );
-            }
-            self.protocol_debt_units = new_total;
-        }
+        let yield_needed =
+            self.accrued_floor_yield(&share.investor_id, epochs_elapsed, share.invested_units);
+        let paid = sub_pools.pay_yield(yield_needed);
+        self.protocol_debt_units = self
+            .protocol_debt_units
+            .saturating_add(paid.deficit_units);
+        let paid_yield = paid.paid_from_yield.saturating_add(paid.paid_from_insurance);
 
-        self.total_shares = self.total_shares.saturating_sub(share.shares);
-        self.shares.remove(pos);
-        Ok(redemption_payout(
-            share.invested_units,
-            share.shares,
-            current_price as f64,
-            paid_yield,
-        ))
+        Ok(principal_or_market.saturating_add(paid_yield))
     }
 
     pub fn share(&self, share_id: &str) -> Option<&PoolShare> {

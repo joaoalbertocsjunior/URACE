@@ -21,7 +21,6 @@ use urace_audit::{AuditEvent, AuditKind, AuditLedger};
 use urace_cost::SavingsStack;
 use urace_goals::GoalStore;
 use urace_upgrade::launcher::{EXIT_ONE_RETRY, EXIT_REVALIDATE};
-use urace_work::WorkTask;
 // Re-exported for tests in this module that use `use super::*`.
 #[allow(unused_imports)]
 use crate::config::RuntimeConfig;
@@ -39,7 +38,7 @@ pub mod runtime_event;
 mod settlement_trigger;
 pub mod unattended_loop;
 mod work_dispatch;
-use cycle::{check_intent_mismatch, check_stuck_goals, goal_score_delta, run_one_cycle};
+use cycle::run_one_cycle;
 pub use oracles::{
     ConstantPoolBalanceOracle, NoopPaymentProofVerifier, PaymentProofVerifier, PoolBalanceOracle,
 };
@@ -49,7 +48,6 @@ pub use unattended_loop::{
     AlwaysEpochZero, AuthorityResolver, CapabilityDetector, CapabilityGap, EpochSource,
     UnattendedLoop, UnattendedLoopConfig,
 };
-use work_dispatch::dispatch_work;
 
 /// Observable metrics captured at the end of each cycle.
 ///

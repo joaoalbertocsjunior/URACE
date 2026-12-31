@@ -6,6 +6,7 @@ pub mod ledger;
 pub mod net;
 pub mod peer;
 pub mod primitives;
+pub mod size_class;
 pub mod source;
 pub mod stopwords;
 pub mod work;
@@ -46,6 +47,7 @@ pub use primitives::{
     validate_validation_result, validate_wake_condition, GapEntry, PrimitivesError,
     GOVERNING_RECORD_REQUIRED, PRODUCT_SCOPE_VALUES, REVALIDATION_SCOPES,
 };
+pub use size_class::SizeClass;
 pub use source::{SourceRecord, SourceStatus, StatusHistoryEntry};
 pub use stopwords::Stopwords;
 pub use work::{WorkBid, WorkReceipt, WorkTask};

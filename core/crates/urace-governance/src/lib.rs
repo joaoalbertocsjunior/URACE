@@ -55,8 +55,14 @@ pub use voting_escrow::{
 };
 pub mod accountability;
 pub mod conformance_registry;
+pub mod drift_proposal;
 pub mod emergency_dispatch;
 pub mod governance_dry_run;
+
+pub use drift_proposal::{
+    DriftBreakerConfig, DriftBreakerError, DriftBreakerLedger, DriftBreakerReason,
+    DriftBreakerTrip, EpochSlashRecord, MAX_SLASH_BPS,
+};
 
 pub use conformance_registry::{
     ConformanceCertificate, ConformanceRegistry, ForkId, ForkStanding, RegistryError,

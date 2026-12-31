@@ -14,12 +14,15 @@ pub mod consumption_rep;
 pub mod contribution;
 pub mod deprecation_trigger;
 pub mod double_entry;
+pub mod drift;
+pub mod drift_metrics;
 pub mod duties;
 pub mod economic_store;
 pub mod equity_veto;
 pub mod fee_distribution;
 pub mod funding;
 pub mod mint_vesting;
+pub mod multi_party_payout;
 pub mod mutation_gate;
 pub mod pool_scope_gate;
 pub mod pool_shares;
@@ -52,6 +55,14 @@ pub use bootstrap_subsidy::{
 };
 pub use consumption_rep::{ConsumptionRepError, ConsumptionRepLedger, CONSUMPTION_REP_BASE};
 pub use double_entry::{Account, AccountType, DoubleEntryLedger, LedgerEntry, LedgerError};
+pub use drift::{
+    BondState, DriftBond, DriftBondError, DriftBondLedger, DriftMarket,
+    DriftOutcome as DriftBondOutcome,
+};
+pub use drift_metrics::{
+    BpsHistogram, BpsHistogramSnapshot, DriftMetrics, DriftMetricsSnapshot, MetricCounter,
+    BUCKET_COUNT, BUCKET_UPPER_BPS,
+};
 pub use duties::{
     check_contributor_not_verifier, check_funder_not_authorizer,
     check_verifier_not_attributing_own, ClaimStatus, ContributionClaim, ContributionError,
@@ -60,6 +71,10 @@ pub use duties::{
 pub use fee_distribution::{distribute_borrow_fee, FeeDistribution};
 pub use funding::{EntitlementFundingSource, FundingError, FundingRegistry, FundingSource};
 pub use mint_vesting::{MintVestingLedger, VestingError, VestingPosition};
+pub use multi_party_payout::{
+    check_no_self_approval, compute_splits, settle as settle_multi_party, validate_weights,
+    Payout, PayoutError, PayoutIdempotencyLedger, PayoutOpKey, Weight, BPS_FULL,
+};
 pub use pool_shares::{
     PoolShare, PoolShareRegistry, ShareError, EPOCHS_PER_YEAR, GENESIS_FLOOR_APY_BPS,
     STANDARD_FLOOR_APY_BPS,
@@ -143,6 +158,7 @@ impl EconomicEntitlement {
     }
 
     /// Create an entitlement with borrow-traceability fields populated.
+    #[allow(clippy::too_many_arguments)]
     pub fn with_borrow_trace(
         account_id: impl Into<String>,
         amount_units: u64,
@@ -174,7 +190,7 @@ pub fn should_reward(
     if score_delta <= 0 {
         return None;
     }
-    let amount = (score_delta.unsigned_abs() as u64).saturating_mul(BASE_REWARD_PER_SCORE_DELTA);
+    let amount = score_delta.unsigned_abs().saturating_mul(BASE_REWARD_PER_SCORE_DELTA);
     Some(EconomicEntitlement::new(
         account_id,
         amount,

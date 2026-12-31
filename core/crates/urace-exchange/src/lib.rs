@@ -10,11 +10,14 @@ pub use composition_pricing::{composed_borrow_price, discount_factor, COMPOSITIO
 pub use price_ceiling::{BorrowPriceCeiling, CeilingError, DefaultBorrowPriceCeiling};
 
 // Wave 8: COMP — Native semantic composition engine
+pub mod bridge;
 pub mod capability_model;
 pub mod composition;
 pub mod fragment_registry;
 pub mod gap_detector;
 pub mod lifecycle;
+pub mod meta_logic_envelope;
+pub mod size_class_registry;
 
 pub mod dependency_dag;
 pub mod equity_auto_trade;
@@ -50,6 +53,7 @@ pub use equity_auto_trade::{
 };
 
 // Live spend-path row builders: only available when p2p_marketplace is explicitly enabled.
+pub use bridge::{Bridge, BridgeError, BridgeId, BridgeRegistry};
 pub use dependency_dag::{resolve_dag, DagError, DagNode, DagResolution};
 #[cfg(feature = "p2p_marketplace")]
 pub use equity_auto_trade::{build_cancel_row, build_fill_row};
@@ -72,6 +76,11 @@ pub use local_feature_sources::{
     SourceBindingResult, SourceFileEntry,
 };
 pub use local_store::{LocalCapabilityStore, LocalStoreError};
+pub use meta_logic_envelope::{EnvelopeError, EnvelopeId, MetaLogicEnvelope};
+pub use size_class_registry::{
+    RegistryError as SizeClassRegistryError, SizeClassRegistry, SizeClassRegistryConfig,
+    DEFAULT_PROMOTION_THRESHOLD,
+};
 pub use runtime_features::{FeatureRegistry, RegistryError, RuntimeFeature};
 pub use semantic_dedup::{
     MetaLogicEvidence, SemanticBackend, SemanticDedup, SemanticDupError, SemanticFingerprinter,

@@ -8,7 +8,6 @@ use super::{
     advance_goal_from_task, append_savings_record, attempt_single_node_acceptance, utc_now,
     LoopContext,
 };
-use anyhow::Result as _Result;
 use std::sync::Arc;
 use tracing::{debug, error, warn, Instrument as _};
 use urace_audit::{AuditEvent, AuditKind};
@@ -60,11 +59,13 @@ impl RetryState {
     }
 
     /// Reset attempts on a successful dispatch.
+    #[allow(dead_code)] // reserved for future per-peer retry state threading
     pub fn record_success(&mut self) {
         self.attempts = 0;
     }
 
     /// Increment attempt counter on failure.
+    #[allow(dead_code)] // reserved for future per-peer retry state threading
     pub fn record_failure(&mut self) {
         self.attempts = self.attempts.saturating_add(1);
     }

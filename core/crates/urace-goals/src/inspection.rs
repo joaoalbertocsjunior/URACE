@@ -1203,7 +1203,6 @@ pub struct VitalsSnapshot {
 
 /// Build a `VitalsSnapshot` from config + state.
 pub fn vitals_snapshot(config: &Value, state: &Value) -> VitalsSnapshot {
-    let empty_arr = vec![];
     VitalsSnapshot {
         lifecycle_state: state["lifecycle_state"]
             .as_str()
@@ -1561,7 +1560,6 @@ pub fn render(state: &Value) -> String {
         .and_then(|a| a.first())
         .unwrap_or(&empty_obj);
     let executor_state = &state["executor_state"];
-    let empty_arr = vec![];
     let measures = profile["measures"].as_object().cloned().unwrap_or_default();
 
     let mut lines = vec![

@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+// URACE BorrowPayoutSplit wire shape (Phase 7).
+//
+// Spec reference: docs/spec/04-economics.md clause 4.19.
+// Rule F: Σ weight_bps = 10_000 exactly; no contributor equals verifier_id;
+// (op_id, epoch) is the idempotency key.
+
+package urace.economics.v1;
+
+message PayoutWeight {
+  string contributor_id = 1;
+  // Basis points (10_000 = 100 %).
+  uint32 weight_bps = 2;
+}
+
+message BorrowPayoutSplit {
+  uint32 version = 1;
+  string op_id = 2;
+  uint64 epoch = 3;
+  string verifier_id = 4;
+  uint64 total_units = 5;
+  repeated PayoutWeight weights = 6;
+}

@@ -18,6 +18,13 @@
 
 #![warn(missing_docs)]
 
+pub mod spec_version;
+
+pub use spec_version::{
+    canonical_hash as spec_canonical_hash, read_spec_status, verify_canonical_hash,
+    SpecStatus, SpecVersionError, PINNED_CANONICAL_HASH,
+};
+
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -165,6 +172,77 @@ pub fn load_set_from_bytes(bytes: &[u8]) -> Result<VectorSet, ConformanceError> 
         }
     }
     Ok(set)
+}
+
+/// Recursively load every `.json` file under `root` and return the vector
+/// sets in filename-sorted order. Non-JSON files and directories are
+/// silently ignored; JSON files that fail to parse surface the loader
+/// error with the offending path.
+///
+/// Used by the Phase 9 externalised CI gate: a conformance driver points
+/// at a repo-level `conformance/vectors/` tree and expects one `VectorSet`
+/// per bundled file.
+pub fn load_dir(root: &Path) -> Result<Vec<(std::path::PathBuf, VectorSet)>, ConformanceError> {
+    let mut sets = Vec::new();
+    load_dir_inner(root, &mut sets)?;
+    sets.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(sets)
+}
+
+fn load_dir_inner(
+    dir: &Path,
+    sets: &mut Vec<(std::path::PathBuf, VectorSet)>,
+) -> Result<(), ConformanceError> {
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    let mut entries: Vec<_> = std::fs::read_dir(dir)?.collect::<Result<_, _>>()?;
+    entries.sort_by_key(|e| e.path());
+    for entry in entries {
+        let path = entry.path();
+        if path.is_dir() {
+            load_dir_inner(&path, sets)?;
+        } else if path.extension().and_then(|e| e.to_str()) == Some("json") {
+            let set = load_set(&path)?;
+            sets.push((path, set));
+        }
+    }
+    Ok(())
+}
+
+/// Aggregate report across many vector sets. Used by the Phase 9b CI gate.
+/// The suite is green only if every contained [`Report`] is green.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SuiteReport {
+    /// Reports in load order; one entry per `VectorSet`.
+    pub reports: Vec<Report>,
+    /// Sum of `passed` across every report.
+    pub total_passed: u32,
+    /// Sum of `failed` across every report.
+    pub total_failed: u32,
+    /// Sum of `skipped` across every report.
+    pub total_skipped: u32,
+}
+
+impl SuiteReport {
+    /// True iff every per-set report is green and the suite has at least one vector.
+    pub fn is_green(&self) -> bool {
+        self.total_failed == 0 && !self.reports.is_empty()
+    }
+}
+
+/// Run a harness across every loaded `VectorSet` and aggregate the counts.
+/// Fails closed on empty input — a suite with zero vectors is NOT green.
+pub fn run_suite(harness: &dyn Harness, sets: &[VectorSet]) -> SuiteReport {
+    let mut suite = SuiteReport::default();
+    for set in sets {
+        let report = run_set(harness, set);
+        suite.total_passed += report.passed;
+        suite.total_failed += report.failed;
+        suite.total_skipped += report.skipped;
+        suite.reports.push(report);
+    }
+    suite
 }
 
 /// Run a [`VectorSet`] through a [`Harness`] and produce an aggregate [`Report`].
@@ -391,5 +469,82 @@ mod tests {
         let r = run_set(&AlwaysPass, &set);
         let ids: Vec<&str> = r.outcomes.iter().map(|o| o.id.as_str()).collect();
         assert_eq!(ids, vec!["cat.a.1", "cat.a.2", "cat.b.1"]);
+    }
+
+    // ── Phase 9: externalised suite runner + CI gate ─────────────────────
+
+    #[test]
+    fn c9_run_suite_sums_counts_across_sets() {
+        let s1 = sample_set();
+        let mut s2 = sample_set();
+        s2.name = "sample-2".into();
+        for (i, v) in s2.vectors.iter_mut().enumerate() {
+            v.id = format!("sample2.{i}");
+        }
+        let suite = run_suite(&AlwaysPass, &[s1, s2]);
+        assert_eq!(suite.total_passed, 6);
+        assert_eq!(suite.total_failed, 0);
+        assert!(suite.is_green());
+        assert_eq!(suite.reports.len(), 2);
+    }
+
+    #[test]
+    fn c9_run_suite_is_not_green_when_empty() {
+        let suite = run_suite(&AlwaysPass, &[]);
+        assert_eq!(suite.total_passed, 0);
+        assert_eq!(suite.total_failed, 0);
+        assert!(
+            !suite.is_green(),
+            "empty suite must fail-closed (no vectors proves nothing)"
+        );
+    }
+
+    #[test]
+    fn c9_run_suite_fail_propagates_into_aggregate() {
+        let s = sample_set();
+        let suite = run_suite(&AlwaysFail, &[s]);
+        assert!(suite.total_failed > 0);
+        assert!(!suite.is_green());
+    }
+
+    #[test]
+    fn c9_load_dir_walks_bundled_vector_tree() {
+        // CI gate: the bundled `vectors/` tree must load with ≥ 1 set
+        // per domain.
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("vectors");
+        let sets = load_dir(&root).expect("bundled vectors tree must load");
+        assert!(
+            sets.len() >= 5,
+            "expected ≥ 5 bundled vector sets (one per domain), found {}",
+            sets.len()
+        );
+        // Every set must respect FORMAT_VERSION and non-empty vectors.
+        for (path, set) in &sets {
+            assert_eq!(
+                set.format_version, FORMAT_VERSION,
+                "{path:?} has unexpected format_version"
+            );
+            assert!(
+                !set.vectors.is_empty(),
+                "{path:?} is empty — unusable as conformance evidence"
+            );
+        }
+    }
+
+    #[test]
+    fn c9_bundled_suite_runs_green_under_always_pass() {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("vectors");
+        let sets_pathed = load_dir(&root).expect("vectors tree must load");
+        let sets: Vec<VectorSet> = sets_pathed.into_iter().map(|(_, s)| s).collect();
+        let suite = run_suite(&AlwaysPass, &sets);
+        // AlwaysPass echoes `expected` so every vector is a hit — the
+        // suite is green and non-empty, exercising both branches of
+        // `is_green`.
+        assert!(
+            suite.is_green(),
+            "bundled suite must be green under AlwaysPass; got {:?} fails",
+            suite.total_failed
+        );
+        assert!(suite.total_passed >= 5, "suite must count ≥ 5 passes");
     }
 }

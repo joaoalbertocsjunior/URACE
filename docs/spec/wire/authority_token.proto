@@ -1,0 +1,43 @@
+syntax = "proto3";
+
+// URACE AuthorityDecision wire shape (Phase 4a).
+//
+// Canonical gRPC wire shape for an AuthorizationPipeline decision envelope.
+// Spec reference: docs/spec/02-authority.md clause 2.6.
+// Rule B: no private key, secret, or raw session token fields.
+
+package urace.authority.v1;
+
+// Reserved verdict codes. 0 is reserved as UNSPECIFIED so an unset or
+// defaulted enum value is unambiguously an error. Deny is fail-closed.
+enum Verdict {
+  VERDICT_UNSPECIFIED = 0;
+  VERDICT_ALLOW = 1;
+  VERDICT_DENY = 2;
+  VERDICT_DRIFT_HOLD = 3;
+}
+
+// Signed envelope of an authority decision. The signature is HMAC over the
+// canonical byte representation of this message with `signature_hex`
+// cleared. The signing key is resolved by `signing_key_id`.
+message AuthorityDecision {
+  uint32 version = 1;
+  string decision_id = 2;
+  string caller_id = 3;
+  string capability_id = 4;
+  repeated string scopes_requested = 5;
+  repeated string scopes_granted = 6;
+  Verdict verdict = 7;
+  // Epoch at which this decision was issued; expires at `expires_epoch`.
+  uint64 issued_epoch = 8;
+  uint64 expires_epoch = 9;
+  // Chain of upstream decisions this one attenuates (parent → child).
+  // Each entry is the `decision_id` of the parent; empty = root.
+  repeated string parent_decision_chain = 10;
+  // Public identifier of the signing key — opaque bytes, NOT the key
+  // itself. Rule B.
+  string signing_key_id = 11;
+  // HMAC-SHA256 over the canonical bytes of this message with
+  // `signature_hex` cleared. Hex-encoded for log-friendliness.
+  string signature_hex = 12;
+}

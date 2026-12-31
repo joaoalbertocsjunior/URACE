@@ -6,7 +6,14 @@
 //! without introducing circular dependencies on `urace`.
 
 pub mod auto_approval;
+pub mod drift_guard;
+pub mod lexical_gate;
 pub use auto_approval::{AutoApprovalDecision, AutoApprovalPolicy, AutoApprover};
+pub use drift_guard::{
+    CapabilityClass, DriftAxis, DriftGuardConfig, DriftGuardConfigError, ProfileLabel, SlashCurve,
+    MAX_EMA_ALPHA_BPS, MAX_K_BPS, MAX_PREMIUM_BPS, MAX_THRESHOLD_BPS, MIN_K_BPS,
+};
+pub use lexical_gate::LexicalGateConfig;
 
 use serde::{Deserialize, Serialize};
 
@@ -511,16 +518,12 @@ impl Default for RedemptionQueueConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum QueueOverflowPolicy {
+    #[default]
     DeferToNextEpoch,
     RejectExcess,
-}
-impl Default for QueueOverflowPolicy {
-    fn default() -> Self {
-        QueueOverflowPolicy::DeferToNextEpoch
-    }
 }
 
 /// Treasury-level circuit breaker — distinct from the per-provider breaker in urace-runtime.
@@ -573,17 +576,13 @@ impl Default for EpochAnchorConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum EpochAnchorSource {
+    #[default]
     BitcoinBlockHeight,
     WallClock,
     QuorumTimestamp,
-}
-impl Default for EpochAnchorSource {
-    fn default() -> Self {
-        EpochAnchorSource::BitcoinBlockHeight
-    }
 }
 
 /// Hybrid-D custody configuration (cold contract + hot multisig).
@@ -824,6 +823,64 @@ impl Default for OpenAiAdapterParams {
             base_url: None,
             model: "gpt-4o-mini".into(),
             timeout_secs: 120,
+        }
+    }
+}
+
+/// Configuration params for the Ollama adapter (native-API local-inference).
+///
+/// Points at a local Ollama daemon (default `http://127.0.0.1:11434`). No API
+/// key needed — Ollama binds to loopback by default. Useful for air-gapped
+/// development and cost-free inference on self-hosted models.
+#[derive(Debug, Clone)]
+pub struct OllamaAdapterParams {
+    /// Base URL for the Ollama HTTP API. Default: `http://127.0.0.1:11434`.
+    pub base_url: String,
+    /// Model tag (e.g. `"llama3"`, `"codellama:7b-instruct"`). Default: `"llama3"`.
+    pub model: String,
+    /// Request timeout in seconds. Default: 600 (local models can be slow).
+    pub timeout_secs: u64,
+}
+
+impl Default for OllamaAdapterParams {
+    fn default() -> Self {
+        Self {
+            base_url: "http://127.0.0.1:11434".into(),
+            model: "llama3".into(),
+            timeout_secs: 600,
+        }
+    }
+}
+
+/// Configuration params for the Aider CLI-subprocess adapter.
+///
+/// Spawns `aider` on the local machine against a git-tracked workspace. The
+/// binary path and workspace root are explicit (no `$PATH` ambiguity, no
+/// surprise cwd). Treat the subprocess as an untrusted boundary — stdout/
+/// stderr are captured, not streamed, and wall-clock is capped.
+#[derive(Debug, Clone)]
+pub struct AiderAdapterParams {
+    /// Absolute path to the `aider` binary. Default: `"aider"` (resolve via PATH).
+    pub binary: String,
+    /// Workspace root (must be a git repo). Required for Aider to function.
+    pub workspace_root: String,
+    /// Model identifier to pass with `--model`. Default: `"gpt-4o-mini"`.
+    pub model: String,
+    /// Environment variable name holding the backing-model API key.
+    /// Default: `"OPENAI_API_KEY"`.
+    pub api_key_env: String,
+    /// Wall-clock timeout in seconds. Default: 900 (15 min).
+    pub timeout_secs: u64,
+}
+
+impl Default for AiderAdapterParams {
+    fn default() -> Self {
+        Self {
+            binary: "aider".into(),
+            workspace_root: ".".into(),
+            model: "gpt-4o-mini".into(),
+            api_key_env: "OPENAI_API_KEY".into(),
+            timeout_secs: 900,
         }
     }
 }
@@ -1433,7 +1490,7 @@ impl AutoRulePredicate {
         match self {
             Self::Always => true,
             Self::LanguageIs(s) => facet.language.as_deref() == Some(s.as_str()),
-            Self::LocAtMost(n) => facet.loc.map_or(false, |x| x <= *n),
+            Self::LocAtMost(n) => facet.loc.is_some_and(|x| x <= *n),
             Self::LicenceIs(s) => facet.licence.as_deref() == Some(s.as_str()),
         }
     }

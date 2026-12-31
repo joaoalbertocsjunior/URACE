@@ -13,9 +13,9 @@
 //!   6. Scope validation          — resource must fall within an allowed scope (URACE scope boundary).
 //!   7. Budget validation         — economic budget must be available (URACE economic invariant).
 //!   8. Policy evaluation         — Cedar policy (or formal deferral — see step_policy doc).
-//!                                  AUTH-007: evaluation errors → Deny, never Allow.
+//!      AUTH-007: evaluation errors → Deny, never Allow.
 //!   9. Revocation / expiration   — AUTH-006: grant must not be expired or explicitly revoked.
-//!                                  RevocationRegistry consulted when attached.
+//!      RevocationRegistry consulted when attached.
 //!  10. Context and risk          — context risk score must be acceptable; escalation path.
 //!  11. Final decision            — Allow, Deny(reason), or Escalate.
 

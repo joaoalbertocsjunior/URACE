@@ -34,6 +34,7 @@ tokio.workspace      = true
 urace-crypto         = { path = "../urace-crypto" }
 urace-types          = { path = "../urace-types" }
 urace-economics      = { path = "../urace-economics" }
+urace-config         = { path = "../urace-config" }
 tracing.workspace    = true
 sled                 = "0.34"
 ciborium             = "0.2"

@@ -16,15 +16,14 @@ pub struct EquityVetoBallot {
     pub cast_at_unix: u64,
 }
 
+#[derive(Default)]
 pub struct EquityVetoRegistry {
     ballots: HashMap<String, Vec<EquityVetoBallot>>,
 }
 
 impl EquityVetoRegistry {
     pub fn new() -> Self {
-        Self {
-            ballots: HashMap::new(),
-        }
+        Self::default()
     }
 
     pub fn cast_veto(&mut self, ballot: EquityVetoBallot) {

@@ -18,9 +18,12 @@ use std::collections::{HashMap, HashSet};
 type CompGraph<N, E> = pg::Graph<N, E, pg::Directed>;
 type GraphNodeIndex = pg::graph::NodeIndex;
 
+use std::collections::BTreeSet;
+
 use thiserror::Error;
 use urace_types::EconomyScope;
 
+use crate::bridge::{BridgeError, BridgeId, BridgeRegistry};
 use crate::capability_model::{CapabilityId, DependencyEdge, Fragment, FragmentId};
 
 // ── Error ─────────────────────────────────────────────────────────────────────
@@ -40,6 +43,9 @@ pub enum CompositionError {
     },
     #[error("cycle detected in composition graph")]
     CycleDetected,
+    /// Rule A — bridge resolution failed (unknown id / endpoint / amplification).
+    #[error("bridge resolution failed: {0}")]
+    BridgeResolution(#[from] BridgeError),
 }
 
 // ── Node kind stored in the petgraph ─────────────────────────────────────────
@@ -77,6 +83,14 @@ pub struct Composer {
     /// Lets auditors answer "which fragment forced this composite to Required".
     /// Order mirrors the `fragments` slice passed to `compose()`.
     composite_provenance: HashMap<CapabilityId, Vec<(FragmentId, EconomyScope)>>,
+    /// Rule A — bridge ids attached to each composite. Union of their
+    /// `authority_intersection` extends the constituent authority union when
+    /// `check_authority_amplification` runs.
+    composite_bridges: HashMap<CapabilityId, Vec<BridgeId>>,
+    /// Rule A — frozen union of `authority_intersection` across every bridge
+    /// attached to a composite, captured at compose time so later checks do
+    /// not need to re-resolve the registry.
+    composite_bridge_union: HashMap<CapabilityId, BTreeSet<String>>,
 }
 
 impl Composer {
@@ -90,6 +104,8 @@ impl Composer {
             composite_fragments: HashMap::new(),
             composite_scope: HashMap::new(),
             composite_provenance: HashMap::new(),
+            composite_bridges: HashMap::new(),
+            composite_bridge_union: HashMap::new(),
         }
     }
 
@@ -168,12 +184,39 @@ impl Composer {
         authority_ref: &str,
         timestamp_ms: u64,
     ) -> Result<(CapabilityId, CompositionAttestationRecord), CompositionError> {
+        self.compose_with_bridges(
+            fragments,
+            &[],
+            &BridgeRegistry::new(),
+            authority_ref,
+            timestamp_ms,
+        )
+    }
+
+    /// Rule A — compose with bridge-extended authority upper bound.
+    ///
+    /// Equivalent to `compose` except that every `BridgeId` in `bridge_ids`
+    /// is resolved against `registry` and its validated
+    /// `authority_intersection` is folded into the authority upper bound.
+    /// Unknown ids fail-closed via `CompositionError::BridgeResolution`.
+    pub fn compose_with_bridges(
+        &mut self,
+        fragments: &[FragmentId],
+        bridge_ids: &[BridgeId],
+        registry: &BridgeRegistry,
+        authority_ref: &str,
+        timestamp_ms: u64,
+    ) -> Result<(CapabilityId, CompositionAttestationRecord), CompositionError> {
         // Validate all fragment IDs exist.
         for fid in fragments {
             if !self.fragments.contains_key(fid) {
                 return Err(CompositionError::FragmentNotFound(fid.0.clone()));
             }
         }
+
+        // Rule A — resolve bridges before mutating graph state; a missing or
+        // amplifying bridge fails the compose before any node is added.
+        let bridge_union = registry.union(bridge_ids)?;
 
         // Validate that every dependency edge's required_contracts are satisfied.
         for fid in fragments {
@@ -245,6 +288,12 @@ impl Composer {
         self.composite_scope.insert(cap_id.clone(), scope_taint);
         self.composite_provenance
             .insert(cap_id.clone(), scope_provenance.clone());
+        // Rule A — pin the resolved bridge set to this composite so later
+        // audit runs can repeat the amplification check without the registry.
+        self.composite_bridges
+            .insert(cap_id.clone(), bridge_ids.to_vec());
+        self.composite_bridge_union
+            .insert(cap_id.clone(), bridge_union);
 
         // COMP-2 — enforce composition authority invariant inline.
         if let Err(e) = self.check_authority_amplification(&cap_id) {
@@ -253,6 +302,8 @@ impl Composer {
             self.composite_authority.remove(&cap_id);
             self.composite_fragments.remove(&cap_id);
             self.composite_scope.remove(&cap_id);
+            self.composite_bridges.remove(&cap_id);
+            self.composite_bridge_union.remove(&cap_id);
             self.composite_provenance.remove(&cap_id);
             return Err(e);
         }
@@ -296,6 +347,24 @@ impl Composer {
         self.composite_provenance.get(composite)
     }
 
+    // ── Rule A: Bridge-set accessor ───────────────────────────────────────
+
+    /// Return the bridge ids attached to a composite at compose time.
+    /// Returns `None` for unknown composite ids; an empty slice means the
+    /// composite was built without bridges.
+    pub fn composite_bridges(&self, composite: &CapabilityId) -> Option<&Vec<BridgeId>> {
+        self.composite_bridges.get(composite)
+    }
+
+    /// Return the frozen union of bridge `authority_intersection` scopes
+    /// attached to a composite. Returns `None` for unknown composite ids.
+    pub fn composite_bridge_union(
+        &self,
+        composite: &CapabilityId,
+    ) -> Option<&BTreeSet<String>> {
+        self.composite_bridge_union.get(composite)
+    }
+
     // ── COMP-2: Authority amplification guard ─────────────────────────────
 
     // Also called inline by compose(); remains pub for callers validating existing composites.
@@ -319,6 +388,15 @@ impl Composer {
                 for c in &f.descriptor.contracts {
                     constituent_union.insert(c.clone());
                 }
+            }
+        }
+
+        // Rule A — extend the upper bound with each attached bridge's
+        // `authority_intersection`. Bridges are validated at construction, so
+        // every tag in this set is already bounded by `src ∩ dst`.
+        if let Some(bridge_union) = self.composite_bridge_union.get(composite) {
+            for tag in bridge_union {
+                constituent_union.insert(tag.clone());
             }
         }
 
@@ -756,5 +834,105 @@ mod tests {
             composite_nodes.is_empty(),
             "rollback failed: composite node still present in graph",
         );
+    }
+
+    // ── Rule A — bridge-aware composition tests ─────────────────────────
+
+    fn btset(xs: &[&str]) -> BTreeSet<String> {
+        xs.iter().map(|x| (*x).to_owned()).collect()
+    }
+
+    #[test]
+    fn compose_with_bridges_extends_authority_union() {
+        let mut c = Composer::new();
+        // Fragments grant only "read"; authority_ref demands "read,cross" —
+        // "cross" is absent from any fragment, so without a bridge the compose
+        // must fail. With a bridge whose intersection contains "cross", it
+        // becomes the single legal path to "cross" in the composite.
+        let fa = make_fragment("fa-bridge-ok", &["read"]);
+        let fb = make_fragment("fb-bridge-ok", &["read"]);
+        let fa_id = c.add_fragment(fa);
+        let fb_id = c.add_fragment(fb);
+
+        let mut reg = BridgeRegistry::new();
+        let bridge = crate::bridge::Bridge::new(
+            BridgeId::new("b-cross"),
+            CapabilityId::new("env-src"),
+            CapabilityId::new("env-dst"),
+            &btset(&["read", "cross"]),
+            &btset(&["read", "cross"]),
+            btset(&["cross"]),
+        )
+        .expect("valid bridge");
+        reg.register(bridge).unwrap();
+
+        let (cap_id, _att) = c
+            .compose_with_bridges(
+                &[fa_id, fb_id],
+                &[BridgeId::new("b-cross")],
+                &reg,
+                "auth:read,cross",
+                0,
+            )
+            .expect("bridge-extended compose must succeed");
+
+        let bu = c.composite_bridge_union(&cap_id).unwrap();
+        assert!(bu.contains("cross"));
+    }
+
+    #[test]
+    fn compose_with_bridges_fails_closed_on_unknown_bridge() {
+        let mut c = Composer::new();
+        let fa = make_fragment("fa-bridge-miss", &["read"]);
+        let fa_id = c.add_fragment(fa);
+        let reg = BridgeRegistry::new();
+        let err = c
+            .compose_with_bridges(
+                &[fa_id],
+                &[BridgeId::new("b-does-not-exist")],
+                &reg,
+                "auth:read",
+                0,
+            )
+            .unwrap_err();
+        assert!(matches!(err, CompositionError::BridgeResolution(_)));
+        // Rollback — no composite retained.
+        let composite_nodes: Vec<_> = c
+            .graph
+            .node_indices()
+            .filter(|&nx| matches!(&c.graph[nx], NodeKind::Composite(_)))
+            .collect();
+        assert!(composite_nodes.is_empty());
+    }
+
+    #[test]
+    fn bridge_union_bounded_by_construction_invariant() {
+        // A bridge cannot even be constructed with a tag outside src ∩ dst,
+        // so the composer can trust `bridge_union` without re-validation.
+        let err = crate::bridge::Bridge::new(
+            BridgeId::new("b-bad"),
+            CapabilityId::new("env-src"),
+            CapabilityId::new("env-dst"),
+            &btset(&["read"]),
+            &btset(&["read"]),
+            btset(&["escalate"]),
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            crate::bridge::BridgeError::AuthorityAmplification { .. }
+        ));
+    }
+
+    #[test]
+    fn compose_default_bridges_empty() {
+        let mut c = Composer::new();
+        let fa = make_fragment("fa-default", &["read"]);
+        let fa_id = c.add_fragment(fa);
+        let (cap_id, _) = c.compose(&[fa_id], "auth:read", 0).unwrap();
+        let ids = c.composite_bridges(&cap_id).expect("ids present");
+        assert!(ids.is_empty());
+        let u = c.composite_bridge_union(&cap_id).expect("union present");
+        assert!(u.is_empty());
     }
 }

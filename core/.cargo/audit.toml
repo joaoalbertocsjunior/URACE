@@ -1,0 +1,133 @@
+# cargo-audit configuration
+#
+# Transitive advisories URACE cannot resolve without upstream major-version
+# bumps. Grouped by owning crate; each block documents the upgrade path.
+# Backlog tracker: Phase 0c / Phase 2 (dep upgrade subtask) in the master plan.
+
+[advisories]
+ignore = [
+    # ── sources-lib external (not workspace-maintained) ──────────────────────
+    # h2 0.3.27 — unbounded empty DATA frames
+    "RUSTSEC-2026-0258",
+    # libsqlite3-sys 0.25.2 — CVE-2026-119375 (C SQLite)
+    "RUSTSEC-2026-0459",
+    # rustls 0.21.12 — ServerHello downgrade + Debug exposes TLS secrets
+    "RUSTSEC-2026-0349",
+    "RUSTSEC-2026-0346",
+    # rustls-webpki 0.101.7 — cert verification issues
+    "RUSTSEC-2026-0382",
+    "RUSTSEC-2026-0098",
+    "RUSTSEC-2026-0099",
+    "RUSTSEC-2026-0104",
+    # webpki-roots 0.25.4 — distrusted emSign intermediates
+    "RUSTSEC-2026-0381",
+    # git2 0.19.0 — multiple
+    "RUSTSEC-2026-0184",
+    "RUSTSEC-2026-0008",
+    "RUSTSEC-2026-0183",
+    # noyalib transitive
+    "RUSTSEC-2026-0333",
+
+    # ── unmaintained transitive deps ─────────────────────────────────────────
+    "RUSTSEC-2023-0089", # atomic-polyfill
+    "RUSTSEC-2025-0141", # bincode 1.x
+    "RUSTSEC-2026-0543", # chrono (unmaintained notice)
+    "RUSTSEC-2024-0388", # derivative
+    "RUSTSEC-2025-0057", # fxhash
+    "RUSTSEC-2024-0384", # instant
+    "RUSTSEC-2025-0119", # number_prefix
+    "RUSTSEC-2024-0436", # paste 1.0.15
+    "RUSTSEC-2025-0010", # ring (unmaintained notice)
+    "RUSTSEC-2025-0134", # rustls-pemfile
+    "RUSTSEC-2024-0449", # unsafe-libyaml
+    "RUSTSEC-2024-0320", # yaml-rust
+
+    # ── unsound notices (no production impact for URACE use) ─────────────────
+    # heapless 0.7.17 — stacked-borrow violations; via embedded-storage
+    "RUSTSEC-2026-0574",
+    "RUSTSEC-2026-0575",
+    "RUSTSEC-2026-0576",
+    "RUSTSEC-2026-0577",
+    "RUSTSEC-2026-0578",
+    "RUSTSEC-2026-0579",
+    "RUSTSEC-2026-0580",
+    "RUSTSEC-2026-0581",
+    "RUSTSEC-2026-0582",
+    # lru — use-after-free / stacked borrows; via libp2p
+    "RUSTSEC-2026-0253",
+    "RUSTSEC-2026-0002",
+
+    # ── wasmtime 25.x — needs 25 → 36+ bump ──────────────────────────────────
+    # Backlog: Phase 0c / Phase 2. Used by urace-executor/src/wasm_executor.rs.
+    "RUSTSEC-2025-0046",
+    "RUSTSEC-2025-0118",
+    "RUSTSEC-2026-0020",
+    "RUSTSEC-2026-0021",
+    "RUSTSEC-2026-0085",
+    "RUSTSEC-2026-0086",
+    "RUSTSEC-2026-0087",
+    "RUSTSEC-2026-0088",
+    "RUSTSEC-2026-0089",
+    "RUSTSEC-2026-0091",
+    "RUSTSEC-2026-0092",
+    "RUSTSEC-2026-0093",
+    "RUSTSEC-2026-0094",
+    "RUSTSEC-2026-0095",
+    "RUSTSEC-2026-0096",
+    "RUSTSEC-2026-0149",
+    "RUSTSEC-2026-0182",
+    "RUSTSEC-2026-0188",
+    "RUSTSEC-2026-0222",
+    "RUSTSEC-2026-0269",
+    "RUSTSEC-2026-0314",
+    "RUSTSEC-2026-0316",
+    "RUSTSEC-2026-0321",
+    "RUSTSEC-2026-0322",
+    "RUSTSEC-2026-0323",
+    "RUSTSEC-2026-0352",
+    "RUSTSEC-2026-0363",
+    "RUSTSEC-2026-0379",
+    "RUSTSEC-2026-0380",
+    "RUSTSEC-2026-0424",
+    "RUSTSEC-2026-0566",
+    "RUSTSEC-2026-0569",
+    "RUSTSEC-2026-0571",
+    "RUSTSEC-2026-0587",
+    "RUSTSEC-2026-0633",
+    "RUSTSEC-2026-0634",
+    "RUSTSEC-2026-0637",
+    "RUSTSEC-2026-0638",
+    "RUSTSEC-2026-0639",
+    "RUSTSEC-2026-0640",
+    "RUSTSEC-2026-0642",
+    "RUSTSEC-2026-0646",
+    "RUSTSEC-2026-0648",
+    "RUSTSEC-2026-0691",
+    "RUSTSEC-2026-0693",
+
+    # ── libp2p 0.54 chain — needs libp2p → 0.55+ ─────────────────────────────
+    "RUSTSEC-2026-0525", # libp2p-quic
+    "RUSTSEC-2026-0534", # libp2p-gossipsub
+    "RUSTSEC-2026-0535",
+    "RUSTSEC-2026-0536",
+    "RUSTSEC-2026-0537",
+    "RUSTSEC-2026-0119", # hickory-proto
+    "RUSTSEC-2026-0487",
+    "RUSTSEC-2026-0489",
+    "RUSTSEC-2026-0490",
+    "RUSTSEC-2026-0491",
+    "RUSTSEC-2026-0505",
+    "RUSTSEC-2026-0511",
+    "RUSTSEC-2026-0512",
+    "RUSTSEC-2026-0530",
+    "RUSTSEC-2026-0531",
+    "RUSTSEC-2026-0550",
+    "RUSTSEC-2026-0551",
+    "RUSTSEC-2026-0514", # hickory-resolver
+
+    # ── misc isolated vulnerabilities ────────────────────────────────────────
+    "RUSTSEC-2026-0387", # crypto-bigint
+    "RUSTSEC-2026-0620", # curve25519-dalek (patched 5.1.1; refresh pending)
+    "RUSTSEC-2024-0437", # protobuf 2.x transitive
+    "RUSTSEC-2025-0009", # ring 0.16 — upgrade blocked by sources-lib
+]

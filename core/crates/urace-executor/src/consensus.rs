@@ -118,8 +118,13 @@ impl ConsensusScorer {
             anyhow::bail!("all consensus members timed out or failed");
         }
         let pass_count = scores.iter().filter(|s| s.score > 0.5).count();
-        let agreement_pct = pass_count as f32 / scores.len() as f32;
-        let pass = agreement_pct >= self.params.required_agreement;
+        let total = scores.len();
+        let agreement_pct = pass_count as f32 / total as f32;
+        // Integer-vote threshold: ceil(required_agreement * N - EPS). The small
+        // EPS lets a nominal `0.67` compare equal to `2/3` without opening the
+        // door to a lower fraction (e.g. 2/4 with N=4 still requires 3 votes).
+        let needed = ((self.params.required_agreement * total as f32) - 1e-2).ceil() as usize;
+        let pass = pass_count >= needed;
         let pass = if self.params.reject_on_split && agreement_pct == 0.5 {
             false
         } else {

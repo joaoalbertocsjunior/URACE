@@ -15,11 +15,14 @@ parking_lot.workspace = true
 tracing.workspace     = true
 hex.workspace         = true
 sha2.workspace        = true
+hmac.workspace        = true
 regex-lite.workspace  = true
 base64.workspace      = true
 uuid.workspace        = true
 ed25519-dalek.workspace = true
 serde_bytes           = "0.11"
+unicode-normalization = "0.1"
+unicode-security      = "0.1"
 urace-crypto          = { path = "../urace-crypto" }
 urace-schema          = { path = "../urace-schema" }
 urace-types           = { path = "../urace-types" }

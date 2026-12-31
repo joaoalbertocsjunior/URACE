@@ -39,10 +39,13 @@ pub mod token_optimizer;
 pub mod worker_pool;
 // Cycle 47: Executor trait abstraction and adapter zoo (Sprints 322–326)
 pub mod capability_profile;
+pub(crate) mod adapter_http;
+pub mod aider_adapter;
 pub mod claude_agent_adapter;
 pub mod codex_adapter;
 pub mod executor_trait;
 pub mod hybrid_router;
+pub mod ollama_adapter;
 pub mod openai_adapter;
 pub mod solo_executor;
 
@@ -93,10 +96,12 @@ pub use worker_pool::{
 pub use model_fingerprint::{FingerprintChange, FingerprintRegistry, ModelFingerprint};
 // Cycle 47 — executor trait abstraction
 pub use capability_profile::{AgentCapabilityProfile, CapabilityDimension, ProfileRegistry};
+pub use aider_adapter::AiderAdapter;
 pub use claude_agent_adapter::ClaudeAgentAdapter;
 pub use codex_adapter::CodexAdapter;
 pub use executor_trait::{BoxFuture, Executor, ExecutorOutput, ExecutorResult};
 pub use hybrid_router::HybridAIAgentRouter;
+pub use ollama_adapter::OllamaAdapter;
 pub use openai_adapter::OpenAiAdapter;
 #[cfg(feature = "noop-fallback")]
 pub use solo_executor::SoloExecutor;

@@ -37,6 +37,10 @@ pub struct BoundedWorkRequest {
     pub timeout_seconds: u64,
     pub baseline_state_id: String,
     pub work_payload: String, // opaque task description / prompt
+    /// Rule D: when `true`, the adapter captures trace evidence but MUST
+    /// NOT perform any external side effect (no file writes, no network
+    /// calls that mutate state, no key material access).
+    pub audit_mode: bool,
 }
 
 impl std::fmt::Debug for BoundedWorkRequest {
@@ -48,6 +52,7 @@ impl std::fmt::Debug for BoundedWorkRequest {
             .field("max_cost_usd", &self.max_cost_usd)
             .field("timeout_seconds", &self.timeout_seconds)
             .field("baseline_state_id", &self.baseline_state_id)
+            .field("audit_mode", &self.audit_mode)
             .finish()
     }
 }
@@ -65,6 +70,7 @@ pub struct BoundedWorkRequestBuilder {
     work_payload: String,
     allowed_patterns: Vec<String>,
     forbidden_patterns: Vec<String>,
+    audit_mode: bool,
 }
 
 impl BoundedWorkRequestBuilder {
@@ -85,6 +91,7 @@ impl BoundedWorkRequestBuilder {
             work_payload: work_payload.into(),
             allowed_patterns: Vec::new(),
             forbidden_patterns: Vec::new(),
+            audit_mode: false,
         }
     }
 
@@ -95,6 +102,13 @@ impl BoundedWorkRequestBuilder {
 
     pub fn forbidden_patterns(mut self, patterns: Vec<String>) -> Self {
         self.forbidden_patterns = patterns;
+        self
+    }
+
+    /// Rule D: enable audit mode. When `true`, adapters capture trace
+    /// evidence but MUST NOT perform any external side effect.
+    pub fn audit_mode(mut self, flag: bool) -> Self {
+        self.audit_mode = flag;
         self
     }
 
@@ -111,6 +125,7 @@ impl BoundedWorkRequestBuilder {
             timeout_seconds: self.timeout_seconds,
             baseline_state_id: self.baseline_state_id,
             work_payload: self.work_payload,
+            audit_mode: self.audit_mode,
         })
     }
 }
@@ -307,6 +322,37 @@ mod tests {
         let a = SecretString::new("short".to_string());
         let b = SecretString::new("much-longer-token".to_string());
         assert!(!authority_tokens_equal(&a, &b));
+    }
+
+    #[test]
+    fn audit_mode_defaults_false_and_round_trips() {
+        let req_default = BoundedWorkRequestBuilder::new(
+            "intent-audit-default",
+            SecretString::new("t".to_string()),
+            Decimal::new(10, 2),
+            10,
+            "b",
+            "w",
+        )
+        .build()
+        .expect("builder should succeed");
+        assert!(
+            !req_default.audit_mode,
+            "audit_mode must default to false (Rule D)"
+        );
+
+        let req_on = BoundedWorkRequestBuilder::new(
+            "intent-audit-on",
+            SecretString::new("t".to_string()),
+            Decimal::new(10, 2),
+            10,
+            "b",
+            "w",
+        )
+        .audit_mode(true)
+        .build()
+        .expect("builder should succeed");
+        assert!(req_on.audit_mode, "audit_mode(true) must flip the field");
     }
 
     #[test]

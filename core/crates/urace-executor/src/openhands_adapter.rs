@@ -344,6 +344,35 @@ impl ExecutorAdapter for OpenHandsAdapter {
         // the poll loop to exit early.
         let cancel_token = CancellationToken::new();
 
+        // Rule D: audit_mode suppresses the external OpenHands API calls.
+        // Store a synthetic Completed state with no conversation ever created.
+        if request.audit_mode {
+            let mut map = self.handles.lock();
+            map.insert(
+                handle_id.clone(),
+                OpenHandsHandle {
+                    request_id: request.request_id,
+                    conversation_id: String::new(),
+                    baseline_state_id: request.baseline_state_id,
+                    status: ExecutionStatus::Completed,
+                    result: Some(ExecutionResult {
+                        handle_id: handle_id.clone(),
+                        request_id: handle.request_id.clone(),
+                        status: ExecutionStatus::Completed,
+                        output: Some("[audit_mode] no execution performed".into()),
+                        artifact_hashes: vec![],
+                        raw_logs: vec![],
+                        tokens_used: 0,
+                        actual_cost_usd: rust_decimal::Decimal::ZERO,
+                        wall_seconds: 0,
+                        provenance_metadata: serde_json::Value::Null,
+                    }),
+                    cancel_token,
+                },
+            );
+            return Ok(handle);
+        }
+
         // 1. Create the conversation.
         let conversation_id =
             self.start_conversation(&request.baseline_state_id, &request.work_payload)?;

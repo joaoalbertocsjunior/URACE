@@ -9,7 +9,7 @@ use axum::{
     extract::State,
     response::sse::{Event, KeepAlive, Sse},
 };
-use futures::stream::{self, Stream, StreamExt};
+use futures::stream::{self, Stream};
 use std::{convert::Infallible, pin::Pin};
 
 type SseStream = Pin<Box<dyn Stream<Item = Result<Event, Infallible>> + Send>>;

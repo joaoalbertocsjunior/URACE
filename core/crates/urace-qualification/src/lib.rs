@@ -92,3 +92,23 @@ pub use quality_scorer::{
 
 /// 1 UCR = 100_000_000 base units (10^8, satoshi-style). Single source: urace-economics.
 pub use urace_economics::UNIT;
+
+// Benchmark suite (corpus → performance → product → qualification → regression → reports → runner).
+pub mod benchmark_corpus;
+pub mod benchmark_performance;
+pub mod benchmark_product;
+pub mod benchmark_qualification;
+pub mod benchmark_regression;
+pub mod benchmark_reports;
+pub mod benchmark_runner;
+
+// P2P cost qualification + study pipeline (M30 — 30-pair bootstrap).
+pub mod p2p_cost_qualification;
+pub mod p2p_pair_protocol;
+pub mod p2p_study_plan;
+pub mod p2p_study_runner;
+
+// Outcome-first project work + runtime regression guard + spec trial.
+pub mod project_work;
+pub mod runtime_regression_guard;
+pub mod spec_trial;

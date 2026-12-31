@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+// URACE Bridge + MetaLogicEnvelope wire shapes (Phase 6 landed, published here Phase 4a).
+//
+// Spec reference: docs/spec/03-exchange.md clauses 3.3 (Bridge, Rule A)
+// and 3.4 (MetaLogicEnvelope, Rule E).
+
+package urace.exchange.v1;
+
+// Rule A: a bridge's authority_intersection MUST be a subset of
+// (src authority_scope) ∩ (dst authority_scope). Self-loops are rejected.
+message Bridge {
+  uint32 version = 1;
+  string id = 2;
+  string src_capability_id = 3;
+  string dst_capability_id = 4;
+  // Sorted (BTreeSet semantics) authority tag strings.
+  repeated string authority_intersection = 5;
+}
+
+// Rule E: immutable envelope minted at a single size_class. `size_class`
+// strings match the snake_case serde form of the Rust enum:
+// "micro" | "small" | "medium" | "large" | "x_large".
+message MetaLogicEnvelope {
+  uint32 version = 1;
+  string id = 2;
+  string capability_id = 3;
+  string size_class = 4;
+  repeated string authority_scope = 5;
+  int64 created_at_ms = 6;
+}

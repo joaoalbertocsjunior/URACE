@@ -10,6 +10,7 @@ pub mod chain_units_audit;
 pub mod cli;
 pub mod cli_audit;
 pub mod cli_conformance;
+pub mod cli_drift;
 pub mod cli_exchange;
 pub mod cli_governance;
 pub mod cli_integration;
@@ -361,6 +362,24 @@ pub async fn run() -> anyhow::Result<()> {
             match cmd {
                 ConformanceCommands::Run(args) => {
                     cli_conformance::handle_run(args, cli_args.json).await?;
+                }
+            }
+        }
+
+        Commands::Drift { cmd } => {
+            use crate::cli::DriftCommands;
+            match cmd {
+                DriftCommands::Status(args) => {
+                    cli_drift::handle_status(args, cli_args.json).await?;
+                }
+                DriftCommands::Explain(args) => {
+                    cli_drift::handle_explain(args, cli_args.json).await?;
+                }
+                DriftCommands::SetProfile(args) => {
+                    cli_drift::handle_set_profile(args, cli_args.json).await?;
+                }
+                DriftCommands::Tune(args) => {
+                    cli_drift::handle_tune(args, cli_args.json).await?;
                 }
             }
         }

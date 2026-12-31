@@ -8,6 +8,7 @@ use std::sync::Arc;
 use crate::reserve_oracle::ReserveOracle;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
 pub struct FundingSource {
     pub source_id: String,
     /// Logical account that backs this funding pool.
@@ -16,9 +17,6 @@ pub struct FundingSource {
     pub total_budget_units: u64,
     pub allocated_units: u64,
     pub description: String,
-    // Legacy alias kept for backward compatibility with existing callers.
-    #[serde(skip)]
-    _pool_name_compat: (),
 }
 
 impl FundingSource {
@@ -29,7 +27,6 @@ impl FundingSource {
             total_budget_units,
             allocated_units: 0,
             description: description.to_owned(),
-            _pool_name_compat: (),
         }
     }
 

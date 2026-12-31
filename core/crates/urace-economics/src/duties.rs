@@ -6,7 +6,7 @@
 
 use urace_types::EconomyScope;
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum DutiesError {
     SelfVerification {
         contributor: String,

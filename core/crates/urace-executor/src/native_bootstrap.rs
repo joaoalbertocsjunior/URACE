@@ -88,7 +88,13 @@ impl ExecutorAdapter for NativeBootstrapExecutor {
     fn submit(&self, request: BoundedWorkRequest) -> Result<ExecutionHandle, ExecutorAdapterError> {
         // Use payload byte length as a non-zero proxy for token metering.
         let tokens_used = request.work_payload.len() as u64;
-        let output = Self::run_command(&request);
+        // Rule D: audit_mode suppresses every observable effect, including the
+        // health-check filesystem probe. Return a trace-only JSON envelope.
+        let output = if request.audit_mode {
+            serde_json::json!({ "audit_mode": true, "executed": false }).to_string()
+        } else {
+            Self::run_command(&request)
+        };
         let handle = ExecutionHandle::new(request.request_id.clone());
 
         self.handles.lock().insert(
@@ -219,6 +225,27 @@ mod tests {
         // Decimal::ONE serialises as "1" — just verify the key is present and non-empty.
         assert!(v["max_cost_usd"].is_string());
         assert!(!v["max_cost_usd"].as_str().unwrap().is_empty());
+    }
+
+    #[test]
+    fn audit_mode_suppresses_run_command() {
+        let executor = NativeBootstrapExecutor::new();
+        let req = BoundedWorkRequestBuilder::new(
+            "intent-audit",
+            SecretString::new("token".to_string()),
+            Decimal::ONE,
+            30,
+            "baseline",
+            "health_check",
+        )
+        .audit_mode(true)
+        .build()
+        .unwrap();
+        let handle = executor.submit(req).unwrap();
+        let result = executor.collect(&handle).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&result.output.unwrap()).unwrap();
+        assert_eq!(v["audit_mode"], true);
+        assert_eq!(v["executed"], false);
     }
 
     #[test]

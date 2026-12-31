@@ -22,8 +22,8 @@ use std::time::Duration;
 
 use urace_authority::AuthorizationDecision;
 use urace_executor::{
-    executor_class::{ExecutorClass, TaskSpec},
-    executor_trait::{Executor, ExecutorOutput, ExecutorResult},
+    executor_class::TaskSpec,
+    executor_trait::Executor,
     resource_budget::{BudgetBreach, RuntimeBudget},
 };
 
@@ -246,6 +246,7 @@ impl UnattendedLoop {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
+    use urace_executor::executor_class::ExecutorClass;
     use urace_executor::executor_trait::{BoxFuture, ExecutorOutput, ExecutorResult};
 
     struct NoGapDetector;

@@ -8,11 +8,18 @@
 
 use crate::executor_class::{ExecutorClass, TaskSpec};
 use crate::executor_trait::{BoxFuture, Executor, ExecutorOutput, ExecutorResult};
+use std::time::Duration;
 use urace_authority::AuthorizationDecision;
+
+const DEFAULT_BASE_URL: &str = "https://api.anthropic.com";
+const DEFAULT_TIMEOUT_SECS: u64 = 120;
 
 pub struct ClaudeAgentAdapter {
     api_key: Option<secrecy::SecretString>,
     model: String,
+    base_url: String,
+    timeout_secs: u64,
+    client: reqwest::Client,
 }
 
 impl std::fmt::Debug for ClaudeAgentAdapter {
@@ -20,8 +27,17 @@ impl std::fmt::Debug for ClaudeAgentAdapter {
         f.debug_struct("ClaudeAgentAdapter")
             .field("api_key", &self.api_key.as_ref().map(|_| "[REDACTED]"))
             .field("model", &self.model)
+            .field("base_url", &self.base_url)
+            .field("timeout_secs", &self.timeout_secs)
             .finish()
     }
+}
+
+fn build_client(timeout_secs: u64) -> reqwest::Client {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(timeout_secs.max(10)))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new())
 }
 
 impl ClaudeAgentAdapter {
@@ -29,6 +45,9 @@ impl ClaudeAgentAdapter {
         Self {
             api_key: api_key.map(secrecy::SecretString::new),
             model: "claude-sonnet-4-6".to_string(),
+            base_url: DEFAULT_BASE_URL.to_string(),
+            timeout_secs: DEFAULT_TIMEOUT_SECS,
+            client: build_client(DEFAULT_TIMEOUT_SECS),
         }
     }
 
@@ -39,11 +58,27 @@ impl ClaudeAgentAdapter {
 
     /// Construct from unified executor params; reads the configured env var name.
     pub fn from_params(params: &urace_config::ClaudeAdapterParams) -> Self {
-        Self::new(std::env::var(&params.api_key_env).ok())
+        let api_key = std::env::var(&params.api_key_env).ok();
+        let base_url = params
+            .base_url
+            .clone()
+            .unwrap_or_else(|| DEFAULT_BASE_URL.to_string());
+        let timeout_secs = params.timeout_secs;
+        Self {
+            api_key: api_key.map(secrecy::SecretString::new),
+            model: "claude-sonnet-4-6".to_string(),
+            base_url,
+            timeout_secs,
+            client: build_client(timeout_secs),
+        }
     }
 
     pub fn model(&self) -> &str {
         &self.model
+    }
+
+    pub fn base_url(&self) -> &str {
+        &self.base_url
     }
 }
 
@@ -58,19 +93,77 @@ impl Executor for ClaudeAgentAdapter {
         _decision: &'a AuthorizationDecision,
     ) -> BoxFuture<'a, ExecutorResult> {
         Box::pin(async move {
-            if self.api_key.is_none() {
+            let Some(api_key) = self.api_key.as_ref() else {
                 return ExecutorResult {
                     output: ExecutorOutput::Empty,
                     class: ExecutorClass::AIAgent,
                     success: false,
                     error_message: Some("ANTHROPIC_API_KEY not set".into()),
                 };
+            };
+
+            let prompt_body = crate::adapter_http::build_prompt(spec);
+
+            let body = serde_json::json!({
+                "model": self.model,
+                "max_tokens": spec.max_tokens,
+                "messages": [{"role": "user", "content": prompt_body}],
+            });
+
+            let url = format!("{}/v1/messages", self.base_url.trim_end_matches('/'));
+
+            use secrecy::ExposeSecret;
+            let resp = match self
+                .client
+                .post(&url)
+                .header("x-api-key", api_key.expose_secret())
+                .header("anthropic-version", "2023-06-01")
+                .header("content-type", "application/json")
+                .json(&body)
+                .send()
+                .await
+            {
+                Ok(r) => r,
+                Err(e) => {
+                    return ExecutorResult {
+                        output: ExecutorOutput::Empty,
+                        class: ExecutorClass::AIAgent,
+                        success: false,
+                        error_message: Some(format!("claude transport error: {e}")),
+                    };
+                }
+            };
+
+            let status = resp.status();
+            if !status.is_success() {
+                return ExecutorResult {
+                    output: ExecutorOutput::Empty,
+                    class: ExecutorClass::AIAgent,
+                    success: false,
+                    error_message: Some(format!("claude http {status}")),
+                };
             }
+
+            let json: serde_json::Value = match resp.json().await {
+                Ok(v) => v,
+                Err(e) => {
+                    return ExecutorResult {
+                        output: ExecutorOutput::Empty,
+                        class: ExecutorClass::AIAgent,
+                        success: false,
+                        error_message: Some(format!("claude decode error: {e}")),
+                    };
+                }
+            };
+
+            let text = json
+                .pointer("/content/0/text")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+
             ExecutorResult {
-                output: ExecutorOutput::Text(format!(
-                    "Claude agent response for: {}",
-                    spec.capability_tag
-                )),
+                output: ExecutorOutput::Text(text),
                 class: ExecutorClass::AIAgent,
                 success: true,
                 error_message: None,
@@ -83,7 +176,66 @@ impl Executor for ClaudeAgentAdapter {
 mod tests {
     use super::*;
     use crate::executor_class::TaskSpec;
+    use axum::routing::post;
+    use axum::{Json, Router};
+    use serde_json::{json, Value};
+    use tokio::sync::oneshot;
     use urace_authority::AuthorizationDecision;
+
+    struct MockClaude {
+        base_url: String,
+        _shutdown: oneshot::Sender<()>,
+    }
+
+    async fn start_mock() -> MockClaude {
+        async fn messages() -> Json<Value> {
+            Json(json!({
+                "content": [{"type": "text", "text": "mocked claude text"}]
+            }))
+        }
+        let app = Router::new().route("/v1/messages", post(messages));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let (tx, rx) = oneshot::channel::<()>();
+        tokio::spawn(async move {
+            axum::serve(listener, app)
+                .with_graceful_shutdown(async move {
+                    let _ = rx.await;
+                })
+                .await
+                .ok();
+        });
+        MockClaude {
+            base_url: format!("http://127.0.0.1:{port}"),
+            _shutdown: tx,
+        }
+    }
+
+    async fn start_mock_500() -> MockClaude {
+        async fn messages() -> (axum::http::StatusCode, &'static str) {
+            (axum::http::StatusCode::INTERNAL_SERVER_ERROR, "boom")
+        }
+        let app = Router::new().route("/v1/messages", post(messages));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let (tx, rx) = oneshot::channel::<()>();
+        tokio::spawn(async move {
+            axum::serve(listener, app)
+                .with_graceful_shutdown(async move {
+                    let _ = rx.await;
+                })
+                .await
+                .ok();
+        });
+        MockClaude {
+            base_url: format!("http://127.0.0.1:{port}"),
+            _shutdown: tx,
+        }
+    }
 
     #[tokio::test]
     async fn claude_agent_adapter_no_key_returns_failure() {
@@ -107,11 +259,43 @@ mod tests {
 
     #[tokio::test]
     async fn claude_agent_adapter_with_key_returns_success() {
-        let adapter = ClaudeAgentAdapter::new(Some("test-key".into()));
+        let mock = start_mock().await;
+        let params = urace_config::ClaudeAdapterParams {
+            api_key_env: "CLAUDE_TEST_KEY_MOCK".into(),
+            base_url: Some(mock.base_url.clone()),
+            timeout_secs: 30,
+        };
+        std::env::set_var("CLAUDE_TEST_KEY_MOCK", "test-key");
+        let adapter = ClaudeAgentAdapter::from_params(&params);
         let spec = TaskSpec::new("g2", "review");
         let decision = AuthorizationDecision::Allow;
         let result = adapter.execute(&spec, &decision).await;
         assert!(result.success);
+        match result.output {
+            ExecutorOutput::Text(t) => assert_eq!(t, "mocked claude text"),
+            other => panic!("expected Text output, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn claude_agent_adapter_http_500_returns_failure() {
+        let mock = start_mock_500().await;
+        let params = urace_config::ClaudeAdapterParams {
+            api_key_env: "CLAUDE_TEST_KEY_MOCK_500".into(),
+            base_url: Some(mock.base_url.clone()),
+            timeout_secs: 30,
+        };
+        std::env::set_var("CLAUDE_TEST_KEY_MOCK_500", "test-key");
+        let adapter = ClaudeAgentAdapter::from_params(&params);
+        let spec = TaskSpec::new("g1", "review");
+        let decision = AuthorizationDecision::Allow;
+        let result = adapter.execute(&spec, &decision).await;
+        assert!(!result.success);
+        assert!(result
+            .error_message
+            .as_deref()
+            .unwrap_or("")
+            .contains("500"));
     }
 
     #[test]

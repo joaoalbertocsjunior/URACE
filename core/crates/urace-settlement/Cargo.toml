@@ -26,6 +26,9 @@ sha3                     = "0.10"
 hex.workspace            = true
 ed25519-dalek.workspace  = true
 rand.workspace           = true
+rand_core.workspace      = true
+zeroize.workspace        = true
+urace-crypto             = { path = "../urace-crypto" }
 urace-ledger             = { path = "../urace-ledger" }
 urace-economics          = { path = "../urace-economics" }
 parking_lot.workspace    = true

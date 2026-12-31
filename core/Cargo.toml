@@ -41,6 +41,9 @@ members = [
     "crates/urace-spec-dsl",
     "crates/urace-chaos",
     "crates/urace-conformance",
+    "crates/urace-credential-broker",
+    "crates/urace-intake",
+    "crates/urace-context",
     "xtask",
 ]
 exclude = [
@@ -90,6 +93,7 @@ zeroize        = { version = "1", features = ["derive"] }
 hex            = "0.4"
 hkdf           = "0.12"
 chacha20poly1305 = "0.10"
+argon2         = { version = "0.5", features = ["std"] }
 
 # Error handling
 thiserror      = "1"

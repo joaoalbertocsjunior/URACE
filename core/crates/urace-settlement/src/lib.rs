@@ -321,6 +321,12 @@ pub mod evm;
 pub mod evm_alloy;
 #[cfg(feature = "evm-alloy")]
 pub mod hot_multisig_adapter;
+pub mod shamir_custody;
+pub use shamir_custody::{
+    AuditEntry as ShamirCustodyAuditEntry, AuditJournal as ShamirCustodyAuditJournal,
+    AuditOp as ShamirCustodyAuditOp, CustodyError as ShamirCustodyError, HeldShare, ShamirCustody,
+    CUSTODY_SCHEMA,
+};
 pub mod instruction;
 pub mod journal_reader;
 pub mod lightning;
