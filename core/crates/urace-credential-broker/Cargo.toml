@@ -1,0 +1,22 @@
+[package]
+name        = "urace-credential-broker"
+description = "Credential broker: at-rest encrypted store, Argon2id bootstrap, authority-gated lease/rotate/revoke, declarative hooks, HMAC-chained audit."
+version.workspace    = true
+edition.workspace    = true
+license.workspace    = true
+authors.workspace    = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace               = true
+serde_json.workspace          = true
+thiserror.workspace           = true
+sha2.workspace                = true
+hmac.workspace                = true
+hex.workspace                 = true
+zeroize.workspace             = true
+chacha20poly1305.workspace    = true
+argon2.workspace              = true
+rand.workspace                = true
+regex.workspace               = true
+urace-authority               = { path = "../urace-authority" }

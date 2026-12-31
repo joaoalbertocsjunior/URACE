@@ -1,0 +1,34 @@
+[package]
+name        = "urace-context"
+description = "Signed, revocable, byte-budgeted context layer injected into every executor prompt (node + product + module + overlay). Glue #4.5."
+version.workspace    = true
+edition.workspace    = true
+license.workspace    = true
+authors.workspace    = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace         = true
+serde_json.workspace    = true
+thiserror.workspace     = true
+hmac.workspace          = true
+sha2.workspace          = true
+hex.workspace           = true
+ed25519-dalek.workspace = true
+tracing.workspace       = true
+parking_lot.workspace   = true
+urace-authority         = { path = "../urace-authority" }
+urace-config            = { path = "../urace-config" }
+urace-economics         = { path = "../urace-economics" }
+
+[dev-dependencies]
+tempfile.workspace   = true
+serde_json.workspace = true
+rand.workspace       = true
+
+[features]
+default = []
+# When enabled, the loader hard-fails any plan context whose referenced
+# `*_context_digest` field is missing or does not match a loaded document.
+# Off by default so staged rollout can observe-then-enforce.
+enforce_context = []

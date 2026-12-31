@@ -26,7 +26,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
-      - run: cargo fmt --manifest-path core/Cargo.toml --all -- --check
+      - working-directory: core
+        run: cargo fmt --all -- --check
 
   clippy:
     name: Clippy
