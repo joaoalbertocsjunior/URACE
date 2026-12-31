@@ -1,0 +1,148 @@
+{
+  "name": "three_path_soak",
+  "format_version": 1,
+  "vectors": [
+    {
+      "id": "three_path.in_p2p.only.borrow_savings_hold",
+      "category": "three_path.in_p2p",
+      "description": "In-P2P path: FairQuote priced_ucr < executor_direct_cost_ucr and quality_bps >= executor_direct_quality_bps.",
+      "expected": "pass",
+      "payload": {
+        "kind": "in_p2p_borrow",
+        "economy_scope": "P2POnly",
+        "settlement_rail": "EvmUsdc",
+        "fair_quote_priced_lt_executor": true,
+        "quality_ge_executor": true
+      }
+    },
+    {
+      "id": "three_path.in_p2p.only.deprecation_force_rejects",
+      "category": "three_path.in_p2p",
+      "description": "In-P2P path: deprecated atom at Force state must be rejected before any ledger acquire.",
+      "expected": "pass",
+      "payload": {
+        "kind": "in_p2p_deprecation_reject",
+        "deprecation_state": "Force",
+        "expected_error": "DeprecatedFeature"
+      }
+    },
+    {
+      "id": "three_path.out_of_p2p.only.local_execution_allowed",
+      "category": "three_path.out_of_p2p",
+      "description": "Out-of-P2P path: LocalOnly economy scope bypasses exchange and runs directly on executor; still subject to authority gate.",
+      "expected": "pass",
+      "payload": {
+        "kind": "out_of_p2p_local",
+        "economy_scope": "LocalOnly",
+        "exchange_consulted": false,
+        "authority_gated": true
+      }
+    },
+    {
+      "id": "three_path.out_of_p2p.only.no_fair_quote_required",
+      "category": "three_path.out_of_p2p",
+      "description": "Out-of-P2P path: executor-direct call is NOT gated by FairQuote (no borrow occurs).",
+      "expected": "pass",
+      "payload": {
+        "kind": "out_of_p2p_direct_executor",
+        "borrow_occurred": false,
+        "fair_quote_required": false
+      }
+    },
+    {
+      "id": "three_path.combined.hybrid_scope_prefers_cheaper_path",
+      "category": "three_path.combined",
+      "description": "Combined path (Hybrid): planner MUST choose the P2P borrow when priced_ucr < executor_direct_cost_ucr AND quality_bps >= executor_direct_quality_bps; otherwise run executor-direct.",
+      "expected": "pass",
+      "payload": {
+        "kind": "combined_prefer_cheaper",
+        "economy_scope": "Hybrid",
+        "p2p_priced_ucr": 400,
+        "executor_direct_cost_ucr": 1000,
+        "chosen_path": "P2P"
+      }
+    },
+    {
+      "id": "three_path.combined.quality_regression_falls_back",
+      "category": "three_path.combined",
+      "description": "Combined path: if P2P quote regresses quality below executor baseline, planner MUST fall back to executor-direct even if cheaper.",
+      "expected": "pass",
+      "payload": {
+        "kind": "combined_quality_regression_fallback",
+        "economy_scope": "Hybrid",
+        "p2p_quality_bps": 3000,
+        "executor_direct_quality_bps": 5000,
+        "chosen_path": "ExecutorDirect"
+      }
+    },
+    {
+      "id": "three_path.combined.cost_non_saving_falls_back",
+      "category": "three_path.combined",
+      "description": "Combined path: if P2P priced >= executor_direct_cost, planner MUST fall back to executor-direct (never strictly worse).",
+      "expected": "pass",
+      "payload": {
+        "kind": "combined_cost_non_saving_fallback",
+        "economy_scope": "Hybrid",
+        "p2p_priced_ucr": 1000,
+        "executor_direct_cost_ucr": 1000,
+        "chosen_path": "ExecutorDirect"
+      }
+    },
+    {
+      "id": "three_path.combined.lightning_bulk_only_above_threshold",
+      "category": "three_path.combined",
+      "description": "Combined path: Lightning rail MUST be selected only for amounts >= lightning_bulk_threshold_units (default 10^8); below that EVM/USDC primary.",
+      "expected": "pass",
+      "payload": {
+        "kind": "combined_rail_hierarchy",
+        "amount_ucr_units": 100000000,
+        "selected_rail": "LightningBulk"
+      }
+    },
+    {
+      "id": "three_path.combined.relay_hop_fee_3pct_over_n",
+      "category": "three_path.combined",
+      "description": "Combined path: multi-hop relay fee equals 3%/N per hop; FairQuote relay_hops axis surcharge consistent with this rule.",
+      "expected": "pass",
+      "payload": {
+        "kind": "combined_relay_fee",
+        "hop_count": 3,
+        "per_hop_bps": 100,
+        "aggregate_bps": 300
+      }
+    },
+    {
+      "id": "three_path.in_p2p.audit_journal_appended",
+      "category": "three_path.in_p2p",
+      "description": "In-P2P: every borrow emits an HMAC-chained audit event with FairQuote axis snapshot.",
+      "expected": "pass",
+      "payload": {
+        "kind": "in_p2p_audit_append",
+        "event_kind": "BorrowSettled",
+        "carries_fair_quote": true
+      }
+    },
+    {
+      "id": "three_path.out_of_p2p.audit_journal_appended",
+      "category": "three_path.out_of_p2p",
+      "description": "Out-of-P2P: every executor-direct call emits an audit event (no FairQuote carried).",
+      "expected": "pass",
+      "payload": {
+        "kind": "out_of_p2p_audit_append",
+        "event_kind": "ExecutorDirectCall",
+        "carries_fair_quote": false
+      }
+    },
+    {
+      "id": "three_path.combined.determinism_same_input_same_decision",
+      "category": "three_path.combined",
+      "description": "Combined path is deterministic: identical FairQuote inputs + identical executor baseline MUST yield identical path selection.",
+      "expected": "pass",
+      "payload": {
+        "kind": "combined_determinism",
+        "iterations": 32,
+        "expected_decisions_identical": true
+      }
+    }
+  ]
+}
