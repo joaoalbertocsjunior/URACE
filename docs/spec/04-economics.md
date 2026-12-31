@@ -101,3 +101,55 @@ Abuse mitigations (F1–F5):
 - **F3 Relay-hop inflation**: per-hop multisig receipt (not `signature_stub`); slashing on missing signature.
 - **F4 Rounding dust**: `PayoutOrchestrator` invariant `Σ outputs == input`; remainder routes deterministically to treasury.
 - **F5 Rail gaming**: rail selection deterministic per amount (USDC primary < `lightning_bulk_threshold_units` < Lightning); no operator discretion.
+
+## 4.20 FairQuote 17-axis parity model (Parity #1)
+
+Normative source: `urace-exchange/src/fair_quote.rs`.
+
+Every borrow quote **MUST** be qualified by a `FairQuote` whose 17 axes compose into a deterministic integer-basis-point price. All arithmetic on the canonical quote path **MUST** be integer (no `f64`).
+
+```
+FAIR_QUOTE_SCHEMA_VERSION = 1
+BPS_SCALE                 = 10_000      // 1.0×
+MIN_AXIS_DELTA_BPS        = -2_000      // −20% per axis cap
+MAX_AXIS_DELTA_BPS        =  4_000      // +40% per axis cap
+MIN_TOTAL_DELTA_BPS       = -5_000      // −50% aggregate cap
+MAX_TOTAL_DELTA_BPS       = 10_000      // +100% aggregate cap
+```
+
+The 17 axes:
+
+1. `evidence_grade` (E0..E5) — proof class
+2. `composition_depth` (0..) — DAG layer count
+3. `economy_scope` (LocalOnly / P2POnly / Hybrid)
+4. `settlement_rail` (EvmUsdc primary / LightningBulk secondary)
+5. `relay_hops` — surcharge per hop, consistent with 3%/N rule
+6. `mint_vesting_unvested_pct` (0..100) — unvested discount
+7. `subsidy_phase` (PreBootstrap / PhaseIn / SteadyState / PhaseOut / Expired)
+8. `drift_bond_state` (Unbonded / Bonded / Slashed / Released)
+9. `anti_manip_floor_applied` (bool)
+10. `executor_median_ceiling_applied` (bool)
+11. `burn_supply_delta_bps` (signed)
+12. `peg_rate_drift_bps` (signed; bounded ±5_000)
+13. `equity_concentration_bps` (surcharge for concentrated equity)
+14. `dust_redistribution_units` (discount)
+15. `sybil_weight_bps` — stronger admission = lower price
+16. `deprecation_state` (Active / Soft / Force) — Force **MUST** reject
+17. `time_delta_epochs` — longer-held = higher quality
+
+Priced output `MUST ∈ [base_price_ucr / 2, base_price_ucr × 2]`. `FairQuote::validate()` **MUST** fail-close on schema mismatch, `deprecation_state = Force`, or any range violation.
+
+## 4.21 Borrow quality + savings guarantee (economic non-regression invariant)
+
+Normative source: `urace-exchange/src/borrow_quality_gate.rs`.
+
+For every borrow quote, both inequalities **MUST** hold against the executor-direct baseline `ExecutorDirectRef`:
+
+```
+urace_borrow_quality(set)  >=  executor_direct_quality
+urace_borrow_cost(set)     <   executor_direct_cost
+```
+
+`check_quality_and_savings(&FairQuote, &ExecutorDirectRef) -> Result<QualitySavingsOutcome, QualityGateError>` enforces this at every quote site. The market **MUST** never return `Ok` for a quote that is strictly worse than calling the executor directly. Errors are specific: `QualityRegression`, `CostNonSaving`, `ZeroReference`, or `InvalidQuote(FairQuoteError)`.
+
+Conformance vectors: `vectors/parity/parity.json` (20 vectors, one per axis + globals) and `vectors/borrow_guarantee/borrow_guarantee.json` (12 vectors covering parity, quality regression, cost non-saving, three-path equivalence, determinism).

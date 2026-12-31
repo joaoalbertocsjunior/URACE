@@ -1,0 +1,146 @@
+{
+  "name": "borrow_guarantee",
+  "format_version": 1,
+  "vectors": [
+    {
+      "id": "borrow_guarantee.quality.ok_when_urace_geq_executor",
+      "category": "borrow_guarantee.quality",
+      "description": "Parity passes when urace quality_score_bps >= executor direct_quality_bps and priced < direct_cost.",
+      "expected": "pass",
+      "payload": {
+        "kind": "parity_ok",
+        "urace_quality_bps_min": 5000,
+        "executor_quality_bps": 5000,
+        "urace_priced_ucr_max_frac_of_executor_bps": 9999
+      }
+    },
+    {
+      "id": "borrow_guarantee.quality.reject_when_urace_lt_executor",
+      "category": "borrow_guarantee.quality",
+      "description": "Parity rejects with QualityRegression when urace quality < executor baseline.",
+      "expected": "pass",
+      "payload": {
+        "kind": "parity_reject",
+        "urace_quality_bps_max": 4999,
+        "executor_quality_bps": 5000,
+        "expected_error": "QualityRegression"
+      }
+    },
+    {
+      "id": "borrow_guarantee.cost.reject_when_priced_geq_executor",
+      "category": "borrow_guarantee.cost",
+      "description": "Parity rejects with CostNonSaving when priced_ucr >= executor direct_cost_ucr.",
+      "expected": "pass",
+      "payload": {
+        "kind": "parity_reject",
+        "priced_ucr": 200000,
+        "executor_direct_cost_ucr": 200000,
+        "expected_error": "CostNonSaving"
+      }
+    },
+    {
+      "id": "borrow_guarantee.cost.reject_when_priced_above_executor",
+      "category": "borrow_guarantee.cost",
+      "description": "Parity rejects with CostNonSaving when priced strictly above executor baseline.",
+      "expected": "pass",
+      "payload": {
+        "kind": "parity_reject",
+        "priced_ucr": 250000,
+        "executor_direct_cost_ucr": 200000,
+        "expected_error": "CostNonSaving"
+      }
+    },
+    {
+      "id": "borrow_guarantee.ref.reject_zero_executor_cost",
+      "category": "borrow_guarantee.ref",
+      "description": "Parity rejects with ZeroReference when executor direct_cost_ucr is 0.",
+      "expected": "pass",
+      "payload": {
+        "kind": "parity_reject",
+        "priced_ucr": 50000,
+        "executor_direct_cost_ucr": 0,
+        "expected_error": "ZeroReference"
+      }
+    },
+    {
+      "id": "borrow_guarantee.deprec.force_rejects_before_parity",
+      "category": "borrow_guarantee.validation",
+      "description": "Force-deprecated feature rejects via InvalidQuote(DeprecatedFeature) before parity axes evaluated.",
+      "expected": "pass",
+      "payload": {
+        "kind": "parity_reject",
+        "deprecation_state": "Force",
+        "expected_error": "InvalidQuote.DeprecatedFeature"
+      }
+    },
+    {
+      "id": "borrow_guarantee.combined.e4_bonded_steady_cheap_passes",
+      "category": "borrow_guarantee.combined",
+      "description": "E4 + Bonded + SteadyState + priced 50_000 ≤ executor 200_000 ⇒ parity passes with positive savings + non-negative quality delta.",
+      "expected": "pass",
+      "payload": {
+        "kind": "parity_ok",
+        "evidence_grade": "E4",
+        "drift_bond_state": "Bonded",
+        "subsidy_phase": "SteadyState",
+        "base_price_ucr": 50000,
+        "executor_direct_cost_ucr": 200000,
+        "executor_quality_bps": 5000
+      }
+    },
+    {
+      "id": "borrow_guarantee.combined.e0_slashed_rejects_quality",
+      "category": "borrow_guarantee.combined",
+      "description": "E0 + Slashed + executor baseline 9000 bps ⇒ QualityRegression.",
+      "expected": "pass",
+      "payload": {
+        "kind": "parity_reject",
+        "evidence_grade": "E0",
+        "drift_bond_state": "Slashed",
+        "executor_quality_bps": 9000,
+        "expected_error": "QualityRegression"
+      }
+    },
+    {
+      "id": "borrow_guarantee.three_path.local_only_identical_to_p2p",
+      "category": "borrow_guarantee.three_path",
+      "description": "Same FairQuote under EconomyScope::LocalOnly vs P2POnly produces different priced but identical parity verdict (both pass or both fail).",
+      "expected": "pass",
+      "payload": {
+        "kind": "three_path_equivalence",
+        "assertion": "parity_verdict_identical_across_scope"
+      }
+    },
+    {
+      "id": "borrow_guarantee.determinism.repeat_call_identical",
+      "category": "borrow_guarantee.determinism",
+      "description": "check_quality_and_savings(q, r) called twice with same inputs returns byte-identical result.",
+      "expected": "pass",
+      "payload": {
+        "kind": "determinism",
+        "assertion": "outcome_byte_identical"
+      }
+    },
+    {
+      "id": "borrow_guarantee.schema.outcome_fields_present",
+      "category": "borrow_guarantee.schema",
+      "description": "QualitySavingsOutcome has fields: priced_ucr, quality_bps, savings_ucr, quality_delta_bps.",
+      "expected": "pass",
+      "payload": {
+        "kind": "schema_fields",
+        "struct": "QualitySavingsOutcome",
+        "fields": ["priced_ucr", "quality_bps", "savings_ucr", "quality_delta_bps"]
+      }
+    },
+    {
+      "id": "borrow_guarantee.invariant.market_never_strictly_worse",
+      "category": "borrow_guarantee.invariant",
+      "description": "Core invariant: for every valid (q, r), when Ok is returned both savings_ucr > 0 AND quality_delta_bps >= 0.",
+      "expected": "pass",
+      "payload": {
+        "kind": "invariant",
+        "assertion": "ok_implies_savings_positive_and_quality_delta_non_negative"
+      }
+    }
+  ]
+}

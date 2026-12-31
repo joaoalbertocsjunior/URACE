@@ -64,6 +64,8 @@ A full invariant list is distributed across crate-local `CLAUDE.md` files. The n
 11. **Epoch monotonicity** — counters never regress.
 12. **Two-phase upgrade** — launcher validates candidate before activation; exit 75 re-validate; exit 76 one retry.
 13. **Bicameral upgrade** — governance approval + equity ratification for `EconomicsTouching` / `Constitutional`; `SecurityHotfix` bypasses governance only.
+14. **FairQuote 17-axis parity** — every borrow quote qualified by a `FairQuote` whose 17 axes compose into deterministic integer-bps price in `[base/2, base×2]`; no `f64` on the quote path. Owner: `urace-exchange/src/fair_quote.rs` (clause 4.20).
+15. **Borrow quality + savings guarantee** — for every quote, `urace_borrow_quality(set) >= executor_direct_quality` **AND** `urace_borrow_cost(set) < executor_direct_cost`. The market **MUST** never return a strictly-worse alternative to calling the executor directly. Owner: `urace-exchange/src/borrow_quality_gate.rs` (clause 4.21).
 
 ## Version
 

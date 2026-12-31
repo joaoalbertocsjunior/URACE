@@ -85,6 +85,10 @@ Always use `-j1` to prevent OOM. Always delegate `cargo build`/`cargo test` to t
 
 **Bicameral upgrade invariant** — Upgrade activation requires both governance approval (`GovernanceVoteGate::require_approved`) AND equity ratification for `EconomicsTouching`/`Constitutional` scopes (`EquityVetoRegistry::is_blocked`). `SecurityHotfix` bypasses the governance gate only; equity veto still applies. Canary shadow-shard runs for any candidate with `canary_epochs` set before the A/B pointer flips. Owned by `urace-upgrade/src/launcher.rs`.
 
+**FairQuote 17-axis parity invariant** — Every borrow quote is qualified by a `FairQuote` whose 17 axes compose into a deterministic integer-basis-point price in `[base_price_ucr / 2, base_price_ucr × 2]`. No `f64` on the canonical quote path. Per-axis delta clamped to `[-2_000, +4_000]` bps; aggregate clamped to `[-5_000, +10_000]` bps. `FairQuote::validate()` fails-closed on schema mismatch, `DeprecationState::Force`, or any range violation. Owned by `urace-exchange/src/fair_quote.rs`.
+
+**Borrow quality + savings guarantee invariant** — For every borrow quote, `urace_borrow_quality(set) >= executor_direct_quality` AND `urace_borrow_cost(set) < executor_direct_cost`. `check_quality_and_savings()` enforces both; either sign-flip rejects with a specific error (`QualityRegression`, `CostNonSaving`, `ZeroReference`, `InvalidQuote`). The market never returns a strictly-worse alternative to calling the executor directly. Owned by `urace-exchange/src/borrow_quality_gate.rs`.
+
 ## Crate ownership (key modules)
 
 | Crate | Owns |

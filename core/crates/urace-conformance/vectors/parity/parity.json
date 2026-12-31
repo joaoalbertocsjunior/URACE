@@ -1,0 +1,245 @@
+{
+  "name": "parity",
+  "format_version": 1,
+  "vectors": [
+    {
+      "id": "parity.axis.evidence_grade.monotone",
+      "category": "parity.axis",
+      "description": "Raising evidence_grade E0→E5 must not decrease quality_score_bps (axis 1).",
+      "expected": "pass",
+      "payload": {
+        "kind": "axis_monotonicity",
+        "axis": "evidence_grade",
+        "direction": "quality_non_decreasing",
+        "sequence": ["E0", "E1", "E2", "E3", "E4", "E5"]
+      }
+    },
+    {
+      "id": "parity.axis.composition_depth.priced_non_increasing",
+      "category": "parity.axis",
+      "description": "Raising composition_depth 0..10 must not raise priced_ucr above base × 2 clamp (axis 2).",
+      "expected": "pass",
+      "payload": {
+        "kind": "axis_bounded",
+        "axis": "composition_depth",
+        "range": [0, 10],
+        "assertion": "priced_leq_base_times_two"
+      }
+    },
+    {
+      "id": "parity.axis.economy_scope.local_cheaper_than_hybrid",
+      "category": "parity.axis",
+      "description": "LocalOnly scope must not price higher than Hybrid for same base (axis 3).",
+      "expected": "pass",
+      "payload": {
+        "kind": "axis_order",
+        "axis": "economy_scope",
+        "assertion": "priced_LocalOnly_leq_priced_Hybrid"
+      }
+    },
+    {
+      "id": "parity.axis.settlement_rail.lightning_bulk_discount",
+      "category": "parity.axis",
+      "description": "LightningBulk settlement rail must price no higher than EvmUsdc baseline (axis 4).",
+      "expected": "pass",
+      "payload": {
+        "kind": "axis_order",
+        "axis": "settlement_rail",
+        "assertion": "priced_LightningBulk_leq_priced_EvmUsdc"
+      }
+    },
+    {
+      "id": "parity.axis.relay_hops.surcharge_monotone",
+      "category": "parity.axis",
+      "description": "Raising relay_hops 0..10 must not decrease priced_ucr (axis 5).",
+      "expected": "pass",
+      "payload": {
+        "kind": "axis_monotonicity",
+        "axis": "relay_hops",
+        "direction": "priced_non_decreasing",
+        "sequence": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+      }
+    },
+    {
+      "id": "parity.axis.mint_vesting.unvested_lowers_price",
+      "category": "parity.axis",
+      "description": "Raising mint_vesting_unvested_pct must not raise priced (axis 6: unvested discount).",
+      "expected": "pass",
+      "payload": {
+        "kind": "axis_monotonicity",
+        "axis": "mint_vesting_unvested_pct",
+        "direction": "priced_non_increasing",
+        "sequence": [0, 25, 50, 75, 100]
+      }
+    },
+    {
+      "id": "parity.axis.subsidy_phase.phase_in_vs_steady",
+      "category": "parity.axis",
+      "description": "PhaseIn or PreBootstrap must not price lower than SteadyState (axis 7).",
+      "expected": "pass",
+      "payload": {
+        "kind": "axis_order",
+        "axis": "subsidy_phase",
+        "assertion": "priced_PhaseIn_geq_priced_SteadyState"
+      }
+    },
+    {
+      "id": "parity.axis.drift_bond.slashed_penalty",
+      "category": "parity.axis",
+      "description": "Slashed drift bond state must raise priced relative to Bonded (axis 8 penalty).",
+      "expected": "pass",
+      "payload": {
+        "kind": "axis_order",
+        "axis": "drift_bond_state",
+        "assertion": "priced_Slashed_geq_priced_Bonded"
+      }
+    },
+    {
+      "id": "parity.axis.anti_manip_floor.flag_bounded",
+      "category": "parity.axis",
+      "description": "Setting anti_manip_floor_applied true adds ≤ +300 bps to total delta (axis 9).",
+      "expected": "pass",
+      "payload": {
+        "kind": "axis_bounded_delta",
+        "axis": "anti_manip_floor_applied",
+        "max_delta_bps": 300
+      }
+    },
+    {
+      "id": "parity.axis.executor_median_ceiling.flag_discount",
+      "category": "parity.axis",
+      "description": "Setting executor_median_ceiling_applied true adds ≤ 0 bps (−200 discount) (axis 10).",
+      "expected": "pass",
+      "payload": {
+        "kind": "axis_bounded_delta",
+        "axis": "executor_median_ceiling_applied",
+        "max_delta_bps": 0
+      }
+    },
+    {
+      "id": "parity.axis.burn_supply.signed_clamp",
+      "category": "parity.axis",
+      "description": "burn_supply_delta_bps contribution clamped to [-500, +500] bps (axis 11).",
+      "expected": "pass",
+      "payload": {
+        "kind": "axis_bounded_delta",
+        "axis": "burn_supply_delta_bps",
+        "min_delta_bps": -500,
+        "max_delta_bps": 500
+      }
+    },
+    {
+      "id": "parity.axis.peg_rate_drift.signed_clamp",
+      "category": "parity.axis",
+      "description": "peg_rate_drift_bps contribution clamped to [-1_000, +1_000] bps (axis 12).",
+      "expected": "pass",
+      "payload": {
+        "kind": "axis_bounded_delta",
+        "axis": "peg_rate_drift_bps",
+        "min_delta_bps": -1000,
+        "max_delta_bps": 1000
+      }
+    },
+    {
+      "id": "parity.axis.equity_concentration.bounded_surcharge",
+      "category": "parity.axis",
+      "description": "equity_concentration_bps contribution capped at +500 bps (axis 13).",
+      "expected": "pass",
+      "payload": {
+        "kind": "axis_bounded_delta",
+        "axis": "equity_concentration_bps",
+        "min_delta_bps": 0,
+        "max_delta_bps": 500
+      }
+    },
+    {
+      "id": "parity.axis.dust_redistribution.discount",
+      "category": "parity.axis",
+      "description": "dust_redistribution_units contribution ≤ 0 bps (discount only) (axis 14).",
+      "expected": "pass",
+      "payload": {
+        "kind": "axis_bounded_delta",
+        "axis": "dust_redistribution_units",
+        "max_delta_bps": 0
+      }
+    },
+    {
+      "id": "parity.axis.sybil_weight.admission_discount",
+      "category": "parity.axis",
+      "description": "Higher sybil_weight_bps (stronger admission) must not raise priced (axis 15).",
+      "expected": "pass",
+      "payload": {
+        "kind": "axis_monotonicity",
+        "axis": "sybil_weight_bps",
+        "direction": "priced_non_increasing",
+        "sequence": [0, 2500, 5000, 7500, 10000]
+      }
+    },
+    {
+      "id": "parity.axis.deprecation.force_rejected",
+      "category": "parity.axis",
+      "description": "DeprecationState::Force must fail validate() (axis 16, hard reject).",
+      "expected": "pass",
+      "payload": {
+        "kind": "axis_validation",
+        "axis": "deprecation_state",
+        "value": "Force",
+        "expected_result": "DeprecatedFeature"
+      }
+    },
+    {
+      "id": "parity.axis.time_delta.horizon_non_decreasing",
+      "category": "parity.axis",
+      "description": "Raising time_delta_epochs 0..100 must not decrease quality_score_bps (axis 17).",
+      "expected": "pass",
+      "payload": {
+        "kind": "axis_monotonicity",
+        "axis": "time_delta_epochs",
+        "direction": "quality_non_decreasing",
+        "sequence": [0, 25, 50, 75, 100]
+      }
+    },
+    {
+      "id": "parity.global.total_delta_clamped_band",
+      "category": "parity.global",
+      "description": "Sum of all 17 axis deltas is clamped to [-5_000, +10_000] bps (global).",
+      "expected": "pass",
+      "payload": {
+        "kind": "global_clamp",
+        "min_total_delta_bps": -5000,
+        "max_total_delta_bps": 10000
+      }
+    },
+    {
+      "id": "parity.global.priced_band_half_to_double",
+      "category": "parity.global",
+      "description": "Final priced_ucr must be in [base/2, base*2] band regardless of axis combination.",
+      "expected": "pass",
+      "payload": {
+        "kind": "global_price_band",
+        "lower_mult_bps": 5000,
+        "upper_mult_bps": 20000
+      }
+    },
+    {
+      "id": "parity.global.schema_version_pinned",
+      "category": "parity.global",
+      "description": "FairQuote schema_version must equal FAIR_QUOTE_SCHEMA_VERSION (currently 1).",
+      "expected": "pass",
+      "payload": {
+        "kind": "schema_version",
+        "expected_version": 1
+      }
+    },
+    {
+      "id": "parity.global.determinism_roundtrip",
+      "category": "parity.global",
+      "description": "Serialize → deserialize preserves priced_ucr + quality_score_bps byte-identically.",
+      "expected": "pass",
+      "payload": {
+        "kind": "determinism",
+        "assertion": "priced_and_quality_byte_identical_after_json_roundtrip"
+      }
+    }
+  ]
+}
