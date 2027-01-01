@@ -56,9 +56,7 @@ fn rollback_verb_for(verb: VerbId) -> Option<VerbId> {
         VerbId::LedgerTokenTransfer => Some(VerbId::LedgerTokenTransfer),
         VerbId::GovernanceEscrowLock => Some(VerbId::GovernanceEscrowUnlock),
         VerbId::GovernanceMetaEscrowLock => Some(VerbId::GovernanceMetaEscrowUnlock),
-        VerbId::ExchangeFeatureEquityOpenBorrow => {
-            Some(VerbId::ExchangeFeatureEquityCloseBorrow)
-        }
+        VerbId::ExchangeFeatureEquityOpenBorrow => Some(VerbId::ExchangeFeatureEquityCloseBorrow),
         VerbId::WorkCommitBid => Some(VerbId::WorkRevealBid),
         _ => None,
     }
@@ -82,8 +80,8 @@ pub fn build_rollback_plan(committed: &[GoalSpec]) -> Result<RollbackPlan, Rollb
             }
             VerbClass::WriteReversible => {}
         }
-        let inverse = rollback_verb_for(g.verb)
-            .ok_or(RollbackError::NoRollbackMapping { verb: g.verb })?;
+        let inverse =
+            rollback_verb_for(g.verb).ok_or(RollbackError::NoRollbackMapping { verb: g.verb })?;
         if v1_spec(inverse).is_none() {
             return Err(RollbackError::InverseNotInCatalog { verb: inverse });
         }
@@ -135,8 +133,7 @@ pub fn preview_rollback(committed: &[GoalSpec]) -> BTreeMap<VerbId, usize> {
             Some(s) => s,
             None => continue,
         };
-        if matches!(spec.class, VerbClass::WriteReversible) && rollback_verb_for(g.verb).is_some()
-        {
+        if matches!(spec.class, VerbClass::WriteReversible) && rollback_verb_for(g.verb).is_some() {
             *counts.entry(g.verb).or_insert(0) += 1;
         }
     }
@@ -185,7 +182,10 @@ mod tests {
     fn escrow_lock_rolls_back_to_unlock() {
         let plan = build_rollback_plan(&[goal(VerbId::GovernanceEscrowLock, 1)]).expect("ok");
         assert_eq!(plan.len(), 1);
-        assert_eq!(plan.rollback_intents[0].verb, VerbId::GovernanceEscrowUnlock);
+        assert_eq!(
+            plan.rollback_intents[0].verb,
+            VerbId::GovernanceEscrowUnlock
+        );
         assert_eq!(plan.rollback_intents[0].title, "ROLLBACK: t");
         assert_eq!(plan.rollback_intents[0].epoch, 7);
     }
@@ -197,8 +197,14 @@ mod tests {
         let plan = build_rollback_plan(&[a.clone(), b.clone()]).expect("ok");
         assert_eq!(plan.len(), 2);
         // b committed last → rolled back first.
-        assert_eq!(plan.rollback_intents[0].verb, VerbId::GovernanceMetaEscrowUnlock);
-        assert_eq!(plan.rollback_intents[1].verb, VerbId::GovernanceEscrowUnlock);
+        assert_eq!(
+            plan.rollback_intents[0].verb,
+            VerbId::GovernanceMetaEscrowUnlock
+        );
+        assert_eq!(
+            plan.rollback_intents[1].verb,
+            VerbId::GovernanceEscrowUnlock
+        );
     }
 
     #[test]
@@ -206,16 +212,21 @@ mod tests {
         let a = goal(VerbId::GovernanceEscrowLock, 1);
         let plan1 = build_rollback_plan(std::slice::from_ref(&a)).expect("ok");
         let plan2 = build_rollback_plan(std::slice::from_ref(&a)).expect("ok");
-        assert_eq!(plan1.rollback_intents[0].nonce, plan2.rollback_intents[0].nonce);
+        assert_eq!(
+            plan1.rollback_intents[0].nonce,
+            plan2.rollback_intents[0].nonce
+        );
         assert_ne!(plan1.rollback_intents[0].nonce, a.nonce);
     }
 
     #[test]
     fn rollback_args_carry_original_identifiers() {
-        let plan =
-            build_rollback_plan(&[goal(VerbId::GovernanceEscrowLock, 1)]).expect("ok");
+        let plan = build_rollback_plan(&[goal(VerbId::GovernanceEscrowLock, 1)]).expect("ok");
         let args = &plan.rollback_intents[0].args;
-        assert_eq!(args.get("rollback_of_epoch").and_then(|v| v.as_u64()), Some(7));
+        assert_eq!(
+            args.get("rollback_of_epoch").and_then(|v| v.as_u64()),
+            Some(7)
+        );
         assert!(args.contains_key("rollback_of_nonce"));
     }
 
@@ -224,7 +235,10 @@ mod tests {
         let mut g = goal(VerbId::Extension(42), 1);
         g.catalog_hash = hex::encode(catalog_v1_hash());
         let err = build_rollback_plan(&[g]).unwrap_err();
-        assert!(matches!(err, RollbackError::ExtensionWithoutRollback { .. }));
+        assert!(matches!(
+            err,
+            RollbackError::ExtensionWithoutRollback { .. }
+        ));
     }
 
     #[test]

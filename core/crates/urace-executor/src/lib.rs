@@ -38,9 +38,9 @@ pub mod seccomp;
 pub mod token_optimizer;
 pub mod worker_pool;
 // Cycle 47: Executor trait abstraction and adapter zoo (Sprints 322–326)
-pub mod capability_profile;
 pub(crate) mod adapter_http;
 pub mod aider_adapter;
+pub mod capability_profile;
 pub mod claude_agent_adapter;
 pub mod codex_adapter;
 pub mod executor_trait;
@@ -95,8 +95,8 @@ pub use worker_pool::{
 // M79 — model provider fingerprinting
 pub use model_fingerprint::{FingerprintChange, FingerprintRegistry, ModelFingerprint};
 // Cycle 47 — executor trait abstraction
-pub use capability_profile::{AgentCapabilityProfile, CapabilityDimension, ProfileRegistry};
 pub use aider_adapter::AiderAdapter;
+pub use capability_profile::{AgentCapabilityProfile, CapabilityDimension, ProfileRegistry};
 pub use claude_agent_adapter::ClaudeAgentAdapter;
 pub use codex_adapter::CodexAdapter;
 pub use executor_trait::{BoxFuture, Executor, ExecutorOutput, ExecutorResult};

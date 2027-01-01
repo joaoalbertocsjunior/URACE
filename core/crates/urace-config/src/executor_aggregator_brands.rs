@@ -107,9 +107,12 @@ pub fn build_aggregator_entry(
         return Err(AggregatorBuildError::EmptyModel { brand });
     }
     let spec = brand_spec(brand);
-    let base_url =
-        base_url_override.unwrap_or(spec.default_base_url).to_owned();
-    let auth_env = auth_env_override.unwrap_or(spec.auth_env_default).to_owned();
+    let base_url = base_url_override
+        .unwrap_or(spec.default_base_url)
+        .to_owned();
+    let auth_env = auth_env_override
+        .unwrap_or(spec.auth_env_default)
+        .to_owned();
 
     let entry = ExecutorEntry {
         id: id.into(),
@@ -212,16 +215,14 @@ mod tests {
 
     #[test]
     fn h4_builder_rejects_empty_model() {
-        let err = build_aggregator_entry(
-            "x",
-            AggregatorBrand::Vertex,
-            "",
-            None,
-            None,
-            &[],
-        )
-        .unwrap_err();
-        assert_eq!(err, AggregatorBuildError::EmptyModel { brand: AggregatorBrand::Vertex });
+        let err =
+            build_aggregator_entry("x", AggregatorBrand::Vertex, "", None, None, &[]).unwrap_err();
+        assert_eq!(
+            err,
+            AggregatorBuildError::EmptyModel {
+                brand: AggregatorBrand::Vertex
+            }
+        );
     }
 
     #[test]
@@ -238,7 +239,9 @@ mod tests {
             &["main"],
         )
         .unwrap();
-        let roster = ExecutorRosterConfig { entries: vec![entry] };
+        let roster = ExecutorRosterConfig {
+            entries: vec![entry],
+        };
         assert!(roster.validate().is_ok());
         assert!(validate_kind_params(&roster, &[Some(params)]).is_ok());
     }
@@ -259,8 +262,7 @@ mod tests {
 
     #[test]
     fn h4_all_brands_have_unique_display_names() {
-        let mut names: Vec<&str> =
-            KNOWN_BRANDS.iter().map(|s| s.display_name).collect();
+        let mut names: Vec<&str> = KNOWN_BRANDS.iter().map(|s| s.display_name).collect();
         names.sort();
         names.dedup();
         assert_eq!(names.len(), KNOWN_BRANDS.len());
@@ -268,8 +270,7 @@ mod tests {
 
     #[test]
     fn h4_all_brands_have_distinct_auth_envs() {
-        let mut envs: Vec<&str> =
-            KNOWN_BRANDS.iter().map(|s| s.auth_env_default).collect();
+        let mut envs: Vec<&str> = KNOWN_BRANDS.iter().map(|s| s.auth_env_default).collect();
         envs.sort();
         envs.dedup();
         assert_eq!(envs.len(), KNOWN_BRANDS.len());

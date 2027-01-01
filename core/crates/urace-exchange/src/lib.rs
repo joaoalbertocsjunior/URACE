@@ -41,22 +41,22 @@ pub mod feature_set;
 pub mod fragment;
 pub mod fragment_availability;
 pub mod fragment_store;
+pub mod freeform_resolve;
 pub mod genesis_catalog;
 pub mod local_feature_sources;
 pub mod local_store;
 #[cfg(test)]
 mod pipeline_tests;
-pub mod runtime_features;
 pub mod resolve_selector;
-pub mod freeform_resolve;
+pub mod runtime_features;
 pub mod selection;
 pub mod semantic_dedup;
 pub mod set_equity;
-pub use resolve_selector::{
-    resolve, resolve_batch, ResolveDecision, ResolveError, ResolveQuery, ResolveStrategy,
-};
 pub use freeform_resolve::{
     resolve_freeform_prompt, FreeformCostInputs, FreeformResolution, FreeformResolveError,
+};
+pub use resolve_selector::{
+    resolve, resolve_batch, ResolveDecision, ResolveError, ResolveQuery, ResolveStrategy,
 };
 pub use selection::{
     select_preferred, SelectionCandidate, SelectionError, SelectionPreference,
@@ -97,12 +97,12 @@ pub use local_feature_sources::{
 };
 pub use local_store::{LocalCapabilityStore, LocalStoreError};
 pub use meta_logic_envelope::{EnvelopeError, EnvelopeId, MetaLogicEnvelope};
-pub use size_class_registry::{
-    RegistryError as SizeClassRegistryError, SizeClassRegistry, SizeClassRegistryConfig,
-    DEFAULT_PROMOTION_THRESHOLD,
-};
 pub use runtime_features::{FeatureRegistry, RegistryError, RuntimeFeature};
 pub use semantic_dedup::{
     MetaLogicEvidence, SemanticBackend, SemanticDedup, SemanticDupError, SemanticFingerprinter,
 };
 pub use set_equity::{SetBorrowError, SetEquityLedger};
+pub use size_class_registry::{
+    RegistryError as SizeClassRegistryError, SizeClassRegistry, SizeClassRegistryConfig,
+    DEFAULT_PROMOTION_THRESHOLD,
+};

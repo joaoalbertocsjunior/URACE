@@ -94,7 +94,9 @@ pub fn check_scope_match(
             },
         });
     }
-    Ok(MatchResult::Release { release_units: escrow.funded_units })
+    Ok(MatchResult::Release {
+        release_units: escrow.funded_units,
+    })
 }
 
 #[cfg(test)]
@@ -125,7 +127,12 @@ mod tests {
         let e = esc(EconomyScope::Required, "cap:A", 1_000);
         let a = art(EconomyScope::Required, "cap:A");
         let got = check_scope_match(&e, &a).unwrap();
-        assert_eq!(got, MatchResult::Release { release_units: 1_000 });
+        assert_eq!(
+            got,
+            MatchResult::Release {
+                release_units: 1_000
+            }
+        );
     }
 
     #[test]
@@ -173,7 +180,11 @@ mod tests {
         let got = check_scope_match(&e, &a).unwrap();
         match got {
             MatchResult::RefundRequired {
-                reason: MismatchReason::CapabilityMismatch { required, delivered },
+                reason:
+                    MismatchReason::CapabilityMismatch {
+                        required,
+                        delivered,
+                    },
             } => {
                 assert_eq!(required, "cap:A");
                 assert_eq!(delivered, "cap:B");

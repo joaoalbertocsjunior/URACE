@@ -91,7 +91,10 @@ pub enum AttributionError {
     #[error("empty feature_hash")]
     EmptyFeatureHash,
     #[error("duplicate declaration from executor `{executor_id}` for feature `{feature_hash}`")]
-    DuplicateDeclaration { executor_id: String, feature_hash: String },
+    DuplicateDeclaration {
+        executor_id: String,
+        feature_hash: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,17 +119,17 @@ impl ExecutorAttributionLedger {
     /// Append a declaration. One `(executor_id, feature_hash)` pair may
     /// appear at most once: re-declaring is rejected to prevent price
     /// revisions after inspection.
-    pub fn record(
-        &mut self,
-        decl: PriceDeclaration,
-    ) -> Result<(), AttributionError> {
+    pub fn record(&mut self, decl: PriceDeclaration) -> Result<(), AttributionError> {
         if decl.executor_id.is_empty() {
             return Err(AttributionError::EmptyExecutorId);
         }
         if decl.feature_hash.is_empty() {
             return Err(AttributionError::EmptyFeatureHash);
         }
-        let bucket = self.declarations.entry(decl.feature_hash.clone()).or_default();
+        let bucket = self
+            .declarations
+            .entry(decl.feature_hash.clone())
+            .or_default();
         if bucket.iter().any(|d| d.executor_id == decl.executor_id) {
             return Err(AttributionError::DuplicateDeclaration {
                 executor_id: decl.executor_id.clone(),
@@ -188,7 +191,13 @@ impl ExecutorAttributionLedger {
 mod tests {
     use super::*;
 
-    fn decl(exec: &str, feat: &str, price: u64, g: EvidenceGradeTag, scope: EconomyScope) -> PriceDeclaration {
+    fn decl(
+        exec: &str,
+        feat: &str,
+        price: u64,
+        g: EvidenceGradeTag,
+        scope: EconomyScope,
+    ) -> PriceDeclaration {
         PriceDeclaration {
             executor_id: exec.into(),
             feature_hash: feat.into(),
@@ -201,10 +210,20 @@ mod tests {
     #[test]
     fn h8_single_declaration_selected() {
         let mut led = ExecutorAttributionLedger::new();
-        led.record(decl("claude", "f1", 500, EvidenceGradeTag::E2, EconomyScope::Required))
-            .unwrap();
+        led.record(decl(
+            "claude",
+            "f1",
+            500,
+            EvidenceGradeTag::E2,
+            EconomyScope::Required,
+        ))
+        .unwrap();
         match led.select_mint_price("f1", EvidenceGradeTag::E1) {
-            SelectionDecision::Selected { executor_id, declared_price_units, evidence_grade } => {
+            SelectionDecision::Selected {
+                executor_id,
+                declared_price_units,
+                evidence_grade,
+            } => {
                 assert_eq!(executor_id, "claude");
                 assert_eq!(declared_price_units, 500);
                 assert_eq!(evidence_grade, EvidenceGradeTag::E2);
@@ -216,14 +235,36 @@ mod tests {
     #[test]
     fn h8_cheapest_among_qualifying_wins() {
         let mut led = ExecutorAttributionLedger::new();
-        led.record(decl("a", "f", 900, EvidenceGradeTag::E3, EconomyScope::Required))
-            .unwrap();
-        led.record(decl("b", "f", 500, EvidenceGradeTag::E2, EconomyScope::Required))
-            .unwrap();
-        led.record(decl("c", "f", 700, EvidenceGradeTag::E2, EconomyScope::Required))
-            .unwrap();
+        led.record(decl(
+            "a",
+            "f",
+            900,
+            EvidenceGradeTag::E3,
+            EconomyScope::Required,
+        ))
+        .unwrap();
+        led.record(decl(
+            "b",
+            "f",
+            500,
+            EvidenceGradeTag::E2,
+            EconomyScope::Required,
+        ))
+        .unwrap();
+        led.record(decl(
+            "c",
+            "f",
+            700,
+            EvidenceGradeTag::E2,
+            EconomyScope::Required,
+        ))
+        .unwrap();
         match led.select_mint_price("f", EvidenceGradeTag::E2) {
-            SelectionDecision::Selected { executor_id, declared_price_units, .. } => {
+            SelectionDecision::Selected {
+                executor_id,
+                declared_price_units,
+                ..
+            } => {
                 assert_eq!(executor_id, "b");
                 assert_eq!(declared_price_units, 500);
             }
@@ -235,12 +276,28 @@ mod tests {
     fn h8_below_threshold_ignored_even_if_cheaper() {
         let mut led = ExecutorAttributionLedger::new();
         // Cheapest declaration is E0 (unverified) — must be ignored.
-        led.record(decl("cheat", "f", 1, EvidenceGradeTag::E0, EconomyScope::Required))
-            .unwrap();
-        led.record(decl("honest", "f", 500, EvidenceGradeTag::E2, EconomyScope::Required))
-            .unwrap();
+        led.record(decl(
+            "cheat",
+            "f",
+            1,
+            EvidenceGradeTag::E0,
+            EconomyScope::Required,
+        ))
+        .unwrap();
+        led.record(decl(
+            "honest",
+            "f",
+            500,
+            EvidenceGradeTag::E2,
+            EconomyScope::Required,
+        ))
+        .unwrap();
         match led.select_mint_price("f", EvidenceGradeTag::E2) {
-            SelectionDecision::Selected { executor_id, declared_price_units, .. } => {
+            SelectionDecision::Selected {
+                executor_id,
+                declared_price_units,
+                ..
+            } => {
                 assert_eq!(executor_id, "honest");
                 assert_eq!(declared_price_units, 500);
             }
@@ -251,12 +308,27 @@ mod tests {
     #[test]
     fn h8_all_below_threshold_rejected() {
         let mut led = ExecutorAttributionLedger::new();
-        led.record(decl("a", "f", 100, EvidenceGradeTag::E0, EconomyScope::MetaOnly))
-            .unwrap();
-        led.record(decl("b", "f", 200, EvidenceGradeTag::E1, EconomyScope::MetaOnly))
-            .unwrap();
+        led.record(decl(
+            "a",
+            "f",
+            100,
+            EvidenceGradeTag::E0,
+            EconomyScope::MetaOnly,
+        ))
+        .unwrap();
+        led.record(decl(
+            "b",
+            "f",
+            200,
+            EvidenceGradeTag::E1,
+            EconomyScope::MetaOnly,
+        ))
+        .unwrap();
         match led.select_mint_price("f", EvidenceGradeTag::E2) {
-            SelectionDecision::AllBelowThreshold { threshold, rejected_count } => {
+            SelectionDecision::AllBelowThreshold {
+                threshold,
+                rejected_count,
+            } => {
                 assert_eq!(threshold, EvidenceGradeTag::E2);
                 assert_eq!(rejected_count, 2);
             }
@@ -276,12 +348,28 @@ mod tests {
     #[test]
     fn h8_price_tie_prefers_higher_grade() {
         let mut led = ExecutorAttributionLedger::new();
-        led.record(decl("a", "f", 500, EvidenceGradeTag::E2, EconomyScope::Required))
-            .unwrap();
-        led.record(decl("b", "f", 500, EvidenceGradeTag::E3, EconomyScope::Required))
-            .unwrap();
+        led.record(decl(
+            "a",
+            "f",
+            500,
+            EvidenceGradeTag::E2,
+            EconomyScope::Required,
+        ))
+        .unwrap();
+        led.record(decl(
+            "b",
+            "f",
+            500,
+            EvidenceGradeTag::E3,
+            EconomyScope::Required,
+        ))
+        .unwrap();
         match led.select_mint_price("f", EvidenceGradeTag::E2) {
-            SelectionDecision::Selected { executor_id, evidence_grade, .. } => {
+            SelectionDecision::Selected {
+                executor_id,
+                evidence_grade,
+                ..
+            } => {
                 assert_eq!(executor_id, "b");
                 assert_eq!(evidence_grade, EvidenceGradeTag::E3);
             }
@@ -292,10 +380,22 @@ mod tests {
     #[test]
     fn h8_price_and_grade_tie_prefers_lex_smaller_id() {
         let mut led = ExecutorAttributionLedger::new();
-        led.record(decl("zed", "f", 500, EvidenceGradeTag::E2, EconomyScope::Required))
-            .unwrap();
-        led.record(decl("alpha", "f", 500, EvidenceGradeTag::E2, EconomyScope::Required))
-            .unwrap();
+        led.record(decl(
+            "zed",
+            "f",
+            500,
+            EvidenceGradeTag::E2,
+            EconomyScope::Required,
+        ))
+        .unwrap();
+        led.record(decl(
+            "alpha",
+            "f",
+            500,
+            EvidenceGradeTag::E2,
+            EconomyScope::Required,
+        ))
+        .unwrap();
         match led.select_mint_price("f", EvidenceGradeTag::E2) {
             SelectionDecision::Selected { executor_id, .. } => {
                 assert_eq!(executor_id, "alpha");
@@ -307,10 +407,22 @@ mod tests {
     #[test]
     fn h8_duplicate_declaration_rejected() {
         let mut led = ExecutorAttributionLedger::new();
-        led.record(decl("a", "f", 100, EvidenceGradeTag::E2, EconomyScope::Required))
-            .unwrap();
+        led.record(decl(
+            "a",
+            "f",
+            100,
+            EvidenceGradeTag::E2,
+            EconomyScope::Required,
+        ))
+        .unwrap();
         let err = led
-            .record(decl("a", "f", 50, EvidenceGradeTag::E3, EconomyScope::Required))
+            .record(decl(
+                "a",
+                "f",
+                50,
+                EvidenceGradeTag::E3,
+                EconomyScope::Required,
+            ))
             .unwrap_err();
         assert!(matches!(err, AttributionError::DuplicateDeclaration { .. }));
     }
@@ -319,7 +431,13 @@ mod tests {
     fn h8_empty_executor_rejected() {
         let mut led = ExecutorAttributionLedger::new();
         let err = led
-            .record(decl("", "f", 100, EvidenceGradeTag::E2, EconomyScope::Required))
+            .record(decl(
+                "",
+                "f",
+                100,
+                EvidenceGradeTag::E2,
+                EconomyScope::Required,
+            ))
             .unwrap_err();
         assert!(matches!(err, AttributionError::EmptyExecutorId));
     }
@@ -328,7 +446,13 @@ mod tests {
     fn h8_empty_feature_hash_rejected() {
         let mut led = ExecutorAttributionLedger::new();
         let err = led
-            .record(decl("a", "", 100, EvidenceGradeTag::E2, EconomyScope::Required))
+            .record(decl(
+                "a",
+                "",
+                100,
+                EvidenceGradeTag::E2,
+                EconomyScope::Required,
+            ))
             .unwrap_err();
         assert!(matches!(err, AttributionError::EmptyFeatureHash));
     }
@@ -336,10 +460,22 @@ mod tests {
     #[test]
     fn h8_declarations_for_returns_in_record_order() {
         let mut led = ExecutorAttributionLedger::new();
-        led.record(decl("a", "f", 100, EvidenceGradeTag::E2, EconomyScope::Required))
-            .unwrap();
-        led.record(decl("b", "f", 200, EvidenceGradeTag::E2, EconomyScope::Required))
-            .unwrap();
+        led.record(decl(
+            "a",
+            "f",
+            100,
+            EvidenceGradeTag::E2,
+            EconomyScope::Required,
+        ))
+        .unwrap();
+        led.record(decl(
+            "b",
+            "f",
+            200,
+            EvidenceGradeTag::E2,
+            EconomyScope::Required,
+        ))
+        .unwrap();
         let ds = led.declarations_for("f");
         assert_eq!(ds.len(), 2);
         assert_eq!(ds[0].executor_id, "a");
@@ -355,7 +491,12 @@ mod tests {
 
     #[test]
     fn h8_tag_grade_roundtrip() {
-        for g in [EvidenceGrade::E0, EvidenceGrade::E1, EvidenceGrade::E2, EvidenceGrade::E3] {
+        for g in [
+            EvidenceGrade::E0,
+            EvidenceGrade::E1,
+            EvidenceGrade::E2,
+            EvidenceGrade::E3,
+        ] {
             let tag = EvidenceGradeTag::from_grade(&g);
             assert_eq!(tag.to_grade(), g);
         }
@@ -364,8 +505,14 @@ mod tests {
     #[test]
     fn h8_serde_roundtrip_ledger() {
         let mut led = ExecutorAttributionLedger::new();
-        led.record(decl("a", "f", 500, EvidenceGradeTag::E2, EconomyScope::Required))
-            .unwrap();
+        led.record(decl(
+            "a",
+            "f",
+            500,
+            EvidenceGradeTag::E2,
+            EconomyScope::Required,
+        ))
+        .unwrap();
         let j = serde_json::to_string(&led).unwrap();
         let back: ExecutorAttributionLedger = serde_json::from_str(&j).unwrap();
         assert_eq!(back, led);
@@ -374,15 +521,31 @@ mod tests {
     #[test]
     fn h8_cross_rail_attribution_coexists() {
         let mut led = ExecutorAttributionLedger::new();
-        led.record(decl("a", "f", 500, EvidenceGradeTag::E2, EconomyScope::Required))
-            .unwrap();
-        led.record(decl("b", "f", 0, EvidenceGradeTag::E2, EconomyScope::MetaOnly))
-            .unwrap();
+        led.record(decl(
+            "a",
+            "f",
+            500,
+            EvidenceGradeTag::E2,
+            EconomyScope::Required,
+        ))
+        .unwrap();
+        led.record(decl(
+            "b",
+            "f",
+            0,
+            EvidenceGradeTag::E2,
+            EconomyScope::MetaOnly,
+        ))
+        .unwrap();
         // Both rails coexist in the same bucket; selector picks the min
         // qualifying regardless of scope — caller is responsible for
         // filtering by scope when the mint is rail-specific.
         match led.select_mint_price("f", EvidenceGradeTag::E2) {
-            SelectionDecision::Selected { executor_id, declared_price_units, .. } => {
+            SelectionDecision::Selected {
+                executor_id,
+                declared_price_units,
+                ..
+            } => {
                 assert_eq!(executor_id, "b");
                 assert_eq!(declared_price_units, 0);
             }

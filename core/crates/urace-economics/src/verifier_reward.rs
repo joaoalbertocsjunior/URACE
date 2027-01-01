@@ -58,14 +58,25 @@ pub struct VerifierGradeRecord {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum GradeStatus {
     Pending,
-    Matured { paid_units: u64, paid_rep_meta: u64 },
-    Denied { reason: DenyReason },
-    Slashed { slashed_units: u64, actual_grade: EvidenceGradeTag },
+    Matured {
+        paid_units: u64,
+        paid_rep_meta: u64,
+    },
+    Denied {
+        reason: DenyReason,
+    },
+    Slashed {
+        slashed_units: u64,
+        actual_grade: EvidenceGradeTag,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum DenyReason {
-    ComposedCartel { scope: EconomyScope, max_weight: f64 },
+    ComposedCartel {
+        scope: EconomyScope,
+        max_weight: f64,
+    },
     DisputeOverturned,
     ConsumptionRepDisagrees,
 }
@@ -116,10 +127,19 @@ pub enum VerifierRewardError {
     EmptyFeatureHash,
     #[error("self-verification: verifier `{0}` is also the contributor")]
     SelfVerification(String),
-    #[error("composed cartel+sybil finding for `{verifier_id}` in `{scope:?}` (weight {max_weight})")]
-    ComposedCartelFound { verifier_id: String, scope: EconomyScope, max_weight: f64 },
+    #[error(
+        "composed cartel+sybil finding for `{verifier_id}` in `{scope:?}` (weight {max_weight})"
+    )]
+    ComposedCartelFound {
+        verifier_id: String,
+        scope: EconomyScope,
+        max_weight: f64,
+    },
     #[error("duplicate grade from verifier `{verifier_id}` for feature `{feature_hash}`")]
-    DuplicateGrade { verifier_id: String, feature_hash: String },
+    DuplicateGrade {
+        verifier_id: String,
+        feature_hash: String,
+    },
     #[error("record not found")]
     RecordNotFound,
     #[error("dispute window still open; current_epoch={current} < mature_at={mature_at}")]
@@ -330,11 +350,7 @@ impl VerifierRewardLedger {
         Ok(())
     }
 
-    pub fn get(
-        &self,
-        verifier_id: &str,
-        feature_hash: &str,
-    ) -> Option<&VerifierGradeRecord> {
+    pub fn get(&self, verifier_id: &str, feature_hash: &str) -> Option<&VerifierGradeRecord> {
         self.records
             .get(&(verifier_id.to_owned(), feature_hash.to_owned()))
     }
@@ -379,14 +395,18 @@ impl VerifierRewardLedger {
         }
         let (decision, status) = match rec.scope {
             EconomyScope::Required => (
-                PayoutDecision::PayUcr { units: cfg.required_reward_units },
+                PayoutDecision::PayUcr {
+                    units: cfg.required_reward_units,
+                },
                 GradeStatus::Matured {
                     paid_units: cfg.required_reward_units,
                     paid_rep_meta: 0,
                 },
             ),
             EconomyScope::MetaOnly => (
-                PayoutDecision::PayRepMeta { rep_meta: cfg.meta_reward_rep },
+                PayoutDecision::PayRepMeta {
+                    rep_meta: cfg.meta_reward_rep,
+                },
                 GradeStatus::Matured {
                     paid_units: 0,
                     paid_rep_meta: cfg.meta_reward_rep,
@@ -430,11 +450,7 @@ impl VerifierRewardLedger {
                 // H16: apply H12 slash_rate_bps to the staked bond so the
                 // policy table binds the effective seizure amount.
                 let seize = apply_slash_rate(EconomyScope::Required, rec.staked_units);
-                let took = collateral.slash(
-                    &rec.verifier_id,
-                    EconomyScope::Required,
-                    seize,
-                )?;
+                let took = collateral.slash(&rec.verifier_id, EconomyScope::Required, seize)?;
                 rec.status = GradeStatus::Slashed {
                     slashed_units: took,
                     actual_grade,
@@ -487,9 +503,17 @@ mod tests {
         let graphs = ScopedCollusionGraph::new();
         let mut led = VerifierRewardLedger::new();
         led.record_grade(
-            "v1", "feat-a", "contributor-x",
-            EvidenceGradeTag::E2, EconomyScope::Required,
-            5, &coll, &graphs, 0, &w(), &cfg(),
+            "v1",
+            "feat-a",
+            "contributor-x",
+            EvidenceGradeTag::E2,
+            EconomyScope::Required,
+            5,
+            &coll,
+            &graphs,
+            0,
+            &w(),
+            &cfg(),
         )
         .unwrap();
         // Dispute window = 3; epoch 5 → mature at 8.
@@ -497,9 +521,7 @@ mod tests {
             .mature_payout("v1", "feat-a", 7, true, &cfg())
             .unwrap_err();
         assert!(matches!(err, VerifierRewardError::DisputeWindowOpen { .. }));
-        let payout = led
-            .mature_payout("v1", "feat-a", 8, true, &cfg())
-            .unwrap();
+        let payout = led.mature_payout("v1", "feat-a", 8, true, &cfg()).unwrap();
         assert_eq!(payout, PayoutDecision::PayUcr { units: 100_000 });
     }
 
@@ -509,14 +531,20 @@ mod tests {
         let graphs = ScopedCollusionGraph::new();
         let mut led = VerifierRewardLedger::new();
         led.record_grade(
-            "v1", "feat-a", "contributor-x",
-            EvidenceGradeTag::E2, EconomyScope::MetaOnly,
-            0, &coll, &graphs, 0, &w(), &cfg(),
+            "v1",
+            "feat-a",
+            "contributor-x",
+            EvidenceGradeTag::E2,
+            EconomyScope::MetaOnly,
+            0,
+            &coll,
+            &graphs,
+            0,
+            &w(),
+            &cfg(),
         )
         .unwrap();
-        let payout = led
-            .mature_payout("v1", "feat-a", 3, true, &cfg())
-            .unwrap();
+        let payout = led.mature_payout("v1", "feat-a", 3, true, &cfg()).unwrap();
         assert_eq!(payout, PayoutDecision::PayRepMeta { rep_meta: 1 });
     }
 
@@ -527,12 +555,23 @@ mod tests {
         let mut led = VerifierRewardLedger::new();
         let err = led
             .record_grade(
-                "alice", "feat-a", "alice",
-                EvidenceGradeTag::E2, EconomyScope::Required,
-                0, &coll, &graphs, 0, &w(), &cfg(),
+                "alice",
+                "feat-a",
+                "alice",
+                EvidenceGradeTag::E2,
+                EconomyScope::Required,
+                0,
+                &coll,
+                &graphs,
+                0,
+                &w(),
+                &cfg(),
             )
             .unwrap_err();
-        assert!(matches!(err, VerifierRewardError::Duties(DutiesError::SelfVerification { .. })));
+        assert!(matches!(
+            err,
+            VerifierRewardError::Duties(DutiesError::SelfVerification { .. })
+        ));
     }
 
     #[test]
@@ -542,9 +581,17 @@ mod tests {
         let mut led = VerifierRewardLedger::new();
         let err = led
             .record_grade(
-                "v1", "feat-a", "contributor-x",
-                EvidenceGradeTag::E2, EconomyScope::Required,
-                0, &coll, &graphs, 0, &w(), &cfg(),
+                "v1",
+                "feat-a",
+                "contributor-x",
+                EvidenceGradeTag::E2,
+                EconomyScope::Required,
+                0,
+                &coll,
+                &graphs,
+                0,
+                &w(),
+                &cfg(),
             )
             .unwrap_err();
         assert!(matches!(err, VerifierRewardError::InsufficientStake { .. }));
@@ -556,9 +603,17 @@ mod tests {
         let graphs = ScopedCollusionGraph::new();
         let mut led = VerifierRewardLedger::new();
         led.record_grade(
-            "v1", "feat-a", "contributor-x",
-            EvidenceGradeTag::E2, EconomyScope::MetaOnly,
-            0, &coll, &graphs, 0, &w(), &cfg(),
+            "v1",
+            "feat-a",
+            "contributor-x",
+            EvidenceGradeTag::E2,
+            EconomyScope::MetaOnly,
+            0,
+            &coll,
+            &graphs,
+            0,
+            &w(),
+            &cfg(),
         )
         .unwrap();
         assert!(led.get("v1", "feat-a").is_some());
@@ -572,7 +627,8 @@ mod tests {
         graphs
             .record_signal(
                 EconomyScope::Required,
-                "v1", "v2",
+                "v1",
+                "v2",
                 CollusionSignal::SharedCustody,
                 &w(),
             )
@@ -580,12 +636,23 @@ mod tests {
         let mut led = VerifierRewardLedger::new();
         let err = led
             .record_grade(
-                "v1", "feat-a", "contributor-x",
-                EvidenceGradeTag::E2, EconomyScope::Required,
-                0, &coll, &graphs, 3, &w(), &cfg(),
+                "v1",
+                "feat-a",
+                "contributor-x",
+                EvidenceGradeTag::E2,
+                EconomyScope::Required,
+                0,
+                &coll,
+                &graphs,
+                3,
+                &w(),
+                &cfg(),
             )
             .unwrap_err();
-        assert!(matches!(err, VerifierRewardError::ComposedCartelFound { .. }));
+        assert!(matches!(
+            err,
+            VerifierRewardError::ComposedCartelFound { .. }
+        ));
     }
 
     #[test]
@@ -597,7 +664,8 @@ mod tests {
         graphs
             .record_signal(
                 EconomyScope::Required,
-                "v1", "v2",
+                "v1",
+                "v2",
                 CollusionSignal::SharedCustody,
                 &w(),
             )
@@ -605,12 +673,23 @@ mod tests {
         let mut led = VerifierRewardLedger::new();
         let err = led
             .record_grade(
-                "v1", "feat-a", "contributor-x",
-                EvidenceGradeTag::E2, EconomyScope::MetaOnly,
-                0, &coll, &graphs, 3, &w(), &cfg(),
+                "v1",
+                "feat-a",
+                "contributor-x",
+                EvidenceGradeTag::E2,
+                EconomyScope::MetaOnly,
+                0,
+                &coll,
+                &graphs,
+                3,
+                &w(),
+                &cfg(),
             )
             .unwrap_err();
-        assert!(matches!(err, VerifierRewardError::ComposedCartelFound { .. }));
+        assert!(matches!(
+            err,
+            VerifierRewardError::ComposedCartelFound { .. }
+        ));
     }
 
     #[test]
@@ -620,9 +699,17 @@ mod tests {
         let graphs = ScopedCollusionGraph::new();
         let mut led = VerifierRewardLedger::new();
         led.record_grade(
-            "v1", "feat-a", "contributor-x",
-            EvidenceGradeTag::E2, EconomyScope::Required,
-            0, &coll, &graphs, 10, &w(), &cfg(),
+            "v1",
+            "feat-a",
+            "contributor-x",
+            EvidenceGradeTag::E2,
+            EconomyScope::Required,
+            0,
+            &coll,
+            &graphs,
+            10,
+            &w(),
+            &cfg(),
         )
         .unwrap();
         assert!(led.get("v1", "feat-a").is_some());
@@ -634,16 +721,32 @@ mod tests {
         let graphs = ScopedCollusionGraph::new();
         let mut led = VerifierRewardLedger::new();
         led.record_grade(
-            "v1", "feat-a", "c",
-            EvidenceGradeTag::E2, EconomyScope::Required,
-            0, &coll, &graphs, 0, &w(), &cfg(),
+            "v1",
+            "feat-a",
+            "c",
+            EvidenceGradeTag::E2,
+            EconomyScope::Required,
+            0,
+            &coll,
+            &graphs,
+            0,
+            &w(),
+            &cfg(),
         )
         .unwrap();
         let err = led
             .record_grade(
-                "v1", "feat-a", "c",
-                EvidenceGradeTag::E3, EconomyScope::Required,
-                1, &coll, &graphs, 0, &w(), &cfg(),
+                "v1",
+                "feat-a",
+                "c",
+                EvidenceGradeTag::E3,
+                EconomyScope::Required,
+                1,
+                &coll,
+                &graphs,
+                0,
+                &w(),
+                &cfg(),
             )
             .unwrap_err();
         assert!(matches!(err, VerifierRewardError::DuplicateGrade { .. }));
@@ -655,9 +758,17 @@ mod tests {
         let graphs = ScopedCollusionGraph::new();
         let mut led = VerifierRewardLedger::new();
         led.record_grade(
-            "v1", "feat-a", "c",
-            EvidenceGradeTag::E2, EconomyScope::Required,
-            0, &coll, &graphs, 0, &w(), &cfg(),
+            "v1",
+            "feat-a",
+            "c",
+            EvidenceGradeTag::E2,
+            EconomyScope::Required,
+            0,
+            &coll,
+            &graphs,
+            0,
+            &w(),
+            &cfg(),
         )
         .unwrap();
         let err = led
@@ -678,14 +789,23 @@ mod tests {
         let graphs = ScopedCollusionGraph::new();
         let mut led = VerifierRewardLedger::new();
         led.record_grade(
-            "v1", "feat-a", "c",
-            EvidenceGradeTag::E3, EconomyScope::Required,
-            0, &coll, &graphs, 0, &w(), &cfg(),
+            "v1",
+            "feat-a",
+            "c",
+            EvidenceGradeTag::E3,
+            EconomyScope::Required,
+            0,
+            &coll,
+            &graphs,
+            0,
+            &w(),
+            &cfg(),
         )
         .unwrap();
         let took = led
             .slash_wrong_grade(
-                "v1", "feat-a",
+                "v1",
+                "feat-a",
                 EvidenceGradeTag::E1, // actual grade differs from asserted
                 &mut coll,
             )
@@ -701,17 +821,21 @@ mod tests {
         let graphs = ScopedCollusionGraph::new();
         let mut led = VerifierRewardLedger::new();
         led.record_grade(
-            "v1", "feat-a", "c",
-            EvidenceGradeTag::E3, EconomyScope::MetaOnly,
-            0, &coll, &graphs, 0, &w(), &cfg(),
+            "v1",
+            "feat-a",
+            "c",
+            EvidenceGradeTag::E3,
+            EconomyScope::MetaOnly,
+            0,
+            &coll,
+            &graphs,
+            0,
+            &w(),
+            &cfg(),
         )
         .unwrap();
         let err = led
-            .slash_wrong_grade(
-                "v1", "feat-a",
-                EvidenceGradeTag::E1,
-                &mut coll,
-            )
+            .slash_wrong_grade("v1", "feat-a", EvidenceGradeTag::E1, &mut coll)
             .unwrap_err();
         assert!(matches!(err, VerifierRewardError::MetaOnlySlashRefused));
     }
@@ -722,9 +846,17 @@ mod tests {
         let graphs = ScopedCollusionGraph::new();
         let mut led = VerifierRewardLedger::new();
         led.record_grade(
-            "v1", "feat-a", "c",
-            EvidenceGradeTag::E2, EconomyScope::Required,
-            0, &coll, &graphs, 0, &w(), &cfg(),
+            "v1",
+            "feat-a",
+            "c",
+            EvidenceGradeTag::E2,
+            EconomyScope::Required,
+            0,
+            &coll,
+            &graphs,
+            0,
+            &w(),
+            &cfg(),
         )
         .unwrap();
         let took = led
@@ -739,9 +871,17 @@ mod tests {
         let graphs = ScopedCollusionGraph::new();
         let mut led = VerifierRewardLedger::new();
         led.record_grade(
-            "v1", "feat-a", "c",
-            EvidenceGradeTag::E2, EconomyScope::Required,
-            0, &coll, &graphs, 0, &w(), &cfg(),
+            "v1",
+            "feat-a",
+            "c",
+            EvidenceGradeTag::E2,
+            EconomyScope::Required,
+            0,
+            &coll,
+            &graphs,
+            0,
+            &w(),
+            &cfg(),
         )
         .unwrap();
         led.mature_payout("v1", "feat-a", 3, true, &cfg()).unwrap();
@@ -758,9 +898,17 @@ mod tests {
         let mut led = VerifierRewardLedger::new();
         let err = led
             .record_grade(
-                "", "feat-a", "c",
-                EvidenceGradeTag::E2, EconomyScope::MetaOnly,
-                0, &coll, &graphs, 0, &w(), &cfg(),
+                "",
+                "feat-a",
+                "c",
+                EvidenceGradeTag::E2,
+                EconomyScope::MetaOnly,
+                0,
+                &coll,
+                &graphs,
+                0,
+                &w(),
+                &cfg(),
             )
             .unwrap_err();
         assert_eq!(err, VerifierRewardError::EmptyVerifierId);
@@ -773,9 +921,17 @@ mod tests {
         let mut led = VerifierRewardLedger::new();
         let err = led
             .record_grade(
-                "v1", "", "c",
-                EvidenceGradeTag::E2, EconomyScope::MetaOnly,
-                0, &coll, &graphs, 0, &w(), &cfg(),
+                "v1",
+                "",
+                "c",
+                EvidenceGradeTag::E2,
+                EconomyScope::MetaOnly,
+                0,
+                &coll,
+                &graphs,
+                0,
+                &w(),
+                &cfg(),
             )
             .unwrap_err();
         assert_eq!(err, VerifierRewardError::EmptyFeatureHash);
@@ -787,9 +943,17 @@ mod tests {
         let graphs = ScopedCollusionGraph::new();
         let mut led = VerifierRewardLedger::new();
         led.record_grade(
-            "v1", "feat-a", "c",
-            EvidenceGradeTag::E2, EconomyScope::Required,
-            0, &coll, &graphs, 0, &w(), &cfg(),
+            "v1",
+            "feat-a",
+            "c",
+            EvidenceGradeTag::E2,
+            EconomyScope::Required,
+            0,
+            &coll,
+            &graphs,
+            0,
+            &w(),
+            &cfg(),
         )
         .unwrap();
         assert_eq!(led.count_by_status(), (1, 0, 0, 0));
@@ -806,9 +970,17 @@ mod tests {
         let graphs = ScopedCollusionGraph::new();
         let mut led = VerifierRewardLedger::new();
         led.record_grade(
-            "v1", "feat-a", "c",
-            EvidenceGradeTag::E2, EconomyScope::Required,
-            0, &coll, &graphs, 0, &w(), &cfg(),
+            "v1",
+            "feat-a",
+            "c",
+            EvidenceGradeTag::E2,
+            EconomyScope::Required,
+            0,
+            &coll,
+            &graphs,
+            0,
+            &w(),
+            &cfg(),
         )
         .unwrap();
         let j = serde_json::to_string(&led).unwrap();
@@ -822,9 +994,17 @@ mod tests {
         let graphs = ScopedCollusionGraph::new();
         let mut led = VerifierRewardLedger::new();
         led.record_grade(
-            "v1", "feat-a", "c",
-            EvidenceGradeTag::E3, EconomyScope::Required,
-            0, &coll, &graphs, 0, &w(), &cfg(),
+            "v1",
+            "feat-a",
+            "c",
+            EvidenceGradeTag::E3,
+            EconomyScope::Required,
+            0,
+            &coll,
+            &graphs,
+            0,
+            &w(),
+            &cfg(),
         )
         .unwrap();
         let took = led
@@ -839,21 +1019,36 @@ mod tests {
     #[test]
     fn h13_composed_cartel_denial_event_shape() {
         let ev = composed_cartel_denial_event("v1", EconomyScope::Required, 0.82);
-        assert!(matches!(ev.kind, urace_audit_types::AuditKind::VerifierGradeDenied));
+        assert!(matches!(
+            ev.kind,
+            urace_audit_types::AuditKind::VerifierGradeDenied
+        ));
         assert_eq!(ev.actor, "v1");
         assert_eq!(ev.target.as_deref(), Some("v1"));
         assert_eq!(ev.economy_scope, Some(EconomyScope::Required));
-        assert_eq!(ev.details.get("reason").and_then(|v| v.as_str()), Some("composed_cartel"));
+        assert_eq!(
+            ev.details.get("reason").and_then(|v| v.as_str()),
+            Some("composed_cartel")
+        );
     }
 
     #[test]
     fn h17_verifier_slashed_event_shape() {
         let ev = verifier_slashed_event("v1", 500_000, EvidenceGradeTag::E2);
-        assert!(matches!(ev.kind, urace_audit_types::AuditKind::VerifierSlashed));
+        assert!(matches!(
+            ev.kind,
+            urace_audit_types::AuditKind::VerifierSlashed
+        ));
         assert_eq!(ev.actor, "v1");
         assert_eq!(ev.target.as_deref(), Some("v1"));
         assert_eq!(ev.economy_scope, Some(EconomyScope::Required));
-        assert_eq!(ev.details.get("reason").and_then(|v| v.as_str()), Some("wrong_grade"));
-        assert_eq!(ev.details.get("seized_units").and_then(|v| v.as_u64()), Some(500_000));
+        assert_eq!(
+            ev.details.get("reason").and_then(|v| v.as_str()),
+            Some("wrong_grade")
+        );
+        assert_eq!(
+            ev.details.get("seized_units").and_then(|v| v.as_u64()),
+            Some(500_000)
+        );
     }
 }

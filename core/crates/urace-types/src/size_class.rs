@@ -14,9 +14,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Ordered size tier. Comparisons and `next()` follow enum declaration order.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SizeClass {
     /// Micro: trivial capability (single function, < 32 LoC, no deps).

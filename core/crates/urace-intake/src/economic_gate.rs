@@ -163,7 +163,11 @@ impl CollateralBucket {
         Ok(())
     }
 
-    pub fn lock(&mut self, intent_id: impl Into<String>, amount: u64) -> Result<(), EconomicGateError> {
+    pub fn lock(
+        &mut self,
+        intent_id: impl Into<String>,
+        amount: u64,
+    ) -> Result<(), EconomicGateError> {
         let id = intent_id.into();
         if self.locks.contains_key(&id) {
             return Err(EconomicGateError::DuplicateIntentLock(id));

@@ -11,8 +11,8 @@
 
 use uuid::Uuid;
 use wasmtime::{Config, Engine, Linker, Module, Store};
-use wasmtime_wasi::p2::pipe::MemoryOutputPipe;
 use wasmtime_wasi::p1::WasiP1Ctx;
+use wasmtime_wasi::p2::pipe::MemoryOutputPipe;
 use wasmtime_wasi::WasiCtxBuilder;
 
 /// Env keys that are safe to forward into a WASM module.
@@ -99,10 +99,8 @@ impl WasmExecutor {
         let module =
             Module::new(&self.engine, wasm_bytes).map_err(WasmExecutionError::WasmtimeError)?;
         let mut linker: Linker<StoreData> = Linker::new(&self.engine);
-        wasmtime_wasi::p1::add_to_linker_async(&mut linker, |data: &mut StoreData| {
-            &mut data.wasi
-        })
-        .map_err(WasmExecutionError::WasmtimeError)?;
+        wasmtime_wasi::p1::add_to_linker_async(&mut linker, |data: &mut StoreData| &mut data.wasi)
+            .map_err(WasmExecutionError::WasmtimeError)?;
 
         let instance = linker
             .instantiate_async(&mut store, &module)

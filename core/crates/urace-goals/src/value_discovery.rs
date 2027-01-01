@@ -64,7 +64,13 @@ impl ValueSignal {
         let at = iso_now();
         let id_input = serde_json::json!({ "kind": &kind, "source": &source });
         let id = "signal-".to_string() + &value_digest(&id_input)[..24];
-        ValueSignal { id, kind, strength, source, at }
+        ValueSignal {
+            id,
+            kind,
+            strength,
+            source,
+            at,
+        }
     }
 }
 
@@ -96,11 +102,7 @@ impl ValueDiscovery {
             let intent = proj.get("intent").and_then(|v| v.as_str()).unwrap_or("");
             if !intent.trim().is_empty() {
                 // One high-strength declared intent signal.
-                signals.push(ValueSignal::new(
-                    "declared_intent",
-                    0.9,
-                    "project.intent",
-                ));
+                signals.push(ValueSignal::new("declared_intent", 0.9, "project.intent"));
 
                 // One signal per declared requirement.
                 if let Some(reqs) = proj.get("requirements").and_then(|r| r.as_array()) {
@@ -220,7 +222,11 @@ pub fn discover_signals(state: &Value, config: &Value) -> Vec<ValueSignal> {
 /// Sort `signals` by strength descending. Returns a new `Vec`.
 pub fn rank_signals(signals: &[ValueSignal]) -> Vec<ValueSignal> {
     let mut sorted = signals.to_vec();
-    sorted.sort_by(|a, b| b.strength.partial_cmp(&a.strength).unwrap_or(std::cmp::Ordering::Equal));
+    sorted.sort_by(|a, b| {
+        b.strength
+            .partial_cmp(&a.strength)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     sorted
 }
 
@@ -262,7 +268,10 @@ mod tests {
         assert!(!signals.is_empty(), "must find at least one signal");
 
         let kinds: Vec<&str> = signals.iter().map(|s| s.kind.as_str()).collect();
-        assert!(kinds.contains(&"declared_intent"), "should find declared_intent");
+        assert!(
+            kinds.contains(&"declared_intent"),
+            "should find declared_intent"
+        );
         assert!(kinds.contains(&"engineering"), "should find engineering");
     }
 

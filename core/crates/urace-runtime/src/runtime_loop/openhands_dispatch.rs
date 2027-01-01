@@ -40,7 +40,11 @@ pub(super) async fn dispatch_via_openhands(
             escrow_cost_ucr: None,
             borrow_price_ucr: None,
         };
-        let prompt = if code.trim().is_empty() { capability } else { code };
+        let prompt = if code.trim().is_empty() {
+            capability
+        } else {
+            code
+        };
         match urace_exchange::resolve_freeform_prompt(
             &ctx.config.resolve_selector,
             &ctx.feature_catalog,

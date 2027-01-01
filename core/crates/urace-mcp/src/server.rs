@@ -1080,7 +1080,10 @@ async fn dispatch_tool(name: &str, args: Value, state: &AppState) -> Value {
                     &payload,
                     &inputs,
                 ) {
-                    Ok(res) if res.decision.strategy != urace_exchange::ResolveStrategy::ExecutorDirect => {
+                    Ok(res)
+                        if res.decision.strategy
+                            != urace_exchange::ResolveStrategy::ExecutorDirect =>
+                    {
                         return json!({
                             "schema_version": "1.0",
                             "status": "resolver_deferred",

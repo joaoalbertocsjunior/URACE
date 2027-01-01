@@ -246,7 +246,10 @@ mod tests {
 
     #[test]
     fn two_shared_reads_share_one_wave() {
-        let g = [goal(VerbId::AuthorityResolve, "X"), goal(VerbId::AuthorityResolve, "X")];
+        let g = [
+            goal(VerbId::AuthorityResolve, "X"),
+            goal(VerbId::AuthorityResolve, "X"),
+        ];
         let l = vec![vec![shar("ledger::X")], vec![shar("ledger::X")]];
         let s = schedule(&g, &l).expect("ok");
         assert_eq!(s.wave_count(), 1);
@@ -255,7 +258,10 @@ mod tests {
 
     #[test]
     fn two_exclusive_same_resource_split_waves() {
-        let g = [goal(VerbId::LedgerTokenMint, "X"), goal(VerbId::LedgerTokenMint, "X")];
+        let g = [
+            goal(VerbId::LedgerTokenMint, "X"),
+            goal(VerbId::LedgerTokenMint, "X"),
+        ];
         let l = vec![vec![excl("ledger::X")], vec![excl("ledger::X")]];
         let s = schedule(&g, &l).expect("ok");
         assert_eq!(s.wave_count(), 2);
@@ -279,7 +285,11 @@ mod tests {
             goal(VerbId::LedgerTokenMint, "B"),
             goal(VerbId::LedgerTokenMint, "C"),
         ];
-        let l = vec![vec![excl("ledger::A")], vec![excl("ledger::B")], vec![excl("ledger::C")]];
+        let l = vec![
+            vec![excl("ledger::A")],
+            vec![excl("ledger::B")],
+            vec![excl("ledger::C")],
+        ];
         let s = schedule(&g, &l).expect("ok");
         assert_eq!(s.wave_count(), 1);
         assert_eq!(s.waves[0], vec![0, 1, 2]);
@@ -289,7 +299,13 @@ mod tests {
     fn lock_count_mismatch_rejected() {
         let g = [goal(VerbId::AuthorityResolve, "X")];
         let err = schedule(&g, &[]).unwrap_err();
-        assert_eq!(err, SchedulerError::LockCountMismatch { intents: 1, lock_sets: 0 });
+        assert_eq!(
+            err,
+            SchedulerError::LockCountMismatch {
+                intents: 1,
+                lock_sets: 0
+            }
+        );
     }
 
     #[test]
@@ -333,7 +349,11 @@ mod tests {
             goal(VerbId::LedgerTokenMint, "A"),
             goal(VerbId::LedgerTokenMint, "B"),
         ];
-        let l = vec![vec![excl("ledger::A")], vec![excl("ledger::A")], vec![excl("ledger::B")]];
+        let l = vec![
+            vec![excl("ledger::A")],
+            vec![excl("ledger::A")],
+            vec![excl("ledger::B")],
+        ];
         let s = schedule(&g, &l).expect("ok");
         let f = s.flatten();
         assert_eq!(f.len(), 3);

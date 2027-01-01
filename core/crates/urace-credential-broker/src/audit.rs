@@ -74,8 +74,7 @@ impl HmacChainedAuditSink {
     }
 
     fn compute(&self, prev: Option<&str>, event: &AuditEvent) -> String {
-        let mut mac = HmacSha256::new_from_slice(&self.key)
-            .expect("HMAC accepts any key length");
+        let mut mac = HmacSha256::new_from_slice(&self.key).expect("HMAC accepts any key length");
         if let Some(p) = prev {
             mac.update(p.as_bytes());
         }

@@ -113,7 +113,10 @@ pub fn classify_refund(
     }
     let bps = grade_bps(claim.defect_grade, cfg);
     let units = ((claim.gross_fee_units as u128).saturating_mul(bps as u128) / 10_000) as u64;
-    Ok(RefundDecision::Approved { units, grade_bps: bps })
+    Ok(RefundDecision::Approved {
+        units,
+        grade_bps: bps,
+    })
 }
 
 #[cfg(test)]
@@ -135,21 +138,39 @@ mod tests {
     fn g7_minor_refund_default_rate() {
         let cfg = RefundConfig::default();
         let got = classify_refund(&c(DefectGrade::Minor, 10_000, 1, 2), &cfg).unwrap();
-        assert_eq!(got, RefundDecision::Approved { units: 2_500, grade_bps: 2_500 });
+        assert_eq!(
+            got,
+            RefundDecision::Approved {
+                units: 2_500,
+                grade_bps: 2_500
+            }
+        );
     }
 
     #[test]
     fn g7_major_refund_default_rate() {
         let cfg = RefundConfig::default();
         let got = classify_refund(&c(DefectGrade::Major, 10_000, 1, 2), &cfg).unwrap();
-        assert_eq!(got, RefundDecision::Approved { units: 6_000, grade_bps: 6_000 });
+        assert_eq!(
+            got,
+            RefundDecision::Approved {
+                units: 6_000,
+                grade_bps: 6_000
+            }
+        );
     }
 
     #[test]
     fn g7_total_refund_default_rate() {
         let cfg = RefundConfig::default();
         let got = classify_refund(&c(DefectGrade::Total, 10_000, 1, 2), &cfg).unwrap();
-        assert_eq!(got, RefundDecision::Approved { units: 10_000, grade_bps: 10_000 });
+        assert_eq!(
+            got,
+            RefundDecision::Approved {
+                units: 10_000,
+                grade_bps: 10_000
+            }
+        );
     }
 
     #[test]
@@ -159,7 +180,10 @@ mod tests {
         let got = classify_refund(&c(DefectGrade::Total, 10_000, 0, 15), &cfg).unwrap();
         assert_eq!(
             got,
-            RefundDecision::Stale { elapsed_epochs: 15, window: 14 }
+            RefundDecision::Stale {
+                elapsed_epochs: 15,
+                window: 14
+            }
         );
     }
 
@@ -196,7 +220,10 @@ mod tests {
         let cfg = RefundConfig::default();
         let mut claim = c(DefectGrade::Minor, 10_000, 1, 2);
         claim.buyer_id = "".into();
-        assert!(matches!(classify_refund(&claim, &cfg), Err(RefundError::EmptyIdentifier)));
+        assert!(matches!(
+            classify_refund(&claim, &cfg),
+            Err(RefundError::EmptyIdentifier)
+        ));
     }
 
     #[test]
@@ -222,7 +249,13 @@ mod tests {
             total_bps: 9_500,
         };
         let got = classify_refund(&c(DefectGrade::Total, 20_000, 1, 2), &cfg).unwrap();
-        assert_eq!(got, RefundDecision::Approved { units: 19_000, grade_bps: 9_500 });
+        assert_eq!(
+            got,
+            RefundDecision::Approved {
+                units: 19_000,
+                grade_bps: 9_500
+            }
+        );
     }
 
     #[test]

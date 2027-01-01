@@ -115,8 +115,14 @@ mod tests {
 
     #[test]
     fn h12_cluster_caps_split_by_scope() {
-        assert_eq!(vote_dampening_cluster_cap_bps(EconomyScope::Required), 2_000);
-        assert_eq!(vote_dampening_cluster_cap_bps(EconomyScope::MetaOnly), 3_000);
+        assert_eq!(
+            vote_dampening_cluster_cap_bps(EconomyScope::Required),
+            2_000
+        );
+        assert_eq!(
+            vote_dampening_cluster_cap_bps(EconomyScope::MetaOnly),
+            3_000
+        );
     }
 
     #[test]

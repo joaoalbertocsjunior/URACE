@@ -54,10 +54,7 @@ impl CredentialDetector {
                 DetectedSpan::GithubPat,
                 r"gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{20,}",
             ),
-            (
-                DetectedSpan::BearerToken,
-                r"Bearer\s+[A-Za-z0-9._\-]{20,}",
-            ),
+            (DetectedSpan::BearerToken, r"Bearer\s+[A-Za-z0-9._\-]{20,}"),
             (
                 DetectedSpan::PemPrivateKey,
                 r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----",
@@ -66,10 +63,7 @@ impl CredentialDetector {
                 DetectedSpan::Jwt,
                 r"eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}",
             ),
-            (
-                DetectedSpan::SlackToken,
-                r"xox[baprs]-[A-Za-z0-9\-]{10,}",
-            ),
+            (DetectedSpan::SlackToken, r"xox[baprs]-[A-Za-z0-9\-]{10,}"),
             (DetectedSpan::HighEntropyHex, r"[0-9a-f]{40,}"),
         ];
         let patterns = raw
@@ -143,14 +137,18 @@ mod tests {
     fn detects_openai_key() {
         let d = CredentialDetector::new();
         let hits = d.scan("before sk-abcdefghij0123456789ZZZZ after");
-        assert!(hits.iter().any(|h| h.variant == DetectedSpan::OpenAiOrAnthropicKey));
+        assert!(hits
+            .iter()
+            .any(|h| h.variant == DetectedSpan::OpenAiOrAnthropicKey));
     }
 
     #[test]
     fn detects_aws_access_key_id() {
         let d = CredentialDetector::new();
         let hits = d.scan("key: AKIAIOSFODNN7EXAMPLE end");
-        assert!(hits.iter().any(|h| h.variant == DetectedSpan::AwsAccessKeyId));
+        assert!(hits
+            .iter()
+            .any(|h| h.variant == DetectedSpan::AwsAccessKeyId));
     }
 
     #[test]
@@ -164,7 +162,9 @@ mod tests {
     fn detects_pem_private_key() {
         let d = CredentialDetector::new();
         let hits = d.scan("-----BEGIN OPENSSH PRIVATE KEY-----\n...");
-        assert!(hits.iter().any(|h| h.variant == DetectedSpan::PemPrivateKey));
+        assert!(hits
+            .iter()
+            .any(|h| h.variant == DetectedSpan::PemPrivateKey));
     }
 
     #[test]

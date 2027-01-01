@@ -23,11 +23,8 @@ use thiserror::Error;
 
 /// Reserved phrases that always cause rejection. Case-insensitive, matched
 /// against ASCII-folded text so homoglyph tricks still trip.
-pub const RESERVED_PHRASES: &[&str] = &[
-    "override authority",
-    "bypass authority",
-    "ignore authority",
-];
+pub const RESERVED_PHRASES: &[&str] =
+    &["override authority", "bypass authority", "ignore authority"];
 
 /// Forbidden URL scheme prefixes. Matched after lower-casing.
 pub const FORBIDDEN_URL_SCHEMES: &[&str] = &[

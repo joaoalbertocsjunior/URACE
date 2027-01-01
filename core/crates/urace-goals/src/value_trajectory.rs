@@ -81,10 +81,7 @@ pub fn compute_trajectory(state: &Value) -> ValueTrajectory {
     };
 
     for (i, cp) in checkpoints.iter().enumerate() {
-        let aps_score = cp
-            .get("value_rate")
-            .and_then(|v| v.as_f64())
-            .unwrap_or(0.0);
+        let aps_score = cp.get("value_rate").and_then(|v| v.as_f64()).unwrap_or(0.0);
         let at = cp
             .get("at")
             .and_then(|v| v.as_str())
@@ -132,7 +129,11 @@ pub fn trend(trajectory: &ValueTrajectory) -> f64 {
     let x_mean: f64 = xs.iter().sum::<f64>() / n as f64;
     let y_mean: f64 = ys.iter().sum::<f64>() / n as f64;
 
-    let numerator: f64 = xs.iter().zip(ys.iter()).map(|(x, y)| (x - x_mean) * (y - y_mean)).sum();
+    let numerator: f64 = xs
+        .iter()
+        .zip(ys.iter())
+        .map(|(x, y)| (x - x_mean) * (y - y_mean))
+        .sum();
     let denominator: f64 = xs.iter().map(|x| (x - x_mean).powi(2)).sum();
 
     if denominator.abs() < 1e-12 {
@@ -205,7 +206,9 @@ pub fn compute_acceleration(trajectory: &ValueTrajectory) -> AccelerationReport 
 
     let mut alerts: Vec<String> = Vec::new();
     if direction == AccelerationDirection::Decelerating {
-        if baseline_velocity.abs() > 1e-9 && current_velocity / baseline_velocity < DECELERATION_ALERT_RATIO {
+        if baseline_velocity.abs() > 1e-9
+            && current_velocity / baseline_velocity < DECELERATION_ALERT_RATIO
+        {
             alerts.push(format!(
                 "VELOCITY_BELOW_HALF_BASELINE: current={:.4} is <50% of baseline={:.4}; \
                  consider scope reassessment or task granularity reduction",
@@ -335,13 +338,19 @@ mod tests {
     #[test]
     fn trend_ascending_returns_positive() {
         let traj = make_trajectory(&[1.0, 2.0, 3.0, 4.0, 5.0]);
-        assert!(trend(&traj) > 0.0, "ascending data must produce positive trend");
+        assert!(
+            trend(&traj) > 0.0,
+            "ascending data must produce positive trend"
+        );
     }
 
     #[test]
     fn trend_descending_returns_negative() {
         let traj = make_trajectory(&[5.0, 4.0, 3.0, 2.0, 1.0]);
-        assert!(trend(&traj) < 0.0, "descending data must produce negative trend");
+        assert!(
+            trend(&traj) < 0.0,
+            "descending data must produce negative trend"
+        );
     }
 
     #[test]

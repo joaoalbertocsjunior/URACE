@@ -124,7 +124,10 @@ mod tests {
     #[test]
     fn healthy_snapshot_unrestricted() {
         let snap = healthy();
-        assert!(snap.is_unrestricted(), "fully healthy snapshot must be unrestricted");
+        assert!(
+            snap.is_unrestricted(),
+            "fully healthy snapshot must be unrestricted"
+        );
     }
 
     #[test]

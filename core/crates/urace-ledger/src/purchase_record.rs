@@ -156,43 +156,22 @@ mod tests {
 
     #[test]
     fn empty_purchase_id_rejected() {
-        let err = PurchaseRecord::new(
-            PurchaseId::new(""),
-            "b",
-            "e",
-            SizeClass::Micro,
-            1,
-            0,
-        )
-        .unwrap_err();
+        let err =
+            PurchaseRecord::new(PurchaseId::new(""), "b", "e", SizeClass::Micro, 1, 0).unwrap_err();
         assert_eq!(err, PurchaseError::EmptyPurchaseId);
     }
 
     #[test]
     fn empty_buyer_rejected() {
-        let err = PurchaseRecord::new(
-            PurchaseId::new("p"),
-            "",
-            "e",
-            SizeClass::Micro,
-            1,
-            0,
-        )
-        .unwrap_err();
+        let err =
+            PurchaseRecord::new(PurchaseId::new("p"), "", "e", SizeClass::Micro, 1, 0).unwrap_err();
         assert_eq!(err, PurchaseError::EmptyBuyer);
     }
 
     #[test]
     fn empty_envelope_rejected() {
-        let err = PurchaseRecord::new(
-            PurchaseId::new("p"),
-            "b",
-            "",
-            SizeClass::Micro,
-            1,
-            0,
-        )
-        .unwrap_err();
+        let err =
+            PurchaseRecord::new(PurchaseId::new("p"), "b", "", SizeClass::Micro, 1, 0).unwrap_err();
         assert_eq!(err, PurchaseError::EmptyEnvelope);
     }
 

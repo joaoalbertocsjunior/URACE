@@ -321,7 +321,6 @@ fn classify(drift_bps: u16, cap_overflow: u32, cfg: DriftConfig) -> DriftVerdict
     DriftVerdict::Clean
 }
 
-
 // ── Bonded verdict surface (Drift #D) ────────────────────────────────────────
 
 /// Reason a bonded verdict landed on [`BondedDriftVerdict::Block`]. The
@@ -448,7 +447,8 @@ pub fn detect_drift_bonded(
 ) -> BondedDriftReport {
     let scope = detect_drift(anchor, realized, config);
 
-    if let (Some(anchor_digest), Some(live)) = (anchor.drift_guard_digest.as_ref(), live_guard_digest)
+    if let (Some(anchor_digest), Some(live)) =
+        (anchor.drift_guard_digest.as_ref(), live_guard_digest)
     {
         if anchor_digest != live {
             return BondedDriftReport {
@@ -605,12 +605,8 @@ mod tests {
 
     #[test]
     fn realized_scope_dedups_and_sorts() {
-        let r = RealizedScope::new(
-            vec!["b".into(), "a".into(), "a".into(), "c".into()],
-            1,
-            2,
-        )
-        .unwrap();
+        let r =
+            RealizedScope::new(vec!["b".into(), "a".into(), "a".into(), "c".into()], 1, 2).unwrap();
         assert_eq!(r.capabilities, vec!["a", "b", "c"]);
     }
 
@@ -626,7 +622,9 @@ mod tests {
         let r = RealizedScope::new(vec!["a".into()], 0, 0).unwrap();
         let d = r.digest_hex();
         assert_eq!(d.len(), 64);
-        assert!(d.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+        assert!(d
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
     }
 
     #[test]
@@ -675,11 +673,13 @@ mod tests {
         // Many realized caps, one axis overflow: denominator larger, drift smaller.
         let anchor = mk_anchor(
             &[
-                "cap.a", "cap.b", "cap.c", "cap.d", "cap.e", "cap.f", "cap.g", "cap.h",
-                "cap.i", "cap.j", "cap.k", "cap.l", "cap.m", "cap.n", "cap.o", "cap.p",
-                "cap.q", "cap.r",
+                "cap.a", "cap.b", "cap.c", "cap.d", "cap.e", "cap.f", "cap.g", "cap.h", "cap.i",
+                "cap.j", "cap.k", "cap.l", "cap.m", "cap.n", "cap.o", "cap.p", "cap.q", "cap.r",
             ],
-            10, 10, 5, 5,
+            10,
+            10,
+            5,
+            5,
         );
         let realized_caps: Vec<String> = (0..18)
             .map(|i| format!("cap.{}", (b'a' + i) as char))
@@ -780,9 +780,8 @@ mod tests {
 
     #[test]
     fn bonded_projection_warn_only_is_warn_with_zero_premium() {
-        let v = BondedDriftVerdict::from_bond_outcome(&DriftBondOutcome::WarnOnly {
-            drift_bps: 750,
-        });
+        let v =
+            BondedDriftVerdict::from_bond_outcome(&DriftBondOutcome::WarnOnly { drift_bps: 750 });
         assert_eq!(
             v,
             BondedDriftVerdict::Warn {
@@ -843,8 +842,7 @@ mod tests {
         // cap_overflow=1. Even though the bond outcome is Admitted, the bonded
         // verdict is Block(CapabilityOverflow).
         let anchor = mk_anchor(&["cap.a"], 10, 10, 5, 5);
-        let realized =
-            RealizedScope::new(vec!["cap.a".into(), "cap.x".into()], 10, 10).unwrap();
+        let realized = RealizedScope::new(vec!["cap.a".into(), "cap.x".into()], 10, 10).unwrap();
         let rep = detect_drift_bonded(
             &anchor,
             &realized,

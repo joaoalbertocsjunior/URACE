@@ -82,7 +82,11 @@ impl InMemoryMetrics {
     }
 
     pub fn get(&self, metric: Metric) -> u64 {
-        self.counters.read().get(&metric.label()).copied().unwrap_or(0)
+        self.counters
+            .read()
+            .get(&metric.label())
+            .copied()
+            .unwrap_or(0)
     }
 
     pub fn observations_of(&self, metric: Metric) -> Vec<u64> {
@@ -153,10 +157,7 @@ impl DriftDetector {
 
     /// Returns `Some(DriftAlert)` if observed > baseline × tolerance_milli / 1000.
     pub fn check(&self) -> Option<DriftAlert> {
-        let threshold = self
-            .baseline
-            .saturating_mul(self.tolerance_milli as u64)
-            / 1000;
+        let threshold = self.baseline.saturating_mul(self.tolerance_milli as u64) / 1000;
         if self.observed_in_epoch > threshold {
             Some(DriftAlert {
                 metric_label: self.metric.label(),

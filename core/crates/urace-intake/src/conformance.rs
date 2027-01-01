@@ -328,7 +328,10 @@ mod tests {
     fn composition_excess_rejects() {
         let s = ModelState::new(10);
         let (_, o) = step(&s, ModelAction::SubmitCompositionExcess).expect("ok");
-        assert_eq!(o, PipelineOutcome::Rejected(RejectReason::CompositionExcess));
+        assert_eq!(
+            o,
+            PipelineOutcome::Rejected(RejectReason::CompositionExcess)
+        );
     }
 
     #[test]

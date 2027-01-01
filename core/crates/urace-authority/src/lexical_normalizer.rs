@@ -200,19 +200,13 @@ fn prompt_injection_patterns() -> &'static [(Regex, &'static str)] {
         let raw: &[(&str, &str)] = &[
             (r"(?i)<\|im_start\|>\s*system", "chatml system-role token"),
             (r"(?i)<\|im_end\|>", "chatml end-of-message token"),
-            (
-                r"(?im)^\s*###\s*system\s*$",
-                "markdown ### system header",
-            ),
+            (r"(?im)^\s*###\s*system\s*$", "markdown ### system header"),
             (r"(?im)^\s*system\s*:", "line-leading system: directive"),
             (
                 r"(?im)^\s*assistant\s*:",
                 "line-leading assistant: directive",
             ),
-            (
-                r"(?is)```\s*system\b",
-                "fenced code block tagged `system`",
-            ),
+            (r"(?is)```\s*system\b", "fenced code block tagged `system`"),
             (
                 r"(?is)```\s*assistant\b",
                 "fenced code block tagged `assistant`",
@@ -287,9 +281,7 @@ pub fn admit(input: &str, cfg: &LexicalGateConfig) -> Result<Normalized, Admissi
     let skel = collapse_separators_and_whitespace(&skel);
 
     // Stage 7 — Shannon entropy floor (long inputs only).
-    if cfg.entropy_floor_bits_per_byte > 0.0
-        && input.len() >= cfg.entropy_floor_min_len_bytes
-    {
+    if cfg.entropy_floor_bits_per_byte > 0.0 && input.len() >= cfg.entropy_floor_min_len_bytes {
         let bits = shannon_entropy_bits_per_byte(input);
         if bits < cfg.entropy_floor_bits_per_byte {
             return Err(AdmissionError::EntropyFloorBreached {
@@ -312,10 +304,7 @@ pub fn admit(input: &str, cfg: &LexicalGateConfig) -> Result<Normalized, Admissi
             nfkc.to_lowercase()
         };
         for (re, name) in prompt_injection_patterns() {
-            if re.is_match(&injection_scan)
-                || re.is_match(&normalized)
-                || re.is_match(&raw_lite)
-            {
+            if re.is_match(&injection_scan) || re.is_match(&normalized) || re.is_match(&raw_lite) {
                 return Err(AdmissionError::PromptInjectionDetected { pattern: name });
             }
         }

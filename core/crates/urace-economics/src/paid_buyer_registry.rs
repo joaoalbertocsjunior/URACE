@@ -36,7 +36,9 @@ pub struct PaidBuyerRegistry {
 pub enum PaidBuyerError {
     /// Buyer previously paid for this feature on the Required rail, so a
     /// MetaOnly mint of the same feature is rejected as laundering.
-    #[error("laundering banned: {buyer} already paid for feature {feature_hash} via BorrowedRequired")]
+    #[error(
+        "laundering banned: {buyer} already paid for feature {feature_hash} via BorrowedRequired"
+    )]
     LaunderingBanned {
         feature_hash: FeatureHash,
         buyer: UserPubkey,
@@ -138,7 +140,9 @@ mod tests {
         let mut reg = PaidBuyerRegistry::new();
         reg.record_paid_buyer("feat-a", "alice");
         // Required rail is never gated by this registry.
-        assert!(check_paid_buyer_mint_gate(&reg, EconomyScope::Required, "feat-a", "alice").is_ok());
+        assert!(
+            check_paid_buyer_mint_gate(&reg, EconomyScope::Required, "feat-a", "alice").is_ok()
+        );
     }
 
     #[test]
@@ -160,7 +164,9 @@ mod tests {
         let mut reg = PaidBuyerRegistry::new();
         reg.record_paid_buyer("feat-a", "alice");
         assert!(check_paid_buyer_mint_gate(&reg, EconomyScope::MetaOnly, "feat-a", "bob").is_ok());
-        assert!(check_paid_buyer_mint_gate(&reg, EconomyScope::MetaOnly, "feat-b", "alice").is_ok());
+        assert!(
+            check_paid_buyer_mint_gate(&reg, EconomyScope::MetaOnly, "feat-b", "alice").is_ok()
+        );
     }
 
     #[test]

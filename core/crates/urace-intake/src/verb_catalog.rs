@@ -28,9 +28,7 @@ use std::sync::Arc;
 ///
 /// Ordering is stable — serialization uses the string representation, not the
 /// integer discriminant, so inserting a variant does not break persisted data.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum VerbId {
     // ── Authority (urace-authority, 9) ──────────────────────────────────────
     AuthorityResolve,
@@ -1239,10 +1237,7 @@ impl ExtensionRegistry {
     }
 
     /// Accept a signed proposal. Fail-closed on any error.
-    pub fn register(
-        &self,
-        proposal: ExtensionProposal,
-    ) -> Result<VerbId, ExtensionError> {
+    pub fn register(&self, proposal: ExtensionProposal) -> Result<VerbId, ExtensionError> {
         if proposal.symbol.trim().is_empty() {
             return Err(ExtensionError::EmptySymbol);
         }
@@ -1257,9 +1252,7 @@ impl ExtensionRegistry {
         {
             let r = self.inner.read();
             if r.symbol_index.contains_key(&proposal.symbol) {
-                return Err(ExtensionError::DuplicateSymbol(
-                    proposal.symbol.clone(),
-                ));
+                return Err(ExtensionError::DuplicateSymbol(proposal.symbol.clone()));
             }
         }
 
@@ -1312,11 +1305,7 @@ impl ExtensionRegistry {
             VerbId::Extension(i) => i,
             _ => return None,
         };
-        self.inner
-            .read()
-            .entries
-            .get(idx as usize)
-            .cloned()
+        self.inner.read().entries.get(idx as usize).cloned()
     }
 
     pub fn lookup_by_symbol(&self, symbol: &str) -> Option<VerbSpecOwned> {

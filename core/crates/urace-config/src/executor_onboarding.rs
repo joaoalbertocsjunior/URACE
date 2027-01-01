@@ -79,9 +79,7 @@ const LARGE_REPO_LOC_THRESHOLD: u64 = 100_000;
 ///
 /// Notes include test-hygiene reminders and `urace install` pointer when
 /// the profile lacks tests.
-pub fn recommend_onboarding(
-    profile: &ProjectProfile,
-) -> Result<OnboardingPlan, OnboardingError> {
+pub fn recommend_onboarding(profile: &ProjectProfile) -> Result<OnboardingPlan, OnboardingError> {
     if profile.primary_language.is_empty() {
         return Err(OnboardingError::EmptyLanguage);
     }
@@ -128,7 +126,11 @@ pub fn recommend_onboarding(
 
     let routing_prefs = RoutingPreferences::default();
 
-    Ok(OnboardingPlan { recommended_preset: preset, routing_prefs, notes })
+    Ok(OnboardingPlan {
+        recommended_preset: preset,
+        routing_prefs,
+        notes,
+    })
 }
 
 #[cfg(test)]
@@ -190,18 +192,15 @@ mod tests {
         let p = profile("rust", 5_000, RepoKind::Monorepo, &["ANTHROPIC_API_KEY"]);
         let plan = recommend_onboarding(&p).unwrap();
         assert_eq!(plan.recommended_preset, RosterPreset::DualAiFallback);
-        assert!(plan.notes.iter().any(|n| n.contains("large codebase")
-            || n.contains("monorepo")));
+        assert!(plan
+            .notes
+            .iter()
+            .any(|n| n.contains("large codebase") || n.contains("monorepo")));
     }
 
     #[test]
     fn h7_only_anthropic_large_loc_escalates_to_dual() {
-        let p = profile(
-            "rust",
-            200_000,
-            RepoKind::Single,
-            &["ANTHROPIC_API_KEY"],
-        );
+        let p = profile("rust", 200_000, RepoKind::Single, &["ANTHROPIC_API_KEY"]);
         let plan = recommend_onboarding(&p).unwrap();
         assert_eq!(plan.recommended_preset, RosterPreset::DualAiFallback);
     }
@@ -211,10 +210,7 @@ mod tests {
         let p = profile("rust", 5_000, RepoKind::Single, &["OPENAI_API_KEY"]);
         let plan = recommend_onboarding(&p).unwrap();
         assert_eq!(plan.recommended_preset, RosterPreset::DualAiFallback);
-        assert!(plan
-            .notes
-            .iter()
-            .any(|n| n.contains("OPENAI_API_KEY")));
+        assert!(plan.notes.iter().any(|n| n.contains("OPENAI_API_KEY")));
     }
 
     #[test]

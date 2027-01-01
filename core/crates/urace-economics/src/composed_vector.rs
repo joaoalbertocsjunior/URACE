@@ -101,7 +101,9 @@ pub fn composed_cartel_check(
         return Err(ComposedVectorError::EmptyVerifierId);
     }
     if cfg.cartel_floor_fraction > 100 {
-        return Err(ComposedVectorError::InvalidFraction(cfg.cartel_floor_fraction));
+        return Err(ComposedVectorError::InvalidFraction(
+            cfg.cartel_floor_fraction,
+        ));
     }
     if sybil_count < cfg.min_sybil_count {
         return Ok(None);
@@ -109,9 +111,7 @@ pub fn composed_cartel_check(
     let floor = weights.cartel_threshold * (cfg.cartel_floor_fraction as f64 / 100.0);
     let (scopes_to_check, must_match_policy_scope) = match cfg.policy {
         ComposedPolicy::SameScope(s) => (vec![s], Some(s)),
-        ComposedPolicy::AnyScope => {
-            (vec![EconomyScope::MetaOnly, EconomyScope::Required], None)
-        }
+        ComposedPolicy::AnyScope => (vec![EconomyScope::MetaOnly, EconomyScope::Required], None),
     };
     let mut best: Option<(EconomyScope, f64)> = None;
     for s in scopes_to_check {
@@ -326,7 +326,10 @@ mod tests {
         let cfg = ComposedVectorConfig::default();
         assert_eq!(cfg.min_sybil_count, 3);
         assert_eq!(cfg.cartel_floor_fraction, 60);
-        assert_eq!(cfg.policy, ComposedPolicy::SameScope(EconomyScope::Required));
+        assert_eq!(
+            cfg.policy,
+            ComposedPolicy::SameScope(EconomyScope::Required)
+        );
     }
 
     #[test]

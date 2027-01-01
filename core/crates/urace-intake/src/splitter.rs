@@ -146,10 +146,7 @@ impl FragmentParser for DeclarativeFragmentParser {
 
 /// Core splitter. Normalises the prompt, splits on known separators, and
 /// hands each fragment to the parser.
-pub fn split_prompt<P: FragmentParser>(
-    prompt: &str,
-    parser: &P,
-) -> Result<SplitPlan, SplitError> {
+pub fn split_prompt<P: FragmentParser>(prompt: &str, parser: &P) -> Result<SplitPlan, SplitError> {
     let norm = prompt.trim();
     if norm.is_empty() {
         return Err(SplitError::EmptyPrompt);
@@ -181,10 +178,7 @@ pub fn split_prompt<P: FragmentParser>(
         return Err(SplitError::NoParsableFragments);
     }
 
-    let scopes: BTreeSet<_> = intents
-        .iter()
-        .map(|c| c.goal_spec.scope.clone())
-        .collect();
+    let scopes: BTreeSet<_> = intents.iter().map(|c| c.goal_spec.scope.clone()).collect();
     let scope_straddle = scopes.len() > 1;
 
     let mut writes_by_scope: BTreeMap<String, usize> = BTreeMap::new();

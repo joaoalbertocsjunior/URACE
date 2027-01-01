@@ -16,14 +16,12 @@ pub use drift_guard::{
 pub use lexical_gate::LexicalGateConfig;
 
 pub mod executor_roster;
-pub use executor_roster::{
-    ExecutorEntry, ExecutorKind, ExecutorRosterConfig, ExecutorRosterError,
-};
+pub use executor_roster::{ExecutorEntry, ExecutorKind, ExecutorRosterConfig, ExecutorRosterError};
 
 pub mod executor_routing;
 pub use executor_routing::{
-    plan_route, plan_route_default, RoutingDecision, RoutingPreferences,
-    DEFAULT_FALLBACK_TAG, DEFAULT_MAIN_TAG,
+    plan_route, plan_route_default, RoutingDecision, RoutingPreferences, DEFAULT_FALLBACK_TAG,
+    DEFAULT_MAIN_TAG,
 };
 
 pub mod executor_kind_params;
@@ -33,8 +31,8 @@ pub use executor_kind_params::{
 
 pub mod executor_aggregator_brands;
 pub use executor_aggregator_brands::{
-    brand_spec, build_aggregator_entry, AggregatorBrand, AggregatorBrandSpec,
-    AggregatorBuildError, KNOWN_BRANDS,
+    brand_spec, build_aggregator_entry, AggregatorBrand, AggregatorBrandSpec, AggregatorBuildError,
+    KNOWN_BRANDS,
 };
 
 pub mod executor_chain;
@@ -52,8 +50,8 @@ pub use executor_onboarding::{
 
 pub mod setup_wizard;
 pub use setup_wizard::{
-    canonical_manifest, check_wizard_coverage, CoverageReport, Rail, WizardError,
-    WizardManifest, WizardStep,
+    canonical_manifest, check_wizard_coverage, CoverageReport, Rail, WizardError, WizardManifest,
+    WizardStep,
 };
 
 use serde::{Deserialize, Serialize};
@@ -1677,7 +1675,11 @@ pub struct NoveltyGateConfig {
 
 impl Default for NoveltyGateConfig {
     fn default() -> Self {
-        Self { novelty_min_loc: 40, novelty_min_api: 2, novelty_min_aps: 0.10 }
+        Self {
+            novelty_min_loc: 40,
+            novelty_min_api: 2,
+            novelty_min_aps: 0.10,
+        }
     }
 }
 
@@ -1831,7 +1833,10 @@ mod economy_config_tests {
 
     #[test]
     fn a2d_balanced_equals_preset_paid() {
-        assert_eq!(HybridSubPolicy::Balanced.policy(), ParticipationPolicy::preset_paid());
+        assert_eq!(
+            HybridSubPolicy::Balanced.policy(),
+            ParticipationPolicy::preset_paid()
+        );
     }
 
     #[test]
@@ -1876,7 +1881,11 @@ mod economy_config_tests {
             HybridSubPolicy::RequiredFocused,
             HybridSubPolicy::MetaFocused,
         ] {
-            assert!(!v.policy().fund_pool, "{:?} must not enable fund_pool by default", v);
+            assert!(
+                !v.policy().fund_pool,
+                "{:?} must not enable fund_pool by default",
+                v
+            );
         }
     }
 
@@ -1929,8 +1938,7 @@ pub struct ResolveSelectorConfig {
 /// E6 — fallback strategy when the selector has no feasible candidate
 /// (typically because the caller is below the credit floor).
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Default,
-    serde::Serialize, serde::Deserialize,
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum NoCreditFallback {

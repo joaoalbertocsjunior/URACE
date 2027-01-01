@@ -209,10 +209,7 @@ pub fn schedule_with_budget(
 
     for idx in order {
         let set = &locks[idx];
-        let cost = by_index
-            .get(&idx)
-            .map(|w| w.cost_units)
-            .unwrap_or_default();
+        let cost = by_index.get(&idx).map(|w| w.cost_units).unwrap_or_default();
         let mut placed = false;
         for w in 0..waves.len() {
             let fits_budget = envelope.per_wave_units == 0
@@ -427,7 +424,10 @@ mod tests {
 
     #[test]
     fn plan_over_total_budget_rejected() {
-        let g = [goal(VerbId::LedgerTokenMint, "A"), goal(VerbId::LedgerTokenMint, "B")];
+        let g = [
+            goal(VerbId::LedgerTokenMint, "A"),
+            goal(VerbId::LedgerTokenMint, "B"),
+        ];
         let l = vec![vec![excl("ledger::A")], vec![excl("ledger::B")]];
         let w = vec![cw(0, 600, 0), cw(1, 600, 0)];
         let env = BudgetEnvelope::total_only(1000);
@@ -455,7 +455,10 @@ mod tests {
             per_wave_units: 100,
         };
         let err = schedule_with_budget(&g, &l, &w, &env).unwrap_err();
-        assert!(matches!(err, CostSchedulerError::IntentExceedsPerWave { .. }));
+        assert!(matches!(
+            err,
+            CostSchedulerError::IntentExceedsPerWave { .. }
+        ));
     }
 
     #[test]
@@ -465,18 +468,29 @@ mod tests {
         let w = vec![cw(0, 10, 0), cw(0, 20, 0)];
         let env = BudgetEnvelope::total_only(1000);
         let err = schedule_with_budget(&g, &l, &w, &env).unwrap_err();
-        assert!(matches!(err, CostSchedulerError::WeightCountMismatch { .. })
-            || matches!(err, CostSchedulerError::DuplicateWeight { .. }));
+        assert!(
+            matches!(err, CostSchedulerError::WeightCountMismatch { .. })
+                || matches!(err, CostSchedulerError::DuplicateWeight { .. })
+        );
     }
 
     #[test]
     fn weight_count_mismatch_rejected() {
-        let g = [goal(VerbId::LedgerTokenMint, "A"), goal(VerbId::LedgerTokenMint, "B")];
+        let g = [
+            goal(VerbId::LedgerTokenMint, "A"),
+            goal(VerbId::LedgerTokenMint, "B"),
+        ];
         let l = vec![vec![excl("ledger::A")], vec![excl("ledger::B")]];
         let w = vec![cw(0, 10, 0)];
         let env = BudgetEnvelope::total_only(1000);
         let err = schedule_with_budget(&g, &l, &w, &env).unwrap_err();
-        assert!(matches!(err, CostSchedulerError::WeightCountMismatch { intents: 2, weights: 1 }));
+        assert!(matches!(
+            err,
+            CostSchedulerError::WeightCountMismatch {
+                intents: 2,
+                weights: 1
+            }
+        ));
     }
 
     #[test]
@@ -486,7 +500,11 @@ mod tests {
             goal(VerbId::LedgerTokenMint, "A"),
             goal(VerbId::LedgerTokenMint, "A"),
         ];
-        let l = vec![vec![excl("ledger::A")], vec![excl("ledger::A")], vec![excl("ledger::A")]];
+        let l = vec![
+            vec![excl("ledger::A")],
+            vec![excl("ledger::A")],
+            vec![excl("ledger::A")],
+        ];
         // intent 2 has highest priority — must land in wave 0.
         let w = vec![cw(0, 10, 0), cw(1, 10, 1), cw(2, 10, 5)];
         let env = BudgetEnvelope {
@@ -514,7 +532,10 @@ mod tests {
 
     #[test]
     fn dry_run_reports_over_budget_without_erroring() {
-        let g = [goal(VerbId::LedgerTokenMint, "A"), goal(VerbId::LedgerTokenMint, "B")];
+        let g = [
+            goal(VerbId::LedgerTokenMint, "A"),
+            goal(VerbId::LedgerTokenMint, "B"),
+        ];
         let l = vec![vec![excl("ledger::A")], vec![excl("ledger::B")]];
         let w = vec![cw(0, 600, 0), cw(1, 600, 0)];
         let env = BudgetEnvelope::total_only(1000);

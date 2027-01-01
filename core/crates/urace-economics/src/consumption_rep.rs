@@ -233,8 +233,10 @@ mod tests {
     #[test]
     fn f1_typed_accessors_match_scoped_reads() {
         let l = ConsumptionRepLedger::new();
-        l.record_consumption("alice", "f-r", EconomyScope::Required).unwrap();
-        l.record_consumption("alice", "f-m", EconomyScope::MetaOnly).unwrap();
+        l.record_consumption("alice", "f-r", EconomyScope::Required)
+            .unwrap();
+        l.record_consumption("alice", "f-m", EconomyScope::MetaOnly)
+            .unwrap();
         assert!((l.rep_required("alice") - 1.0).abs() < 1e-9);
         assert!((l.rep_meta("alice") - 1.0).abs() < 1e-9);
     }
@@ -242,14 +244,16 @@ mod tests {
     #[test]
     fn f1_structural_isolation_meta_does_not_leak_into_required() {
         let l = ConsumptionRepLedger::new();
-        l.record_consumption("alice", "f", EconomyScope::MetaOnly).unwrap();
+        l.record_consumption("alice", "f", EconomyScope::MetaOnly)
+            .unwrap();
         assert_eq!(l.rep_required("alice"), 0.0);
     }
 
     #[test]
     fn f1_structural_isolation_required_does_not_leak_into_meta() {
         let l = ConsumptionRepLedger::new();
-        l.record_consumption("alice", "f", EconomyScope::Required).unwrap();
+        l.record_consumption("alice", "f", EconomyScope::Required)
+            .unwrap();
         assert_eq!(l.rep_meta("alice"), 0.0);
     }
 

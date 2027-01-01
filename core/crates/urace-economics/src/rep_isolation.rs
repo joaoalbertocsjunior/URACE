@@ -59,29 +59,31 @@ mod tests {
     use super::*;
 
     fn app(path: EconomyScope, rep: EconomyScope, amount: f64) -> RepApplication {
-        RepApplication { path_scope: path, rep_scope: rep, amount }
+        RepApplication {
+            path_scope: path,
+            rep_scope: rep,
+            amount,
+        }
     }
 
     #[test]
     fn f4_meta_rep_on_meta_path_allowed() {
-        assert!(verify_rep_isolation(&app(
-            EconomyScope::MetaOnly, EconomyScope::MetaOnly, 1.0
-        )).is_ok());
+        assert!(
+            verify_rep_isolation(&app(EconomyScope::MetaOnly, EconomyScope::MetaOnly, 1.0)).is_ok()
+        );
     }
 
     #[test]
     fn f4_required_rep_on_required_path_allowed() {
-        assert!(verify_rep_isolation(&app(
-            EconomyScope::Required, EconomyScope::Required, 1.0
-        )).is_ok());
+        assert!(
+            verify_rep_isolation(&app(EconomyScope::Required, EconomyScope::Required, 1.0)).is_ok()
+        );
     }
 
     #[test]
     fn f4_required_rep_blocked_on_meta_path() {
         assert!(matches!(
-            verify_rep_isolation(&app(
-                EconomyScope::MetaOnly, EconomyScope::Required, 1.0
-            )),
+            verify_rep_isolation(&app(EconomyScope::MetaOnly, EconomyScope::Required, 1.0)),
             Err(RepIsolationError::CrossRailApplication {
                 path_scope: EconomyScope::MetaOnly,
                 rep_scope: EconomyScope::Required,
@@ -92,9 +94,7 @@ mod tests {
     #[test]
     fn f4_meta_rep_blocked_on_required_path() {
         assert!(matches!(
-            verify_rep_isolation(&app(
-                EconomyScope::Required, EconomyScope::MetaOnly, 1.0
-            )),
+            verify_rep_isolation(&app(EconomyScope::Required, EconomyScope::MetaOnly, 1.0)),
             Err(RepIsolationError::CrossRailApplication {
                 path_scope: EconomyScope::Required,
                 rep_scope: EconomyScope::MetaOnly,
@@ -105,17 +105,15 @@ mod tests {
     #[test]
     fn f4_negative_amount_rejected() {
         assert!(matches!(
-            verify_rep_isolation(&app(
-                EconomyScope::MetaOnly, EconomyScope::MetaOnly, -0.1
-            )),
+            verify_rep_isolation(&app(EconomyScope::MetaOnly, EconomyScope::MetaOnly, -0.1)),
             Err(RepIsolationError::NegativeAmount { .. })
         ));
     }
 
     #[test]
     fn f4_zero_amount_same_rail_allowed() {
-        assert!(verify_rep_isolation(&app(
-            EconomyScope::Required, EconomyScope::Required, 0.0
-        )).is_ok());
+        assert!(
+            verify_rep_isolation(&app(EconomyScope::Required, EconomyScope::Required, 0.0)).is_ok()
+        );
     }
 }

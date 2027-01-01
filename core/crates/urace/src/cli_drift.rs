@@ -76,7 +76,9 @@ pub async fn handle_explain(args: DriftExplainArgs, as_json: bool) -> Result<()>
             Err(_) => continue,
         };
         if let Some(hex) = &args.digest {
-            if v.get("bond_id").is_some_and(|b| b.to_string().contains(hex)) {
+            if v.get("bond_id")
+                .is_some_and(|b| b.to_string().contains(hex))
+            {
                 match_ = Some(v);
             }
         } else {

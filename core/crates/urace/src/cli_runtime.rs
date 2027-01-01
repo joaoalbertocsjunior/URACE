@@ -1052,10 +1052,7 @@ pub async fn handle_run(root: &Path, mut cfg: config::RuntimeConfig, args: RunAr
                 );
                 urace_config::EconomyMode::Paid
             }
-            other => anyhow::bail!(
-                "--economy must be one of: paid | off (got `{}`)",
-                other
-            ),
+            other => anyhow::bail!("--economy must be one of: paid | off (got `{}`)", other),
         };
         cfg.economy.mode = mode;
         cfg.economy.policy = urace_config::ParticipationPolicy::for_mode(mode);

@@ -26,7 +26,7 @@ use rand_core::{CryptoRng, RngCore};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
-use urace_crypto::shamir::{reconstruct, split, Share, ShamirError};
+use urace_crypto::shamir::{reconstruct, split, ShamirError, Share};
 
 /// Canonical schema tag mirrored in audit entries.
 pub const CUSTODY_SCHEMA: &str = "urace-shamir-custody-v1";
@@ -176,10 +176,7 @@ impl ShamirCustody {
 
         let raw = split(secret, k, n, rng)?;
         if raw.len() != n {
-            return Err(CustodyError::HolderCountMismatch {
-                n,
-                got: raw.len(),
-            });
+            return Err(CustodyError::HolderCountMismatch { n, got: raw.len() });
         }
 
         let held: Vec<HeldShare> = raw
@@ -243,8 +240,7 @@ impl ShamirCustody {
             .collect();
         let recovered = reconstruct(&shares_vec)?;
 
-        let holders_used: Vec<String> =
-            presented.iter().map(|h| h.holder_id.clone()).collect();
+        let holders_used: Vec<String> = presented.iter().map(|h| h.holder_id.clone()).collect();
         self.audit
             .append(AuditOp::Reconstruct { used: seen.len() }, holders_used);
 

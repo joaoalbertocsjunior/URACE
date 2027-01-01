@@ -239,8 +239,7 @@ fn soak_f_stacked_fragility_plus_conformance_plus_reject_policy() {
         mutations_per_prompt: 16,
         seed: 0xA11C_E777,
     };
-    let fragility =
-        detect_fragility("burn 5 UCR from peer", &SoakParser, &cfg).expect("ok");
+    let fragility = detect_fragility("burn 5 UCR from peer", &SoakParser, &cfg).expect("ok");
     assert_eq!(fragility.variants_tested, 16);
 
     // Drive the conformance model with an action per variant, mapping
@@ -309,9 +308,7 @@ fn soak_h_cross_epoch_dedup_window_boundary() {
     ledger.admit(g0).expect("ok");
     // Advance past the dedup window — old nonces must be purged so the
     // same nonce at a fresh epoch admits.
-    ledger
-        .advance_epoch(DEFAULT_DEDUP_WINDOW + 5)
-        .expect("ok");
+    ledger.advance_epoch(DEFAULT_DEDUP_WINDOW + 5).expect("ok");
     let g_fresh = mk_goal(VerbId::AuthorityResolve, 7, DEFAULT_DEDUP_WINDOW + 5);
     ledger.admit(g_fresh).expect("ok");
     assert_eq!(ledger.seq(), 2);

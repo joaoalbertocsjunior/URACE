@@ -311,8 +311,7 @@ mod tests {
 
     #[test]
     fn each_variant_produces_distinct_tag() {
-        let base =
-            |b| ContextDocument::new_unsigned(ContextScope::Node, "t".into(), 1, 1, vec![b]);
+        let base = |b| ContextDocument::new_unsigned(ContextScope::Node, "t".into(), 1, 1, vec![b]);
         let variants = [
             TypedBlock::ForbiddenPaths { paths: vec![] },
             TypedBlock::RequiredTests { tests: vec![] },

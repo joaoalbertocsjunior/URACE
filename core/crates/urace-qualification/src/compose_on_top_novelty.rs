@@ -92,8 +92,15 @@ mod tests {
     #[test]
     fn e8_no_tainted_input_passes_regardless_of_deltas() {
         let cfg = NoveltyGateConfig::default();
-        let zero = NoveltyInput { loc_delta: 0, api_surface_delta: 0, aps_delta: 0.0 };
-        let inputs = [SourceProvenance::MintedFree, SourceProvenance::RebuiltExecutor];
+        let zero = NoveltyInput {
+            loc_delta: 0,
+            api_surface_delta: 0,
+            aps_delta: 0.0,
+        };
+        let inputs = [
+            SourceProvenance::MintedFree,
+            SourceProvenance::RebuiltExecutor,
+        ];
         assert!(check_compose_on_top_novelty(&cfg, inputs, &zero).is_ok());
     }
 
@@ -108,10 +115,17 @@ mod tests {
     #[test]
     fn e8_tainted_input_all_deltas_zero_rejected() {
         let cfg = NoveltyGateConfig::default();
-        let zero = NoveltyInput { loc_delta: 0, api_surface_delta: 0, aps_delta: 0.0 };
+        let zero = NoveltyInput {
+            loc_delta: 0,
+            api_surface_delta: 0,
+            aps_delta: 0.0,
+        };
         let inputs = [SourceProvenance::BorrowedRequired];
         let got = check_compose_on_top_novelty(&cfg, inputs, &zero);
-        assert!(matches!(got, Err(NoveltyGateError::InsufficientNovelty { .. })));
+        assert!(matches!(
+            got,
+            Err(NoveltyGateError::InsufficientNovelty { .. })
+        ));
     }
 
     #[test]
@@ -144,7 +158,11 @@ mod tests {
     #[test]
     fn e8_mixed_inputs_with_any_borrowed_triggers_gate() {
         let cfg = NoveltyGateConfig::default();
-        let zero = NoveltyInput { loc_delta: 0, api_surface_delta: 0, aps_delta: 0.0 };
+        let zero = NoveltyInput {
+            loc_delta: 0,
+            api_surface_delta: 0,
+            aps_delta: 0.0,
+        };
         let inputs = [
             SourceProvenance::MintedFree,
             SourceProvenance::RebuiltExecutor,
@@ -173,7 +191,7 @@ mod tests {
             novelty_min_api: 50,
             novelty_min_aps: 0.9,
         };
-        let d = passing_deltas();  // defaults — much less than strict
+        let d = passing_deltas(); // defaults — much less than strict
         let inputs = [SourceProvenance::BorrowedRequired];
         assert!(check_compose_on_top_novelty(&strict, inputs, &d).is_err());
     }

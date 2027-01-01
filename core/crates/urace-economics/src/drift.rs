@@ -61,15 +61,9 @@ pub enum DriftOutcome {
     /// Drift ≤ warn threshold. Bond refunded in full; downstream raises Warn.
     WarnOnly { drift_bps: u32 },
     /// Drift in (warn, deny) band. Bond refunded in full plus `premium_units`.
-    BondCovered {
-        drift_bps: u32,
-        premium_units: u64,
-    },
+    BondCovered { drift_bps: u32, premium_units: u64 },
     /// Drift ≥ deny threshold. Bond slashed per [`SlashCurve`].
-    Shortfall {
-        drift_bps: u32,
-        slash_units: u64,
-    },
+    Shortfall { drift_bps: u32, slash_units: u64 },
     /// Class is hard-ceiling: caller must not be here — resolution refuses
     /// outright so the ledger never records a slashed bond on a non-bondable
     /// class. Emitted only when post() is called in an inconsistent state.
@@ -140,13 +134,14 @@ impl DriftBondLedger {
             self.metrics.outcome_hard_ceiling_deny.inc();
             return Err(DriftBondError::HardCeiling { class });
         }
-        let k_bps = *config
-            .k_multiplier_bps
-            .get(&class)
-            .ok_or(DriftBondError::MissingClassConfig {
-                class,
-                field: "k_multiplier_bps",
-            })?;
+        let k_bps =
+            *config
+                .k_multiplier_bps
+                .get(&class)
+                .ok_or(DriftBondError::MissingClassConfig {
+                    class,
+                    field: "k_multiplier_bps",
+                })?;
         let min = *config
             .min_bond_units
             .get(&class)
@@ -251,20 +246,14 @@ impl DriftBondLedger {
         } else if drift_bps >= deny {
             bond.state = BondState::Slashed;
             let slash_bps = bond.curve.slash_bps(drift_bps);
-            let slash_units = bond
-                .amount_units
-                .saturating_mul(slash_bps as u64)
-                / 10_000;
+            let slash_units = bond.amount_units.saturating_mul(slash_bps as u64) / 10_000;
             DriftOutcome::Shortfall {
                 drift_bps,
                 slash_units,
             }
         } else {
             bond.state = BondState::Resolved;
-            let premium_units = bond
-                .amount_units
-                .saturating_mul(premium_bps as u64)
-                / 10_000;
+            let premium_units = bond.amount_units.saturating_mul(premium_bps as u64) / 10_000;
             DriftOutcome::BondCovered {
                 drift_bps,
                 premium_units,
@@ -408,10 +397,7 @@ mod tests {
         let err = led
             .post(CapabilityClass::Execution, "alice", 1, 1, &cfg(), &mkt())
             .unwrap_err();
-        assert!(matches!(
-            err,
-            DriftBondError::AmountBelowRequired { .. }
-        ));
+        assert!(matches!(err, DriftBondError::AmountBelowRequired { .. }));
     }
 
     #[test]

@@ -257,9 +257,18 @@ mod tests {
         let mut gate = SybilGate::new();
         let now = 1_000u64;
         // Required-rail cap = 3: first three admitted, fourth blocked.
-        assert_eq!(gate.check_and_record_with_cap("5.5.5.1:1", now, 3), SybilAdmissionResult::Allowed);
-        assert_eq!(gate.check_and_record_with_cap("5.5.5.2:1", now, 3), SybilAdmissionResult::Allowed);
-        assert_eq!(gate.check_and_record_with_cap("5.5.5.3:1", now, 3), SybilAdmissionResult::Allowed);
+        assert_eq!(
+            gate.check_and_record_with_cap("5.5.5.1:1", now, 3),
+            SybilAdmissionResult::Allowed
+        );
+        assert_eq!(
+            gate.check_and_record_with_cap("5.5.5.2:1", now, 3),
+            SybilAdmissionResult::Allowed
+        );
+        assert_eq!(
+            gate.check_and_record_with_cap("5.5.5.3:1", now, 3),
+            SybilAdmissionResult::Allowed
+        );
         assert!(matches!(
             gate.check_and_record_with_cap("5.5.5.4:1", now, 3),
             SybilAdmissionResult::Blocked { .. }

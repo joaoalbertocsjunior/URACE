@@ -43,23 +43,23 @@ pub use pep::{
     HttpApiEnforcementPoint, P2PEnforcementPoint,
 };
 
+pub use config_tune::{
+    apply as apply_config_tune, classify as classify_config_tune, ConfigTuneAuthority,
+    ConfigTuneError, ConfigTuneProposal, ConfigTuneTier, TuneDecision, TuneEvent, TuneField,
+    SOFT_WARN_TOLERANCE_BPS,
+};
 pub use delegation_credential::{CapabilityAttenuation, DelegationCredential, DelegationError};
 pub use dsse::{DsseEnvelope, DsseError, DsseSignature};
-pub use message_envelope::{EnvelopeError, MessageEnvelope, MAX_ENVELOPE_BYTES};
-pub use revocation::RevocationRegistry;
-pub use token::{
-    AuthorityToken, NonceRegistry, TokenError, DEFAULT_NONCE_REGISTRY_CAPACITY,
-    MAX_LIFETIME_EPOCHS, TOKEN_DOMAIN, TOKEN_VERSION,
-};
 pub use evidence_grader::{
     grade_or_e0, ArtifactRef, DefaultEvidenceGrader, EvidenceError, EvidenceGrade, EvidenceGrader,
     EvidenceSource, GradedClaim, BPS_DENOMINATOR,
 };
 pub use lexical_normalizer::{admit, contains_phrase, AdmissionError, Normalized};
-pub use config_tune::{
-    apply as apply_config_tune, classify as classify_config_tune, ConfigTuneAuthority,
-    ConfigTuneError, ConfigTuneProposal, ConfigTuneTier, TuneDecision, TuneEvent, TuneField,
-    SOFT_WARN_TOLERANCE_BPS,
+pub use message_envelope::{EnvelopeError, MessageEnvelope, MAX_ENVELOPE_BYTES};
+pub use revocation::RevocationRegistry;
+pub use token::{
+    AuthorityToken, NonceRegistry, TokenError, DEFAULT_NONCE_REGISTRY_CAPACITY,
+    MAX_LIFETIME_EPOCHS, TOKEN_DOMAIN, TOKEN_VERSION,
 };
 
 // regex_lite is a no-std-compatible regex engine (MIT), no PCRE dependency.

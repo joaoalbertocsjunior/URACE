@@ -28,7 +28,10 @@ pub struct DilutionFloorConfig {
 
 impl Default for DilutionFloorConfig {
     fn default() -> Self {
-        Self { min_required_ratio_bps: 3_000, lookback_epochs: 90 }
+        Self {
+            min_required_ratio_bps: 3_000,
+            lookback_epochs: 90,
+        }
     }
 }
 
@@ -62,7 +65,9 @@ pub fn evaluate_dilution_floor(
     cfg: &DilutionFloorConfig,
 ) -> Result<FloorStatus, DilutionFloorError> {
     if cfg.min_required_ratio_bps > 10_000 {
-        return Err(DilutionFloorError::OverFloor { bps: cfg.min_required_ratio_bps });
+        return Err(DilutionFloorError::OverFloor {
+            bps: cfg.min_required_ratio_bps,
+        });
     }
     let total = required_count.saturating_add(meta_count);
     if total == 0 {
@@ -73,7 +78,9 @@ pub fn evaluate_dilution_floor(
         .checked_div(total as u128)
         .unwrap_or(0) as u32;
     if ratio >= cfg.min_required_ratio_bps {
-        Ok(FloorStatus::Ok { current_ratio_bps: ratio })
+        Ok(FloorStatus::Ok {
+            current_ratio_bps: ratio,
+        })
     } else {
         Ok(FloorStatus::Breached {
             current_ratio_bps: ratio,
@@ -102,40 +109,59 @@ mod tests {
     #[test]
     fn g2_all_required_at_ceiling() {
         let got = evaluate_dilution_floor(100, 0, &cfg()).unwrap();
-        assert_eq!(got, FloorStatus::Ok { current_ratio_bps: 10_000 });
+        assert_eq!(
+            got,
+            FloorStatus::Ok {
+                current_ratio_bps: 10_000
+            }
+        );
     }
 
     #[test]
     fn g2_all_meta_fully_breached() {
         let got = evaluate_dilution_floor(0, 100, &cfg()).unwrap();
-        assert_eq!(got, FloorStatus::Breached {
-            current_ratio_bps: 0,
-            floor_bps: cfg().min_required_ratio_bps,
-            gap_bps: cfg().min_required_ratio_bps,
-        });
+        assert_eq!(
+            got,
+            FloorStatus::Breached {
+                current_ratio_bps: 0,
+                floor_bps: cfg().min_required_ratio_bps,
+                gap_bps: cfg().min_required_ratio_bps,
+            }
+        );
     }
 
     #[test]
     fn g2_at_floor_reports_ok() {
         // 30 required / 70 meta → 30% → 3_000 bps == default floor.
         let got = evaluate_dilution_floor(30, 70, &cfg()).unwrap();
-        assert_eq!(got, FloorStatus::Ok { current_ratio_bps: 3_000 });
+        assert_eq!(
+            got,
+            FloorStatus::Ok {
+                current_ratio_bps: 3_000
+            }
+        );
     }
 
     #[test]
     fn g2_just_below_floor_breached_with_gap() {
         // 29 / 71 = 29%  → 2_900 bps, 100 bps below floor.
         let got = evaluate_dilution_floor(29, 71, &cfg()).unwrap();
-        assert_eq!(got, FloorStatus::Breached {
-            current_ratio_bps: 2_900,
-            floor_bps: 3_000,
-            gap_bps: 100,
-        });
+        assert_eq!(
+            got,
+            FloorStatus::Breached {
+                current_ratio_bps: 2_900,
+                floor_bps: 3_000,
+                gap_bps: 100,
+            }
+        );
     }
 
     #[test]
     fn g2_over_floor_config_rejected() {
-        let c = DilutionFloorConfig { min_required_ratio_bps: 10_001, lookback_epochs: 1 };
+        let c = DilutionFloorConfig {
+            min_required_ratio_bps: 10_001,
+            lookback_epochs: 1,
+        };
         assert!(matches!(
             evaluate_dilution_floor(1, 1, &c),
             Err(DilutionFloorError::OverFloor { .. })
@@ -151,7 +177,10 @@ mod tests {
 
     #[test]
     fn g2_custom_floor_respected() {
-        let c = DilutionFloorConfig { min_required_ratio_bps: 5_000, lookback_epochs: 1 };
+        let c = DilutionFloorConfig {
+            min_required_ratio_bps: 5_000,
+            lookback_epochs: 1,
+        };
         let got = evaluate_dilution_floor(40, 60, &c).unwrap();
         assert!(matches!(got, FloorStatus::Breached { gap_bps: 1_000, .. }));
     }

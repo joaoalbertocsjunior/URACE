@@ -28,9 +28,7 @@ use thiserror::Error;
 use urace_config::CollusionWeights;
 use urace_types::EconomyScope;
 
-use crate::collusion_graph::{
-    CartelFinding, CollusionError, CollusionGraph, CollusionSignal,
-};
+use crate::collusion_graph::{CartelFinding, CollusionError, CollusionGraph, CollusionSignal};
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct ScopedCollusionGraph {
@@ -92,8 +90,15 @@ impl ScopedCollusionGraph {
 pub enum CollateralError {
     #[error("empty peer_id")]
     EmptyPeerId,
-    #[error("insufficient collateral for peer `{peer_id}` on `{scope:?}`: have {have}, need {need}")]
-    Insufficient { peer_id: String, scope: EconomyScope, have: u64, need: u64 },
+    #[error(
+        "insufficient collateral for peer `{peer_id}` on `{scope:?}`: have {have}, need {need}"
+    )]
+    Insufficient {
+        peer_id: String,
+        scope: EconomyScope,
+        have: u64,
+        need: u64,
+    },
     #[error("MetaOnly collateral deposit refused: free-rail does not accept UCR stake")]
     MetaOnlyDepositRefused,
 }
@@ -227,7 +232,9 @@ mod tests {
     #[test]
     fn h10_collateral_meta_deposit_refused() {
         let mut r = ScopeCollateralRegistry::new();
-        let err = r.deposit("alice", EconomyScope::MetaOnly, 1_000).unwrap_err();
+        let err = r
+            .deposit("alice", EconomyScope::MetaOnly, 1_000)
+            .unwrap_err();
         assert_eq!(err, CollateralError::MetaOnlyDepositRefused);
     }
 

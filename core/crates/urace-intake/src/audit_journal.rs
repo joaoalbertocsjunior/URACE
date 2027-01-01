@@ -310,8 +310,10 @@ mod tests {
         let mut j = AuditJournal::new(key());
         j.record_prompt_received("mint 10 UCR").expect("ok");
         j.record_parse_admitted(&goal("mint"), 1_700).expect("ok");
-        j.record_intent_dispatched(0, VerbId::LedgerTokenMint).expect("ok");
-        j.record_goal_created_by_intent(0, &goal("sub")).expect("ok");
+        j.record_intent_dispatched(0, VerbId::LedgerTokenMint)
+            .expect("ok");
+        j.record_goal_created_by_intent(0, &goal("sub"))
+            .expect("ok");
         j.record_intent_committed(0).expect("ok");
         let head = AuditJournal::verify_chain(&key(), j.entries()).expect("replay");
         assert_eq!(head, j.chain_head());

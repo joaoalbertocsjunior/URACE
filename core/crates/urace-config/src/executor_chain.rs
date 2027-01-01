@@ -96,10 +96,7 @@ pub enum ChainError {
 }
 
 impl ChainSpec {
-    pub fn compile(
-        &self,
-        roster: &ExecutorRosterConfig,
-    ) -> Result<DispatchPlan, ChainError> {
+    pub fn compile(&self, roster: &ExecutorRosterConfig) -> Result<DispatchPlan, ChainError> {
         if self.nodes.is_empty() {
             return Err(ChainError::Empty);
         }
@@ -108,13 +105,19 @@ impl ChainSpec {
         let mut by_id: BTreeMap<&str, &ChainNode> = BTreeMap::new();
         for n in &self.nodes {
             if by_id.insert(n.executor_id.as_str(), n).is_some() {
-                return Err(ChainError::DuplicateId { id: n.executor_id.clone() });
+                return Err(ChainError::DuplicateId {
+                    id: n.executor_id.clone(),
+                });
             }
             let Some(entry) = roster.find(&n.executor_id) else {
-                return Err(ChainError::UnknownExecutor { id: n.executor_id.clone() });
+                return Err(ChainError::UnknownExecutor {
+                    id: n.executor_id.clone(),
+                });
             };
             if !entry.enabled {
-                return Err(ChainError::DisabledExecutor { id: n.executor_id.clone() });
+                return Err(ChainError::DisabledExecutor {
+                    id: n.executor_id.clone(),
+                });
             }
         }
 
@@ -122,7 +125,9 @@ impl ChainSpec {
         for n in &self.nodes {
             for p in &n.chained_with {
                 if p == &n.executor_id {
-                    return Err(ChainError::SelfPeer { id: n.executor_id.clone() });
+                    return Err(ChainError::SelfPeer {
+                        id: n.executor_id.clone(),
+                    });
                 }
                 let Some(peer) = by_id.get(p.as_str()) else {
                     return Err(ChainError::UnknownExecutor { id: p.clone() });
@@ -156,7 +161,10 @@ impl ChainSpec {
         // Group by stage in order.
         let mut buckets: BTreeMap<LifecycleStage, BTreeSet<String>> = BTreeMap::new();
         for n in &self.nodes {
-            buckets.entry(n.stage).or_default().insert(n.executor_id.clone());
+            buckets
+                .entry(n.stage)
+                .or_default()
+                .insert(n.executor_id.clone());
         }
 
         let groups = buckets
@@ -202,7 +210,9 @@ mod tests {
     #[test]
     fn h5_single_node_compiles() {
         let r = roster(&["a"]);
-        let spec = ChainSpec { nodes: vec![node("a", LifecycleStage::Draft, &[], None)] };
+        let spec = ChainSpec {
+            nodes: vec![node("a", LifecycleStage::Draft, &[], None)],
+        };
         let plan = spec.compile(&r).unwrap();
         assert_eq!(plan.groups.len(), 1);
         assert_eq!(plan.groups[0].stage, LifecycleStage::Draft);
@@ -254,7 +264,10 @@ mod tests {
                 node("a", LifecycleStage::Critique, &[], None),
             ],
         };
-        assert!(matches!(spec.compile(&r), Err(ChainError::DuplicateId { .. })));
+        assert!(matches!(
+            spec.compile(&r),
+            Err(ChainError::DuplicateId { .. })
+        ));
     }
 
     #[test]
@@ -263,7 +276,10 @@ mod tests {
         let spec = ChainSpec {
             nodes: vec![node("ghost", LifecycleStage::Draft, &[], None)],
         };
-        assert!(matches!(spec.compile(&r), Err(ChainError::UnknownExecutor { .. })));
+        assert!(matches!(
+            spec.compile(&r),
+            Err(ChainError::UnknownExecutor { .. })
+        ));
     }
 
     #[test]
@@ -274,7 +290,10 @@ mod tests {
         let spec = ChainSpec {
             nodes: vec![node("a", LifecycleStage::Draft, &[], None)],
         };
-        assert!(matches!(spec.compile(&r), Err(ChainError::DisabledExecutor { .. })));
+        assert!(matches!(
+            spec.compile(&r),
+            Err(ChainError::DisabledExecutor { .. })
+        ));
     }
 
     #[test]

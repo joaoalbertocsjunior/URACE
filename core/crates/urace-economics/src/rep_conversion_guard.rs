@@ -33,11 +33,17 @@ pub enum RepTransferError {
     #[error(
         "rep non-transferability violated: {source_user} → {dest_user} (rep stays with earner)"
     )]
-    CrossUser { source_user: String, dest_user: String },
+    CrossUser {
+        source_user: String,
+        dest_user: String,
+    },
     #[error(
         "rep no-convert violated: {from:?} → {to:?} (rep_meta and rep_required never interconvert)"
     )]
-    CrossScope { from: EconomyScope, to: EconomyScope },
+    CrossScope {
+        from: EconomyScope,
+        to: EconomyScope,
+    },
     #[error("negative rep amount refused: {amount}")]
     NegativeAmount { amount: f64 },
 }
@@ -46,7 +52,9 @@ pub enum RepTransferError {
 /// is a rule violation and is rejected.
 pub fn verify_no_rep_transfer(attempt: &RepTransferAttempt) -> Result<(), RepTransferError> {
     if attempt.amount < 0.0 {
-        return Err(RepTransferError::NegativeAmount { amount: attempt.amount });
+        return Err(RepTransferError::NegativeAmount {
+            amount: attempt.amount,
+        });
     }
     if attempt.source_user != attempt.dest_user {
         return Err(RepTransferError::CrossUser {

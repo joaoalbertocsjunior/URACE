@@ -39,7 +39,10 @@ pub struct QueueSlotConfig {
 
 impl Default for QueueSlotConfig {
     fn default() -> Self {
-        Self { max_slots_per_epoch: 100, exploration_bps: 1_000 }
+        Self {
+            max_slots_per_epoch: 100,
+            exploration_bps: 1_000,
+        }
     }
 }
 
@@ -85,7 +88,9 @@ pub fn allocate_slots(
     cfg: &QueueSlotConfig,
 ) -> Result<Vec<Allocation>, QueueSlotError> {
     if cfg.exploration_bps > 10_000 {
-        return Err(QueueSlotError::OverExplorationBps { bps: cfg.exploration_bps });
+        return Err(QueueSlotError::OverExplorationBps {
+            bps: cfg.exploration_bps,
+        });
     }
     let mut seen: BTreeMap<&str, ()> = BTreeMap::new();
     for r in requests {
@@ -93,7 +98,9 @@ pub fn allocate_slots(
             return Err(QueueSlotError::EmptyPeer);
         }
         if seen.insert(r.peer_id.as_str(), ()).is_some() {
-            return Err(QueueSlotError::DuplicatePeer { peer: r.peer_id.clone() });
+            return Err(QueueSlotError::DuplicatePeer {
+                peer: r.peer_id.clone(),
+            });
         }
     }
 
@@ -109,14 +116,15 @@ pub fn allocate_slots(
             .collect());
     }
 
-    let exploration_slots =
-        (max as u128 * cfg.exploration_bps as u128 / 10_000) as usize;
+    let exploration_slots = (max as u128 * cfg.exploration_bps as u128 / 10_000) as usize;
     let merit_slots = max.saturating_sub(exploration_slots);
 
     // Rank by rep_meta DESC, peer_id ASC — deterministic tie-break.
     let mut ranked: Vec<(usize, &SlotRequest)> = requests.iter().enumerate().collect();
     ranked.sort_by(|a, b| {
-        b.1.rep_meta.cmp(&a.1.rep_meta).then(a.1.peer_id.cmp(&b.1.peer_id))
+        b.1.rep_meta
+            .cmp(&a.1.rep_meta)
+            .then(a.1.peer_id.cmp(&b.1.peer_id))
     });
 
     // merit: top `merit_slots` of the ranked list.
@@ -139,8 +147,7 @@ pub fn allocate_slots(
         .iter()
         .enumerate()
         .map(|(i, r)| {
-            let reason =
-                outcome.get(&i).copied().unwrap_or(AllocationReason::Denied);
+            let reason = outcome.get(&i).copied().unwrap_or(AllocationReason::Denied);
             Allocation {
                 peer_id: r.peer_id.clone(),
                 granted: reason != AllocationReason::Denied,
@@ -155,20 +162,29 @@ mod tests {
     use super::*;
 
     fn req(id: &str, r: u64) -> SlotRequest {
-        SlotRequest { peer_id: id.into(), rep_meta: r }
+        SlotRequest {
+            peer_id: id.into(),
+            rep_meta: r,
+        }
     }
 
     #[test]
     fn f6_pure_meritocratic_top_wins() {
-        let cfg = QueueSlotConfig { max_slots_per_epoch: 2, exploration_bps: 0 };
+        let cfg = QueueSlotConfig {
+            max_slots_per_epoch: 2,
+            exploration_bps: 0,
+        };
         let got = allocate_slots(
             &[req("a", 10), req("b", 100), req("c", 50), req("d", 1)],
             &cfg,
         )
         .unwrap();
         // Top 2 by rep: b(100), c(50).
-        let granted: Vec<&str> =
-            got.iter().filter(|a| a.granted).map(|a| a.peer_id.as_str()).collect();
+        let granted: Vec<&str> = got
+            .iter()
+            .filter(|a| a.granted)
+            .map(|a| a.peer_id.as_str())
+            .collect();
         assert_eq!(granted, vec!["b", "c"]);
         for a in &got {
             if a.granted {
@@ -180,17 +196,23 @@ mod tests {
     #[test]
     fn f6_exploration_takes_from_tail() {
         // 10 slots, 20% exploration → 8 merit, 2 exploration.
-        let cfg =
-            QueueSlotConfig { max_slots_per_epoch: 10, exploration_bps: 2_000 };
+        let cfg = QueueSlotConfig {
+            max_slots_per_epoch: 10,
+            exploration_bps: 2_000,
+        };
         let mut requests = Vec::new();
         for i in 0..20 {
             requests.push(req(&format!("p{:02}", i), (20 - i) as u64 * 10));
         }
         let got = allocate_slots(&requests, &cfg).unwrap();
-        let by_rep: usize =
-            got.iter().filter(|a| a.reason == AllocationReason::ByRep).count();
-        let by_exp: usize =
-            got.iter().filter(|a| a.reason == AllocationReason::Exploration).count();
+        let by_rep: usize = got
+            .iter()
+            .filter(|a| a.reason == AllocationReason::ByRep)
+            .count();
+        let by_exp: usize = got
+            .iter()
+            .filter(|a| a.reason == AllocationReason::Exploration)
+            .count();
         assert_eq!(by_rep, 8);
         assert_eq!(by_exp, 2);
         // Exploration slots must be the lowest-rep peers.
@@ -205,9 +227,18 @@ mod tests {
 
     #[test]
     fn f6_capacity_binds() {
-        let cfg = QueueSlotConfig { max_slots_per_epoch: 3, exploration_bps: 0 };
+        let cfg = QueueSlotConfig {
+            max_slots_per_epoch: 3,
+            exploration_bps: 0,
+        };
         let got = allocate_slots(
-            &[req("a", 1), req("b", 2), req("c", 3), req("d", 4), req("e", 5)],
+            &[
+                req("a", 1),
+                req("b", 2),
+                req("c", 3),
+                req("d", 4),
+                req("e", 5),
+            ],
             &cfg,
         )
         .unwrap();
@@ -217,14 +248,20 @@ mod tests {
 
     #[test]
     fn f6_undersupply_everyone_served() {
-        let cfg = QueueSlotConfig { max_slots_per_epoch: 10, exploration_bps: 1_000 };
+        let cfg = QueueSlotConfig {
+            max_slots_per_epoch: 10,
+            exploration_bps: 1_000,
+        };
         let got = allocate_slots(&[req("a", 1), req("b", 2)], &cfg).unwrap();
         assert!(got.iter().all(|a| a.granted));
     }
 
     #[test]
     fn f6_zero_slots_denies_all() {
-        let cfg = QueueSlotConfig { max_slots_per_epoch: 0, exploration_bps: 0 };
+        let cfg = QueueSlotConfig {
+            max_slots_per_epoch: 0,
+            exploration_bps: 0,
+        };
         let got = allocate_slots(&[req("a", 100)], &cfg).unwrap();
         assert!(!got[0].granted);
         assert_eq!(got[0].reason, AllocationReason::Denied);
@@ -232,26 +269,36 @@ mod tests {
 
     #[test]
     fn f6_tie_break_by_peer_id_ascending() {
-        let cfg = QueueSlotConfig { max_slots_per_epoch: 1, exploration_bps: 0 };
-        let got =
-            allocate_slots(&[req("b", 5), req("a", 5), req("c", 5)], &cfg).unwrap();
+        let cfg = QueueSlotConfig {
+            max_slots_per_epoch: 1,
+            exploration_bps: 0,
+        };
+        let got = allocate_slots(&[req("b", 5), req("a", 5), req("c", 5)], &cfg).unwrap();
         // All tied at 5, lex smallest wins: "a".
-        let granted: Vec<&str> =
-            got.iter().filter(|a| a.granted).map(|a| a.peer_id.as_str()).collect();
+        let granted: Vec<&str> = got
+            .iter()
+            .filter(|a| a.granted)
+            .map(|a| a.peer_id.as_str())
+            .collect();
         assert_eq!(granted, vec!["a"]);
     }
 
     #[test]
     fn f6_pure_exploration_takes_bottom() {
-        let cfg =
-            QueueSlotConfig { max_slots_per_epoch: 2, exploration_bps: 10_000 };
+        let cfg = QueueSlotConfig {
+            max_slots_per_epoch: 2,
+            exploration_bps: 10_000,
+        };
         let got = allocate_slots(
             &[req("a", 1), req("b", 100), req("c", 50), req("d", 2)],
             &cfg,
         )
         .unwrap();
-        let granted: Vec<&str> =
-            got.iter().filter(|a| a.granted).map(|a| a.peer_id.as_str()).collect();
+        let granted: Vec<&str> = got
+            .iter()
+            .filter(|a| a.granted)
+            .map(|a| a.peer_id.as_str())
+            .collect();
         // Bottom two: a(1), d(2).
         assert!(granted.contains(&"a"));
         assert!(granted.contains(&"d"));
@@ -266,8 +313,10 @@ mod tests {
 
     #[test]
     fn f6_exploration_bps_capped() {
-        let cfg =
-            QueueSlotConfig { max_slots_per_epoch: 10, exploration_bps: 10_001 };
+        let cfg = QueueSlotConfig {
+            max_slots_per_epoch: 10,
+            exploration_bps: 10_001,
+        };
         assert!(matches!(
             allocate_slots(&[req("a", 1)], &cfg),
             Err(QueueSlotError::OverExplorationBps { .. })
@@ -296,15 +345,25 @@ mod tests {
     fn f6_merit_slot_zero_all_exploration() {
         // 10 slots, 100% exploration → merit=0, exploration=10. All 5
         // requests served as Exploration.
-        let cfg =
-            QueueSlotConfig { max_slots_per_epoch: 10, exploration_bps: 10_000 };
+        let cfg = QueueSlotConfig {
+            max_slots_per_epoch: 10,
+            exploration_bps: 10_000,
+        };
         let got = allocate_slots(
-            &[req("a", 1), req("b", 2), req("c", 3), req("d", 4), req("e", 5)],
+            &[
+                req("a", 1),
+                req("b", 2),
+                req("c", 3),
+                req("d", 4),
+                req("e", 5),
+            ],
             &cfg,
         )
         .unwrap();
         assert!(got.iter().all(|a| a.granted));
-        assert!(got.iter().all(|a| a.reason == AllocationReason::Exploration));
+        assert!(got
+            .iter()
+            .all(|a| a.reason == AllocationReason::Exploration));
     }
 
     #[test]

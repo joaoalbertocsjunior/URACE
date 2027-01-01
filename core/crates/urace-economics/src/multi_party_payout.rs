@@ -110,10 +110,7 @@ pub fn check_no_self_approval(weights: &[Weight], verifier_id: &str) -> Result<(
 /// Floor each share; redistribute dust one unit at a time in descending
 /// weight order (ties broken by lexicographic contributor id) so the result
 /// is byte-identical across peers.
-pub fn compute_splits(
-    total_units: u128,
-    weights: &[Weight],
-) -> Result<Vec<Payout>, PayoutError> {
+pub fn compute_splits(total_units: u128, weights: &[Weight]) -> Result<Vec<Payout>, PayoutError> {
     validate_weights(weights)?;
     if total_units == 0 {
         return Ok(weights
@@ -270,8 +267,10 @@ mod tests {
         // 100 units, 3-way 33/33/34 split — dust=1 to highest weight "c".
         let weights = vec![w("a", 3_333), w("b", 3_333), w("c", 3_334)];
         let splits = compute_splits(100, &weights).unwrap();
-        let by_id: std::collections::HashMap<_, _> =
-            splits.into_iter().map(|p| (p.contributor_id, p.units)).collect();
+        let by_id: std::collections::HashMap<_, _> = splits
+            .into_iter()
+            .map(|p| (p.contributor_id, p.units))
+            .collect();
         assert_eq!(by_id["c"], 34);
         assert_eq!(by_id["a"] + by_id["b"], 66);
     }
@@ -281,8 +280,10 @@ mod tests {
         // Equal weights → tie → id order "a" then "b".
         let weights = vec![w("b", 5_000), w("a", 5_000)];
         let splits = compute_splits(3, &weights).unwrap();
-        let by_id: std::collections::HashMap<_, _> =
-            splits.into_iter().map(|p| (p.contributor_id, p.units)).collect();
+        let by_id: std::collections::HashMap<_, _> = splits
+            .into_iter()
+            .map(|p| (p.contributor_id, p.units))
+            .collect();
         // 3 units, 50/50 floor=1+1, dust=1 → to "a" (lex first).
         assert_eq!(by_id["a"], 2);
         assert_eq!(by_id["b"], 1);

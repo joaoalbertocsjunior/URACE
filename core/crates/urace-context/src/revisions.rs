@@ -48,9 +48,7 @@ pub struct RevisionEntry {
 /// Fail-closed error set.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ContextRevisionError {
-    #[error(
-        "revision regression for scope {scope:?}: prev={prev}, incoming={incoming}"
-    )]
+    #[error("revision regression for scope {scope:?}: prev={prev}, incoming={incoming}")]
     RevisionRegression {
         scope: ContextScope,
         prev: u64,
@@ -291,7 +289,10 @@ mod tests {
         let err = l
             .append(ContextScope::Node, 2, 1, digest(2), 100, None)
             .unwrap_err();
-        assert!(matches!(err, ContextRevisionError::RevisionRegression { .. }));
+        assert!(matches!(
+            err,
+            ContextRevisionError::RevisionRegression { .. }
+        ));
     }
 
     #[test]
@@ -348,7 +349,10 @@ mod tests {
         let mut tampered: Vec<RevisionEntry> = l.entries().to_vec();
         tampered[1].digest = digest(9);
         let err = ContextRevisionLedger::verify(&key(), &tampered).unwrap_err();
-        assert!(matches!(err, ContextRevisionError::ChainMismatch { index: 1 }));
+        assert!(matches!(
+            err,
+            ContextRevisionError::ChainMismatch { index: 1 }
+        ));
     }
 
     #[test]

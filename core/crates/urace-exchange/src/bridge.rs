@@ -52,9 +52,7 @@ pub enum BridgeError {
     ///
     /// Carries the offending tags so callers / audit journals can pinpoint the
     /// exact scope that failed the subset check.
-    #[error(
-        "bridge intersection amplifies authority: {offending:?} \u{2284} src \u{2229} dst"
-    )]
+    #[error("bridge intersection amplifies authority: {offending:?} \u{2284} src \u{2229} dst")]
     AuthorityAmplification { offending: Vec<String> },
 
     /// Bridge connects an envelope to itself; forbidden so that self-loops

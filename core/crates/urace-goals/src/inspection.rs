@@ -27,13 +27,19 @@ fn now_iso() -> String {
         .as_secs();
     // Format as a simple UTC ISO string — good enough for the render helpers.
     let (y, mo, d, h, mi, s) = epoch_to_parts(secs);
-    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}+00:00", y, mo, d, h, mi, s)
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}+00:00",
+        y, mo, d, h, mi, s
+    )
 }
 
 fn epoch_to_parts(mut secs: u64) -> (u64, u64, u64, u64, u64, u64) {
-    let s = secs % 60; secs /= 60;
-    let mi = secs % 60; secs /= 60;
-    let h = secs % 24; secs /= 24;
+    let s = secs % 60;
+    secs /= 60;
+    let mi = secs % 60;
+    secs /= 60;
+    let h = secs % 24;
+    secs /= 24;
     // days since 1970-01-01
     let (y, mo, d) = days_to_ymd(secs);
     (y, mo, d, h, mi, s)
@@ -45,17 +51,32 @@ fn days_to_ymd(mut days: u64) -> (u64, u64, u64) {
     loop {
         let leap = is_leap(year);
         let dy = if leap { 366 } else { 365 };
-        if days < dy { break; }
+        if days < dy {
+            break;
+        }
         days -= dy;
         year += 1;
     }
     let leap = is_leap(year);
-    let month_days: [u64; 12] = [31,
+    let month_days: [u64; 12] = [
+        31,
         if leap { 29 } else { 28 },
-        31,30,31,30,31,31,30,31,30,31];
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
     let mut month = 1u64;
     for &md in &month_days {
-        if days < md { break; }
+        if days < md {
+            break;
+        }
         days -= md;
         month += 1;
     }
@@ -76,7 +97,9 @@ fn parse_iso(s: &str) -> Option<f64> {
     //   "2026-11-24T14:00:00Z"
     //   "2026-11-24T14:00:00"  (assumed UTC)
     let s = s.trim();
-    if s.len() < 19 { return None; }
+    if s.len() < 19 {
+        return None;
+    }
     let (date_part, rest) = s.split_at(10);
     let time_part = rest.trim_start_matches('T');
     // Strip offset
@@ -94,20 +117,27 @@ fn parse_iso(s: &str) -> Option<f64> {
     };
     // Parse date
     let dp: Vec<&str> = date_part.splitn(3, '-').collect();
-    if dp.len() != 3 { return None; }
+    if dp.len() != 3 {
+        return None;
+    }
     let y: u64 = dp[0].parse().ok()?;
     let mo: u64 = dp[1].parse().ok()?;
     let d: u64 = dp[2].parse().ok()?;
     // Parse time
     let tp: Vec<&str> = time_core.splitn(3, ':').collect();
-    if tp.len() < 2 { return None; }
+    if tp.len() < 2 {
+        return None;
+    }
     let h: u64 = tp[0].parse().ok()?;
     let mi: u64 = tp[1].parse().ok()?;
     let (whole_s, frac_s) = if tp.len() == 3 {
         let raw = tp[2];
         if let Some(dot) = raw.find('.') {
             let (w, f) = raw.split_at(dot);
-            (w.parse::<u64>().ok()?, format!("0{}", f).parse::<f64>().ok()?)
+            (
+                w.parse::<u64>().ok()?,
+                format!("0{}", f).parse::<f64>().ok()?,
+            )
         } else {
             (raw.parse::<u64>().ok()?, 0.0)
         }
@@ -134,15 +164,32 @@ fn parse_offset(s: &str) -> Option<i64> {
 }
 
 fn ymd_to_days(y: u64, mo: u64, d: u64) -> Option<u64> {
-    if mo < 1 || mo > 12 || d < 1 { return None; }
+    if mo < 1 || mo > 12 || d < 1 {
+        return None;
+    }
     let mut days: u64 = 0;
     for yr in 1970..y {
         days += if is_leap(yr) { 366 } else { 365 };
     }
     let leap = is_leap(y);
-    let month_days: [u64; 12] = [31,
+    let month_days: [u64; 12] = [
+        31,
         if leap { 29 } else { 28 },
-        31,30,31,30,31,30,31,31,30,31,30,31][..12].try_into().ok()?;
+        31,
+        30,
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ][..12]
+        .try_into()
+        .ok()?;
     for m in 1..mo {
         days += month_days[(m - 1) as usize];
     }
@@ -175,12 +222,18 @@ pub fn document_metrics(config: &Value) -> HashMap<String, f64> {
         }
     }
 
-    let normative = Regex::new(r"\bMUST(?: NOT)?\b").unwrap()
-        .find_iter(&combined).count();
-    let tests = Regex::new(r"(?m)^\*\*[A-Z]{1,2} —").unwrap()
-        .find_iter(&combined).count();
-    let todos = Regex::new(r"(?i)\b(?:TODO|TBD|FIXME)\b").unwrap()
-        .find_iter(&combined).count();
+    let normative = Regex::new(r"\bMUST(?: NOT)?\b")
+        .unwrap()
+        .find_iter(&combined)
+        .count();
+    let tests = Regex::new(r"(?m)^\*\*[A-Z]{1,2} —")
+        .unwrap()
+        .find_iter(&combined)
+        .count();
+    let todos = Regex::new(r"(?i)\b(?:TODO|TBD|FIXME)\b")
+        .unwrap()
+        .find_iter(&combined)
+        .count();
 
     let mut m = HashMap::new();
     m.insert("normative_rules".into(), normative as f64);
@@ -199,8 +252,16 @@ pub fn compare(direction: &str, current: f64, reference: f64) -> &'static str {
     if delta == 0.0 {
         return "stable";
     }
-    let improved = if direction == "nondecreasing" { delta > 0.0 } else { delta < 0.0 };
-    if improved { "improved" } else { "regressed" }
+    let improved = if direction == "nondecreasing" {
+        delta > 0.0
+    } else {
+        delta < 0.0
+    };
+    if improved {
+        "improved"
+    } else {
+        "regressed"
+    }
 }
 
 // ── §2571 Capability Envelope Gate ───────────────────────────────────────────
@@ -225,7 +286,10 @@ fn has_capability_expansion_authority(state: &Value, objective: &Value) -> bool 
         if !obj_title.is_empty() && subj.contains(obj_title) {
             return true;
         }
-        if dr["capability_expansion_authorized"].as_bool().unwrap_or(false) {
+        if dr["capability_expansion_authorized"]
+            .as_bool()
+            .unwrap_or(false)
+        {
             return true;
         }
     }
@@ -332,7 +396,11 @@ pub fn objective_is_eligible(state: &mut Value, objective: &Value) -> bool {
         return true;
     }
     if mode == "NECESSARY_ONLY" {
-        let necessity = objective["necessity_evidence"].as_str().unwrap_or("").trim().to_string();
+        let necessity = objective["necessity_evidence"]
+            .as_str()
+            .unwrap_or("")
+            .trim()
+            .to_string();
         let lower_impact = objective["lower_impact_route_sufficient"]
             .as_bool()
             .unwrap_or(true);
@@ -346,7 +414,10 @@ pub fn objective_is_eligible(state: &mut Value, objective: &Value) -> bool {
 /// Return `true` if `objective` can be scheduled now.
 pub fn goal_is_schedulable(state: &mut Value, objective: &Value) -> bool {
     let status = objective["status"].as_str().unwrap_or("");
-    if !matches!(status, "planned" | "policy_blocked" | "needs_reassessment" | "deferred_budget") {
+    if !matches!(
+        status,
+        "planned" | "policy_blocked" | "needs_reassessment" | "deferred_budget"
+    ) {
         return false;
     }
     if let Some(not_before) = objective["not_before"].as_str() {
@@ -396,24 +467,28 @@ pub fn objective_score_breakdown(objective: &Value) -> HashMap<String, f64> {
 
     // Deadline pressure (0..15)
     let deadline_pressure = if let Some(dl) = objective["deadline"].as_str() {
-        parse_iso(dl).map(|dl_ts| {
-            let days = (dl_ts - now_ts()) / 86400.0;
-            if days <= 0.0 {
-                15.0
-            } else {
-                (15.0 * (1.0 - (days.min(30.0) / 30.0))).max(0.0)
-            }
-        }).unwrap_or(0.0)
+        parse_iso(dl)
+            .map(|dl_ts| {
+                let days = (dl_ts - now_ts()) / 86400.0;
+                if days <= 0.0 {
+                    15.0
+                } else {
+                    (15.0 * (1.0 - (days.min(30.0) / 30.0))).max(0.0)
+                }
+            })
+            .unwrap_or(0.0)
     } else {
         0.0
     };
 
     // Starvation correction (0..5)
     let waiting_age = if let Some(created) = objective["created_at"].as_str() {
-        parse_iso(created).map(|ts| {
-            let days = ((now_ts() - ts) / 86400.0).max(0.0);
-            (days / 30.0).min(5.0)
-        }).unwrap_or(0.0)
+        parse_iso(created)
+            .map(|ts| {
+                let days = ((now_ts() - ts) / 86400.0).max(0.0);
+                (days / 30.0).min(5.0)
+            })
+            .unwrap_or(0.0)
     } else {
         0.0
     };
@@ -422,7 +497,11 @@ pub fn objective_score_breakdown(objective: &Value) -> HashMap<String, f64> {
     components.insert("priority".into(), declared);
     components.insert(
         "pinned_attention".into(),
-        if objective["pinned"].as_bool().unwrap_or(false) { 20.0 } else { 0.0 },
+        if objective["pinned"].as_bool().unwrap_or(false) {
+            20.0
+        } else {
+            0.0
+        },
     );
     components.insert(
         "expected_value".into(),
@@ -435,7 +514,9 @@ pub fn objective_score_breakdown(objective: &Value) -> HashMap<String, f64> {
     components.insert("deadline_pressure".into(), deadline_pressure);
     components.insert(
         "dependency_unblocking".into(),
-        objective["dependency_unblocking_adjustment"].as_f64().unwrap_or(0.0),
+        objective["dependency_unblocking_adjustment"]
+            .as_f64()
+            .unwrap_or(0.0),
     );
     components.insert("starvation_correction".into(), waiting_age);
     components.insert(
@@ -452,11 +533,15 @@ pub fn objective_score_breakdown(objective: &Value) -> HashMap<String, f64> {
     );
     components.insert(
         "scope_attention".into(),
-        objective["scope_attention_adjustment"].as_f64().unwrap_or(0.0),
+        objective["scope_attention_adjustment"]
+            .as_f64()
+            .unwrap_or(0.0),
     );
     components.insert(
         "feedback_adjustment".into(),
-        objective["feedback_priority_adjustment"].as_f64().unwrap_or(0.0),
+        objective["feedback_priority_adjustment"]
+            .as_f64()
+            .unwrap_or(0.0),
     );
 
     let total: f64 = components.values().sum();
@@ -504,7 +589,11 @@ pub fn goal_portfolio(state: &Value) -> Value {
         let sb = goal_is_schedulable(&mut state_mut, b) as u8;
         let score_a = objective_score(a);
         let score_b = objective_score(b);
-        sb.cmp(&sa).then_with(|| score_b.partial_cmp(&score_a).unwrap_or(std::cmp::Ordering::Equal))
+        sb.cmp(&sa).then_with(|| {
+            score_b
+                .partial_cmp(&score_a)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
     });
 
     let now_ts_val = now_ts();
@@ -539,7 +628,10 @@ pub fn goal_portfolio(state: &Value) -> Value {
         let est = &goal["estimate"];
         let mut low = est["min_hours"].as_f64().unwrap_or(0.0).max(0.0);
         let mut high = est["max_hours"].as_f64().unwrap_or(low).max(low);
-        let mut confidence = goal["estimate_confidence"].as_str().unwrap_or("low").to_string();
+        let mut confidence = goal["estimate_confidence"]
+            .as_str()
+            .unwrap_or("low")
+            .to_string();
         let mut estimate_basis = "declared".to_string();
 
         if high == 0.0 {
@@ -577,11 +669,17 @@ pub fn goal_portfolio(state: &Value) -> Value {
             cursor_max += high * 3600.0;
             let e = {
                 let (y, mo, d, h, mi, s) = epoch_to_parts(cursor_min as u64);
-                format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}+00:00", y, mo, d, h, mi, s)
+                format!(
+                    "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}+00:00",
+                    y, mo, d, h, mi, s
+                )
             };
             let l = {
                 let (y, mo, d, h, mi, s) = epoch_to_parts(cursor_max as u64);
-                format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}+00:00", y, mo, d, h, mi, s)
+                format!(
+                    "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}+00:00",
+                    y, mo, d, h, mi, s
+                )
             };
             (Value::String(e), Value::String(l))
         } else {
@@ -722,9 +820,9 @@ pub fn work_evaluations(state: &Value) -> Value {
         } else {
             "product_evolution"
         };
-        let entry = action_groups.entry(group.to_string()).or_insert_with(|| {
-            json!({"attempted": 0, "accepted": 0, "rejected_or_no_effect": 0})
-        });
+        let entry = action_groups
+            .entry(group.to_string())
+            .or_insert_with(|| json!({"attempted": 0, "accepted": 0, "rejected_or_no_effect": 0}));
         entry["attempted"] = json!(entry["attempted"].as_i64().unwrap_or(0) + 1);
         match op["status"].as_str() {
             Some("ACCEPTED") => {
@@ -757,13 +855,16 @@ pub fn context_view(state: &Value) -> Value {
         .iter()
         .map(|item| {
             let mut m = item.as_object().cloned().unwrap_or_default();
-            m.entry("origin".to_string()).or_insert_with(|| json!("USER_SUPPLIED"));
+            m.entry("origin".to_string())
+                .or_insert_with(|| json!("USER_SUPPLIED"));
             Value::Object(m)
         })
         .collect();
 
     let reasoning = state["reasoning_memory"].as_array().unwrap_or(&empty_arr);
-    let external_obs = state["external_metric_state"]["latest"].as_array().unwrap_or(&empty_arr);
+    let external_obs = state["external_metric_state"]["latest"]
+        .as_array()
+        .unwrap_or(&empty_arr);
     let objectives = state["objectives"].as_array().unwrap_or(&empty_arr);
 
     json!({
@@ -794,11 +895,21 @@ pub fn resource_accounting(config: &Value, state: &Value) -> Value {
 
     let recent_24h = calls
         .iter()
-        .filter(|c| c["at"].as_str().and_then(parse_iso).map_or(false, |ts| current - ts < 86400.0))
+        .filter(|c| {
+            c["at"]
+                .as_str()
+                .and_then(parse_iso)
+                .map_or(false, |ts| current - ts < 86400.0)
+        })
         .count();
     let recent_30d = calls
         .iter()
-        .filter(|c| c["at"].as_str().and_then(parse_iso).map_or(false, |ts| current - ts < 2592000.0))
+        .filter(|c| {
+            c["at"]
+                .as_str()
+                .and_then(parse_iso)
+                .map_or(false, |ts| current - ts < 2592000.0)
+        })
         .count();
 
     let runtime = &state["runtime_efficiency"];
@@ -825,7 +936,12 @@ pub fn resource_accounting(config: &Value, state: &Value) -> Value {
         })
         .count();
 
-    let open_statuses = ["planned", "policy_blocked", "deferred_budget", "needs_reassessment"];
+    let open_statuses = [
+        "planned",
+        "policy_blocked",
+        "deferred_budget",
+        "needs_reassessment",
+    ];
     let stale_goals = state["objectives"]
         .as_array()
         .unwrap_or(&empty_arr)
@@ -844,12 +960,18 @@ pub fn resource_accounting(config: &Value, state: &Value) -> Value {
         .filter(|c| {
             matches!(
                 c["outcome"].as_str(),
-                Some("failed") | Some("no_action") | Some("ineligible") | Some("no_effect") | Some("concurrent_change")
+                Some("failed")
+                    | Some("no_action")
+                    | Some("ineligible")
+                    | Some("no_effect")
+                    | Some("concurrent_change")
             )
         })
         .count();
 
-    let streak = executor["unproductive_discovery_streak"].as_u64().unwrap_or(0) as usize;
+    let streak = executor["unproductive_discovery_streak"]
+        .as_u64()
+        .unwrap_or(0) as usize;
     let exhausted_threshold = limits["discovery_yield_exhausted_threshold"]
         .as_u64()
         .unwrap_or(5) as usize;
@@ -858,8 +980,14 @@ pub fn resource_accounting(config: &Value, state: &Value) -> Value {
     let productive_30d = calls
         .iter()
         .filter(|c| {
-            c["at"].as_str().and_then(parse_iso).map_or(false, |ts| current - ts < 2592000.0)
-                && matches!(c["outcome"].as_str(), Some("objective_created") | Some("accepted"))
+            c["at"]
+                .as_str()
+                .and_then(parse_iso)
+                .map_or(false, |ts| current - ts < 2592000.0)
+                && matches!(
+                    c["outcome"].as_str(),
+                    Some("objective_created") | Some("accepted")
+                )
         })
         .count();
     let discovery_yield_30d: Option<f64> = if !calls.is_empty() {
@@ -926,7 +1054,9 @@ pub fn resource_accounting(config: &Value, state: &Value) -> Value {
         None => Value::Null,
     };
 
-    let probe_seconds = runtime["availability_probe_seconds"].as_f64().unwrap_or(0.0);
+    let probe_seconds = runtime["availability_probe_seconds"]
+        .as_f64()
+        .unwrap_or(0.0);
     let availability_probe_efficiency = json!({
         "readiness_transitions_observed": readiness_transitions,
         "transitions_per_probe": if probe_count > 0 { json!(readiness_transitions as f64 / probe_count as f64) } else { Value::Null },
@@ -977,13 +1107,21 @@ pub fn executor_efficiency_vital(config: &Value, state: &Value) -> Value {
         let selected: Vec<&Value> = calls
             .iter()
             .filter(|c| {
-                c["at"].as_str().and_then(parse_iso).map_or(false, |ts| current - ts < seconds)
+                c["at"]
+                    .as_str()
+                    .and_then(parse_iso)
+                    .map_or(false, |ts| current - ts < seconds)
             })
             .collect();
         let count = selected.len();
         let productive = selected
             .iter()
-            .filter(|c| matches!(c["outcome"].as_str(), Some("objective_created") | Some("accepted")))
+            .filter(|c| {
+                matches!(
+                    c["outcome"].as_str(),
+                    Some("objective_created") | Some("accepted")
+                )
+            })
             .count();
         let accepted = selected
             .iter()
@@ -991,11 +1129,19 @@ pub fn executor_efficiency_vital(config: &Value, state: &Value) -> Value {
             .count();
         let improved: i64 = selected
             .iter()
-            .map(|c| c["observed_metric_effect"]["improved"].as_i64().unwrap_or(0))
+            .map(|c| {
+                c["observed_metric_effect"]["improved"]
+                    .as_i64()
+                    .unwrap_or(0)
+            })
             .sum();
         let regressed: i64 = selected
             .iter()
-            .map(|c| c["observed_metric_effect"]["regressed"].as_i64().unwrap_or(0))
+            .map(|c| {
+                c["observed_metric_effect"]["regressed"]
+                    .as_i64()
+                    .unwrap_or(0)
+            })
             .sum();
         json!({
             "model_calls": count,
@@ -1010,7 +1156,9 @@ pub fn executor_efficiency_vital(config: &Value, state: &Value) -> Value {
     };
 
     let executor_state = &state["executor_state"];
-    let streak = executor_state["unproductive_discovery_streak"].as_u64().unwrap_or(0) as usize;
+    let streak = executor_state["unproductive_discovery_streak"]
+        .as_u64()
+        .unwrap_or(0) as usize;
     let exhausted_threshold = config["executor"]["discovery_yield_exhausted_threshold"]
         .as_u64()
         .unwrap_or(5) as usize;
@@ -1049,7 +1197,11 @@ pub fn evolution_vital(config: &Value, state: &Value) -> Value {
         &config["evaluation_system"]
     };
     let empty_obj = json!({});
-    let settings = if settings.is_null() { &empty_obj } else { settings };
+    let settings = if settings.is_null() {
+        &empty_obj
+    } else {
+        settings
+    };
     let weights = &settings["weights"];
     let current = now_ts();
 
@@ -1083,43 +1235,93 @@ pub fn evolution_vital(config: &Value, state: &Value) -> Value {
             .iter()
             .filter_map(|c| {
                 let e = &c["observed_metric_effect"];
-                if e.is_object() { Some(e) } else { None }
+                if e.is_object() {
+                    Some(e)
+                } else {
+                    None
+                }
             })
             .collect();
-        let improved: i64 = effects.iter().map(|e| e["improved"].as_i64().unwrap_or(0)).sum();
-        let regressed: i64 = effects.iter().map(|e| e["regressed"].as_i64().unwrap_or(0)).sum();
+        let improved: i64 = effects
+            .iter()
+            .map(|e| e["improved"].as_i64().unwrap_or(0))
+            .sum();
+        let regressed: i64 = effects
+            .iter()
+            .map(|e| e["regressed"].as_i64().unwrap_or(0))
+            .sum();
 
         let mut components: HashMap<String, f64> = HashMap::new();
         if !calls.is_empty() {
             let productive = calls
                 .iter()
-                .filter(|c| matches!(c["outcome"].as_str(), Some("objective_created") | Some("accepted")))
+                .filter(|c| {
+                    matches!(
+                        c["outcome"].as_str(),
+                        Some("objective_created") | Some("accepted")
+                    )
+                })
                 .count();
-            components.insert("productive_call_yield".into(), productive as f64 / calls.len() as f64);
+            components.insert(
+                "productive_call_yield".into(),
+                productive as f64 / calls.len() as f64,
+            );
         }
         if !executions.is_empty() {
-            let accepted = executions.iter().filter(|c| c["outcome"].as_str() == Some("accepted")).count();
-            components.insert("execution_acceptance".into(), accepted as f64 / executions.len() as f64);
+            let accepted = executions
+                .iter()
+                .filter(|c| c["outcome"].as_str() == Some("accepted"))
+                .count();
+            components.insert(
+                "execution_acceptance".into(),
+                accepted as f64 / executions.len() as f64,
+            );
         }
         if improved + regressed > 0 {
-            components.insert("regression_safety".into(), improved as f64 / (improved + regressed) as f64);
+            components.insert(
+                "regression_safety".into(),
+                improved as f64 / (improved + regressed) as f64,
+            );
         }
         if !objectives.is_empty() {
-            let completed = objectives.iter().filter(|o| o["status"].as_str() == Some("completed")).count();
-            components.insert("goal_completion".into(), completed as f64 / objectives.len() as f64);
+            let completed = objectives
+                .iter()
+                .filter(|o| o["status"].as_str() == Some("completed"))
+                .count();
+            components.insert(
+                "goal_completion".into(),
+                completed as f64 / objectives.len() as f64,
+            );
         }
 
-        let applicable_weight: f64 = components.keys().map(|name| weights[name].as_f64().unwrap_or(0.0)).sum();
+        let applicable_weight: f64 = components
+            .keys()
+            .map(|name| weights[name].as_f64().unwrap_or(0.0))
+            .sum();
         let score: Option<f64> = if applicable_weight > 0.0 {
-            Some(100.0 * components.iter().map(|(name, v)| v * weights[name].as_f64().unwrap_or(0.0)).sum::<f64>() / applicable_weight)
+            Some(
+                100.0
+                    * components
+                        .iter()
+                        .map(|(name, v)| v * weights[name].as_f64().unwrap_or(0.0))
+                        .sum::<f64>()
+                    / applicable_weight,
+            )
         } else {
             None
         };
 
-        let evidence_units = calls.len() + objectives.len() + improved as usize + regressed as usize;
-        let minimum = settings["minimum_evidence_units"].as_u64().unwrap_or(5).max(1) as usize;
+        let evidence_units =
+            calls.len() + objectives.len() + improved as usize + regressed as usize;
+        let minimum = settings["minimum_evidence_units"]
+            .as_u64()
+            .unwrap_or(5)
+            .max(1) as usize;
         let days = seconds / 86400.0;
-        let accepted_exec = executions.iter().filter(|c| c["outcome"].as_str() == Some("accepted")).count();
+        let accepted_exec = executions
+            .iter()
+            .filter(|c| c["outcome"].as_str() == Some("accepted"))
+            .count();
 
         json!({
             "diagnostic_score": score,
@@ -1150,7 +1352,12 @@ fn objective_outcomes(state: &Value) -> Value {
     let empty_arr = vec![];
     let objectives = state["objectives"].as_array().unwrap_or(&empty_arr);
     let now_ts_val = now_ts();
-    let open_statuses = ["planned", "policy_blocked", "deferred_budget", "needs_reassessment"];
+    let open_statuses = [
+        "planned",
+        "policy_blocked",
+        "deferred_budget",
+        "needs_reassessment",
+    ];
 
     let mut by_status: HashMap<String, usize> = HashMap::new();
     let mut stalled_30d = 0usize;
@@ -1169,8 +1376,16 @@ fn objective_outcomes(state: &Value) -> Value {
 
     let total: usize = by_status.values().sum();
     let completed = by_status.get("completed").copied().unwrap_or(0);
-    let completion_rate: Value = if total > 0 { json!(completed as f64 / total as f64) } else { Value::Null };
-    let stall_rate: Value = if total > 0 { json!(stalled_30d as f64 / total as f64) } else { Value::Null };
+    let completion_rate: Value = if total > 0 {
+        json!(completed as f64 / total as f64)
+    } else {
+        Value::Null
+    };
+    let stall_rate: Value = if total > 0 {
+        json!(stalled_30d as f64 / total as f64)
+    } else {
+        Value::Null
+    };
 
     json!({
         "total": total,
@@ -1209,9 +1424,7 @@ pub fn vitals_snapshot(config: &Value, state: &Value) -> VitalsSnapshot {
             .unwrap_or("UNKNOWN")
             .to_string(),
         aps_score: state["aps_score"].as_f64().unwrap_or(0.0),
-        cycle_count: state["runtime_efficiency"]["cycles"]
-            .as_u64()
-            .unwrap_or(0) as usize,
+        cycle_count: state["runtime_efficiency"]["cycles"].as_u64().unwrap_or(0) as usize,
         objectives_count: state["objectives"].as_array().map_or(0, |a| a.len()),
         evidence_count: state["evidence"].as_array().map_or(0, |a| a.len()),
         last_cycle_at: state["checkpoints"]
@@ -1230,7 +1443,10 @@ pub fn vitals_snapshot(config: &Value, state: &Value) -> VitalsSnapshot {
 /// Build the full vitals JSON map (matches the Python `vitals_snapshot` output).
 pub fn vitals_snapshot_full(config: &Value, state: &Value) -> Value {
     let empty_arr = vec![];
-    let profile = match state["progress_profiles"].as_array().and_then(|a| a.first()) {
+    let profile = match state["progress_profiles"]
+        .as_array()
+        .and_then(|a| a.first())
+    {
         Some(p) => p.clone(),
         None => json!({"measures": {}, "next_follow_up": null}),
     };
@@ -1245,14 +1461,17 @@ pub fn vitals_snapshot_full(config: &Value, state: &Value) -> Value {
         let reference = previous.unwrap_or(baseline);
         let direction = measure["direction"].as_str().unwrap_or("nondecreasing");
         let target = measure["target"].as_f64().unwrap_or(0.0);
-        progress.insert(name.clone(), json!({
-            "baseline": baseline,
-            "previous": measure.get("previous").cloned().unwrap_or(Value::Null),
-            "current": current,
-            "target": target,
-            "direction": direction,
-            "trend": compare(direction, current, reference),
-        }));
+        progress.insert(
+            name.clone(),
+            json!({
+                "baseline": baseline,
+                "previous": measure.get("previous").cloned().unwrap_or(Value::Null),
+                "current": current,
+                "target": target,
+                "direction": direction,
+                "trend": compare(direction, current, reference),
+            }),
+        );
     }
 
     let executor_state = &state["executor_state"];
@@ -1261,18 +1480,30 @@ pub fn vitals_snapshot_full(config: &Value, state: &Value) -> Value {
         .as_array()
         .unwrap_or(&empty_arr)
         .iter()
-        .filter(|c| c["at"].as_str().and_then(parse_iso).map_or(false, |ts| current - ts < 2592000.0))
+        .filter(|c| {
+            c["at"]
+                .as_str()
+                .and_then(parse_iso)
+                .map_or(false, |ts| current - ts < 2592000.0)
+        })
         .collect();
     let calls_24h: Vec<&&Value> = calls_30d
         .iter()
-        .filter(|c| c["at"].as_str().and_then(parse_iso).map_or(false, |ts| current - ts < 86400.0))
+        .filter(|c| {
+            c["at"]
+                .as_str()
+                .and_then(parse_iso)
+                .map_or(false, |ts| current - ts < 86400.0)
+        })
         .collect();
 
     let settings = &config["executor"];
     let external = &state["external_metric_state"];
     let runtime_efficiency = &state["runtime_efficiency"];
     let efficiency_cycles = runtime_efficiency["cycles"].as_u64().unwrap_or(0) as usize;
-    let suppressed_writes = runtime_efficiency["suppressed_writes"].as_u64().unwrap_or(0) as usize;
+    let suppressed_writes = runtime_efficiency["suppressed_writes"]
+        .as_u64()
+        .unwrap_or(0) as usize;
 
     // Custom vitals
     let observed_values: HashMap<String, Value> = external["latest"]
@@ -1287,7 +1518,10 @@ pub fn vitals_snapshot_full(config: &Value, state: &Value) -> Value {
     let flattened: HashMap<String, f64> = observed_values
         .values()
         .filter_map(|v| v.as_object())
-        .flat_map(|m| m.iter().filter_map(|(k, v)| v.as_f64().map(|f| (k.clone(), f))))
+        .flat_map(|m| {
+            m.iter()
+                .filter_map(|(k, v)| v.as_f64().map(|f| (k.clone(), f)))
+        })
         .collect();
 
     let custom_vitals: Vec<Value> = state["vital_definitions"]
@@ -1301,7 +1535,9 @@ pub fn vitals_snapshot_full(config: &Value, state: &Value) -> Value {
             let denominator = denominator_name.and_then(|n| flattened.get(n).copied());
             let (value, status): (Value, &str) = if numerator.is_none() {
                 (Value::Null, "AWAITING_METRIC")
-            } else if denominator_name.is_some() && (denominator.is_none() || denominator == Some(0.0)) {
+            } else if denominator_name.is_some()
+                && (denominator.is_none() || denominator == Some(0.0))
+            {
                 (Value::Null, "AWAITING_VALID_DENOMINATOR")
             } else {
                 let v = if let Some(denom) = denominator {
@@ -1326,20 +1562,33 @@ pub fn vitals_snapshot_full(config: &Value, state: &Value) -> Value {
     let progress_known = !progress.is_empty();
     let progress_len = progress.len() as f64;
     let progress_score: Option<f64> = if progress_known {
-        let improved = progress.values().filter(|m| m["trend"].as_str() == Some("improved")).count() as f64;
-        let stable = progress.values().filter(|m| m["trend"].as_str() == Some("stable")).count() as f64;
+        let improved = progress
+            .values()
+            .filter(|m| m["trend"].as_str() == Some("improved"))
+            .count() as f64;
+        let stable = progress
+            .values()
+            .filter(|m| m["trend"].as_str() == Some("stable"))
+            .count() as f64;
         Some((improved + 0.5 * stable) / progress_len)
     } else {
         None
     };
     let lifecycle = state["lifecycle_state"].as_str().unwrap_or("UNKNOWN");
-    let safety_score = if lifecycle == "BLOCKED" || state["unresolved_effects"].as_array().map_or(false, |a| !a.is_empty()) {
+    let safety_score = if lifecycle == "BLOCKED"
+        || state["unresolved_effects"]
+            .as_array()
+            .map_or(false, |a| !a.is_empty())
+    {
         0.0f64
     } else {
         1.0f64
     };
     let efficiency_score = long_evolution["diagnostic_score"].as_f64();
-    let evidence_min = config["evaluation_system"]["minimum_evidence_units"].as_u64().unwrap_or(5).max(1) as f64;
+    let evidence_min = config["evaluation_system"]["minimum_evidence_units"]
+        .as_u64()
+        .unwrap_or(5)
+        .max(1) as f64;
     let evidence_units_long = long_evolution["evidence_units"].as_f64().unwrap_or(0.0);
     let long_confidence = long_evolution["confidence"].as_f64().unwrap_or(0.0);
 
@@ -1374,7 +1623,9 @@ pub fn vitals_snapshot_full(config: &Value, state: &Value) -> Value {
         vetoes.push("failed safety or continuity condition");
     }
     let qualified = coverage == 1.0
-        && available.iter().all(|d| d["confidence"].as_f64().unwrap_or(0.0) >= 0.5)
+        && available
+            .iter()
+            .all(|d| d["confidence"].as_f64().unwrap_or(0.0) >= 0.5)
         && vetoes.is_empty();
     let overall_score: Value = if qualified {
         let sum: f64 = available.iter().filter_map(|d| d["score"].as_f64()).sum();
@@ -1393,25 +1644,48 @@ pub fn vitals_snapshot_full(config: &Value, state: &Value) -> Value {
     });
 
     // Controller recovery
-    let repair_registry = state["system_repair_registry"].as_object().cloned().unwrap_or_default();
+    let repair_registry = state["system_repair_registry"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
     let mut repair_statuses: HashMap<String, usize> = HashMap::new();
     for entry in repair_registry.values() {
         let s = entry["status"].as_str().unwrap_or("UNKNOWN").to_string();
         *repair_statuses.entry(s).or_insert(0) += 1;
     }
 
-    let unproductive_streak = executor_state["unproductive_discovery_streak"].as_u64().unwrap_or(0);
-    let disc_threshold = settings["discovery_yield_exhausted_threshold"].as_u64().unwrap_or(5);
+    let unproductive_streak = executor_state["unproductive_discovery_streak"]
+        .as_u64()
+        .unwrap_or(0);
+    let disc_threshold = settings["discovery_yield_exhausted_threshold"]
+        .as_u64()
+        .unwrap_or(5);
     let disc_exhausted = unproductive_streak >= disc_threshold;
 
     let productive_yield_30d: Value = if !calls_30d.is_empty() {
-        let p = calls_30d.iter().filter(|c| matches!(c["outcome"].as_str(), Some("objective_created") | Some("accepted"))).count();
+        let p = calls_30d
+            .iter()
+            .filter(|c| {
+                matches!(
+                    c["outcome"].as_str(),
+                    Some("objective_created") | Some("accepted")
+                )
+            })
+            .count();
         json!(p as f64 / calls_30d.len() as f64)
     } else {
         Value::Null
     };
     let productive_yield_24h: Value = if !calls_24h.is_empty() {
-        let p = calls_24h.iter().filter(|c| matches!(c["outcome"].as_str(), Some("objective_created") | Some("accepted"))).count();
+        let p = calls_24h
+            .iter()
+            .filter(|c| {
+                matches!(
+                    c["outcome"].as_str(),
+                    Some("objective_created") | Some("accepted")
+                )
+            })
+            .count();
         json!(p as f64 / calls_24h.len() as f64)
     } else {
         Value::Null
@@ -1423,26 +1697,32 @@ pub fn vitals_snapshot_full(config: &Value, state: &Value) -> Value {
     let mut by_status_sources: serde_json::Map<String, Value> = serde_json::Map::new();
     for s in &["CONFIGURED", "OBSERVED", "ACTED"] {
         let count = sources_obj.map_or(0, |m| {
-            m.values().filter(|r| r["status"].as_str() == Some(s)).count()
+            m.values()
+                .filter(|r| r["status"].as_str() == Some(s))
+                .count()
         });
         by_status_sources.insert(s.to_string(), json!(count));
     }
-    let observed_sources: Vec<Value> = sources_obj
-        .map_or(vec![], |m| {
-            m.iter()
-                .filter(|(_, r)| matches!(r["status"].as_str(), Some("OBSERVED") | Some("ACTED")))
-                .map(|(sid, r)| json!({
+    let observed_sources: Vec<Value> = sources_obj.map_or(vec![], |m| {
+        m.iter()
+            .filter(|(_, r)| matches!(r["status"].as_str(), Some("OBSERVED") | Some("ACTED")))
+            .map(|(sid, r)| {
+                json!({
                     "id": sid,
                     "kind": r["kind"],
                     "status": r["status"],
                     "enabled": r.get("enabled").cloned().unwrap_or_else(|| json!(true)),
-                }))
-                .collect()
-        });
+                })
+            })
+            .collect()
+    });
 
     let connectors: Vec<Value> = {
         let mut map: serde_json::Map<String, Value> = serde_json::Map::new();
-        for src in config["external_metrics"]["sources"].as_array().unwrap_or(&empty_arr) {
+        for src in config["external_metrics"]["sources"]
+            .as_array()
+            .unwrap_or(&empty_arr)
+        {
             if let Some(id) = src["id"].as_str() {
                 let mut s = src.as_object().cloned().unwrap_or_default();
                 s.insert("status".into(), json!("ACTIVE"));
@@ -1563,20 +1843,35 @@ pub fn render(state: &Value) -> String {
     let measures = profile["measures"].as_object().cloned().unwrap_or_default();
 
     let mut lines = vec![
-        format!("Lifecycle: {}", state["lifecycle_state"].as_str().unwrap_or("UNKNOWN")),
-        format!("Intent: {}", state["intent"]["purpose"].as_str().unwrap_or("")),
+        format!(
+            "Lifecycle: {}",
+            state["lifecycle_state"].as_str().unwrap_or("UNKNOWN")
+        ),
+        format!(
+            "Intent: {}",
+            state["intent"]["purpose"].as_str().unwrap_or("")
+        ),
         format!("State version: {}", state["state_version"]),
-        format!("Current objective: {}", state["current_objective"].as_str().unwrap_or("none")),
+        format!(
+            "Current objective: {}",
+            state["current_objective"].as_str().unwrap_or("none")
+        ),
         "Progress:".to_string(),
     ];
     for (name, measure) in &measures {
         let baseline = measure["baseline"].as_f64().unwrap_or(0.0);
         let current = measure["current"].as_f64().unwrap_or(0.0);
         let target = measure["target"].as_f64().unwrap_or(0.0);
-        lines.push(format!("  {}: baseline={} current={} target={}", name, baseline, current, target));
+        lines.push(format!(
+            "  {}: baseline={} current={} target={}",
+            name, baseline, current, target
+        ));
     }
     lines.push(format!("Next follow-up: {}", profile["next_follow_up"]));
-    lines.push(format!("Executor available: {}", executor_state["available"]));
+    lines.push(format!(
+        "Executor available: {}",
+        executor_state["available"]
+    ));
     let pool = executor_state["provider_pool"].as_object();
     let pool_str = pool.map_or("none".to_string(), |p| {
         if p.is_empty() {
@@ -1585,7 +1880,10 @@ pub fn render(state: &Value) -> String {
             p.iter()
                 .filter_map(|(pid, ps)| {
                     if ps.is_object() {
-                        Some(format!(" {}(available={} authenticated={})", pid, ps["available"], ps["authenticated"]))
+                        Some(format!(
+                            " {}(available={} authenticated={})",
+                            pid, ps["available"], ps["authenticated"]
+                        ))
                     } else {
                         None
                     }
@@ -1594,45 +1892,94 @@ pub fn render(state: &Value) -> String {
         }
     });
     lines.push(format!("Executor pool:{}", pool_str));
-    lines.push(format!("Last availability check: {}",
-        executor_state["last_availability_check"].as_str().unwrap_or("never")));
-    lines.push(format!("Executor failures: {}", executor_state["failures"].as_array().map_or(0, |a| a.len())));
-    lines.push(format!("Executor calls retained (30d): {}",
-        executor_state["executor_calls"].as_array().map_or(0, |a| a.len())));
-    lines.push(format!("Executor budget: {}",
-        executor_state["discovery_budget_status"].as_str().unwrap_or("WITHIN_BUDGET")));
+    lines.push(format!(
+        "Last availability check: {}",
+        executor_state["last_availability_check"]
+            .as_str()
+            .unwrap_or("never")
+    ));
+    lines.push(format!(
+        "Executor failures: {}",
+        executor_state["failures"].as_array().map_or(0, |a| a.len())
+    ));
+    lines.push(format!(
+        "Executor calls retained (30d): {}",
+        executor_state["executor_calls"]
+            .as_array()
+            .map_or(0, |a| a.len())
+    ));
+    lines.push(format!(
+        "Executor budget: {}",
+        executor_state["discovery_budget_status"]
+            .as_str()
+            .unwrap_or("WITHIN_BUDGET")
+    ));
 
-    let streak = executor_state["unproductive_discovery_streak"].as_u64().unwrap_or(0);
+    let streak = executor_state["unproductive_discovery_streak"]
+        .as_u64()
+        .unwrap_or(0);
     let threshold = 5u64;
-    lines.push(format!("Unproductive discovery streak: {}/{} (exhausted at threshold)", streak, threshold));
+    lines.push(format!(
+        "Unproductive discovery streak: {}/{} (exhausted at threshold)",
+        streak, threshold
+    ));
     if streak >= threshold {
         lines.push("DISCOVERY_YIELD_EXHAUSTED: streak reached threshold; next discovery requires a qualifying reset event (new goal, new evidence, intent change, or force-discovery)".to_string());
     }
     if let Some(reason) = executor_state["discovery_defer_reason"].as_str() {
         lines.push(format!("Discovery defer reason: {}", reason));
     }
-    lines.push(format!("Self-evolution policy: {}",
-        state["self_evolution_policy"]["mode"].as_str().unwrap_or("DISABLED")));
-    lines.push(format!("External metrics: {} ({} sources observed)",
-        state["external_metric_state"]["mode"].as_str().unwrap_or("DISABLED"),
-        state["external_metric_state"]["latest"].as_array().map_or(0, |a| a.len())));
-    lines.push(format!("Reasoning memory: {} structured patterns",
-        state["reasoning_memory"].as_array().map_or(0, |a| a.len())));
-    lines.push(format!("Unresolved effects: {}",
-        state["unresolved_effects"].as_array().map_or(0, |a| a.len())));
+    lines.push(format!(
+        "Self-evolution policy: {}",
+        state["self_evolution_policy"]["mode"]
+            .as_str()
+            .unwrap_or("DISABLED")
+    ));
+    lines.push(format!(
+        "External metrics: {} ({} sources observed)",
+        state["external_metric_state"]["mode"]
+            .as_str()
+            .unwrap_or("DISABLED"),
+        state["external_metric_state"]["latest"]
+            .as_array()
+            .map_or(0, |a| a.len())
+    ));
+    lines.push(format!(
+        "Reasoning memory: {} structured patterns",
+        state["reasoning_memory"].as_array().map_or(0, |a| a.len())
+    ));
+    lines.push(format!(
+        "Unresolved effects: {}",
+        state["unresolved_effects"]
+            .as_array()
+            .map_or(0, |a| a.len())
+    ));
 
     // Technique gate summary
     if let Some(log) = state["technique_application_log"].as_array() {
-        let recent: Vec<&Value> = if log.len() > 12 { &log[log.len()-12..] } else { log }.iter().collect();
+        let recent: Vec<&Value> = if log.len() > 12 {
+            &log[log.len() - 12..]
+        } else {
+            log
+        }
+        .iter()
+        .collect();
         let summary: serde_json::Map<String, Value> = recent
             .iter()
-            .filter_map(|r| r["technique"].as_str().map(|t| (t.to_string(), r["verdict"].clone())))
+            .filter_map(|r| {
+                r["technique"]
+                    .as_str()
+                    .map(|t| (t.to_string(), r["verdict"].clone()))
+            })
             .collect();
         lines.push(format!("  technique-gate: {:?}", summary));
     }
 
     let eval_sys = &state["evaluation_system"];
-    let last_assessment = eval_sys["last_assessment"].as_str().unwrap_or("").to_lowercase();
+    let last_assessment = eval_sys["last_assessment"]
+        .as_str()
+        .unwrap_or("")
+        .to_lowercase();
     let evidence_count = state["evidence"].as_array().map_or(0, |a| a.len());
     let min_units = eval_sys["minimum_evidence_units"].as_u64().unwrap_or(5) as usize;
     let evidence_blocked = last_assessment.contains("insufficient") || evidence_count < min_units;
@@ -1702,7 +2049,13 @@ pub fn render_vitals(vitals: &VitalsSnapshot) -> String {
 // ── render_cycle ──────────────────────────────────────────────────────────────
 
 /// Render one autonomous cycle event as a string (or JSON).
-pub fn render_cycle(state: &Value, outcome: &Value, index: usize, json_mode: bool, verbose: bool) -> String {
+pub fn render_cycle(
+    state: &Value,
+    outcome: &Value,
+    index: usize,
+    json_mode: bool,
+    verbose: bool,
+) -> String {
     let empty_obj = json!({});
     let empty_arr = vec![];
     let profile = state["progress_profiles"]
@@ -1719,18 +2072,25 @@ pub fn render_cycle(state: &Value, outcome: &Value, index: usize, json_mode: boo
         let previous = measure["previous"].as_f64();
         let reference = previous.unwrap_or(baseline);
         let direction = measure["direction"].as_str().unwrap_or("nondecreasing");
-        metrics.insert(name.clone(), json!({
-            "baseline": baseline,
-            "previous": measure.get("previous").cloned().unwrap_or(Value::Null),
-            "current": current,
-            "target": measure["target"].as_f64().unwrap_or(0.0),
-            "trend": compare(direction, current, reference),
-        }));
+        metrics.insert(
+            name.clone(),
+            json!({
+                "baseline": baseline,
+                "previous": measure.get("previous").cloned().unwrap_or(Value::Null),
+                "current": current,
+                "target": measure["target"].as_f64().unwrap_or(0.0),
+                "trend": compare(direction, current, reference),
+            }),
+        );
     }
 
-    let objective = outcome["objective"].as_object().map(|_| &outcome["objective"]);
+    let objective = outcome["objective"]
+        .as_object()
+        .map(|_| &outcome["objective"]);
     let plan = outcome["plan"].as_object().map(|_| &outcome["plan"]);
-    let execution = outcome["execution"].as_object().map(|_| &outcome["execution"]);
+    let execution = outcome["execution"]
+        .as_object()
+        .map(|_| &outcome["execution"]);
 
     let decision_trace = json!({
         "decision": objective.map_or_else(|| outcome["outcome"].clone(), |o| o["title"].clone()),
@@ -1750,11 +2110,21 @@ pub fn render_cycle(state: &Value, outcome: &Value, index: usize, json_mode: boo
         .as_array()
         .unwrap_or(&empty_arr)
         .iter()
-        .filter(|c| c["at"].as_str().and_then(parse_iso).map_or(false, |ts| budget_now - ts < 2592000.0))
+        .filter(|c| {
+            c["at"]
+                .as_str()
+                .and_then(parse_iso)
+                .map_or(false, |ts| budget_now - ts < 2592000.0)
+        })
         .collect();
     let budget_calls_24h: Vec<&&Value> = budget_calls_30d
         .iter()
-        .filter(|c| c["at"].as_str().and_then(parse_iso).map_or(false, |ts| budget_now - ts < 86400.0))
+        .filter(|c| {
+            c["at"]
+                .as_str()
+                .and_then(parse_iso)
+                .map_or(false, |ts| budget_now - ts < 86400.0)
+        })
         .collect();
 
     let event = json!({
@@ -1800,7 +2170,8 @@ pub fn render_cycle(state: &Value, outcome: &Value, index: usize, json_mode: boo
     let summary = objective
         .map(|o| o["title"].as_str().unwrap_or("").to_string())
         .unwrap_or_else(|| {
-            outcome["reason"].as_str()
+            outcome["reason"]
+                .as_str()
                 .unwrap_or_else(|| outcome["outcome"].as_str().unwrap_or(""))
                 .to_string()
         });
@@ -1808,7 +2179,10 @@ pub fn render_cycle(state: &Value, outcome: &Value, index: usize, json_mode: boo
     let outcome_str = outcome["outcome"].as_str().unwrap_or("");
     let at_str = event["at"].as_str().unwrap_or("");
     let mut lines = vec![
-        format!("[{}] cycle={} lifecycle={} outcome={}", at_str, index, lifecycle, outcome_str),
+        format!(
+            "[{}] cycle={} lifecycle={} outcome={}",
+            at_str, index, lifecycle, outcome_str
+        ),
         format!("  activity: {}", summary),
     ];
 
@@ -1822,9 +2196,13 @@ pub fn render_cycle(state: &Value, outcome: &Value, index: usize, json_mode: boo
         let validation = event["decision_trace"]["validation"].as_str().unwrap_or("");
         let next = event["next_follow_up"].as_str().unwrap_or("");
         lines.push(format!("  validation: {} | next: {}", validation, next));
-        let budget_status = event["executor_credit_budget"]["status"].as_str().unwrap_or("WITHIN_BUDGET");
+        let budget_status = event["executor_credit_budget"]["status"]
+            .as_str()
+            .unwrap_or("WITHIN_BUDGET");
         if budget_status != "WITHIN_BUDGET" {
-            let defer = executor_state["discovery_defer_reason"].as_str().unwrap_or(budget_status);
+            let defer = executor_state["discovery_defer_reason"]
+                .as_str()
+                .unwrap_or(budget_status);
             lines.push(format!("  discovery-deferred: {}", defer));
         }
         if let Some(pv) = event["progress_vector"].as_f64() {
@@ -1834,9 +2212,15 @@ pub fn render_cycle(state: &Value, outcome: &Value, index: usize, json_mode: boo
             lines.push(format!(
                 "  recovery-pending: manifest={} cause={} progress={} delta={}",
                 rm.get("manifest_id").and_then(|v| v.as_str()).unwrap_or(""),
-                rm.get("emission_cause").and_then(|v| v.as_str()).unwrap_or(""),
-                rm.get("progress_at_emit").and_then(|v| v.as_str()).unwrap_or(""),
-                rm.get("goal_delta").and_then(|v| v.as_str()).unwrap_or("unknown"),
+                rm.get("emission_cause")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(""),
+                rm.get("progress_at_emit")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(""),
+                rm.get("goal_delta")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("unknown"),
             ));
         }
         return lines.join("\n");
@@ -1844,10 +2228,22 @@ pub fn render_cycle(state: &Value, outcome: &Value, index: usize, json_mode: boo
 
     // Verbose mode
     lines.extend([
-        format!("  decision-basis: {}", event["decision_trace"]["basis"].as_str().unwrap_or("")),
-        format!("  authority: {}", event["decision_trace"]["authority"].as_str().unwrap_or("")),
-        format!("  candidate-comparison: {}", event["decision_trace"]["alternatives"]),
-        format!("  validation: {}", event["decision_trace"]["validation"].as_str().unwrap_or("")),
+        format!(
+            "  decision-basis: {}",
+            event["decision_trace"]["basis"].as_str().unwrap_or("")
+        ),
+        format!(
+            "  authority: {}",
+            event["decision_trace"]["authority"].as_str().unwrap_or("")
+        ),
+        format!(
+            "  candidate-comparison: {}",
+            event["decision_trace"]["alternatives"]
+        ),
+        format!(
+            "  validation: {}",
+            event["decision_trace"]["validation"].as_str().unwrap_or("")
+        ),
     ]);
     let steps: Vec<&str> = event["decision_trace"]["planned_steps"]
         .as_array()
@@ -1861,9 +2257,13 @@ pub fn render_cycle(state: &Value, outcome: &Value, index: usize, json_mode: boo
     if !changed_files.is_empty() {
         lines.push(format!("  changed-files: {}", changed_files.join(", ")));
     }
-    let budget_status = event["executor_credit_budget"]["status"].as_str().unwrap_or("WITHIN_BUDGET");
+    let budget_status = event["executor_credit_budget"]["status"]
+        .as_str()
+        .unwrap_or("WITHIN_BUDGET");
     if budget_status != "WITHIN_BUDGET" {
-        let defer = executor_state["discovery_defer_reason"].as_str().unwrap_or(budget_status);
+        let defer = executor_state["discovery_defer_reason"]
+            .as_str()
+            .unwrap_or(budget_status);
         lines.push(format!("  discovery-deferred: {}", defer));
     }
     for (name, metric) in &metrics {
@@ -1931,23 +2331,35 @@ pub fn render_cycle(state: &Value, outcome: &Value, index: usize, json_mode: boo
             format!(
                 "  recovery-manifest: id={} cause={} emitted={}",
                 rm.get("manifest_id").and_then(|v| v.as_str()).unwrap_or(""),
-                rm.get("emission_cause").and_then(|v| v.as_str()).unwrap_or(""),
+                rm.get("emission_cause")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(""),
                 rm.get("emitted_at").and_then(|v| v.as_str()).unwrap_or(""),
             ),
             format!(
                 "    last-safe-state={} commit={}",
-                rm.get("last_safe_state").and_then(|v| v.as_str()).unwrap_or(""),
-                rm.get("last_safe_commit").and_then(|v| v.as_str()).unwrap_or(""),
+                rm.get("last_safe_state")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(""),
+                rm.get("last_safe_commit")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(""),
             ),
             format!(
                 "    progress-at-emit={} delta={}",
-                rm.get("progress_at_emit").and_then(|v| v.as_str()).unwrap_or(""),
+                rm.get("progress_at_emit")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(""),
                 rm.get("goal_delta").and_then(|v| v.as_str()).unwrap_or(""),
             ),
             format!(
                 "    recommended-tier={} mode={}",
-                rm.get("recommended_tier").and_then(|v| v.as_str()).unwrap_or(""),
-                rm.get("execution_mode").and_then(|v| v.as_str()).unwrap_or(""),
+                rm.get("recommended_tier")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(""),
+                rm.get("execution_mode")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(""),
             ),
         ]);
     }
@@ -2115,7 +2527,11 @@ mod tests {
         // With all defaults: priority=50, expected_value=0.5*20=10, urgency=0.5*10=5,
         // confidence=0.5*5=2.5, cost=-0.5*10=-5, risk=-0.5*10=-5, rest=0
         // = 50 + 10 + 5 + 2.5 - 5 - 5 = 57.5
-        assert!((score - 57.5).abs() < 0.001, "expected ~57.5, got {}", score);
+        assert!(
+            (score - 57.5).abs() < 0.001,
+            "expected ~57.5, got {}",
+            score
+        );
     }
 
     #[test]
@@ -2141,9 +2557,18 @@ mod tests {
     fn test_objective_score_breakdown_total_sum() {
         let obj = json!({"priority": 70, "urgency": 0.8, "risk": 0.2});
         let bd = objective_score_breakdown(&obj);
-        let sum: f64 = bd.iter().filter(|(k, _)| k.as_str() != "total").map(|(_, v)| v).sum();
+        let sum: f64 = bd
+            .iter()
+            .filter(|(k, _)| k.as_str() != "total")
+            .map(|(_, v)| v)
+            .sum();
         let total = bd["total"];
-        assert!((sum - total).abs() < 0.001, "sum {} != total {}", sum, total);
+        assert!(
+            (sum - total).abs() < 0.001,
+            "sum {} != total {}",
+            sum,
+            total
+        );
     }
 
     // ── compare ───────────────────────────────────────────────────────────────

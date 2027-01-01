@@ -97,7 +97,10 @@ mod tests {
     use urace_types::SourceProvenance;
 
     fn cfg() -> ResolveSelectorConfig {
-        ResolveSelectorConfig { cheaper_of_enabled: true, ..Default::default() }
+        ResolveSelectorConfig {
+            cheaper_of_enabled: true,
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -179,6 +182,9 @@ mod tests {
             },
         )
         .unwrap_err();
-        assert!(matches!(err, FreeformResolveError::Resolve(ResolveError::Disabled)));
+        assert!(matches!(
+            err,
+            FreeformResolveError::Resolve(ResolveError::Disabled)
+        ));
     }
 }

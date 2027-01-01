@@ -166,7 +166,11 @@ mod tests {
         NullHookDispatcher, SealedRoot,
     };
 
-    fn boot() -> (CredentialBroker, Arc<HmacChainedAuditSink>, Arc<NullHookDispatcher>) {
+    fn boot() -> (
+        CredentialBroker,
+        Arc<HmacChainedAuditSink>,
+        Arc<NullHookDispatcher>,
+    ) {
         let audit = Arc::new(HmacChainedAuditSink::new(b"intake-key".to_vec()));
         let hooks = Arc::new(NullHookDispatcher::new());
         let broker = CredentialBroker::new(audit.clone(), hooks.clone());
@@ -196,7 +200,10 @@ mod tests {
             1,
         )
         .unwrap();
-        assert_eq!(out.redacted_prompt, "please summarize the paper on URACE economics");
+        assert_eq!(
+            out.redacted_prompt,
+            "please summarize the paper on URACE economics"
+        );
         assert!(out.hits.is_empty());
         assert!(out.ingested.is_empty());
         // No credential ingested → audit journal untouched.
@@ -210,7 +217,9 @@ mod tests {
         let prompt = "deploy with sk-abcdefghij0123456789ZZZZ and AKIAIOSFODNN7EXAMPLE now";
         let out = redact_and_ingest(prompt, &broker, subject, &decision, 7).unwrap();
         // Both spans replaced.
-        assert!(out.redacted_prompt.contains("[REDACTED:openai_or_anthropic_key]"));
+        assert!(out
+            .redacted_prompt
+            .contains("[REDACTED:openai_or_anthropic_key]"));
         assert!(out.redacted_prompt.contains("[REDACTED:aws_access_key_id]"));
         assert!(!out.redacted_prompt.contains("sk-abc"));
         assert!(!out.redacted_prompt.contains("AKIA"));
@@ -287,10 +296,7 @@ mod tests {
         // double-emits a REDACTED tag for overlapping bytes.
         let prompt = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef";
         let out = redact_and_ingest(prompt, &broker, subject, &decision, 1).unwrap();
-        let count = out
-            .redacted_prompt
-            .matches(REDACTION_TAG_PREFIX)
-            .count();
+        let count = out.redacted_prompt.matches(REDACTION_TAG_PREFIX).count();
         // Exactly one merged redaction span, regardless of how many raw hits
         // the detector produced.
         assert_eq!(count, 1);

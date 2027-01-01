@@ -174,11 +174,7 @@ mod tests {
     fn h6_every_preset_validates() {
         for p in RosterPreset::all() {
             let r = p.build();
-            assert!(
-                r.validate().is_ok(),
-                "preset {:?} failed validation",
-                p
-            );
+            assert!(r.validate().is_ok(), "preset {:?} failed validation", p);
         }
     }
 
@@ -199,9 +195,11 @@ mod tests {
         for p in RosterPreset::all() {
             let r = p.build();
             let decision = plan_route_default(&r, &RoutingPreferences::default());
-            assert!(matches!(decision, RoutingDecision::Sequence(_)),
+            assert!(
+                matches!(decision, RoutingDecision::Sequence(_)),
                 "preset {:?} did not produce a routing sequence",
-                p);
+                p
+            );
         }
     }
 
@@ -224,8 +222,7 @@ mod tests {
     #[test]
     fn h6_full_coverage_has_all_four_kinds() {
         let r = RosterPreset::FullCoverage.build();
-        let kinds: std::collections::BTreeSet<_> =
-            r.entries.iter().map(|e| e.kind).collect();
+        let kinds: std::collections::BTreeSet<_> = r.entries.iter().map(|e| e.kind).collect();
         assert!(kinds.contains(&ExecutorKind::Ai));
         assert!(kinds.contains(&ExecutorKind::Api));
         assert!(kinds.contains(&ExecutorKind::System));
@@ -238,8 +235,10 @@ mod tests {
 
     #[test]
     fn h6_preset_names_unique_and_nonempty() {
-        let mut names: Vec<&str> =
-            RosterPreset::all().iter().map(|p| p.display_name()).collect();
+        let mut names: Vec<&str> = RosterPreset::all()
+            .iter()
+            .map(|p| p.display_name())
+            .collect();
         for n in &names {
             assert!(!n.is_empty());
         }

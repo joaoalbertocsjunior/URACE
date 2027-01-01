@@ -119,9 +119,9 @@ pub use verifier_reward::{
 };
 pub mod scope_policy;
 pub use scope_policy::{
-    apply_slash_rate, slash_rate_bps, subnet_admission_window_cap,
-    vote_dampening_cluster_cap_bps, META_ONLY_CLUSTER_CAP_BPS, META_ONLY_SLASH_BPS,
-    META_ONLY_SUBNET_CAP, REQUIRED_CLUSTER_CAP_BPS, REQUIRED_SLASH_BPS, REQUIRED_SUBNET_CAP,
+    apply_slash_rate, slash_rate_bps, subnet_admission_window_cap, vote_dampening_cluster_cap_bps,
+    META_ONLY_CLUSTER_CAP_BPS, META_ONLY_SLASH_BPS, META_ONLY_SUBNET_CAP, REQUIRED_CLUSTER_CAP_BPS,
+    REQUIRED_SLASH_BPS, REQUIRED_SUBNET_CAP,
 };
 
 pub mod cost_accounting;
@@ -157,8 +157,8 @@ pub use fee_distribution::{distribute_borrow_fee, FeeDistribution};
 pub use funding::{EntitlementFundingSource, FundingError, FundingRegistry, FundingSource};
 pub use mint_vesting::{MintVestingLedger, VestingError, VestingPosition};
 pub use multi_party_payout::{
-    check_no_self_approval, compute_splits, settle as settle_multi_party, validate_weights,
-    Payout, PayoutError, PayoutIdempotencyLedger, PayoutOpKey, Weight, BPS_FULL,
+    check_no_self_approval, compute_splits, settle as settle_multi_party, validate_weights, Payout,
+    PayoutError, PayoutIdempotencyLedger, PayoutOpKey, Weight, BPS_FULL,
 };
 pub use pool_shares::{
     PoolShare, PoolShareRegistry, ShareError, EPOCHS_PER_YEAR, GENESIS_FLOOR_APY_BPS,
@@ -275,7 +275,9 @@ pub fn should_reward(
     if score_delta <= 0 {
         return None;
     }
-    let amount = score_delta.unsigned_abs().saturating_mul(BASE_REWARD_PER_SCORE_DELTA);
+    let amount = score_delta
+        .unsigned_abs()
+        .saturating_mul(BASE_REWARD_PER_SCORE_DELTA);
     Some(EconomicEntitlement::new(
         account_id,
         amount,

@@ -138,8 +138,7 @@ fn run_post_rejects_amount_below(v: &Vector) {
     assert!(
         matches!(
             err,
-            DriftBondError::AmountBelowRequired { .. }
-                | DriftBondError::AmountBelowFloor { .. }
+            DriftBondError::AmountBelowRequired { .. } | DriftBondError::AmountBelowFloor { .. }
         ),
         "vector {}: got {err:?}",
         v.id
@@ -322,14 +321,8 @@ fn drift_vectors_pass_against_drift_bond_ledger() {
 
 #[derive(Debug, Clone)]
 enum Op {
-    Post {
-        class_ix: u8,
-        amount_shift: u8,
-    },
-    Resolve {
-        bond_ix: u8,
-        drift_bps: u32,
-    },
+    Post { class_ix: u8, amount_shift: u8 },
+    Resolve { bond_ix: u8, drift_bps: u32 },
 }
 
 fn op_strategy() -> impl Strategy<Value = Op> {
@@ -338,10 +331,7 @@ fn op_strategy() -> impl Strategy<Value = Op> {
             class_ix,
             amount_shift,
         }),
-        (0u8..16, 0u32..15_000).prop_map(|(bond_ix, drift_bps)| Op::Resolve {
-            bond_ix,
-            drift_bps,
-        }),
+        (0u8..16, 0u32..15_000).prop_map(|(bond_ix, drift_bps)| Op::Resolve { bond_ix, drift_bps }),
     ]
 }
 
@@ -367,10 +357,7 @@ fn run_sequence(ops: &[Op]) -> (urace_economics::DriftMetricsSnapshot, Vec<BondS
                     bond_ids.push(id);
                 }
             }
-            Op::Resolve {
-                bond_ix,
-                drift_bps,
-            } => {
+            Op::Resolve { bond_ix, drift_bps } => {
                 if bond_ids.is_empty() {
                     continue;
                 }

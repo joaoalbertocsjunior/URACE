@@ -114,14 +114,15 @@ pub fn check_wizard_coverage(
             return Err(WizardError::DuplicateId { id: s.id.clone() });
         }
     }
-    let covered: BTreeSet<Rail> =
-        manifest.steps.iter().map(|s| s.required_rail).collect();
+    let covered: BTreeSet<Rail> = manifest.steps.iter().map(|s| s.required_rail).collect();
     let required: BTreeSet<Rail> = required_rails.iter().copied().collect();
-    let missing: Vec<Rail> =
-        required.difference(&covered).copied().collect();
+    let missing: Vec<Rail> = required.difference(&covered).copied().collect();
     let mut covered_vec: Vec<Rail> = covered.into_iter().collect();
     covered_vec.sort();
-    Ok(CoverageReport { covered_rails: covered_vec, missing_rails: missing })
+    Ok(CoverageReport {
+        covered_rails: covered_vec,
+        missing_rails: missing,
+    })
 }
 
 fn step(id: &str, title: &str, rail: Rail, wires: &[&str]) -> WizardStep {
@@ -143,7 +144,10 @@ pub fn canonical_manifest() -> WizardManifest {
                 "authority",
                 "Configure governance guard and authority pipeline",
                 Rail::Authority,
-                &["urace-authority::GovernanceGuard", "urace-authority::AuthorizationPipeline"],
+                &[
+                    "urace-authority::GovernanceGuard",
+                    "urace-authority::AuthorizationPipeline",
+                ],
             ),
             step(
                 "ledger",
@@ -155,7 +159,10 @@ pub fn canonical_manifest() -> WizardManifest {
                 "economics",
                 "Set economy mode (paid/off) and sub-pool split",
                 Rail::Economics,
-                &["urace-config::EconomyMode", "urace-economics::SubPoolRegistry"],
+                &[
+                    "urace-config::EconomyMode",
+                    "urace-economics::SubPoolRegistry",
+                ],
             ),
             step(
                 "executor",
@@ -167,7 +174,10 @@ pub fn canonical_manifest() -> WizardManifest {
                 "governance",
                 "Activate epoch anchor, breaker, and emergency dispatch",
                 Rail::Governance,
-                &["urace-governance::EpochAnchor", "urace-governance::EmergencyDispatch"],
+                &[
+                    "urace-governance::EpochAnchor",
+                    "urace-governance::EmergencyDispatch",
+                ],
             ),
             step(
                 "p2p",
@@ -185,7 +195,10 @@ pub fn canonical_manifest() -> WizardManifest {
                 "reserve",
                 "Wire cold-reserve oracle and reconciliation cadence",
                 Rail::Reserve,
-                &["urace-economics::ReserveOracle", "urace-settlement::CustodyReconciler"],
+                &[
+                    "urace-economics::ReserveOracle",
+                    "urace-settlement::CustodyReconciler",
+                ],
             ),
             step(
                 "observability",
@@ -205,16 +218,17 @@ mod tests {
     fn wizard_canonical_manifest_validates() {
         let m = canonical_manifest();
         let report = check_wizard_coverage(&m, Rail::all()).unwrap();
-        assert!(report.missing_rails.is_empty(),
+        assert!(
+            report.missing_rails.is_empty(),
             "canonical manifest is missing rails: {:?}",
-            report.missing_rails);
+            report.missing_rails
+        );
     }
 
     #[test]
     fn wizard_covers_every_rail() {
         let m = canonical_manifest();
-        let covered: BTreeSet<Rail> =
-            m.steps.iter().map(|s| s.required_rail).collect();
+        let covered: BTreeSet<Rail> = m.steps.iter().map(|s| s.required_rail).collect();
         for &r in Rail::all() {
             assert!(
                 covered.contains(&r),
@@ -307,7 +321,10 @@ mod tests {
     #[test]
     fn wizard_canonical_step_count_matches_rails() {
         let m = canonical_manifest();
-        assert_eq!(m.steps.len(), Rail::all().len(),
-            "wizard must have one step per rail");
+        assert_eq!(
+            m.steps.len(),
+            Rail::all().len(),
+            "wizard must have one step per rail"
+        );
     }
 }

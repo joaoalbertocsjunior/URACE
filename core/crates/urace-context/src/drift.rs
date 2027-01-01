@@ -90,9 +90,7 @@ pub enum ContextDriftConfigError {
     WarnNotBelowBond,
     #[error("bond threshold must be strictly below deny threshold")]
     BondNotBelowDeny,
-    #[error(
-        "deny threshold exceeds HARD_DENY_CEILING_BPS; cannot be relaxed via preset"
-    )]
+    #[error("deny threshold exceeds HARD_DENY_CEILING_BPS; cannot be relaxed via preset")]
     DenyAboveCeiling,
 }
 
@@ -138,12 +136,16 @@ pub enum ScopeDriftState {
 #[serde(tag = "verdict", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ContextDriftVerdict {
     Clean,
-    Warn { reasons: Vec<String> },
+    Warn {
+        reasons: Vec<String>,
+    },
     RequireBond {
         reasons: Vec<String>,
         estimated_cost_bps: u16,
     },
-    Deny { reason: String },
+    Deny {
+        reason: String,
+    },
 }
 
 /// Full drift report returned to the caller. Contains the raw facts so the
@@ -185,7 +187,8 @@ pub fn detect_context_drift(
 
     // Concat mismatch with no explainable per-scope fact is a hard deny.
     let concat_matches = admitted.concat_digest == realized.concat_digest;
-    let unexplained_mismatch = !concat_matches && per_scope.values().all(|s| *s == ScopeDriftState::Match);
+    let unexplained_mismatch =
+        !concat_matches && per_scope.values().all(|s| *s == ScopeDriftState::Match);
     if unexplained_mismatch {
         return ContextDriftReport {
             admitted_concat_digest: admitted.concat_digest,
@@ -250,8 +253,7 @@ fn compute_per_scope(
             }
             (false, true) => ScopeDriftState::Extraneous,
             (true, true) => {
-                let admitted_digest =
-                    crate::canonical::digest_of_canonical(admitted_bytes);
+                let admitted_digest = crate::canonical::digest_of_canonical(admitted_bytes);
                 if admitted_digest == realized_digest.unwrap() {
                     ScopeDriftState::Match
                 } else {
@@ -385,15 +387,21 @@ pub fn resolve_context_drift_bonded(
             reasons,
             estimated_cost_bps: _,
         } => {
-            let bond_id =
-                match ledger.post(class, principal, bond_amount_units, posted_at_epoch, guard, market) {
-                    Ok(id) => id,
-                    Err(_) => {
-                        return BondedContextVerdict::Block {
-                            reason: BondedContextBlockReason::HardCeilingDeny,
-                        };
-                    }
-                };
+            let bond_id = match ledger.post(
+                class,
+                principal,
+                bond_amount_units,
+                posted_at_epoch,
+                guard,
+                market,
+            ) {
+                Ok(id) => id,
+                Err(_) => {
+                    return BondedContextVerdict::Block {
+                        reason: BondedContextBlockReason::HardCeilingDeny,
+                    };
+                }
+            };
             match ledger.resolve(bond_id, resolver, u32::from(report.drift_bps), guard) {
                 Ok(DriftBondOutcome::Admitted) => BondedContextVerdict::Clean,
                 Ok(DriftBondOutcome::WarnOnly { drift_bps }) => BondedContextVerdict::Warn {
@@ -443,7 +451,9 @@ mod tests {
             "t".into(),
             rev,
             rev,
-            vec![TypedBlock::QualityFloorBps { bps: 100 * rev as u32 }],
+            vec![TypedBlock::QualityFloorBps {
+                bps: 100 * rev as u32,
+            }],
         );
         let canonical = canonical_bytes(&doc);
         let digest = crate::canonical::digest_of_canonical(&canonical);

@@ -455,7 +455,9 @@ mod tests {
     fn e5_check_mint_provenance_borrowed_required_denied() {
         assert_eq!(
             check_mint_provenance(SourceProvenance::BorrowedRequired),
-            Err(VestingError::LaunderingBan(SourceProvenance::BorrowedRequired))
+            Err(VestingError::LaunderingBan(
+                SourceProvenance::BorrowedRequired
+            ))
         );
     }
 
@@ -467,7 +469,11 @@ mod tests {
             SourceProvenance::RebuiltExecutor,
             SourceProvenance::RebuiltEscrow,
         ] {
-            assert!(check_mint_provenance(p).is_ok(), "{:?} must be mint-eligible", p);
+            assert!(
+                check_mint_provenance(p).is_ok(),
+                "{:?} must be mint-eligible",
+                p
+            );
         }
     }
 
@@ -476,12 +482,17 @@ mod tests {
         let mut ledger = default_ledger();
         let err = ledger
             .record_mint_scoped_with_provenance(
-                "alice", 100, 0,
+                "alice",
+                100,
+                0,
                 EconomyScope::Required,
                 SourceProvenance::BorrowedRequired,
             )
             .unwrap_err();
-        assert_eq!(err, VestingError::LaunderingBan(SourceProvenance::BorrowedRequired));
+        assert_eq!(
+            err,
+            VestingError::LaunderingBan(SourceProvenance::BorrowedRequired)
+        );
         assert_eq!(ledger.position_count(), 0);
     }
 
@@ -490,7 +501,9 @@ mod tests {
         let mut ledger = default_ledger();
         let immediate = ledger
             .record_mint_scoped_with_provenance(
-                "alice", 100, 0,
+                "alice",
+                100,
+                0,
                 EconomyScope::Required,
                 SourceProvenance::RebuiltExecutor,
             )
@@ -505,7 +518,9 @@ mod tests {
         let mut ledger = default_ledger();
         let err = ledger
             .record_mint_scoped_with_provenance(
-                "alice", 100, 0,
+                "alice",
+                100,
+                0,
                 EconomyScope::MetaOnly,
                 SourceProvenance::BorrowedRequired,
             )

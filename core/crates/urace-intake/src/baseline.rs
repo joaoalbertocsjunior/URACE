@@ -192,7 +192,10 @@ mod tests {
         let mut g = goal();
         g.goal_spec_version = GOAL_SPEC_VERSION + 1;
         let err = c.check_goal(&g, 99, 5).unwrap_err();
-        assert!(matches!(err, BaselineError::UnsupportedGoalSpecVersion { .. }));
+        assert!(matches!(
+            err,
+            BaselineError::UnsupportedGoalSpecVersion { .. }
+        ));
     }
 
     #[test]

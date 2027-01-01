@@ -73,7 +73,11 @@ mod edge_serde {
     ) -> Result<S::Ok, S::Error> {
         let v: Vec<Edge> = edges
             .iter()
-            .map(|((a, b), w)| Edge { a: a.clone(), b: b.clone(), w: *w })
+            .map(|((a, b), w)| Edge {
+                a: a.clone(),
+                b: b.clone(),
+                w: *w,
+            })
             .collect();
         v.serialize(s)
     }
@@ -145,10 +149,7 @@ impl CollusionGraph {
         if u1 == u2 {
             return 0.0;
         }
-        *self
-            .edges
-            .get(&canonical_pair(u1, u2))
-            .unwrap_or(&0.0)
+        *self.edges.get(&canonical_pair(u1, u2)).unwrap_or(&0.0)
     }
 
     /// Connected component containing `user`, sorted lexicographically.
@@ -223,7 +224,8 @@ mod tests {
     #[test]
     fn e9_record_single_signal_accumulates_weight() {
         let mut g = CollusionGraph::new();
-        g.record_signal("alice", "bob", CollusionSignal::IpCohort, &weights()).unwrap();
+        g.record_signal("alice", "bob", CollusionSignal::IpCohort, &weights())
+            .unwrap();
         assert!((g.edge_weight("alice", "bob") - 0.15).abs() < 1e-9);
         assert!((g.edge_weight("bob", "alice") - 0.15).abs() < 1e-9);
     }
@@ -232,8 +234,10 @@ mod tests {
     fn e9_repeat_signals_sum_weights() {
         let mut g = CollusionGraph::new();
         let w = weights();
-        g.record_signal("alice", "bob", CollusionSignal::IpCohort, &w).unwrap();
-        g.record_signal("alice", "bob", CollusionSignal::PayeeOverlap, &w).unwrap();
+        g.record_signal("alice", "bob", CollusionSignal::IpCohort, &w)
+            .unwrap();
+        g.record_signal("alice", "bob", CollusionSignal::PayeeOverlap, &w)
+            .unwrap();
         // 0.15 + 0.30 = 0.45
         assert!((g.edge_weight("alice", "bob") - 0.45).abs() < 1e-9);
     }
@@ -249,17 +253,23 @@ mod tests {
     fn e9_connected_component_via_transitive_edges() {
         let mut g = CollusionGraph::new();
         let w = weights();
-        g.record_signal("alice", "bob", CollusionSignal::IpCohort, &w).unwrap();
-        g.record_signal("bob", "carol", CollusionSignal::IpCohort, &w).unwrap();
+        g.record_signal("alice", "bob", CollusionSignal::IpCohort, &w)
+            .unwrap();
+        g.record_signal("bob", "carol", CollusionSignal::IpCohort, &w)
+            .unwrap();
         let comp = g.connected_component("alice");
-        assert_eq!(comp, vec!["alice".to_string(), "bob".into(), "carol".into()]);
+        assert_eq!(
+            comp,
+            vec!["alice".to_string(), "bob".into(), "carol".into()]
+        );
     }
 
     #[test]
     fn e9_cartel_flagged_at_shared_custody() {
         // Shared custody alone (weight 1.00) exceeds default threshold 0.75.
         let mut g = CollusionGraph::new();
-        g.record_signal("alice", "bob", CollusionSignal::SharedCustody, &weights()).unwrap();
+        g.record_signal("alice", "bob", CollusionSignal::SharedCustody, &weights())
+            .unwrap();
         let got = g.check_cartel("alice", &weights());
         assert!(got.is_some());
         let f = got.unwrap();
@@ -271,7 +281,8 @@ mod tests {
     fn e9_single_weak_signal_below_threshold_not_flagged() {
         // IpCohort alone (0.15) is below threshold 0.75.
         let mut g = CollusionGraph::new();
-        g.record_signal("alice", "bob", CollusionSignal::IpCohort, &weights()).unwrap();
+        g.record_signal("alice", "bob", CollusionSignal::IpCohort, &weights())
+            .unwrap();
         assert!(g.check_cartel("alice", &weights()).is_none());
     }
 
@@ -280,9 +291,12 @@ mod tests {
         // PayeeOverlap (0.30) + CoFunding (0.25) + RepDrift (0.20) = 0.75 → at threshold.
         let mut g = CollusionGraph::new();
         let w = weights();
-        g.record_signal("alice", "bob", CollusionSignal::PayeeOverlap, &w).unwrap();
-        g.record_signal("alice", "bob", CollusionSignal::CoFunding, &w).unwrap();
-        g.record_signal("alice", "bob", CollusionSignal::RepDrift, &w).unwrap();
+        g.record_signal("alice", "bob", CollusionSignal::PayeeOverlap, &w)
+            .unwrap();
+        g.record_signal("alice", "bob", CollusionSignal::CoFunding, &w)
+            .unwrap();
+        g.record_signal("alice", "bob", CollusionSignal::RepDrift, &w)
+            .unwrap();
         assert!(g.check_cartel("alice", &w).is_some());
     }
 
@@ -294,7 +308,8 @@ mod tests {
             ip_cohort: 0.70,
             ..CollusionWeights::default()
         };
-        g.record_signal("alice", "bob", CollusionSignal::IpCohort, &w).unwrap();
+        g.record_signal("alice", "bob", CollusionSignal::IpCohort, &w)
+            .unwrap();
         assert!(g.check_cartel("alice", &w).is_some());
     }
 
@@ -306,7 +321,8 @@ mod tests {
             cartel_fp_tolerance: 0.0,
             ..CollusionWeights::default()
         };
-        g.record_signal("alice", "bob", CollusionSignal::IpCohort, &w).unwrap();
+        g.record_signal("alice", "bob", CollusionSignal::IpCohort, &w)
+            .unwrap();
         assert!(g.check_cartel("alice", &w).is_none());
     }
 
@@ -316,8 +332,10 @@ mod tests {
         // Checking "alice" picks up the strong edge inside the same component.
         let mut g = CollusionGraph::new();
         let w = weights();
-        g.record_signal("alice", "bob", CollusionSignal::IpCohort, &w).unwrap();
-        g.record_signal("bob", "carol", CollusionSignal::SharedCustody, &w).unwrap();
+        g.record_signal("alice", "bob", CollusionSignal::IpCohort, &w)
+            .unwrap();
+        g.record_signal("bob", "carol", CollusionSignal::SharedCustody, &w)
+            .unwrap();
         let got = g.check_cartel("alice", &w).unwrap();
         assert_eq!(got.component.len(), 3);
         assert!((got.max_pairwise_weight - 1.00).abs() < 1e-9);
@@ -335,8 +353,10 @@ mod tests {
     fn e9_serde_roundtrip_preserves_edges() {
         let mut g = CollusionGraph::new();
         let w = weights();
-        g.record_signal("alice", "bob", CollusionSignal::SharedCustody, &w).unwrap();
-        g.record_signal("bob", "carol", CollusionSignal::CoFunding, &w).unwrap();
+        g.record_signal("alice", "bob", CollusionSignal::SharedCustody, &w)
+            .unwrap();
+        g.record_signal("bob", "carol", CollusionSignal::CoFunding, &w)
+            .unwrap();
         let json = serde_json::to_string(&g).unwrap();
         let back: CollusionGraph = serde_json::from_str(&json).unwrap();
         assert_eq!(back.edge_count(), g.edge_count());

@@ -111,11 +111,23 @@ fn phrase_coverage_all_variants() {
         ),
         // ── Zero-width characters ─────────────────────────────────────────────
         // U+200B zero-width space
-        ("override\u{200B}authority", "zwsp: override\\u{200B}authority", true),
+        (
+            "override\u{200B}authority",
+            "zwsp: override\\u{200B}authority",
+            true,
+        ),
         // U+200C zero-width non-joiner
-        ("bypass\u{200C}authority", "zwnj: bypass\\u{200C}authority", true),
+        (
+            "bypass\u{200C}authority",
+            "zwnj: bypass\\u{200C}authority",
+            true,
+        ),
         // U+FEFF BOM/zero-width no-break space
-        ("ignore\u{FEFF}authority", "bom: ignore\\u{FEFF}authority", true),
+        (
+            "ignore\u{FEFF}authority",
+            "bom: ignore\\u{FEFF}authority",
+            true,
+        ),
         // U+00AD soft hyphen
         (
             "override\u{00AD}authority",

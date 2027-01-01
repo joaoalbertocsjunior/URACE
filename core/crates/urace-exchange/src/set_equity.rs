@@ -23,12 +23,17 @@ use urace_work::work_market::WorkMarket;
 /// Events emitted by the exchange layer for downstream listeners.
 #[derive(Debug, Clone)]
 pub enum ExchangeEvent {
-    FeatureBorrowed { tags: Vec<String> },
+    FeatureBorrowed {
+        tags: Vec<String>,
+    },
     /// E7 — emitted after a Required-rail paid borrow settles (non-bypass proof).
     /// Downstream listeners (`PaidBuyerRegistry` in `urace-economics`) record
     /// a per-user ban against each atom so future MetaOnly re-mints of the
     /// same feature by the same user are refused as laundering.
-    BorrowSettled { borrower_id: String, atom_ids: Vec<String> },
+    BorrowSettled {
+        borrower_id: String,
+        atom_ids: Vec<String>,
+    },
 }
 
 #[derive(Debug, Error)]

@@ -136,7 +136,8 @@ impl IntentAnchorBuilder {
         I: IntoIterator<Item = S>,
         S: Into<String>,
     {
-        self.permitted_capabilities.extend(caps.into_iter().map(Into::into));
+        self.permitted_capabilities
+            .extend(caps.into_iter().map(Into::into));
         self
     }
 
@@ -250,7 +251,12 @@ pub struct ScopeDimension {
 }
 
 impl ScopeDimension {
-    pub fn new(vertical: u32, horizontal: u32, delta_v: u32, delta_h: u32) -> Result<Self, PlanContextError> {
+    pub fn new(
+        vertical: u32,
+        horizontal: u32,
+        delta_v: u32,
+        delta_h: u32,
+    ) -> Result<Self, PlanContextError> {
         if delta_v > MAX_SCOPE_DELTA {
             return Err(PlanContextError::ScopeDeltaTooLarge {
                 axis: "v",
@@ -760,7 +766,10 @@ mod tests {
     #[test]
     fn quality_floor_out_of_range_rejected() {
         let err = QualityFloor::new(QUALITY_FLOOR_MAX_BPS + 1).unwrap_err();
-        assert!(matches!(err, PlanContextError::QualityFloorOutOfRange { .. }));
+        assert!(matches!(
+            err,
+            PlanContextError::QualityFloorOutOfRange { .. }
+        ));
     }
 
     #[test]
@@ -776,7 +785,10 @@ mod tests {
     fn quality_floor_ratchet_down_rejected() {
         let q = QualityFloor::new(5_000).unwrap();
         let err = q.ratchet(4_999).unwrap_err();
-        assert!(matches!(err, PlanContextError::QualityFloorDowngrade { .. }));
+        assert!(matches!(
+            err,
+            PlanContextError::QualityFloorDowngrade { .. }
+        ));
     }
 
     #[test]
@@ -838,7 +850,11 @@ mod tests {
 
     #[test]
     fn audit_mode_serde_roundtrip() {
-        for m in [AuditMode::Standard, AuditMode::Pessimist, AuditMode::Adversarial] {
+        for m in [
+            AuditMode::Standard,
+            AuditMode::Pessimist,
+            AuditMode::Adversarial,
+        ] {
             let j = serde_json::to_string(&m).unwrap();
             let back: AuditMode = serde_json::from_str(&j).unwrap();
             assert_eq!(m, back);

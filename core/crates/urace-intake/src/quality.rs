@@ -320,13 +320,9 @@ mod tests {
     fn preconditions_gate_passes_for_high_quality_read() {
         let s = spec(VerbId::AuthorityResolve);
         let cfg = PreconditionConfig::default();
-        let (brk, rpt) = check_preconditions(
-            &s,
-            &HeuristicQualityScorer,
-            &DeterministicDryRunGate,
-            &cfg,
-        )
-        .expect("admits");
+        let (brk, rpt) =
+            check_preconditions(&s, &HeuristicQualityScorer, &DeterministicDryRunGate, &cfg)
+                .expect("admits");
         assert!(brk.composite.score_bp >= cfg.quality_floor_bp);
         assert!(rpt.would_succeed);
     }
@@ -340,27 +336,21 @@ mod tests {
             quality_floor_bp: 9_500,
             ..PreconditionConfig::default()
         };
-        let err = check_preconditions(
-            &s,
-            &HeuristicQualityScorer,
-            &DeterministicDryRunGate,
-            &cfg,
-        )
-        .unwrap_err();
-        assert!(matches!(err, PreconditionError::QualityFloorBreached { .. }));
+        let err = check_preconditions(&s, &HeuristicQualityScorer, &DeterministicDryRunGate, &cfg)
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            PreconditionError::QualityFloorBreached { .. }
+        ));
     }
 
     #[test]
     fn preconditions_gate_runs_dry_run_for_writes() {
         let s = spec(VerbId::LedgerTokenMint);
         let cfg = PreconditionConfig::default();
-        let (_, rpt) = check_preconditions(
-            &s,
-            &HeuristicQualityScorer,
-            &DeterministicDryRunGate,
-            &cfg,
-        )
-        .expect("admits");
+        let (_, rpt) =
+            check_preconditions(&s, &HeuristicQualityScorer, &DeterministicDryRunGate, &cfg)
+                .expect("admits");
         assert!(!rpt.predicted_side_effects.is_empty());
     }
 

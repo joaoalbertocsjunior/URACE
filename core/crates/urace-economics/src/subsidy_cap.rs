@@ -22,7 +22,10 @@ pub struct SubsidyCapConfig {
 
 impl Default for SubsidyCapConfig {
     fn default() -> Self {
-        Self { max_subsidy_bps_of_pool: 1_000, window_epochs: 90 }
+        Self {
+            max_subsidy_bps_of_pool: 1_000,
+            window_epochs: 90,
+        }
     }
 }
 
@@ -51,16 +54,22 @@ pub fn evaluate_subsidy_cap(
     cfg: &SubsidyCapConfig,
 ) -> Result<CapStatus, SubsidyCapError> {
     if cfg.max_subsidy_bps_of_pool > 10_000 {
-        return Err(SubsidyCapError::OverCap { bps: cfg.max_subsidy_bps_of_pool });
+        return Err(SubsidyCapError::OverCap {
+            bps: cfg.max_subsidy_bps_of_pool,
+        });
     }
-    let cap: u64 = ((pool_size_units as u128)
-        .saturating_mul(cfg.max_subsidy_bps_of_pool as u128)
+    let cap: u64 = ((pool_size_units as u128).saturating_mul(cfg.max_subsidy_bps_of_pool as u128)
         / 10_000) as u64;
     let after = paid_window_units.saturating_add(request_units);
     if after > cap {
-        return Ok(CapStatus::Exhausted { paid_units: paid_window_units, cap_units: cap });
+        return Ok(CapStatus::Exhausted {
+            paid_units: paid_window_units,
+            cap_units: cap,
+        });
     }
-    Ok(CapStatus::Allowed { remaining_units: cap - after })
+    Ok(CapStatus::Allowed {
+        remaining_units: cap - after,
+    })
 }
 
 #[cfg(test)]
@@ -75,14 +84,24 @@ mod tests {
     fn g3_zero_paid_zero_request_allows_full_cap() {
         let got = evaluate_subsidy_cap(0, 0, 1_000_000, &cfg()).unwrap();
         // cap = 1_000_000 × 1_000 / 10_000 = 100_000
-        assert_eq!(got, CapStatus::Allowed { remaining_units: 100_000 });
+        assert_eq!(
+            got,
+            CapStatus::Allowed {
+                remaining_units: 100_000
+            }
+        );
     }
 
     #[test]
     fn g3_request_within_cap_allowed() {
         let got = evaluate_subsidy_cap(10_000, 20_000, 1_000_000, &cfg()).unwrap();
         // cap = 100_000; after = 30_000; remaining = 70_000
-        assert_eq!(got, CapStatus::Allowed { remaining_units: 70_000 });
+        assert_eq!(
+            got,
+            CapStatus::Allowed {
+                remaining_units: 70_000
+            }
+        );
     }
 
     #[test]
@@ -94,7 +113,13 @@ mod tests {
     #[test]
     fn g3_request_one_over_cap_exhausted() {
         let got = evaluate_subsidy_cap(0, 100_001, 1_000_000, &cfg()).unwrap();
-        assert_eq!(got, CapStatus::Exhausted { paid_units: 0, cap_units: 100_000 });
+        assert_eq!(
+            got,
+            CapStatus::Exhausted {
+                paid_units: 0,
+                cap_units: 100_000
+            }
+        );
     }
 
     #[test]
@@ -106,12 +131,21 @@ mod tests {
     #[test]
     fn g3_zero_pool_has_zero_cap() {
         let got = evaluate_subsidy_cap(0, 1, 0, &cfg()).unwrap();
-        assert_eq!(got, CapStatus::Exhausted { paid_units: 0, cap_units: 0 });
+        assert_eq!(
+            got,
+            CapStatus::Exhausted {
+                paid_units: 0,
+                cap_units: 0
+            }
+        );
     }
 
     #[test]
     fn g3_over_bps_config_rejected() {
-        let c = SubsidyCapConfig { max_subsidy_bps_of_pool: 10_001, window_epochs: 1 };
+        let c = SubsidyCapConfig {
+            max_subsidy_bps_of_pool: 10_001,
+            window_epochs: 1,
+        };
         assert!(matches!(
             evaluate_subsidy_cap(0, 0, 100, &c),
             Err(SubsidyCapError::OverCap { .. })
@@ -121,7 +155,10 @@ mod tests {
     #[test]
     fn g3_custom_bps_respected() {
         // 5% cap → cap = 50; after 40 request allowed, 60 exhausted.
-        let c = SubsidyCapConfig { max_subsidy_bps_of_pool: 500, window_epochs: 1 };
+        let c = SubsidyCapConfig {
+            max_subsidy_bps_of_pool: 500,
+            window_epochs: 1,
+        };
         assert!(matches!(
             evaluate_subsidy_cap(0, 40, 1_000, &c).unwrap(),
             CapStatus::Allowed { .. }

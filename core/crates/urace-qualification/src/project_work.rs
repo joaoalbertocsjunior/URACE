@@ -269,7 +269,9 @@ pub fn build_mint_entitlement(
     Some(EconomicEntitlement::new(
         run_id,
         amount,
-        EntitlementReason::ContributionReward { score_delta: score_delta as i64 },
+        EntitlementReason::ContributionReward {
+            score_delta: score_delta as i64,
+        },
         0,
         run_id,
     ))
@@ -482,7 +484,10 @@ mod tests {
         let result = start_run(&decl, Some("run-1".to_owned()));
         assert_eq!(result.id, "run-1");
         assert!(!result.complete);
-        assert!(result.mint_entitlement.is_none(), "initial state must have no entitlement");
+        assert!(
+            result.mint_entitlement.is_none(),
+            "initial state must have no entitlement"
+        );
         assert!(result.mint_amount.is_none());
         assert_eq!(result.outcome, "STARTED");
     }

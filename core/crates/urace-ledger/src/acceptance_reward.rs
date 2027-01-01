@@ -3,11 +3,11 @@ use std::sync::Arc;
 
 use crate::credit_ledger::CreditLedger;
 use crate::tokenomics::{within_epoch_supply_cap, within_pool_backing};
-#[allow(deprecated)]
-use urace_economics::BASE_REWARD_PER_SCORE_DELTA;
 use urace_economics::multi_party_payout::{
     settle as settle_multi_party, PayoutError, PayoutIdempotencyLedger, Weight,
 };
+#[allow(deprecated)]
+use urace_economics::BASE_REWARD_PER_SCORE_DELTA;
 use urace_economics::{
     log_emission_amount, volume_scaled_supply_cap, EconomicEntitlement, EntitlementReason,
     MINT_MIN_SCORE_DELTA,
@@ -395,11 +395,9 @@ impl AcceptanceRewardEngine {
         }
         let total_issued = *self.total_issued_ucr.lock();
         let delta_base = (score_delta * self.epoch_target_ucr as f64) as i64;
-        let total_mint = urace_economics::log_emission_amount(
-            delta_base,
-            total_issued,
-            self.max_supply_ucr,
-        ) as u128;
+        let total_mint =
+            urace_economics::log_emission_amount(delta_base, total_issued, self.max_supply_ucr)
+                as u128;
         if total_mint == 0 {
             return Ok(0);
         }
@@ -1033,15 +1031,7 @@ mod tests {
         let mut pledger = PayoutIdempotencyLedger::new();
         let weights = mp_weights(&[("alice", 10_000)]);
         let err = engine
-            .reward_acceptance_multiparty(
-                &mut pledger,
-                &weights,
-                "alice",
-                0.9,
-                0.5,
-                "work-self",
-                1,
-            )
+            .reward_acceptance_multiparty(&mut pledger, &weights, "alice", 0.9, 0.5, "work-self", 1)
             .unwrap_err();
         match err {
             RewardError::MultiPartyPayout(s) => assert!(s.contains("self-approval")),
@@ -1056,27 +1046,11 @@ mod tests {
         let mut pledger = PayoutIdempotencyLedger::new();
         let weights = mp_weights(&[("a", 5_000), ("b", 5_000)]);
         let first = engine
-            .reward_acceptance_multiparty(
-                &mut pledger,
-                &weights,
-                "v",
-                0.9,
-                0.5,
-                "work-dup",
-                7,
-            )
+            .reward_acceptance_multiparty(&mut pledger, &weights, "v", 0.9, 0.5, "work-dup", 7)
             .unwrap();
         assert!(first > 0);
         let err = engine
-            .reward_acceptance_multiparty(
-                &mut pledger,
-                &weights,
-                "v",
-                0.9,
-                0.5,
-                "work-dup",
-                7,
-            )
+            .reward_acceptance_multiparty(&mut pledger, &weights, "v", 0.9, 0.5, "work-dup", 7)
             .unwrap_err();
         match err {
             RewardError::MultiPartyPayout(s) => assert!(s.contains("already settled")),
@@ -1091,15 +1065,7 @@ mod tests {
         let mut pledger = PayoutIdempotencyLedger::new();
         let weights = mp_weights(&[("a", 4_000), ("b", 4_000)]);
         let err = engine
-            .reward_acceptance_multiparty(
-                &mut pledger,
-                &weights,
-                "v",
-                0.9,
-                0.5,
-                "work-sum",
-                3,
-            )
+            .reward_acceptance_multiparty(&mut pledger, &weights, "v", 0.9, 0.5, "work-sum", 3)
             .unwrap_err();
         assert!(matches!(err, RewardError::MultiPartyPayout(_)));
     }
@@ -1111,15 +1077,7 @@ mod tests {
         let mut pledger = PayoutIdempotencyLedger::new();
         let weights = mp_weights(&[("solo", 10_000)]);
         let minted = engine
-            .reward_acceptance_multiparty(
-                &mut pledger,
-                &weights,
-                "v",
-                0.9,
-                0.5,
-                "work-solo",
-                9,
-            )
+            .reward_acceptance_multiparty(&mut pledger, &weights, "v", 0.9, 0.5, "work-solo", 9)
             .unwrap();
         assert_eq!(ledger.balance("solo").unwrap() as u128, minted);
     }

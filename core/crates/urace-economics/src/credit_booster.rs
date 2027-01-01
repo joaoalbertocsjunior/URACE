@@ -25,7 +25,11 @@ pub struct BoosterConfig {
 
 impl Default for BoosterConfig {
     fn default() -> Self {
-        Self { scale: 0.5, exponent: 0.5, max_multiplier: 2.0 }
+        Self {
+            scale: 0.5,
+            exponent: 0.5,
+            max_multiplier: 2.0,
+        }
     }
 }
 
@@ -89,7 +93,11 @@ mod tests {
 
     #[test]
     fn f5_custom_config_respected() {
-        let c = BoosterConfig { scale: 1.0, exponent: 1.0, max_multiplier: 5.0 };
+        let c = BoosterConfig {
+            scale: 1.0,
+            exponent: 1.0,
+            max_multiplier: 5.0,
+        };
         // 3.0 rep → 1 + 1 * 3 = 4, below max 5.
         assert!((compute_booster(3.0, &c) - 4.0).abs() < 1e-9);
         // 100 rep → 1 + 100 = 101, clamped at 5.

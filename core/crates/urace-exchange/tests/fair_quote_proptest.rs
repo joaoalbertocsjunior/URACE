@@ -63,10 +63,7 @@ fn drift_strat() -> impl Strategy<Value = DriftBondState> {
 }
 
 fn deprec_non_force_strat() -> impl Strategy<Value = DeprecationState> {
-    prop_oneof![
-        Just(DeprecationState::Active),
-        Just(DeprecationState::Soft),
-    ]
+    prop_oneof![Just(DeprecationState::Active), Just(DeprecationState::Soft),]
 }
 
 fn fair_quote_strat() -> impl Strategy<Value = FairQuote> {

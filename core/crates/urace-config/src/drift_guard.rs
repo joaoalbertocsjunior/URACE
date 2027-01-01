@@ -61,9 +61,7 @@ pub const MAX_EMA_ALPHA_BPS: u32 = 10_000;
 /// `Consensus`, `Mint`, `Peg`, `Reserve`) are automatically added to
 /// `hard_ceiling_axes` by every preset. Operators may add more; removing
 /// one requires a **Constitutional** tune.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum CapabilityClass {
     // Hard-ceiling set — non-bondable by default. ────────────────────
@@ -123,9 +121,7 @@ impl CapabilityClass {
 /// Dimensions along which drift is measured. Each axis carries an independent
 /// weight (`axis_weights`), so a class can treat timing skew as cheap while
 /// scope broadening is expensive.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum DriftAxis {
     CostOverrun,
@@ -152,9 +148,7 @@ impl DriftAxis {
 /// Bond-slash curves. `Cliff { grace_bps }` returns zero slash below the grace
 /// band and full slash above — useful for thresholds that are either "OK" or
 /// "catastrophic" with little middle ground.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields, tag = "kind")]
 pub enum SlashCurve {
     Linear,
@@ -167,7 +161,11 @@ impl SlashCurve {
     /// Compute slash amount in bps of the posted bond given a shortfall in
     /// bps. Fail-closed: oversized shortfall clamps to 10_000 bps (full slash).
     pub const fn slash_bps(self, shortfall_bps: u32) -> u32 {
-        let s = if shortfall_bps > 10_000 { 10_000 } else { shortfall_bps };
+        let s = if shortfall_bps > 10_000 {
+            10_000
+        } else {
+            shortfall_bps
+        };
         match self {
             SlashCurve::Linear => s,
             SlashCurve::Quadratic => ((s as u64).saturating_mul(s as u64) / 10_000) as u32,
@@ -188,9 +186,7 @@ impl SlashCurve {
 
 /// Human-facing profile label. Every preset carries one; `set-profile` tunes
 /// swap the whole config atomically to the matching preset.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProfileLabel {
     Conservative,
@@ -208,17 +204,29 @@ pub enum DriftGuardConfigError {
     #[error("k_multiplier_bps for {class:?} above MAX_K_BPS ceiling: {got} > {MAX_K_BPS}")]
     KMultiplierAboveCeiling { class: CapabilityClass, got: u32 },
     #[error("threshold ordering violated for {class:?}: warn={warn} bond={bond} deny={deny}")]
-    ThresholdOrdering { class: CapabilityClass, warn: u32, bond: u32, deny: u32 },
+    ThresholdOrdering {
+        class: CapabilityClass,
+        warn: u32,
+        bond: u32,
+        deny: u32,
+    },
     #[error("threshold out of range for {class:?}: {got} > {MAX_THRESHOLD_BPS}")]
     ThresholdOutOfRange { class: CapabilityClass, got: u32 },
     #[error("bond range inverted for {class:?}: min={min} > max={max}")]
-    BondRangeInverted { class: CapabilityClass, min: u64, max: u64 },
+    BondRangeInverted {
+        class: CapabilityClass,
+        min: u64,
+        max: u64,
+    },
     #[error("premium_bps for {class:?} exceeds cap: {got} > {MAX_PREMIUM_BPS}")]
     PremiumOutOfRange { class: CapabilityClass, got: u32 },
     #[error("market_ema_alpha_bps exceeds cap: {got} > {MAX_EMA_ALPHA_BPS}")]
     EmaAlphaOutOfRange { got: u32 },
     #[error("missing per-class entry for {class:?} in {field}")]
-    MissingClassEntry { class: CapabilityClass, field: &'static str },
+    MissingClassEntry {
+        class: CapabilityClass,
+        field: &'static str,
+    },
     #[error(
         "attenuation violation: child scope widened `{field}` for {class:?} ({child} vs parent {parent})"
     )]
@@ -496,12 +504,14 @@ impl DriftGuardConfig {
                 });
             }
 
-            let premium = *self.premium_bps.get(&class).ok_or(
-                DriftGuardConfigError::MissingClassEntry {
-                    class,
-                    field: "premium_bps",
-                },
-            )?;
+            let premium =
+                *self
+                    .premium_bps
+                    .get(&class)
+                    .ok_or(DriftGuardConfigError::MissingClassEntry {
+                        class,
+                        field: "premium_bps",
+                    })?;
             if premium > MAX_PREMIUM_BPS {
                 return Err(DriftGuardConfigError::PremiumOutOfRange {
                     class,
@@ -516,17 +526,20 @@ impl DriftGuardConfig {
                 },
             )?;
 
-            let axes = self.axis_weights.get(&class).ok_or(
-                DriftGuardConfigError::MissingClassEntry {
-                    class,
-                    field: "axis_weights",
-                },
-            )?;
+            let axes =
+                self.axis_weights
+                    .get(&class)
+                    .ok_or(DriftGuardConfigError::MissingClassEntry {
+                        class,
+                        field: "axis_weights",
+                    })?;
             for a in DriftAxis::ALL {
-                let _ = axes.get(a).ok_or(DriftGuardConfigError::MissingClassEntry {
-                    class,
-                    field: "axis_weights[axis]",
-                })?;
+                let _ = axes
+                    .get(a)
+                    .ok_or(DriftGuardConfigError::MissingClassEntry {
+                        class,
+                        field: "axis_weights[axis]",
+                    })?;
             }
         }
         // Implicit hard-ceiling classes must be present in the set.
@@ -548,7 +561,11 @@ impl DriftGuardConfig {
         for c in CapabilityClass::ALL {
             let class = *c;
             let parent_warn = self.warn_threshold_bps.get(&class).copied().unwrap_or(0);
-            let child_warn = child.warn_threshold_bps.get(&class).copied().unwrap_or(parent_warn);
+            let child_warn = child
+                .warn_threshold_bps
+                .get(&class)
+                .copied()
+                .unwrap_or(parent_warn);
             if child_warn > parent_warn {
                 return Err(DriftGuardConfigError::AttenuationViolation {
                     field: "warn_threshold_bps",
@@ -559,8 +576,16 @@ impl DriftGuardConfig {
             }
             out.warn_threshold_bps.insert(class, child_warn);
 
-            let parent_bond = self.bond_threshold_bps.get(&class).copied().unwrap_or(u32::MAX);
-            let child_bond = child.bond_threshold_bps.get(&class).copied().unwrap_or(parent_bond);
+            let parent_bond = self
+                .bond_threshold_bps
+                .get(&class)
+                .copied()
+                .unwrap_or(u32::MAX);
+            let child_bond = child
+                .bond_threshold_bps
+                .get(&class)
+                .copied()
+                .unwrap_or(parent_bond);
             if child_bond < parent_bond {
                 return Err(DriftGuardConfigError::AttenuationViolation {
                     field: "bond_threshold_bps",
@@ -571,8 +596,16 @@ impl DriftGuardConfig {
             }
             out.bond_threshold_bps.insert(class, child_bond);
 
-            let parent_deny = self.deny_threshold_bps.get(&class).copied().unwrap_or(u32::MAX);
-            let child_deny = child.deny_threshold_bps.get(&class).copied().unwrap_or(parent_deny);
+            let parent_deny = self
+                .deny_threshold_bps
+                .get(&class)
+                .copied()
+                .unwrap_or(u32::MAX);
+            let child_deny = child
+                .deny_threshold_bps
+                .get(&class)
+                .copied()
+                .unwrap_or(parent_deny);
             if child_deny > parent_deny {
                 return Err(DriftGuardConfigError::AttenuationViolation {
                     field: "deny_threshold_bps",
@@ -583,8 +616,16 @@ impl DriftGuardConfig {
             }
             out.deny_threshold_bps.insert(class, child_deny);
 
-            let parent_k = self.k_multiplier_bps.get(&class).copied().unwrap_or(MIN_K_BPS);
-            let child_k = child.k_multiplier_bps.get(&class).copied().unwrap_or(parent_k);
+            let parent_k = self
+                .k_multiplier_bps
+                .get(&class)
+                .copied()
+                .unwrap_or(MIN_K_BPS);
+            let child_k = child
+                .k_multiplier_bps
+                .get(&class)
+                .copied()
+                .unwrap_or(parent_k);
             if child_k < parent_k {
                 return Err(DriftGuardConfigError::AttenuationViolation {
                     field: "k_multiplier_bps",
@@ -646,27 +687,40 @@ mod tests {
     #[test]
     fn k_multiplier_below_floor_rejected() {
         let mut c = DriftGuardConfig::balanced();
-        c.k_multiplier_bps.insert(CapabilityClass::Execution, MIN_K_BPS - 1);
+        c.k_multiplier_bps
+            .insert(CapabilityClass::Execution, MIN_K_BPS - 1);
         let err = c.validate().unwrap_err();
-        assert!(matches!(err, DriftGuardConfigError::KMultiplierBelowFloor { .. }));
+        assert!(matches!(
+            err,
+            DriftGuardConfigError::KMultiplierBelowFloor { .. }
+        ));
     }
 
     #[test]
     fn threshold_ordering_violation_rejected() {
         let mut c = DriftGuardConfig::balanced();
-        c.warn_threshold_bps.insert(CapabilityClass::Execution, 9_000);
-        c.bond_threshold_bps.insert(CapabilityClass::Execution, 2_000);
+        c.warn_threshold_bps
+            .insert(CapabilityClass::Execution, 9_000);
+        c.bond_threshold_bps
+            .insert(CapabilityClass::Execution, 2_000);
         let err = c.validate().unwrap_err();
-        assert!(matches!(err, DriftGuardConfigError::ThresholdOrdering { .. }));
+        assert!(matches!(
+            err,
+            DriftGuardConfigError::ThresholdOrdering { .. }
+        ));
     }
 
     #[test]
     fn bond_range_inverted_rejected() {
         let mut c = DriftGuardConfig::balanced();
-        c.min_bond_units.insert(CapabilityClass::Execution, 100_000_000_000);
+        c.min_bond_units
+            .insert(CapabilityClass::Execution, 100_000_000_000);
         c.max_bond_units.insert(CapabilityClass::Execution, 1_000);
         let err = c.validate().unwrap_err();
-        assert!(matches!(err, DriftGuardConfigError::BondRangeInverted { .. }));
+        assert!(matches!(
+            err,
+            DriftGuardConfigError::BondRangeInverted { .. }
+        ));
     }
 
     #[test]
@@ -682,7 +736,12 @@ mod tests {
         let mut c = DriftGuardConfig::balanced();
         c.hard_ceiling_axes.remove(&CapabilityClass::Custody);
         let err = c.validate().unwrap_err();
-        assert!(matches!(err, DriftGuardConfigError::HardCeilingRemoved { class: CapabilityClass::Custody }));
+        assert!(matches!(
+            err,
+            DriftGuardConfigError::HardCeilingRemoved {
+                class: CapabilityClass::Custody
+            }
+        ));
     }
 
     #[test]
@@ -690,13 +749,25 @@ mod tests {
         let parent = DriftGuardConfig::balanced();
         let mut child = parent.clone();
         // Child tightens: warn lower, bond higher, deny lower.
-        child.warn_threshold_bps.insert(CapabilityClass::Execution, 100);
-        child.bond_threshold_bps.insert(CapabilityClass::Execution, 3_000);
-        child.deny_threshold_bps.insert(CapabilityClass::Execution, 4_000);
+        child
+            .warn_threshold_bps
+            .insert(CapabilityClass::Execution, 100);
+        child
+            .bond_threshold_bps
+            .insert(CapabilityClass::Execution, 3_000);
+        child
+            .deny_threshold_bps
+            .insert(CapabilityClass::Execution, 4_000);
         let merged = parent.merge_scoped(&child).unwrap();
         assert_eq!(merged.warn_threshold_bps[&CapabilityClass::Execution], 100);
-        assert_eq!(merged.bond_threshold_bps[&CapabilityClass::Execution], 3_000);
-        assert_eq!(merged.deny_threshold_bps[&CapabilityClass::Execution], 4_000);
+        assert_eq!(
+            merged.bond_threshold_bps[&CapabilityClass::Execution],
+            3_000
+        );
+        assert_eq!(
+            merged.deny_threshold_bps[&CapabilityClass::Execution],
+            4_000
+        );
     }
 
     #[test]
@@ -704,11 +775,16 @@ mod tests {
         let parent = DriftGuardConfig::balanced();
         let mut child = parent.clone();
         // Child widens: warn higher than parent → rejected.
-        child.warn_threshold_bps.insert(CapabilityClass::Execution, 9_000);
+        child
+            .warn_threshold_bps
+            .insert(CapabilityClass::Execution, 9_000);
         let err = parent.merge_scoped(&child).unwrap_err();
         assert!(matches!(
             err,
-            DriftGuardConfigError::AttenuationViolation { field: "warn_threshold_bps", .. }
+            DriftGuardConfigError::AttenuationViolation {
+                field: "warn_threshold_bps",
+                ..
+            }
         ));
     }
 
@@ -717,11 +793,16 @@ mod tests {
         let parent = DriftGuardConfig::balanced();
         let mut child = parent.clone();
         // Child widens: bond below parent → rejected.
-        child.bond_threshold_bps.insert(CapabilityClass::Execution, 10);
+        child
+            .bond_threshold_bps
+            .insert(CapabilityClass::Execution, 10);
         let err = parent.merge_scoped(&child).unwrap_err();
         assert!(matches!(
             err,
-            DriftGuardConfigError::AttenuationViolation { field: "bond_threshold_bps", .. }
+            DriftGuardConfigError::AttenuationViolation {
+                field: "bond_threshold_bps",
+                ..
+            }
         ));
     }
 
@@ -731,7 +812,10 @@ mod tests {
         let mut child = parent.clone();
         child.hard_ceiling_axes.remove(&CapabilityClass::Custody);
         let err = parent.merge_scoped(&child).unwrap_err();
-        assert!(matches!(err, DriftGuardConfigError::HardCeilingRemoved { .. }));
+        assert!(matches!(
+            err,
+            DriftGuardConfigError::HardCeilingRemoved { .. }
+        ));
     }
 
     #[test]
@@ -740,7 +824,9 @@ mod tests {
         let mut child = parent.clone();
         child.hard_ceiling_axes.insert(CapabilityClass::Settlement);
         let merged = parent.merge_scoped(&child).unwrap();
-        assert!(merged.hard_ceiling_axes.contains(&CapabilityClass::Settlement));
+        assert!(merged
+            .hard_ceiling_axes
+            .contains(&CapabilityClass::Settlement));
     }
 
     #[test]
@@ -798,4 +884,3 @@ mod tests {
         );
     }
 }
-

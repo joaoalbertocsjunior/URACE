@@ -27,7 +27,7 @@
 //! `PlanContext` so the executor's realized environment can be proved
 //! byte-identical to what the loader admitted.
 
-use crate::budget::{ByteBudget, BudgetError};
+use crate::budget::{BudgetError, ByteBudget};
 use crate::canonical::digest_of_canonical;
 use crate::types::{ContextLayer, ContextScope, Digest32};
 use serde::{Deserialize, Serialize};
@@ -82,8 +82,7 @@ impl PromptSections {
     /// Return a single `Vec<u8>` that is the full executor prompt fragment,
     /// including separators. Mirrors the grammar above.
     pub fn to_prompt_fragment(&self) -> Vec<u8> {
-        let mut out =
-            Vec::with_capacity(self.aggregate_bytes + separators_total_len() + 1);
+        let mut out = Vec::with_capacity(self.aggregate_bytes + separators_total_len() + 1);
         out.extend_from_slice(SEPARATOR_NODE);
         out.extend_from_slice(&self.node);
         if !self.node.is_empty() && !ends_with_newline(&self.node) {
@@ -228,8 +227,12 @@ mod tests {
         let b = ByteBudget::defaults();
         let n = layer(ContextScope::Node, 1);
         let pr = layer(ContextScope::Product, 1);
-        let d1 = assemble(Some(&n), Some(&pr), None, None, &b).unwrap().concat_digest;
-        let d2 = assemble(None, Some(&pr), None, None, &b).unwrap().concat_digest;
+        let d1 = assemble(Some(&n), Some(&pr), None, None, &b)
+            .unwrap()
+            .concat_digest;
+        let d2 = assemble(None, Some(&pr), None, None, &b)
+            .unwrap()
+            .concat_digest;
         assert_ne!(d1, d2);
     }
 

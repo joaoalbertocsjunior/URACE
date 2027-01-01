@@ -74,9 +74,9 @@ pub fn check_mint_dedup(
     requested_scope: EconomyScope,
 ) -> DedupDecision {
     match (registry.first_mint_scope(feature_hash), requested_scope) {
-        (Some(EconomyScope::MetaOnly), EconomyScope::Required) => {
-            DedupDecision::SkipRedundant { existing_scope: EconomyScope::MetaOnly }
-        }
+        (Some(EconomyScope::MetaOnly), EconomyScope::Required) => DedupDecision::SkipRedundant {
+            existing_scope: EconomyScope::MetaOnly,
+        },
         _ => DedupDecision::Allow,
     }
 }
@@ -88,8 +88,14 @@ mod tests {
     #[test]
     fn e11_no_existing_mint_allows_either_scope() {
         let reg = FeatureMintRegistry::new();
-        assert_eq!(check_mint_dedup(&reg, "h", EconomyScope::MetaOnly), DedupDecision::Allow);
-        assert_eq!(check_mint_dedup(&reg, "h", EconomyScope::Required), DedupDecision::Allow);
+        assert_eq!(
+            check_mint_dedup(&reg, "h", EconomyScope::MetaOnly),
+            DedupDecision::Allow
+        );
+        assert_eq!(
+            check_mint_dedup(&reg, "h", EconomyScope::Required),
+            DedupDecision::Allow
+        );
     }
 
     #[test]
@@ -98,7 +104,9 @@ mod tests {
         reg.record_first_mint("h", EconomyScope::MetaOnly);
         assert_eq!(
             check_mint_dedup(&reg, "h", EconomyScope::Required),
-            DedupDecision::SkipRedundant { existing_scope: EconomyScope::MetaOnly },
+            DedupDecision::SkipRedundant {
+                existing_scope: EconomyScope::MetaOnly
+            },
         );
     }
 
@@ -108,7 +116,10 @@ mod tests {
         // not by this short-circuit. MetaOnly after Required stays Allow.
         let mut reg = FeatureMintRegistry::new();
         reg.record_first_mint("h", EconomyScope::Required);
-        assert_eq!(check_mint_dedup(&reg, "h", EconomyScope::MetaOnly), DedupDecision::Allow);
+        assert_eq!(
+            check_mint_dedup(&reg, "h", EconomyScope::MetaOnly),
+            DedupDecision::Allow
+        );
     }
 
     #[test]
@@ -117,9 +128,15 @@ mod tests {
         // decides whether a second record is appended or deduped.
         let mut reg = FeatureMintRegistry::new();
         reg.record_first_mint("h", EconomyScope::MetaOnly);
-        assert_eq!(check_mint_dedup(&reg, "h", EconomyScope::MetaOnly), DedupDecision::Allow);
+        assert_eq!(
+            check_mint_dedup(&reg, "h", EconomyScope::MetaOnly),
+            DedupDecision::Allow
+        );
         reg.record_first_mint("h2", EconomyScope::Required);
-        assert_eq!(check_mint_dedup(&reg, "h2", EconomyScope::Required), DedupDecision::Allow);
+        assert_eq!(
+            check_mint_dedup(&reg, "h2", EconomyScope::Required),
+            DedupDecision::Allow
+        );
     }
 
     #[test]
@@ -142,9 +159,14 @@ mod tests {
         reg.record_first_mint("h1", EconomyScope::MetaOnly);
         assert_eq!(
             check_mint_dedup(&reg, "h1", EconomyScope::Required),
-            DedupDecision::SkipRedundant { existing_scope: EconomyScope::MetaOnly },
+            DedupDecision::SkipRedundant {
+                existing_scope: EconomyScope::MetaOnly
+            },
         );
-        assert_eq!(check_mint_dedup(&reg, "h2", EconomyScope::Required), DedupDecision::Allow);
+        assert_eq!(
+            check_mint_dedup(&reg, "h2", EconomyScope::Required),
+            DedupDecision::Allow
+        );
     }
 
     #[test]

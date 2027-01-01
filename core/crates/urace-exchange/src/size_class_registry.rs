@@ -337,7 +337,10 @@ mod tests {
     fn minted_class_recoverable() {
         let mut r = tiny_registry();
         r.register(&envelope("x", SizeClass::Micro)).unwrap();
-        assert_eq!(r.minted_class(&EnvelopeId::new("x")), Some(SizeClass::Micro));
+        assert_eq!(
+            r.minted_class(&EnvelopeId::new("x")),
+            Some(SizeClass::Micro)
+        );
         assert_eq!(r.minted_class(&EnvelopeId::new("nope")), None);
     }
 

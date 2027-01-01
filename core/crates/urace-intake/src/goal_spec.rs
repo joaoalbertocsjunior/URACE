@@ -94,8 +94,7 @@ pub enum GoalSpecError {
 
 /// Parse a GoalSpec from a JSON byte slice. Rejects unknown fields.
 pub fn parse(bytes: &[u8]) -> Result<GoalSpec, GoalSpecError> {
-    serde_json::from_slice::<GoalSpec>(bytes)
-        .map_err(|e| GoalSpecError::InvalidJson(e.to_string()))
+    serde_json::from_slice::<GoalSpec>(bytes).map_err(|e| GoalSpecError::InvalidJson(e.to_string()))
 }
 
 /// Serialize a GoalSpec deterministically. BTreeMap ensures canonical key
@@ -115,10 +114,7 @@ pub enum ResolvedVerb {
     Extension(VerbSpecOwned),
 }
 
-fn resolve_verb(
-    id: VerbId,
-    registry: Option<&ExtensionRegistry>,
-) -> Option<ResolvedVerb> {
+fn resolve_verb(id: VerbId, registry: Option<&ExtensionRegistry>) -> Option<ResolvedVerb> {
     if let Some(s) = v1_spec(id) {
         return Some(ResolvedVerb::V1 {
             class: s.class,
@@ -156,17 +152,15 @@ pub fn validate(
     }
 
     // ── Verb resolution + freeform block ──────────────────────────────────
-    let resolved = resolve_verb(goal.verb, registry)
-        .ok_or(GoalSpecError::UnknownVerb(goal.verb))?;
+    let resolved =
+        resolve_verb(goal.verb, registry).ok_or(GoalSpecError::UnknownVerb(goal.verb))?;
     let (class, requires_confirm, blocked) = match resolved {
         ResolvedVerb::V1 {
             class,
             requires_confirm,
             blocked_from_freeform,
         } => (class, requires_confirm, blocked_from_freeform),
-        ResolvedVerb::Extension(s) => {
-            (s.class, s.requires_confirm, s.blocked_from_freeform)
-        }
+        ResolvedVerb::Extension(s) => (s.class, s.requires_confirm, s.blocked_from_freeform),
     };
     if blocked {
         return Err(GoalSpecError::VerbBlockedFromFreeform(goal.verb));
@@ -199,9 +193,7 @@ pub fn validate(
         return Err(GoalSpecError::EmptyScope);
     }
     if goal.scope.len() > MAX_SCOPE_LEN {
-        return Err(GoalSpecError::ScopeTooLong {
-            max: MAX_SCOPE_LEN,
-        });
+        return Err(GoalSpecError::ScopeTooLong { max: MAX_SCOPE_LEN });
     }
 
     // ── Title ─────────────────────────────────────────────────────────────
@@ -209,9 +201,7 @@ pub fn validate(
         return Err(GoalSpecError::EmptyTitle);
     }
     if goal.title.len() > MAX_TITLE_LEN {
-        return Err(GoalSpecError::TitleTooLong {
-            max: MAX_TITLE_LEN,
-        });
+        return Err(GoalSpecError::TitleTooLong { max: MAX_TITLE_LEN });
     }
 
     // ── Reason ────────────────────────────────────────────────────────────
@@ -262,9 +252,7 @@ pub fn validate(
 
 fn json_depth(v: &serde_json::Value) -> usize {
     match v {
-        serde_json::Value::Object(m) => {
-            1 + m.values().map(json_depth).max().unwrap_or(0)
-        }
+        serde_json::Value::Object(m) => 1 + m.values().map(json_depth).max().unwrap_or(0),
         serde_json::Value::Array(a) => 1 + a.iter().map(json_depth).max().unwrap_or(0),
         _ => 0,
     }

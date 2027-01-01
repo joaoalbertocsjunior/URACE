@@ -201,7 +201,12 @@ impl CredentialBroker {
         epoch: u64,
     ) -> Result<Lease, BrokerError> {
         self.require_allow(decision)?;
-        let policy = self.policies.lock().unwrap().check(cred_id, subject)?.clone();
+        let policy = self
+            .policies
+            .lock()
+            .unwrap()
+            .check(cred_id, subject)?
+            .clone();
         self.enforce_rate(cred_id, epoch, policy.lease_rate_limit_per_epoch)?;
         let key_guard = self.master_key.lock().unwrap();
         let key = key_guard.as_ref().ok_or(BrokerError::NotBootstrapped)?;
@@ -286,9 +291,9 @@ impl CredentialBroker {
             AuthorizationDecision::Deny(reason) => {
                 Err(BrokerError::AuthorityDenied(format!("deny: {reason}")))
             }
-            AuthorizationDecision::Escalate(reason) => Err(
-                BrokerError::AuthorityDenied(format!("escalate: {reason}")),
-            ),
+            AuthorizationDecision::Escalate(reason) => {
+                Err(BrokerError::AuthorityDenied(format!("escalate: {reason}")))
+            }
         }
     }
 
@@ -328,7 +333,11 @@ mod tests {
     use crate::policy::CredentialPolicy;
     use std::collections::BTreeSet;
 
-    fn boot_broker() -> (CredentialBroker, Arc<NullHookDispatcher>, Arc<HmacChainedAuditSink>) {
+    fn boot_broker() -> (
+        CredentialBroker,
+        Arc<NullHookDispatcher>,
+        Arc<HmacChainedAuditSink>,
+    ) {
         let audit = Arc::new(HmacChainedAuditSink::new(b"k".to_vec()));
         let hooks = Arc::new(NullHookDispatcher::new());
         let broker = CredentialBroker::new(audit.clone(), hooks.clone());
@@ -400,14 +409,17 @@ mod tests {
     fn rate_limit_enforced_per_epoch() {
         let (b, _, _) = boot_broker();
         b.install_policy("c1", policy(&["s"], 1), 1);
-        b.ingest("c1", b"x", "s", &AuthorizationDecision::Allow, 1).unwrap();
-        b.lease("c1", "s", &AuthorizationDecision::Allow, 2).unwrap();
+        b.ingest("c1", b"x", "s", &AuthorizationDecision::Allow, 1)
+            .unwrap();
+        b.lease("c1", "s", &AuthorizationDecision::Allow, 2)
+            .unwrap();
         let err = b
             .lease("c1", "s", &AuthorizationDecision::Allow, 2)
             .unwrap_err();
         assert!(matches!(err, BrokerError::RateLimited { .. }));
         // Next epoch resets.
-        b.lease("c1", "s", &AuthorizationDecision::Allow, 3).unwrap();
+        b.lease("c1", "s", &AuthorizationDecision::Allow, 3)
+            .unwrap();
     }
 
     #[test]
@@ -426,8 +438,10 @@ mod tests {
     fn revoke_removes_record() {
         let (b, _, _) = boot_broker();
         b.install_policy("c1", policy(&["s"], 0), 1);
-        b.ingest("c1", b"x", "s", &AuthorizationDecision::Allow, 1).unwrap();
-        b.revoke("c1", "s", &AuthorizationDecision::Allow, 2).unwrap();
+        b.ingest("c1", b"x", "s", &AuthorizationDecision::Allow, 1)
+            .unwrap();
+        b.revoke("c1", "s", &AuthorizationDecision::Allow, 2)
+            .unwrap();
         let err = b
             .lease("c1", "s", &AuthorizationDecision::Allow, 3)
             .unwrap_err();
@@ -460,8 +474,10 @@ mod tests {
         };
         b.register_hook(spec).unwrap();
         b.install_policy("c1", policy(&["s"], 0), 1);
-        b.ingest("c1", b"x", "s", &AuthorizationDecision::Allow, 1).unwrap(); // not subscribed
-        b.lease("c1", "s", &AuthorizationDecision::Allow, 2).unwrap(); // subscribed
+        b.ingest("c1", b"x", "s", &AuthorizationDecision::Allow, 1)
+            .unwrap(); // not subscribed
+        b.lease("c1", "s", &AuthorizationDecision::Allow, 2)
+            .unwrap(); // subscribed
         assert_eq!(hooks.count(), 1);
     }
 }

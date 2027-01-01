@@ -91,12 +91,12 @@ pub fn classify_flip(
         return Err(ModeFlipError::EmptyIdentifier);
     }
     if attempt.from_scope == attempt.to_scope {
-        return Ok(FlipDecision::Deny { reason: FlipDenyReason::NoOpFlip });
+        return Ok(FlipDecision::Deny {
+            reason: FlipDenyReason::NoOpFlip,
+        });
     }
     // Downgrade: no mint pressure, never gated.
-    if attempt.from_scope == EconomyScope::Required
-        && attempt.to_scope == EconomyScope::MetaOnly
-    {
+    if attempt.from_scope == EconomyScope::Required && attempt.to_scope == EconomyScope::MetaOnly {
         return Ok(FlipDecision::AllowDowngrade);
     }
     // MetaOnly → Required with no backlog: still fine.
@@ -121,12 +121,7 @@ pub fn classify_flip(
 mod tests {
     use super::*;
 
-    fn att(
-        from: EconomyScope,
-        to: EconomyScope,
-        backlog: u64,
-        bond: u64,
-    ) -> FlipAttempt {
+    fn att(from: EconomyScope, to: EconomyScope, backlog: u64, bond: u64) -> FlipAttempt {
         FlipAttempt {
             actor_id: "alice".into(),
             feature_hash: "F1".into(),
@@ -173,7 +168,12 @@ mod tests {
             &cfg,
         )
         .unwrap();
-        assert_eq!(got, FlipDecision::Allow { vest_epochs_required: 90 });
+        assert_eq!(
+            got,
+            FlipDecision::Allow {
+                vest_epochs_required: 90
+            }
+        );
     }
 
     #[test]
@@ -219,7 +219,12 @@ mod tests {
             &cfg,
         )
         .unwrap();
-        assert_eq!(got, FlipDecision::Deny { reason: FlipDenyReason::NoOpFlip });
+        assert_eq!(
+            got,
+            FlipDecision::Deny {
+                reason: FlipDenyReason::NoOpFlip
+            }
+        );
     }
 
     #[test]
@@ -227,16 +232,25 @@ mod tests {
         let cfg = ModeFlipConfig::default();
         let mut a = att(EconomyScope::MetaOnly, EconomyScope::Required, 0, 0);
         a.actor_id = "".into();
-        assert!(matches!(classify_flip(&a, &cfg), Err(ModeFlipError::EmptyIdentifier)));
+        assert!(matches!(
+            classify_flip(&a, &cfg),
+            Err(ModeFlipError::EmptyIdentifier)
+        ));
 
         let mut a = att(EconomyScope::MetaOnly, EconomyScope::Required, 0, 0);
         a.feature_hash = "".into();
-        assert!(matches!(classify_flip(&a, &cfg), Err(ModeFlipError::EmptyIdentifier)));
+        assert!(matches!(
+            classify_flip(&a, &cfg),
+            Err(ModeFlipError::EmptyIdentifier)
+        ));
     }
 
     #[test]
     fn g6_custom_bond_threshold_respected() {
-        let cfg = ModeFlipConfig { min_bond_units_at_flip: 42, vest_epochs_after_flip: 7 };
+        let cfg = ModeFlipConfig {
+            min_bond_units_at_flip: 42,
+            vest_epochs_after_flip: 7,
+        };
         // Just below threshold → deny.
         let got = classify_flip(
             &att(EconomyScope::MetaOnly, EconomyScope::Required, 1, 41),
@@ -245,7 +259,9 @@ mod tests {
         .unwrap();
         assert!(matches!(
             got,
-            FlipDecision::Deny { reason: FlipDenyReason::InsufficientBond { .. } }
+            FlipDecision::Deny {
+                reason: FlipDenyReason::InsufficientBond { .. }
+            }
         ));
         // Exactly at threshold → allow, with the custom vest horizon.
         let got = classify_flip(
@@ -253,7 +269,12 @@ mod tests {
             &cfg,
         )
         .unwrap();
-        assert_eq!(got, FlipDecision::Allow { vest_epochs_required: 7 });
+        assert_eq!(
+            got,
+            FlipDecision::Allow {
+                vest_epochs_required: 7
+            }
+        );
     }
 
     #[test]

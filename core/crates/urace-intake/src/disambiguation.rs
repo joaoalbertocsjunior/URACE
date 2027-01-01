@@ -57,10 +57,7 @@ pub enum DisambiguationError {
         current: u64,
     },
     #[error("choice {chosen} out of range (candidates={candidates})")]
-    OutOfRangeChoice {
-        chosen: usize,
-        candidates: usize,
-    },
+    OutOfRangeChoice { chosen: usize, candidates: usize },
     #[error("empty candidate list — request cannot be meaningfully disambiguated")]
     EmptyCandidates,
 }
@@ -241,7 +238,8 @@ mod tests {
     fn resolve_chosen_moves_to_resolved() {
         let mut q = DisambiguationQueue::new();
         q.enqueue(request("r1", 10)).expect("ok");
-        q.resolve("r1", DisambiguationOutcome::Chosen(0), 5).expect("ok");
+        q.resolve("r1", DisambiguationOutcome::Chosen(0), 5)
+            .expect("ok");
         assert_eq!(q.pending_count(), 0);
         assert_eq!(q.resolved_count(), 1);
     }
@@ -289,11 +287,15 @@ mod tests {
     fn already_resolved_rejects() {
         let mut q = DisambiguationQueue::new();
         q.enqueue(request("r1", 10)).expect("ok");
-        q.resolve("r1", DisambiguationOutcome::Chosen(0), 5).expect("ok");
+        q.resolve("r1", DisambiguationOutcome::Chosen(0), 5)
+            .expect("ok");
         let err = q
             .resolve("r1", DisambiguationOutcome::Chosen(1), 5)
             .unwrap_err();
-        assert_eq!(err, DisambiguationError::AlreadyResolved { id: "r1".into() });
+        assert_eq!(
+            err,
+            DisambiguationError::AlreadyResolved { id: "r1".into() }
+        );
     }
 
     #[test]

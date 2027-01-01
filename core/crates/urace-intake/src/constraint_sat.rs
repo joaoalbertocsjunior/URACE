@@ -202,11 +202,7 @@ pub enum DagError {
 }
 
 /// Validate structure + caps for a dependency DAG.
-pub fn validate_dag(
-    dag: &IntentDag,
-    intent_count: usize,
-    caps: &DagCaps,
-) -> Result<(), DagError> {
+pub fn validate_dag(dag: &IntentDag, intent_count: usize, caps: &DagCaps) -> Result<(), DagError> {
     if dag.nodes.len() > caps.max_nodes {
         return Err(DagError::NodeCap {
             limit: caps.max_nodes,
@@ -268,10 +264,7 @@ pub fn validate_dag(
     Ok(())
 }
 
-fn detect_cycle(
-    nodes: &[usize],
-    adjacency: &BTreeMap<usize, Vec<usize>>,
-) -> Result<(), DagError> {
+fn detect_cycle(nodes: &[usize], adjacency: &BTreeMap<usize, Vec<usize>>) -> Result<(), DagError> {
     #[derive(Clone, Copy, PartialEq)]
     enum Color {
         White,
@@ -308,10 +301,7 @@ fn detect_cycle(
     Ok(())
 }
 
-fn longest_path_depth(
-    nodes: &[usize],
-    adjacency: &BTreeMap<usize, Vec<usize>>,
-) -> usize {
+fn longest_path_depth(nodes: &[usize], adjacency: &BTreeMap<usize, Vec<usize>>) -> usize {
     // BFS from every node, track max distance reached. Caller already proved acyclic.
     let mut best = 0usize;
     for start in nodes {
@@ -354,28 +344,47 @@ mod tests {
 
     #[test]
     fn no_double_write_admits_singletons() {
-        let plan = [spec(VerbId::LedgerTokenMint, "A"), spec(VerbId::LedgerTokenMint, "B")];
+        let plan = [
+            spec(VerbId::LedgerTokenMint, "A"),
+            spec(VerbId::LedgerTokenMint, "B"),
+        ];
         NoDoubleWriteSameTarget.check(&plan).expect("ok");
     }
 
     #[test]
     fn no_double_write_rejects_same_target_twice() {
-        let plan = [spec(VerbId::LedgerTokenMint, "A"), spec(VerbId::LedgerTokenMint, "A")];
+        let plan = [
+            spec(VerbId::LedgerTokenMint, "A"),
+            spec(VerbId::LedgerTokenMint, "A"),
+        ];
         let err = NoDoubleWriteSameTarget.check(&plan).unwrap_err();
         assert!(matches!(err, ConstraintError::DoubleWrite { .. }));
     }
 
     #[test]
     fn mint_burn_collision_detected() {
-        let plan = [spec(VerbId::LedgerTokenMint, "UCR"), spec(VerbId::LedgerTokenBurn, "UCR")];
+        let plan = [
+            spec(VerbId::LedgerTokenMint, "UCR"),
+            spec(VerbId::LedgerTokenBurn, "UCR"),
+        ];
         let err = NoMintAndBurnSameToken.check(&plan).unwrap_err();
-        assert_eq!(err, ConstraintError::MintBurnCollision { token: "UCR".into() });
+        assert_eq!(
+            err,
+            ConstraintError::MintBurnCollision {
+                token: "UCR".into()
+            }
+        );
     }
 
     #[test]
     fn mint_and_burn_different_tokens_ok() {
-        let plan = [spec(VerbId::LedgerTokenMint, "A"), spec(VerbId::LedgerTokenBurn, "B")];
-        NoMintAndBurnSameToken.check(&plan).expect("different tokens are fine");
+        let plan = [
+            spec(VerbId::LedgerTokenMint, "A"),
+            spec(VerbId::LedgerTokenBurn, "B"),
+        ];
+        NoMintAndBurnSameToken
+            .check(&plan)
+            .expect("different tokens are fine");
     }
 
     #[test]
@@ -386,12 +395,18 @@ mod tests {
             spec(VerbId::LedgerTokenMint, "C"),
         ];
         let err = MaxIrreversibleWrites(2).check(&plan).unwrap_err();
-        assert_eq!(err, ConstraintError::TooManyIrreversibleWrites { limit: 2, found: 3 });
+        assert_eq!(
+            err,
+            ConstraintError::TooManyIrreversibleWrites { limit: 2, found: 3 }
+        );
     }
 
     #[test]
     fn evaluate_chains_constraints_fail_fast() {
-        let plan = [spec(VerbId::LedgerTokenMint, "UCR"), spec(VerbId::LedgerTokenBurn, "UCR")];
+        let plan = [
+            spec(VerbId::LedgerTokenMint, "UCR"),
+            spec(VerbId::LedgerTokenBurn, "UCR"),
+        ];
         let rules: Vec<&dyn Constraint> = vec![&NoMintAndBurnSameToken, &MaxIrreversibleWrites(1)];
         let err = evaluate(&rules, &plan).unwrap_err();
         // First rule (mint/burn) trips before the second has a chance.
@@ -434,7 +449,13 @@ mod tests {
             edges: vec![(0, 1), (0, 1)],
         };
         let err = validate_dag(&dag, 2, &DagCaps::default()).unwrap_err();
-        assert_eq!(err, DagError::DuplicateEdge { parent: 0, child: 1 });
+        assert_eq!(
+            err,
+            DagError::DuplicateEdge {
+                parent: 0,
+                child: 1
+            }
+        );
     }
 
     #[test]

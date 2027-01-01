@@ -10,9 +10,9 @@ use std::collections::BTreeMap;
 use urace_authority::revocation::RevocationRegistry;
 use urace_context::{
     assemble, canonical_bytes, detect_context_drift, load_and_verify, ByteBudget, ConcatDigest,
-    ContextDocument, ContextDriftConfig, ContextDriftVerdict, ContextMetrics, ContextRevisionLedger,
-    ContextScope, ContextSignature, Digest32, LoadInput, LoaderConfig, LoaderOutput, RealizedContext,
-    SanitizeOptions, SignerId, TrustRoot, TypedBlock,
+    ContextDocument, ContextDriftConfig, ContextDriftVerdict, ContextMetrics,
+    ContextRevisionLedger, ContextScope, ContextSignature, Digest32, LoadInput, LoaderConfig,
+    LoaderOutput, RealizedContext, SanitizeOptions, SignerId, TrustRoot, TypedBlock,
 };
 
 fn sign(sk: &SigningKey, canonical: &[u8]) -> ContextSignature {
@@ -23,8 +23,13 @@ fn sign(sk: &SigningKey, canonical: &[u8]) -> ContextSignature {
     }
 }
 
-fn authorized_env(
-) -> (SigningKey, LoaderConfig, ContextRevisionLedger, RevocationRegistry, ContextMetrics) {
+fn authorized_env() -> (
+    SigningKey,
+    LoaderConfig,
+    ContextRevisionLedger,
+    RevocationRegistry,
+    ContextMetrics,
+) {
     let sk = SigningKey::generate(&mut OsRng);
     let sid = SignerId(sk.verifying_key().to_bytes());
     let mut tr = TrustRoot::new();
@@ -33,7 +38,13 @@ fn authorized_env(
     tr.authorize(ContextScope::Module, sid);
     let cfg = LoaderConfig::new(ByteBudget::defaults(), SanitizeOptions::strict(), tr);
     let ledger = ContextRevisionLedger::new([7u8; 32]).unwrap();
-    (sk, cfg, ledger, RevocationRegistry::new(), ContextMetrics::new())
+    (
+        sk,
+        cfg,
+        ledger,
+        RevocationRegistry::new(),
+        ContextMetrics::new(),
+    )
 }
 
 fn signed_input(sk: &SigningKey, scope: ContextScope, rev: u64) -> LoadInput {
@@ -125,14 +136,7 @@ fn drift_detector_sees_matching_realized_context_as_clean() {
         &metrics,
     )
     .unwrap();
-    let p = assemble(
-        out.node.as_ref(),
-        None,
-        None,
-        None,
-        &cfg.budget,
-    )
-    .unwrap();
+    let p = assemble(out.node.as_ref(), None, None, None, &cfg.budget).unwrap();
     let mut map: BTreeMap<ContextScope, Digest32> = BTreeMap::new();
     map.insert(
         ContextScope::Node,

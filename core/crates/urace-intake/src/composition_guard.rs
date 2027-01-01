@@ -162,11 +162,7 @@ mod tests {
     #[test]
     fn enforce_admits_subset_closure() {
         let plan = [spec(VerbId::AuthorityResolve)];
-        let d = DelegationSet::from_strings([
-            "urace-authority::op",
-            CAP_READ,
-            "something-extra",
-        ]);
+        let d = DelegationSet::from_strings(["urace-authority::op", CAP_READ, "something-extra"]);
         let closure = enforce(&plan, &d).expect("ok");
         assert!(closure.is_subset(&d.granted));
     }
@@ -174,8 +170,7 @@ mod tests {
     #[test]
     fn enforce_rejects_missing_capability() {
         let plan = [spec(VerbId::LedgerTokenMint)];
-        let d =
-            DelegationSet::from_strings(["urace-ledger::op", CAP_WRITE_IRREVERSIBLE]);
+        let d = DelegationSet::from_strings(["urace-ledger::op", CAP_WRITE_IRREVERSIBLE]);
         // Missing gate::MintGate + gate::D4
         let err = enforce(&plan, &d).unwrap_err();
         assert!(matches!(err, CompositionError::CapabilityNotDelegated(_)));

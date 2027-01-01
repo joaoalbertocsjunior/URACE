@@ -36,7 +36,10 @@ pub struct RoyaltyConfig {
 
 impl Default for RoyaltyConfig {
     fn default() -> Self {
-        Self { royalty_bps: 500, min_share_units: 1 }
+        Self {
+            royalty_bps: 500,
+            min_share_units: 1,
+        }
     }
 }
 
@@ -73,7 +76,9 @@ pub fn compute_royalty_distribution(
         return Err(RoyaltyError::EmptyFragments);
     }
     if cfg.royalty_bps > 10_000 {
-        return Err(RoyaltyError::OverRoyaltyBps { bps: cfg.royalty_bps });
+        return Err(RoyaltyError::OverRoyaltyBps {
+            bps: cfg.royalty_bps,
+        });
     }
     let weight_sum: u32 = fragments.iter().map(|f| f.weight_bps).sum();
     if weight_sum == 0 {
@@ -104,7 +109,10 @@ mod tests {
     use super::*;
 
     fn frag(id: &str, w: u32) -> FragmentCreatorShare {
-        FragmentCreatorShare { creator_id: id.to_owned(), weight_bps: w }
+        FragmentCreatorShare {
+            creator_id: id.to_owned(),
+            weight_bps: w,
+        }
     }
 
     fn cfg() -> RoyaltyConfig {
@@ -115,7 +123,13 @@ mod tests {
     fn g1_single_fragment_takes_whole_royalty_pool() {
         // 10_000 gross × 500 bps = 500 pool; single creator, 100% of its weight.
         let got = compute_royalty_distribution(10_000, &[frag("alice", 10_000)], &cfg()).unwrap();
-        assert_eq!(got, vec![RoyaltyAllocation { creator_id: "alice".into(), amount_units: 500 }]);
+        assert_eq!(
+            got,
+            vec![RoyaltyAllocation {
+                creator_id: "alice".into(),
+                amount_units: 500
+            }]
+        );
     }
 
     #[test]
@@ -125,21 +139,29 @@ mod tests {
             20_000,
             &[frag("alice", 7_000), frag("bob", 3_000)],
             &cfg(),
-        ).unwrap();
-        assert_eq!(got, vec![
-            RoyaltyAllocation { creator_id: "alice".into(), amount_units: 700 },
-            RoyaltyAllocation { creator_id: "bob".into(),   amount_units: 300 },
-        ]);
+        )
+        .unwrap();
+        assert_eq!(
+            got,
+            vec![
+                RoyaltyAllocation {
+                    creator_id: "alice".into(),
+                    amount_units: 700
+                },
+                RoyaltyAllocation {
+                    creator_id: "bob".into(),
+                    amount_units: 300
+                },
+            ]
+        );
     }
 
     #[test]
     fn g1_dust_below_min_share_dropped() {
         // pool = 10; weights 9_999 + 1 → 9, 0 → 0 dropped since min_share=1.
-        let got = compute_royalty_distribution(
-            200,
-            &[frag("alice", 9_999), frag("bob", 1)],
-            &cfg(),
-        ).unwrap();
+        let got =
+            compute_royalty_distribution(200, &[frag("alice", 9_999), frag("bob", 1)], &cfg())
+                .unwrap();
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].creator_id, "alice");
     }
@@ -170,7 +192,10 @@ mod tests {
 
     #[test]
     fn g1_over_royalty_bps_rejected() {
-        let c = RoyaltyConfig { royalty_bps: 10_001, min_share_units: 0 };
+        let c = RoyaltyConfig {
+            royalty_bps: 10_001,
+            min_share_units: 0,
+        };
         assert!(matches!(
             compute_royalty_distribution(100, &[frag("a", 100)], &c),
             Err(RoyaltyError::OverRoyaltyBps { .. })
@@ -179,7 +204,10 @@ mod tests {
 
     #[test]
     fn g1_zero_royalty_bps_distributes_nothing() {
-        let c = RoyaltyConfig { royalty_bps: 0, min_share_units: 0 };
+        let c = RoyaltyConfig {
+            royalty_bps: 0,
+            min_share_units: 0,
+        };
         let got = compute_royalty_distribution(10_000, &[frag("alice", 10_000)], &c).unwrap();
         // pool 0 → either empty (if min_share > 0) or single zero entry.
         assert!(got.iter().all(|a| a.amount_units == 0));
@@ -189,18 +217,17 @@ mod tests {
     fn g1_partial_weight_sum_leaves_residue() {
         // weights sum to 5_000 (half of 10_000) — allocations total half the pool,
         // the other half is the caller's residue.
-        let got = compute_royalty_distribution(
-            20_000,
-            &[frag("alice", 5_000)],
-            &cfg(),
-        ).unwrap();
+        let got = compute_royalty_distribution(20_000, &[frag("alice", 5_000)], &cfg()).unwrap();
         // pool = 1_000; alice gets 1_000 (because weight_sum == her weight).
         assert_eq!(got[0].amount_units, 1_000);
     }
 
     #[test]
     fn g1_serde_roundtrip_allocation() {
-        let a = RoyaltyAllocation { creator_id: "alice".into(), amount_units: 42 };
+        let a = RoyaltyAllocation {
+            creator_id: "alice".into(),
+            amount_units: 42,
+        };
         let json = serde_json::to_string(&a).unwrap();
         let back: RoyaltyAllocation = serde_json::from_str(&json).unwrap();
         assert_eq!(back, a);

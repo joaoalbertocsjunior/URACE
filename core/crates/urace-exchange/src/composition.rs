@@ -358,10 +358,7 @@ impl Composer {
 
     /// Return the frozen union of bridge `authority_intersection` scopes
     /// attached to a composite. Returns `None` for unknown composite ids.
-    pub fn composite_bridge_union(
-        &self,
-        composite: &CapabilityId,
-    ) -> Option<&BTreeSet<String>> {
+    pub fn composite_bridge_union(&self, composite: &CapabilityId) -> Option<&BTreeSet<String>> {
         self.composite_bridge_union.get(composite)
     }
 

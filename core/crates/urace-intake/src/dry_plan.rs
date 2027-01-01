@@ -143,7 +143,9 @@ mod tests {
     #[test]
     fn single_read_plan_admitted() {
         let gate = DryPlanGate::new(DeterministicDryRunGate);
-        let r = gate.dry_plan(&[goal(VerbId::AuthorityResolve)]).expect("ok");
+        let r = gate
+            .dry_plan(&[goal(VerbId::AuthorityResolve)])
+            .expect("ok");
         assert_eq!(r.per_intent.len(), 1);
         assert_eq!(r.reads, 1);
         assert_eq!(r.reversible_writes, 0);

@@ -45,7 +45,10 @@ pub struct DampeningConfig {
 
 impl Default for DampeningConfig {
     fn default() -> Self {
-        Self { use_quadratic: true, max_cluster_bps: 3_000 }
+        Self {
+            use_quadratic: true,
+            max_cluster_bps: 3_000,
+        }
     }
 }
 
@@ -98,7 +101,9 @@ pub fn compute_damped_weights(
     cfg: &DampeningConfig,
 ) -> Result<Vec<DampedVote>, DampeningError> {
     if cfg.max_cluster_bps > 10_000 {
-        return Err(DampeningError::OverClusterCap { bps: cfg.max_cluster_bps });
+        return Err(DampeningError::OverClusterCap {
+            bps: cfg.max_cluster_bps,
+        });
     }
     for s in samples {
         if s.voter_id.is_empty() {
@@ -189,7 +194,10 @@ mod tests {
 
     #[test]
     fn g9_quadratic_whale_dampened() {
-        let cfg = DampeningConfig { use_quadratic: true, max_cluster_bps: 10_000 };
+        let cfg = DampeningConfig {
+            use_quadratic: true,
+            max_cluster_bps: 10_000,
+        };
         // Whale 10_000 → 100; peasant 1 → 1. Whale advantage goes from 10_000× to 100×.
         let got = compute_damped_weights(
             &[sample("whale", 10_000, None), sample("peasant", 1, None)],
@@ -202,7 +210,10 @@ mod tests {
 
     #[test]
     fn g9_non_quadratic_leaves_raw() {
-        let cfg = DampeningConfig { use_quadratic: false, max_cluster_bps: 10_000 };
+        let cfg = DampeningConfig {
+            use_quadratic: false,
+            max_cluster_bps: 10_000,
+        };
         let got = compute_damped_weights(
             &[sample("whale", 10_000, None), sample("peasant", 1, None)],
             &cfg,
@@ -216,7 +227,10 @@ mod tests {
     fn g9_cluster_cap_clamps_cartel() {
         // Cartel (3 members, raw 100 each → sqrt 10 each, total 30) vs one honest voter (raw 100 → 10).
         // Grand total 40; cartel is 30/40 = 75%. Cap at 30% (3_000 bps) → cartel scaled down.
-        let cfg = DampeningConfig { use_quadratic: true, max_cluster_bps: 3_000 };
+        let cfg = DampeningConfig {
+            use_quadratic: true,
+            max_cluster_bps: 3_000,
+        };
         let got = compute_damped_weights(
             &[
                 sample("a1", 100, Some("cartel")),
@@ -233,7 +247,12 @@ mod tests {
         let honest: u64 = got[3].effective_weight;
         // Cartel aggregate ≤ 30% of new total within integer precision.
         let total = cartel_total + honest;
-        assert!(cartel_total * 10_000 <= 3_000 * total + 10, "cartel {} / {}", cartel_total, total);
+        assert!(
+            cartel_total * 10_000 <= 3_000 * total + 10,
+            "cartel {} / {}",
+            cartel_total,
+            total
+        );
         assert_eq!(honest, 10);
     }
 
@@ -241,7 +260,10 @@ mod tests {
     fn g9_no_cluster_id_means_singleton_each() {
         // Without cluster_id, each voter is their own cluster → cap can only
         // bite if a single voter alone exceeds the cap.
-        let cfg = DampeningConfig { use_quadratic: true, max_cluster_bps: 3_000 };
+        let cfg = DampeningConfig {
+            use_quadratic: true,
+            max_cluster_bps: 3_000,
+        };
         // One whale with sqrt 100 vs 10 peasants with sqrt 1 each. Grand 110.
         // Whale alone is 100/110 = 90.9% > 30%. Must be scaled.
         let mut samples = vec![sample("whale", 10_000, None)];
@@ -252,7 +274,12 @@ mod tests {
         let whale = got[0].effective_weight;
         let peasants: u64 = got[1..].iter().map(|v| v.effective_weight).sum();
         let total = whale + peasants;
-        assert!(whale * 10_000 <= 3_000 * total + 10, "whale {} / {}", whale, total);
+        assert!(
+            whale * 10_000 <= 3_000 * total + 10,
+            "whale {} / {}",
+            whale,
+            total
+        );
     }
 
     #[test]
@@ -265,17 +292,17 @@ mod tests {
     #[test]
     fn g9_all_zero_raw_yields_zero_weights() {
         let cfg = DampeningConfig::default();
-        let got = compute_damped_weights(
-            &[sample("a", 0, None), sample("b", 0, None)],
-            &cfg,
-        )
-        .unwrap();
+        let got =
+            compute_damped_weights(&[sample("a", 0, None), sample("b", 0, None)], &cfg).unwrap();
         assert!(got.iter().all(|v| v.effective_weight == 0));
     }
 
     #[test]
     fn g9_over_cluster_bps_rejected() {
-        let cfg = DampeningConfig { use_quadratic: true, max_cluster_bps: 10_001 };
+        let cfg = DampeningConfig {
+            use_quadratic: true,
+            max_cluster_bps: 10_001,
+        };
         assert!(matches!(
             compute_damped_weights(&[sample("a", 1, None)], &cfg),
             Err(DampeningError::OverClusterCap { .. })
@@ -294,12 +321,12 @@ mod tests {
     #[test]
     fn g9_full_cap_is_identity() {
         // max_cluster_bps = 10_000 → no cap ever triggers.
-        let cfg = DampeningConfig { use_quadratic: false, max_cluster_bps: 10_000 };
+        let cfg = DampeningConfig {
+            use_quadratic: false,
+            max_cluster_bps: 10_000,
+        };
         let got = compute_damped_weights(
-            &[
-                sample("a", 7, Some("same")),
-                sample("b", 3, Some("same")),
-            ],
+            &[sample("a", 7, Some("same")), sample("b", 3, Some("same"))],
             &cfg,
         )
         .unwrap();
@@ -311,7 +338,10 @@ mod tests {
     fn g9_cluster_exactly_at_cap_not_scaled() {
         // Cluster = 30 (3×10). Seven honest singletons × raw 100 → sqrt 10 each.
         // Grand = 100. Cluster "c" = 3_000 bps exact; each singleton = 1_000 bps < cap.
-        let cfg = DampeningConfig { use_quadratic: true, max_cluster_bps: 3_000 };
+        let cfg = DampeningConfig {
+            use_quadratic: true,
+            max_cluster_bps: 3_000,
+        };
         let mut samples = vec![
             sample("a", 100, Some("c")),
             sample("b", 100, Some("c")),

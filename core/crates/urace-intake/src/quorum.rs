@@ -293,13 +293,9 @@ mod tests {
     #[test]
     fn args_difference_reported() {
         let mut a_spec = canonical(VerbId::AuthorityResolve);
-        a_spec
-            .args
-            .insert("k".into(), serde_json::json!("v-a"));
+        a_spec.args.insert("k".into(), serde_json::json!("v-a"));
         let mut b_spec = canonical(VerbId::AuthorityResolve);
-        b_spec
-            .args
-            .insert("k".into(), serde_json::json!("v-b"));
+        b_spec.args.insert("k".into(), serde_json::json!("v-b"));
         let out = evaluate_quorum(
             &[
                 ModelCandidate {
@@ -357,9 +353,7 @@ mod tests {
                     goal_spec: bad,
                 },
             ],
-            &QuorumConfig {
-                required_quorum: 2,
-            },
+            &QuorumConfig { required_quorum: 2 },
             None,
         );
         assert!(matches!(out, QuorumOutcome::Divergent(_)));

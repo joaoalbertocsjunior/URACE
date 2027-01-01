@@ -52,12 +52,18 @@ pub enum KindParams {
     },
 }
 
-fn default_http_method() -> String { "POST".into() }
+fn default_http_method() -> String {
+    "POST".into()
+}
 
 #[derive(Debug, Error, PartialEq, Eq, Clone)]
 pub enum KindParamsError {
     #[error("entry `{id}` has kind={declared:?} but kind_params carries variant `{actual}`")]
-    DiscriminantMismatch { id: String, declared: ExecutorKind, actual: &'static str },
+    DiscriminantMismatch {
+        id: String,
+        declared: ExecutorKind,
+        actual: &'static str,
+    },
     #[error("entry `{id}` API kind_params has empty base_url")]
     EmptyBaseUrl { id: String },
     #[error("entry `{id}` System kind_params has empty command")]
@@ -103,8 +109,11 @@ pub fn validate_kind_params(
     roster: &ExecutorRosterConfig,
     params: &[Option<KindParams>],
 ) -> Result<(), KindParamsError> {
-    assert_eq!(roster.entries.len(), params.len(),
-        "params vec must align with roster entries");
+    assert_eq!(
+        roster.entries.len(),
+        params.len(),
+        "params vec must align with roster entries"
+    );
 
     let ids: std::collections::BTreeSet<&str> =
         roster.entries.iter().map(|e| e.id.as_str()).collect();
@@ -129,12 +138,16 @@ pub fn validate_kind_params(
             }
             KindParams::Api { base_url, .. } => {
                 if base_url.is_empty() {
-                    return Err(KindParamsError::EmptyBaseUrl { id: entry.id.clone() });
+                    return Err(KindParamsError::EmptyBaseUrl {
+                        id: entry.id.clone(),
+                    });
                 }
             }
             KindParams::System { command, .. } => {
                 if command.is_empty() {
-                    return Err(KindParamsError::EmptyCommand { id: entry.id.clone() });
+                    return Err(KindParamsError::EmptyCommand {
+                        id: entry.id.clone(),
+                    });
                 }
             }
             KindParams::Aggregator { targets, strategy } => {
@@ -184,14 +197,27 @@ mod tests {
 
     #[test]
     fn h3_discriminant_lookup() {
-        assert_eq!(KindParams::Ai { prompt_cache_bps: 0 }.discriminant(), "Ai");
         assert_eq!(
-            KindParams::Api { base_url: "u".into(), method: "POST".into() }
-                .discriminant(),
+            KindParams::Ai {
+                prompt_cache_bps: 0
+            }
+            .discriminant(),
+            "Ai"
+        );
+        assert_eq!(
+            KindParams::Api {
+                base_url: "u".into(),
+                method: "POST".into()
+            }
+            .discriminant(),
             "Api"
         );
         assert_eq!(
-            KindParams::System { command: "x".into(), args: vec![] }.discriminant(),
+            KindParams::System {
+                command: "x".into(),
+                args: vec![]
+            }
+            .discriminant(),
             "System"
         );
         assert_eq!(
@@ -215,7 +241,9 @@ mod tests {
             ],
         };
         let params = vec![
-            Some(KindParams::Ai { prompt_cache_bps: 5_000 }),
+            Some(KindParams::Ai {
+                prompt_cache_bps: 5_000,
+            }),
             Some(KindParams::Api {
                 base_url: "https://example.test/v1".into(),
                 method: "POST".into(),
@@ -234,7 +262,9 @@ mod tests {
 
     #[test]
     fn h3_discriminant_mismatch_rejected() {
-        let roster = ExecutorRosterConfig { entries: vec![entry("a", ExecutorKind::Ai)] };
+        let roster = ExecutorRosterConfig {
+            entries: vec![entry("a", ExecutorKind::Ai)],
+        };
         let params = vec![Some(KindParams::Api {
             base_url: "u".into(),
             method: "POST".into(),
@@ -247,7 +277,9 @@ mod tests {
 
     #[test]
     fn h3_empty_api_url_rejected() {
-        let roster = ExecutorRosterConfig { entries: vec![entry("a", ExecutorKind::Api)] };
+        let roster = ExecutorRosterConfig {
+            entries: vec![entry("a", ExecutorKind::Api)],
+        };
         let params = vec![Some(KindParams::Api {
             base_url: "".into(),
             method: "POST".into(),
@@ -260,8 +292,13 @@ mod tests {
 
     #[test]
     fn h3_empty_system_command_rejected() {
-        let roster = ExecutorRosterConfig { entries: vec![entry("a", ExecutorKind::System)] };
-        let params = vec![Some(KindParams::System { command: "".into(), args: vec![] })];
+        let roster = ExecutorRosterConfig {
+            entries: vec![entry("a", ExecutorKind::System)],
+        };
+        let params = vec![Some(KindParams::System {
+            command: "".into(),
+            args: vec![],
+        })];
         assert!(matches!(
             validate_kind_params(&roster, &params),
             Err(KindParamsError::EmptyCommand { .. })
@@ -349,8 +386,12 @@ mod tests {
 
     #[test]
     fn h3_prompt_cache_bps_out_of_range() {
-        let roster = ExecutorRosterConfig { entries: vec![entry("a", ExecutorKind::Ai)] };
-        let params = vec![Some(KindParams::Ai { prompt_cache_bps: 10_001 })];
+        let roster = ExecutorRosterConfig {
+            entries: vec![entry("a", ExecutorKind::Ai)],
+        };
+        let params = vec![Some(KindParams::Ai {
+            prompt_cache_bps: 10_001,
+        })];
         assert!(matches!(
             validate_kind_params(&roster, &params),
             Err(KindParamsError::PromptCacheBpsOutOfRange { .. })
@@ -369,7 +410,9 @@ mod tests {
     #[test]
     fn h3_serde_roundtrip_each_variant() {
         for p in [
-            KindParams::Ai { prompt_cache_bps: 1_000 },
+            KindParams::Ai {
+                prompt_cache_bps: 1_000,
+            },
             KindParams::Api {
                 base_url: "u".into(),
                 method: "GET".into(),

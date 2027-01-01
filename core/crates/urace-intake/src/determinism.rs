@@ -208,7 +208,10 @@ mod tests {
             top_p_milli: 0,
             seed: 0,
         };
-        assert_eq!(require_strict(&p), Err(DeterminismError::NonZeroTemperature(100)));
+        assert_eq!(
+            require_strict(&p),
+            Err(DeterminismError::NonZeroTemperature(100))
+        );
     }
 
     #[test]
@@ -279,10 +282,7 @@ mod tests {
         let p = DeterminismPolicy::strict(0);
         c.insert(cache_key("a", "cat", &p), goal("a")).expect("ok");
         let err = c.insert(cache_key("b", "cat", &p), goal("b")).unwrap_err();
-        assert_eq!(
-            err,
-            DeterminismError::CapacityExceeded { capacity: 1 }
-        );
+        assert_eq!(err, DeterminismError::CapacityExceeded { capacity: 1 });
     }
 
     #[test]

@@ -141,35 +141,65 @@ mod tests {
     use super::*;
 
     fn perf(a: &str, f: &str, r: DutyRole, s: EconomyScope) -> RolePerformance {
-        RolePerformance { actor_id: a.into(), feature_hash: f.into(), role: r, scope: s }
+        RolePerformance {
+            actor_id: a.into(),
+            feature_hash: f.into(),
+            role: r,
+            scope: s,
+        }
     }
 
     #[test]
     fn g5_fresh_contributor_recorded() {
         let mut l = CrossRailDutiesLedger::new();
         assert!(l
-            .record(&perf("alice", "F1", DutyRole::Contributor, EconomyScope::Required))
+            .record(&perf(
+                "alice",
+                "F1",
+                DutyRole::Contributor,
+                EconomyScope::Required
+            ))
             .is_ok());
     }
 
     #[test]
     fn g5_same_role_idempotent() {
         let mut l = CrossRailDutiesLedger::new();
-        l.record(&perf("alice", "F1", DutyRole::Contributor, EconomyScope::Required))
-            .unwrap();
+        l.record(&perf(
+            "alice",
+            "F1",
+            DutyRole::Contributor,
+            EconomyScope::Required,
+        ))
+        .unwrap();
         // Repeat contributor on same feature → ok, no error.
         assert!(l
-            .record(&perf("alice", "F1", DutyRole::Contributor, EconomyScope::Required))
+            .record(&perf(
+                "alice",
+                "F1",
+                DutyRole::Contributor,
+                EconomyScope::Required
+            ))
             .is_ok());
     }
 
     #[test]
     fn g5_contributor_then_verifier_same_rail_rejected() {
         let mut l = CrossRailDutiesLedger::new();
-        l.record(&perf("alice", "F1", DutyRole::Contributor, EconomyScope::Required))
-            .unwrap();
+        l.record(&perf(
+            "alice",
+            "F1",
+            DutyRole::Contributor,
+            EconomyScope::Required,
+        ))
+        .unwrap();
         assert!(matches!(
-            l.record(&perf("alice", "F1", DutyRole::Verifier, EconomyScope::Required)),
+            l.record(&perf(
+                "alice",
+                "F1",
+                DutyRole::Verifier,
+                EconomyScope::Required
+            )),
             Err(CrossRailDutiesError::CrossRoleReuse { .. })
         ));
     }
@@ -178,40 +208,86 @@ mod tests {
     fn g5_contributor_meta_then_verifier_required_rejected() {
         // The whole point of G5: cross-rail laundering of role.
         let mut l = CrossRailDutiesLedger::new();
-        l.record(&perf("alice", "F1", DutyRole::Contributor, EconomyScope::MetaOnly))
-            .unwrap();
-        let err = l.record(&perf("alice", "F1", DutyRole::Verifier, EconomyScope::Required));
-        assert!(matches!(err, Err(CrossRailDutiesError::CrossRoleReuse { .. })));
+        l.record(&perf(
+            "alice",
+            "F1",
+            DutyRole::Contributor,
+            EconomyScope::MetaOnly,
+        ))
+        .unwrap();
+        let err = l.record(&perf(
+            "alice",
+            "F1",
+            DutyRole::Verifier,
+            EconomyScope::Required,
+        ));
+        assert!(matches!(
+            err,
+            Err(CrossRailDutiesError::CrossRoleReuse { .. })
+        ));
     }
 
     #[test]
     fn g5_verifier_required_then_contributor_meta_rejected() {
         let mut l = CrossRailDutiesLedger::new();
-        l.record(&perf("alice", "F1", DutyRole::Verifier, EconomyScope::Required))
-            .unwrap();
-        let err = l.record(&perf("alice", "F1", DutyRole::Contributor, EconomyScope::MetaOnly));
-        assert!(matches!(err, Err(CrossRailDutiesError::CrossRoleReuse { .. })));
+        l.record(&perf(
+            "alice",
+            "F1",
+            DutyRole::Verifier,
+            EconomyScope::Required,
+        ))
+        .unwrap();
+        let err = l.record(&perf(
+            "alice",
+            "F1",
+            DutyRole::Contributor,
+            EconomyScope::MetaOnly,
+        ));
+        assert!(matches!(
+            err,
+            Err(CrossRailDutiesError::CrossRoleReuse { .. })
+        ));
     }
 
     #[test]
     fn g5_different_features_independent() {
         let mut l = CrossRailDutiesLedger::new();
-        l.record(&perf("alice", "F1", DutyRole::Contributor, EconomyScope::Required))
-            .unwrap();
+        l.record(&perf(
+            "alice",
+            "F1",
+            DutyRole::Contributor,
+            EconomyScope::Required,
+        ))
+        .unwrap();
         // alice may verify a different feature.
         assert!(l
-            .record(&perf("alice", "F2", DutyRole::Verifier, EconomyScope::Required))
+            .record(&perf(
+                "alice",
+                "F2",
+                DutyRole::Verifier,
+                EconomyScope::Required
+            ))
             .is_ok());
     }
 
     #[test]
     fn g5_different_actors_independent() {
         let mut l = CrossRailDutiesLedger::new();
-        l.record(&perf("alice", "F1", DutyRole::Contributor, EconomyScope::MetaOnly))
-            .unwrap();
+        l.record(&perf(
+            "alice",
+            "F1",
+            DutyRole::Contributor,
+            EconomyScope::MetaOnly,
+        ))
+        .unwrap();
         // bob may verify the feature alice contributed to.
         assert!(l
-            .record(&perf("bob", "F1", DutyRole::Verifier, EconomyScope::Required))
+            .record(&perf(
+                "bob",
+                "F1",
+                DutyRole::Verifier,
+                EconomyScope::Required
+            ))
             .is_ok());
     }
 
@@ -219,11 +295,21 @@ mod tests {
     fn g5_empty_identifier_rejected() {
         let mut l = CrossRailDutiesLedger::new();
         assert!(matches!(
-            l.record(&perf("", "F1", DutyRole::Contributor, EconomyScope::Required)),
+            l.record(&perf(
+                "",
+                "F1",
+                DutyRole::Contributor,
+                EconomyScope::Required
+            )),
             Err(CrossRailDutiesError::EmptyIdentifier)
         ));
         assert!(matches!(
-            l.record(&perf("alice", "", DutyRole::Verifier, EconomyScope::Required)),
+            l.record(&perf(
+                "alice",
+                "",
+                DutyRole::Verifier,
+                EconomyScope::Required
+            )),
             Err(CrossRailDutiesError::EmptyIdentifier)
         ));
     }
@@ -232,8 +318,13 @@ mod tests {
     fn g5_prior_role_lookup() {
         let mut l = CrossRailDutiesLedger::new();
         assert_eq!(l.prior_role("alice", "F1"), None);
-        l.record(&perf("alice", "F1", DutyRole::Contributor, EconomyScope::MetaOnly))
-            .unwrap();
+        l.record(&perf(
+            "alice",
+            "F1",
+            DutyRole::Contributor,
+            EconomyScope::MetaOnly,
+        ))
+        .unwrap();
         assert_eq!(
             l.prior_role("alice", "F1"),
             Some((DutyRole::Contributor, EconomyScope::MetaOnly))
@@ -243,10 +334,20 @@ mod tests {
     #[test]
     fn g5_error_payload_preserves_scopes() {
         let mut l = CrossRailDutiesLedger::new();
-        l.record(&perf("alice", "F1", DutyRole::Contributor, EconomyScope::MetaOnly))
-            .unwrap();
+        l.record(&perf(
+            "alice",
+            "F1",
+            DutyRole::Contributor,
+            EconomyScope::MetaOnly,
+        ))
+        .unwrap();
         let err = l
-            .record(&perf("alice", "F1", DutyRole::Verifier, EconomyScope::Required))
+            .record(&perf(
+                "alice",
+                "F1",
+                DutyRole::Verifier,
+                EconomyScope::Required,
+            ))
             .unwrap_err();
         match err {
             CrossRailDutiesError::CrossRoleReuse {
@@ -268,14 +369,24 @@ mod tests {
     #[test]
     fn g5_serde_roundtrip_preserves_history() {
         let mut l = CrossRailDutiesLedger::new();
-        l.record(&perf("alice", "F1", DutyRole::Contributor, EconomyScope::MetaOnly))
-            .unwrap();
+        l.record(&perf(
+            "alice",
+            "F1",
+            DutyRole::Contributor,
+            EconomyScope::MetaOnly,
+        ))
+        .unwrap();
         let json = serde_json::to_string(&l).unwrap();
         let back: CrossRailDutiesLedger = serde_json::from_str(&json).unwrap();
         // Cross-role attempt on restored ledger still rejected.
         let mut back = back;
         assert!(matches!(
-            back.record(&perf("alice", "F1", DutyRole::Verifier, EconomyScope::Required)),
+            back.record(&perf(
+                "alice",
+                "F1",
+                DutyRole::Verifier,
+                EconomyScope::Required
+            )),
             Err(CrossRailDutiesError::CrossRoleReuse { .. })
         ));
     }

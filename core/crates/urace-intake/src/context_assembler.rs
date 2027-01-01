@@ -23,11 +23,7 @@ pub struct ContextFragment {
 }
 
 impl ContextFragment {
-    pub fn new<S: Into<String>>(
-        id: S,
-        required: impl IntoIterator<Item = S>,
-        body: S,
-    ) -> Self {
+    pub fn new<S: Into<String>>(id: S, required: impl IntoIterator<Item = S>, body: S) -> Self {
         Self {
             id: id.into(),
             required_capabilities: required.into_iter().map(Into::into).collect(),
@@ -62,10 +58,7 @@ pub struct ContextAssembler {
 }
 
 impl ContextAssembler {
-    pub fn new(
-        registry: Vec<ContextFragment>,
-        byte_budget: usize,
-    ) -> Result<Self, ContextError> {
+    pub fn new(registry: Vec<ContextFragment>, byte_budget: usize) -> Result<Self, ContextError> {
         if registry.is_empty() {
             return Err(ContextError::EmptyRegistry);
         }
@@ -181,8 +174,7 @@ mod tests {
     #[test]
     fn caller_sees_only_authorized_fragments() {
         let asm = ContextAssembler::new(registry(), 1024).expect("ok");
-        let delegation =
-            DelegationSet::from_strings(["urace-authority::op", "read"]);
+        let delegation = DelegationSet::from_strings(["urace-authority::op", "read"]);
         let out = asm.assemble(&delegation);
         assert_eq!(out.included_ids, vec!["authority-resolve-doc".to_string()]);
         assert!(out

@@ -61,7 +61,9 @@ pub struct SunsetConfig {
 
 impl Default for SunsetConfig {
     fn default() -> Self {
-        Self { natural_death_idle_epochs: 365 }
+        Self {
+            natural_death_idle_epochs: 365,
+        }
     }
 }
 
@@ -89,14 +91,18 @@ pub fn classify_sunset(
     if let Some(prop) = input.governance_proposal_id {
         return Ok(Some(SunsetEvent {
             feature_hash: feature_hash.to_owned(),
-            reason: SunsetReason::GovernanceVote { proposal_id: prop.to_owned() },
+            reason: SunsetReason::GovernanceVote {
+                proposal_id: prop.to_owned(),
+            },
             epoch: input.current_epoch,
         }));
     }
     if let Some(rep) = input.replacement_hash {
         return Ok(Some(SunsetEvent {
             feature_hash: feature_hash.to_owned(),
-            reason: SunsetReason::Superseded { replacement_hash: rep.to_owned() },
+            reason: SunsetReason::Superseded {
+                replacement_hash: rep.to_owned(),
+            },
             epoch: input.current_epoch,
         }));
     }
@@ -182,7 +188,12 @@ mod tests {
 
     #[test]
     fn e10_governance_beats_natural_death() {
-        let i = input(0, cfg().natural_death_idle_epochs + 10, None, Some("prop-7"));
+        let i = input(
+            0,
+            cfg().natural_death_idle_epochs + 10,
+            None,
+            Some("prop-7"),
+        );
         let got = classify_sunset("h1", &i, &cfg()).unwrap().unwrap();
         assert!(matches!(got.reason, SunsetReason::GovernanceVote { .. }));
     }
@@ -229,7 +240,9 @@ mod tests {
     fn e10_serde_roundtrip() {
         let event = SunsetEvent {
             feature_hash: "h".to_owned(),
-            reason: SunsetReason::Superseded { replacement_hash: "h2".to_owned() },
+            reason: SunsetReason::Superseded {
+                replacement_hash: "h2".to_owned(),
+            },
             epoch: 42,
         };
         let json = serde_json::to_string(&event).unwrap();

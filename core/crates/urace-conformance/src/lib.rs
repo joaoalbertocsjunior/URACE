@@ -21,8 +21,8 @@
 pub mod spec_version;
 
 pub use spec_version::{
-    canonical_hash as spec_canonical_hash, read_spec_status, verify_canonical_hash,
-    SpecStatus, SpecVersionError, PINNED_CANONICAL_HASH,
+    canonical_hash as spec_canonical_hash, read_spec_status, verify_canonical_hash, SpecStatus,
+    SpecVersionError, PINNED_CANONICAL_HASH,
 };
 
 use std::collections::BTreeMap;

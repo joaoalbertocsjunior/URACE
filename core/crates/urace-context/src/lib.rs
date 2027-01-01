@@ -51,8 +51,10 @@ pub mod revisions;
 pub mod sanitizer;
 pub mod types;
 
-pub use budget::{ByteBudget, BudgetError, DEFAULT_AGGREGATE_BUDGET_BYTES};
-pub use canonical::{canonical_bytes, digest_hex, CONTEXT_DOCUMENT_DOMAIN, CONTEXT_DOCUMENT_VERSION};
+pub use budget::{BudgetError, ByteBudget, DEFAULT_AGGREGATE_BUDGET_BYTES};
+pub use canonical::{
+    canonical_bytes, digest_hex, CONTEXT_DOCUMENT_DOMAIN, CONTEXT_DOCUMENT_VERSION,
+};
 pub use drift::{
     detect_context_drift, resolve_context_drift_bonded, BondedContextBlockReason,
     BondedContextVerdict, ContextDriftConfig, ContextDriftConfigError, ContextDriftReport,

@@ -395,8 +395,7 @@ impl NonceRegistry {
             }
         }
         self.members.insert((signer_pub, nonce), expires_at_epoch);
-        self.by_expiry
-            .insert((expires_at_epoch, signer_pub, nonce));
+        self.by_expiry.insert((expires_at_epoch, signer_pub, nonce));
         Ok(())
     }
 

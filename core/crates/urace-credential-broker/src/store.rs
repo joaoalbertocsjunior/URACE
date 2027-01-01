@@ -83,13 +83,11 @@ impl EncryptedStore {
             .get(cred_id)
             .ok_or_else(|| BrokerError::NotFound(cred_id.to_string()))?;
         let cipher = ChaCha20Poly1305::new(Key::from_slice(master_key.as_bytes()));
-        let nonce_bytes =
-            hex::decode(&rec.nonce_hex).map_err(|_| BrokerError::SealFailure)?;
+        let nonce_bytes = hex::decode(&rec.nonce_hex).map_err(|_| BrokerError::SealFailure)?;
         if nonce_bytes.len() != 12 {
             return Err(BrokerError::SealFailure);
         }
-        let ct =
-            hex::decode(&rec.ciphertext_hex).map_err(|_| BrokerError::SealFailure)?;
+        let ct = hex::decode(&rec.ciphertext_hex).map_err(|_| BrokerError::SealFailure)?;
         let pt = cipher
             .decrypt(Nonce::from_slice(&nonce_bytes), ct.as_ref())
             .map_err(|_| BrokerError::SealFailure)?;

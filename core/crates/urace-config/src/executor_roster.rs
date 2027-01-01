@@ -31,7 +31,9 @@ pub enum ExecutorKind {
 }
 
 impl Default for ExecutorKind {
-    fn default() -> Self { ExecutorKind::Ai }
+    fn default() -> Self {
+        ExecutorKind::Ai
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -297,12 +299,7 @@ mod tests {
     #[test]
     fn h1_role_tags_deduplicated_and_sorted_on_validate() {
         let r = ExecutorRosterConfig {
-            entries: vec![entry(
-                "x",
-                "claude-cli",
-                true,
-                &["b", "a", "b", "c", "a"],
-            )],
+            entries: vec![entry("x", "claude-cli", true, &["b", "a", "b", "c", "a"])],
         };
         let out = r.validate().unwrap();
         assert_eq!(out.entries[0].role_tags, vec!["a", "b", "c"]);

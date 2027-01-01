@@ -37,30 +37,27 @@ pub use composition_guard::{
     DelegationSet,
 };
 pub use splitter::{
-    split_prompt, CandidateIntent, DeclarativeFragmentParser, FragmentParser, SplitError,
-    SplitPlan,
+    split_prompt, CandidateIntent, DeclarativeFragmentParser, FragmentParser, SplitError, SplitPlan,
 };
 
-pub use goal_spec::{
-    parse as parse_goal_spec, serialize as serialize_goal_spec, validate as validate_goal_spec,
-    GoalSpec, GoalSpecError, GOAL_SPEC_VERSION,
-};
 pub use audit_journal::{AuditJournal, IntakeEvent, JournalEntry, JournalError};
-pub use credential_intake::{
-    redact_and_ingest, IntakeRedaction, IntakeRedactionError, REDACTION_TAG_PREFIX,
-    REDACTION_TAG_SUFFIX,
-};
+pub use baseline::{Baseline, BaselineChecker, BaselineError, MAX_TTL_EPOCHS};
 pub use conformance::{
     run_property_fuzz, step as conformance_step, ConformanceError, ModelAction, ModelState,
     PipelineOutcome, RejectReason,
 };
-pub use baseline::{Baseline, BaselineChecker, BaselineError, MAX_TTL_EPOCHS};
 pub use constraint_sat::{
     evaluate as evaluate_constraints, validate_dag, Constraint, ConstraintError, DagCaps, DagError,
     IntentDag, MaxIrreversibleWrites, NoDoubleWriteSameTarget, NoMintAndBurnSameToken,
 };
-pub use context_assembler::{
-    AssembledContext, ContextAssembler, ContextError, ContextFragment,
+pub use context_assembler::{AssembledContext, ContextAssembler, ContextError, ContextFragment};
+pub use cost_scheduler::{
+    dry_run_plan, schedule_with_budget, BudgetEnvelope, BudgetReport, CostAwareSchedule,
+    CostSchedulerError, CostWeight, WaveCost,
+};
+pub use credential_intake::{
+    redact_and_ingest, IntakeRedaction, IntakeRedactionError, REDACTION_TAG_PREFIX,
+    REDACTION_TAG_SUFFIX,
 };
 pub use determinism::{
     cache_key as parse_cache_key, check_reparse_drift, require_strict as require_strict_policy,
@@ -72,8 +69,11 @@ pub use disambiguation::{
 };
 pub use dry_plan::{DryPlanError, DryPlanGate, DryPlanReport};
 pub use economic_gate::{
-    compute_parse_cost, CollateralBucket, EconomicGateError, ParseCostConfig, ParsePriceInput,
-    UNIT,
+    compute_parse_cost, CollateralBucket, EconomicGateError, ParseCostConfig, ParsePriceInput, UNIT,
+};
+pub use goal_spec::{
+    parse as parse_goal_spec, serialize as serialize_goal_spec, validate as validate_goal_spec,
+    GoalSpec, GoalSpecError, GOAL_SPEC_VERSION,
 };
 pub use intent_ledger::{
     AdmittedIntent, IntentLedger, IntentLedgerError, CHAIN_KEY_LEN, DEFAULT_DEDUP_WINDOW,
@@ -83,10 +83,6 @@ pub use intent_scheduler::{
     default_locks_for, schedule as schedule_intents, LockMode, ResourceLock, Schedule,
     SchedulerError,
 };
-pub use cost_scheduler::{
-    dry_run_plan, schedule_with_budget, BudgetEnvelope, BudgetReport, CostAwareSchedule,
-    CostSchedulerError, CostWeight, WaveCost,
-};
 pub use metrics::{
     DriftAlert, DriftDetector, InMemoryMetrics, Metric, MetricsSink, ParseRejectReason,
 };
@@ -94,28 +90,24 @@ pub use paraphrase_fuzzer::{
     detect_fragility, paraphrase, FragilityError, FragilityReport, ParaphraseConfig,
     ParaphraseParser, ParaphraseStrategy, ALL_STRATEGIES,
 };
+pub use quality::{
+    check_preconditions, DeterministicDryRunGate, DryRunError, DryRunGate, DryRunReport,
+    HeuristicQualityScorer, PreconditionConfig, PreconditionError, QualityBreakdown, QualityScore,
+    QualityScorer,
+};
+pub use quorum::{
+    evaluate_quorum, DivergenceField, DivergenceReport, ModelCandidate, QuorumConfig, QuorumOutcome,
+};
 pub use reject_policy::{
     GovernedRejectVariant, RejectPolicy, RejectPolicyError, RejectPolicyGate, RejectPolicyUpdate,
     RejectRouting,
 };
-pub use quality::{
-    check_preconditions, DeterministicDryRunGate, DryRunError, DryRunGate, DryRunReport,
-    HeuristicQualityScorer, PreconditionConfig, PreconditionError, QualityBreakdown,
-    QualityScore, QualityScorer,
-};
-pub use quorum::{
-    evaluate_quorum, DivergenceField, DivergenceReport, ModelCandidate, QuorumConfig,
-    QuorumOutcome,
-};
-pub use rollback::{
-    build_rollback_plan, preview_rollback, RollbackError, RollbackPlan,
-};
+pub use rollback::{build_rollback_plan, preview_rollback, RollbackError, RollbackPlan};
 pub use scope::{
     check_plan_scopes, check_verb_in_scope, known_scopes, scope_entry, ScopeEntry, ScopeError,
     SCOPE_CATALOG,
 };
 pub use verb_catalog::{
-    catalog_v1_hash, spec, ExtensionError, ExtensionProposal, ExtensionRegistry,
-    GovernanceSigner, ScopeGate, VerbClass, VerbId, VerbSpec, VerbSpecOwned,
-    CATALOG_V1,
+    catalog_v1_hash, spec, ExtensionError, ExtensionProposal, ExtensionRegistry, GovernanceSigner,
+    ScopeGate, VerbClass, VerbId, VerbSpec, VerbSpecOwned, CATALOG_V1,
 };

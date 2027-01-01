@@ -301,10 +301,7 @@ impl DriftOutcomeJournal {
         Ok(entries)
     }
 
-    fn scan_tail(
-        path: &Path,
-        key: &[u8; 32],
-    ) -> Result<(u64, [u8; 32]), DriftOutcomeJournalError> {
+    fn scan_tail(path: &Path, key: &[u8; 32]) -> Result<(u64, [u8; 32]), DriftOutcomeJournalError> {
         let entries = Self::verify_path(path, key)?;
         let next_index = entries.len() as u64;
         let last_mac = if let Some(tail) = entries.last() {
@@ -436,10 +433,22 @@ mod tests {
                     drift_bps: i as u32,
                 },
             );
-            j1.append(args.0, args.1, args.2, args.3, args.4, args.5, args.6, args.7, args.8.clone())
-                .unwrap();
-            j2.append(args.0, args.1, args.2, args.3, args.4, args.5, args.6, args.7, args.8)
-                .unwrap();
+            j1.append(
+                args.0,
+                args.1,
+                args.2,
+                args.3,
+                args.4,
+                args.5,
+                args.6,
+                args.7,
+                args.8.clone(),
+            )
+            .unwrap();
+            j2.append(
+                args.0, args.1, args.2, args.3, args.4, args.5, args.6, args.7, args.8,
+            )
+            .unwrap();
         }
         let e1 = j1.verify_chain().unwrap();
         let e2 = j2.verify_chain().unwrap();

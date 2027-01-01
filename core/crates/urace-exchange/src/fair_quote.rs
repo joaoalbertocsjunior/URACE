@@ -272,8 +272,7 @@ impl FairQuote {
             DeprecationState::Soft => 1_000,
             DeprecationState::Force => MAX_AXIS_DELTA_BPS,
         };
-        let time_delta =
-            (self.time_delta_epochs.min(100) as i32 / 10).clamp(0, MAX_AXIS_DELTA_BPS);
+        let time_delta = (self.time_delta_epochs.min(100) as i32 / 10).clamp(0, MAX_AXIS_DELTA_BPS);
 
         let raw = [
             grade_delta,
@@ -311,7 +310,7 @@ impl FairQuote {
     /// Final priced quote in UCR. Deterministic integer math.
     pub fn priced_ucr(&self) -> u64 {
         let factor = BPS_SCALE + self.total_delta_bps(); // ∈ [5_000, 20_000]
-        // price = base × factor / 10_000 ; u128 to avoid overflow
+                                                         // price = base × factor / 10_000 ; u128 to avoid overflow
         let p = (self.base_price_ucr as u128) * (factor as u128) / (BPS_SCALE as u128);
         p as u64
     }
@@ -416,6 +415,9 @@ mod tests {
     fn schema_mismatch_rejected() {
         let mut q = baseline();
         q.schema_version = 99;
-        assert!(matches!(q.validate(), Err(FairQuoteError::SchemaMismatch(..))));
+        assert!(matches!(
+            q.validate(),
+            Err(FairQuoteError::SchemaMismatch(..))
+        ));
     }
 }

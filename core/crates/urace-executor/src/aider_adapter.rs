@@ -136,38 +136,36 @@ impl Executor for AiderAdapter {
             };
 
             let wait_fut = child.wait_with_output();
-            let output = match tokio::time::timeout(
-                Duration::from_secs(self.timeout_secs.max(1)),
-                wait_fut,
-            )
-            .await
-            {
-                Ok(Ok(o)) => o,
-                Ok(Err(e)) => {
-                    return ExecutorResult {
-                        output: ExecutorOutput::Empty,
-                        class: ExecutorClass::LLMApi,
-                        success: false,
-                        error_message: Some(format!("aider wait error: {e}")),
-                    };
-                }
-                Err(_) => {
-                    // Timed out — wait_with_output already took ownership; the
-                    // Future dropped on timeout cancels the pending wait but does
-                    // NOT kill the child (tokio semantics). We rely on the OS to
-                    // reap when the parent process exits; for session discipline
-                    // the caller should set a short timeout_secs. Report failure.
-                    return ExecutorResult {
-                        output: ExecutorOutput::Empty,
-                        class: ExecutorClass::LLMApi,
-                        success: false,
-                        error_message: Some(format!(
-                            "aider timeout after {}s",
-                            self.timeout_secs
-                        )),
-                    };
-                }
-            };
+            let output =
+                match tokio::time::timeout(Duration::from_secs(self.timeout_secs.max(1)), wait_fut)
+                    .await
+                {
+                    Ok(Ok(o)) => o,
+                    Ok(Err(e)) => {
+                        return ExecutorResult {
+                            output: ExecutorOutput::Empty,
+                            class: ExecutorClass::LLMApi,
+                            success: false,
+                            error_message: Some(format!("aider wait error: {e}")),
+                        };
+                    }
+                    Err(_) => {
+                        // Timed out — wait_with_output already took ownership; the
+                        // Future dropped on timeout cancels the pending wait but does
+                        // NOT kill the child (tokio semantics). We rely on the OS to
+                        // reap when the parent process exits; for session discipline
+                        // the caller should set a short timeout_secs. Report failure.
+                        return ExecutorResult {
+                            output: ExecutorOutput::Empty,
+                            class: ExecutorClass::LLMApi,
+                            success: false,
+                            error_message: Some(format!(
+                                "aider timeout after {}s",
+                                self.timeout_secs
+                            )),
+                        };
+                    }
+                };
 
             if !output.status.success() {
                 let stderr = String::from_utf8_lossy(&output.stderr);
@@ -209,8 +207,7 @@ mod tests {
         let mut f = std::fs::File::create(&path).expect("create");
         f.write_all(body.as_bytes()).expect("write");
         drop(f);
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
-            .expect("chmod");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         (dir, path)
     }
 
@@ -269,9 +266,7 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn aider_adapter_nonzero_exit_returns_failure() {
-        let (_dir, script) = write_fake_aider(
-            "#!/bin/sh\necho 'bad' 1>&2\nexit 2\n",
-        );
+        let (_dir, script) = write_fake_aider("#!/bin/sh\necho 'bad' 1>&2\nexit 2\n");
         let adapter = AiderAdapter {
             binary: script.to_string_lossy().into_owned(),
             workspace_root: _dir.path().to_string_lossy().into_owned(),
@@ -289,11 +284,7 @@ mod tests {
 
     #[tokio::test]
     async fn aider_adapter_missing_binary_returns_failure() {
-        let adapter = AiderAdapter::new(
-            "/definitely/does/not/exist/aider",
-            ".",
-            "gpt-4o-mini",
-        );
+        let adapter = AiderAdapter::new("/definitely/does/not/exist/aider", ".", "gpt-4o-mini");
         let spec = TaskSpec::new("g1", "code_generation");
         let decision = AuthorizationDecision::Allow;
         let result = adapter.execute(&spec, &decision).await;

@@ -287,13 +287,7 @@ mod tests {
         let h = u.update_hash();
         u.signatures.insert("sig-a".into(), sign_update(&sk, &h));
         let err = gate.apply(u).unwrap_err();
-        assert_eq!(
-            err,
-            RejectPolicyError::StaleVersion {
-                got: 2,
-                current: 0
-            }
-        );
+        assert_eq!(err, RejectPolicyError::StaleVersion { got: 2, current: 0 });
     }
 
     #[test]

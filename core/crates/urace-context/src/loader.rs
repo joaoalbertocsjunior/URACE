@@ -101,7 +101,10 @@ impl TrustRoot {
     }
 
     pub fn is_empty_for(&self, scope: ContextScope) -> bool {
-        self.by_scope.get(&scope).map(|s| s.is_empty()).unwrap_or(true)
+        self.by_scope
+            .get(&scope)
+            .map(|s| s.is_empty())
+            .unwrap_or(true)
     }
 }
 
@@ -142,7 +145,10 @@ impl LoaderOutput {
 #[derive(Debug, Error)]
 pub enum ContextError {
     #[error("input bytes exceed max allowed ({max_bytes}) in slot {slot:?}")]
-    InputTooLarge { slot: ContextScope, max_bytes: usize },
+    InputTooLarge {
+        slot: ContextScope,
+        max_bytes: usize,
+    },
     #[error("sanitizer rejected slot {slot:?}: {source}")]
     Sanitizer {
         slot: ContextScope,
@@ -224,8 +230,7 @@ pub fn load_and_verify(
     metrics.load_total.inc();
 
     let mut seen: BTreeSet<ContextScope> = BTreeSet::new();
-    let mut staged: BTreeMap<ContextScope, (ContextLayer, Option<SignerId>)> =
-        BTreeMap::new();
+    let mut staged: BTreeMap<ContextScope, (ContextLayer, Option<SignerId>)> = BTreeMap::new();
 
     for input in inputs {
         let slot = input.slot;
@@ -239,17 +244,12 @@ pub fn load_and_verify(
     }
 
     // Step 15: enforce aggregate budget across every slot that was supplied.
-    let aggregate: usize = staged
-        .values()
-        .map(|(l, _)| l.canonical.len())
-        .sum();
-    cfg.budget
-        .check_aggregate(aggregate)
-        .map_err(|e| {
-            metrics.budget_rejections.inc();
-            metrics.load_rejected.inc();
-            ContextError::from(e)
-        })?;
+    let aggregate: usize = staged.values().map(|(l, _)| l.canonical.len()).sum();
+    cfg.budget.check_aggregate(aggregate).map_err(|e| {
+        metrics.budget_rejections.inc();
+        metrics.load_rejected.inc();
+        ContextError::from(e)
+    })?;
 
     // Step 14 (again, deferred): revocation check uses the real registry.
     for (slot, (_, signer)) in &staged {
@@ -455,7 +455,9 @@ fn check_block_limit(block: &TypedBlock, slot: ContextScope) -> Result<(), Conte
                 detail: "quality_floor_bps exceeds MAX_QUALITY_FLOOR_BPS",
             })
         }
-        TypedBlock::MaxPlanLifetimeEpochs { epochs } if *epochs > TypedBlock::MAX_LIFETIME_EPOCHS => {
+        TypedBlock::MaxPlanLifetimeEpochs { epochs }
+            if *epochs > TypedBlock::MAX_LIFETIME_EPOCHS =>
+        {
             Err(ContextError::BlockLimit {
                 slot,
                 detail: "max_plan_lifetime_epochs exceeds MAX_LIFETIME_EPOCHS",
@@ -505,7 +507,13 @@ mod tests {
         tr
     }
 
-    fn mk_env() -> (SigningKey, LoaderConfig, ContextRevisionLedger, RevocationRegistry, ContextMetrics) {
+    fn mk_env() -> (
+        SigningKey,
+        LoaderConfig,
+        ContextRevisionLedger,
+        RevocationRegistry,
+        ContextMetrics,
+    ) {
         let sk = SigningKey::generate(&mut OsRng);
         let cfg = LoaderConfig::defaults_with_trust_root(mk_trust_root(&sk));
         let ledger = ContextRevisionLedger::new([1u8; 32]).unwrap();
@@ -604,7 +612,8 @@ mod tests {
         let (sk, cfg, mut ledger, revocation, metrics) = mk_env();
         let a = signed_input(&sk, ContextScope::Node, 1);
         let b = signed_input(&sk, ContextScope::Node, 2);
-        let err = load_and_verify(vec![a, b], &cfg, &mut ledger, &revocation, &metrics).unwrap_err();
+        let err =
+            load_and_verify(vec![a, b], &cfg, &mut ledger, &revocation, &metrics).unwrap_err();
         assert!(matches!(err, ContextError::DuplicateSlot { .. }));
     }
 

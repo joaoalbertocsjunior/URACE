@@ -122,7 +122,10 @@ mod tests {
     #[test]
     fn tag_stable() {
         assert_eq!(SourceProvenance::MintedFree.tag(), "minted_free");
-        assert_eq!(SourceProvenance::BorrowedRequired.tag(), "borrowed_required");
+        assert_eq!(
+            SourceProvenance::BorrowedRequired.tag(),
+            "borrowed_required"
+        );
     }
 
     #[test]

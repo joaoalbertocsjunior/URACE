@@ -159,7 +159,10 @@ mod tests {
     use super::*;
 
     fn enabled_cfg() -> ResolveSelectorConfig {
-        ResolveSelectorConfig { cheaper_of_enabled: true, ..Default::default() }
+        ResolveSelectorConfig {
+            cheaper_of_enabled: true,
+            ..Default::default()
+        }
     }
 
     fn query() -> ResolveQuery {
@@ -234,7 +237,10 @@ mod tests {
     #[test]
     fn executor_direct_chosen_when_only_candidate() {
         let cfg = enabled_cfg();
-        let q = ResolveQuery { executor_cost_ucr: Some(99), ..query() };
+        let q = ResolveQuery {
+            executor_cost_ucr: Some(99),
+            ..query()
+        };
         let d = resolve(&cfg, &q).unwrap();
         assert_eq!(d.strategy, ResolveStrategy::ExecutorDirect);
         assert_eq!(d.derived_provenance, SourceProvenance::RebuiltExecutor);
@@ -272,7 +278,11 @@ mod tests {
     fn batch_resolves_per_fragment_independently() {
         let cfg = enabled_cfg();
         let qs = vec![
-            ResolveQuery { fragment_id: "a".into(), free_available: true, ..query() },
+            ResolveQuery {
+                fragment_id: "a".into(),
+                free_available: true,
+                ..query()
+            },
             ResolveQuery {
                 fragment_id: "b".into(),
                 executor_cost_ucr: Some(10),
@@ -290,9 +300,18 @@ mod tests {
     fn provenance_mapping_is_total() {
         use ResolveStrategy::*;
         assert_eq!(UseFree.derived_provenance(), SourceProvenance::MintedFree);
-        assert_eq!(ExecutorDirect.derived_provenance(), SourceProvenance::RebuiltExecutor);
-        assert_eq!(EscrowRebuild.derived_provenance(), SourceProvenance::RebuiltEscrow);
-        assert_eq!(BorrowRequired.derived_provenance(), SourceProvenance::BorrowedRequired);
+        assert_eq!(
+            ExecutorDirect.derived_provenance(),
+            SourceProvenance::RebuiltExecutor
+        );
+        assert_eq!(
+            EscrowRebuild.derived_provenance(),
+            SourceProvenance::RebuiltEscrow
+        );
+        assert_eq!(
+            BorrowRequired.derived_provenance(),
+            SourceProvenance::BorrowedRequired
+        );
     }
 
     // ── E6: no-credits fallback ──────────────────────────────────────────

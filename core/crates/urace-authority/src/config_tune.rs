@@ -292,10 +292,7 @@ impl ConfigTuneAuthority {
         Ok(Self {
             mac_key,
             events: Vec::new(),
-            reserved: vec![
-                "root".to_owned(),
-                urace_schema::AUTO_PROPOSER_ID.to_owned(),
-            ],
+            reserved: vec!["root".to_owned(), urace_schema::AUTO_PROPOSER_ID.to_owned()],
         })
     }
 
@@ -352,10 +349,7 @@ impl ConfigTuneAuthority {
         if !caller_capabilities.iter().any(|c| c == need) {
             return TuneDecision::Rejected {
                 tier,
-                reason: format!(
-                    "principal {:?} lacks capability {need}",
-                    proposal.principal
-                ),
+                reason: format!("principal {:?} lacks capability {need}", proposal.principal),
             };
         }
         // Dry-run apply on a clone to guarantee no accepted tune leaves the

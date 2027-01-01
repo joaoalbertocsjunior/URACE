@@ -79,11 +79,7 @@ pub struct IntentLedger {
 }
 
 impl IntentLedger {
-    pub fn new(
-        chain_key: [u8; CHAIN_KEY_LEN],
-        initial_epoch: u64,
-        dedup_window: u64,
-    ) -> Self {
+    pub fn new(chain_key: [u8; CHAIN_KEY_LEN], initial_epoch: u64, dedup_window: u64) -> Self {
         Self {
             chain_key,
             chain_head: GENESIS_HEAD,
@@ -259,10 +255,18 @@ mod tests {
     fn admits_and_chains_sequentially() {
         let mut l = IntentLedger::new(key(), 10, DEFAULT_DEDUP_WINDOW);
         let a = l
-            .admit(spec_with(VerbId::AuthorityResolve, 10, &hex::encode([1u8; 16])))
+            .admit(spec_with(
+                VerbId::AuthorityResolve,
+                10,
+                &hex::encode([1u8; 16]),
+            ))
             .expect("a");
         let b = l
-            .admit(spec_with(VerbId::LedgerTokenMint, 10, &hex::encode([2u8; 16])))
+            .admit(spec_with(
+                VerbId::LedgerTokenMint,
+                10,
+                &hex::encode([2u8; 16]),
+            ))
             .expect("b");
         assert_eq!(a.seq, 0);
         assert_eq!(b.seq, 1);
@@ -274,7 +278,8 @@ mod tests {
     fn rejects_duplicate_nonce_within_window() {
         let mut l = IntentLedger::new(key(), 10, DEFAULT_DEDUP_WINDOW);
         let n = hex::encode([9u8; 16]);
-        l.admit(spec_with(VerbId::AuthorityResolve, 10, &n)).expect("ok");
+        l.admit(spec_with(VerbId::AuthorityResolve, 10, &n))
+            .expect("ok");
         let err = l
             .admit(spec_with(VerbId::AuthorityResolve, 10, &n))
             .unwrap_err();
@@ -291,7 +296,11 @@ mod tests {
     fn rejects_future_epoch() {
         let mut l = IntentLedger::new(key(), 10, DEFAULT_DEDUP_WINDOW);
         let err = l
-            .admit(spec_with(VerbId::AuthorityResolve, 11, &hex::encode([1u8; 16])))
+            .admit(spec_with(
+                VerbId::AuthorityResolve,
+                11,
+                &hex::encode([1u8; 16]),
+            ))
             .unwrap_err();
         assert!(matches!(err, IntentLedgerError::FutureEpoch { .. }));
     }
@@ -301,7 +310,11 @@ mod tests {
         let mut l = IntentLedger::new(key(), 10, DEFAULT_DEDUP_WINDOW);
         // window=2 → cutoff=8, so epoch 7 is stale.
         let err = l
-            .admit(spec_with(VerbId::AuthorityResolve, 7, &hex::encode([1u8; 16])))
+            .admit(spec_with(
+                VerbId::AuthorityResolve,
+                7,
+                &hex::encode([1u8; 16]),
+            ))
             .unwrap_err();
         assert!(matches!(err, IntentLedgerError::StaleEpoch { .. }));
     }
@@ -311,8 +324,12 @@ mod tests {
         let mut l = IntentLedger::new(key(), 10, DEFAULT_DEDUP_WINDOW);
         l.advance_epoch(12).expect("advance");
         // window=2, epoch 10 is now cutoff, still admissible.
-        l.admit(spec_with(VerbId::AuthorityResolve, 10, &hex::encode([1u8; 16])))
-            .expect("ok");
+        l.admit(spec_with(
+            VerbId::AuthorityResolve,
+            10,
+            &hex::encode([1u8; 16]),
+        ))
+        .expect("ok");
     }
 
     #[test]
@@ -332,7 +349,8 @@ mod tests {
     fn advance_epoch_purges_stale_nonces() {
         let mut l = IntentLedger::new(key(), 10, DEFAULT_DEDUP_WINDOW);
         let n = hex::encode([1u8; 16]);
-        l.admit(spec_with(VerbId::AuthorityResolve, 10, &n)).expect("ok");
+        l.admit(spec_with(VerbId::AuthorityResolve, 10, &n))
+            .expect("ok");
         // Advance past window: cutoff = 20 - 2 = 18, so epoch-10 nonce purged.
         l.advance_epoch(20).expect("advance");
         // Same (epoch=10, nonce) is now stale, not a dup — error is StaleEpoch.
@@ -345,10 +363,18 @@ mod tests {
     #[test]
     fn chain_replay_verifies_from_genesis() {
         let mut l = IntentLedger::new(key(), 10, DEFAULT_DEDUP_WINDOW);
-        l.admit(spec_with(VerbId::AuthorityResolve, 10, &hex::encode([1u8; 16])))
-            .expect("a");
-        l.admit(spec_with(VerbId::LedgerTokenMint, 10, &hex::encode([2u8; 16])))
-            .expect("b");
+        l.admit(spec_with(
+            VerbId::AuthorityResolve,
+            10,
+            &hex::encode([1u8; 16]),
+        ))
+        .expect("a");
+        l.admit(spec_with(
+            VerbId::LedgerTokenMint,
+            10,
+            &hex::encode([2u8; 16]),
+        ))
+        .expect("b");
         let head = IntentLedger::verify_chain(&key(), l.entries()).expect("replay");
         assert_eq!(head, l.chain_head());
     }
@@ -356,8 +382,12 @@ mod tests {
     #[test]
     fn chain_replay_detects_tamper() {
         let mut l = IntentLedger::new(key(), 10, DEFAULT_DEDUP_WINDOW);
-        l.admit(spec_with(VerbId::AuthorityResolve, 10, &hex::encode([1u8; 16])))
-            .expect("a");
+        l.admit(spec_with(
+            VerbId::AuthorityResolve,
+            10,
+            &hex::encode([1u8; 16]),
+        ))
+        .expect("a");
         let mut tampered = l.entries().to_vec();
         tampered[0].goal.title = "HIJACKED".into();
         let err = IntentLedger::verify_chain(&key(), &tampered).unwrap_err();

@@ -41,9 +41,7 @@ pub mod borrow_epoch;
 pub mod burn_on_redemption;
 pub mod dag_reputation;
 pub mod drift_outcome_journal;
-pub use drift_outcome_journal::{
-    DriftOutcomeEntry, DriftOutcomeJournal, DriftOutcomeJournalError,
-};
+pub use drift_outcome_journal::{DriftOutcomeEntry, DriftOutcomeJournal, DriftOutcomeJournalError};
 #[cfg(test)]
 mod pipeline_tests;
 pub use burn_on_redemption::{BurnEntry, BurnError, BurnOnRedemptionLedger};

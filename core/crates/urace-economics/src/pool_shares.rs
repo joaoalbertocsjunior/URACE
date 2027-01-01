@@ -232,10 +232,10 @@ impl PoolShareRegistry {
         let yield_needed =
             self.accrued_floor_yield(&share.investor_id, epochs_elapsed, share.invested_units);
         let paid = sub_pools.pay_yield(yield_needed);
-        self.protocol_debt_units = self
-            .protocol_debt_units
-            .saturating_add(paid.deficit_units);
-        let paid_yield = paid.paid_from_yield.saturating_add(paid.paid_from_insurance);
+        self.protocol_debt_units = self.protocol_debt_units.saturating_add(paid.deficit_units);
+        let paid_yield = paid
+            .paid_from_yield
+            .saturating_add(paid.paid_from_insurance);
 
         Ok(principal_or_market.saturating_add(paid_yield))
     }

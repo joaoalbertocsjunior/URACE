@@ -98,9 +98,7 @@ fn extract_messages(src: &str) -> Vec<(String, String)> {
                 j += 1;
             }
             let name_start = j;
-            while j < bytes.len()
-                && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_')
-            {
+            while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_') {
                 j += 1;
             }
             let name = std::str::from_utf8(&bytes[name_start..j])
@@ -152,10 +150,7 @@ fn field_names(body: &str) -> Vec<String> {
             continue;
         }
         // Example tokens: `repeated string foo = 1`, `uint32 version = 1`.
-        let tokens: Vec<&str> = line
-            .split_whitespace()
-            .filter(|t| !t.is_empty())
-            .collect();
+        let tokens: Vec<&str> = line.split_whitespace().filter(|t| !t.is_empty()).collect();
         if tokens.len() < 4 {
             continue;
         }
@@ -184,7 +179,12 @@ fn wire_proto_files_present() {
         .iter()
         .filter_map(|p| p.file_name().and_then(|n| n.to_str()).map(String::from))
         .collect();
-    for required in ["executor.proto", "authority_token.proto", "bridge.proto", "payout_split.proto"] {
+    for required in [
+        "executor.proto",
+        "authority_token.proto",
+        "bridge.proto",
+        "payout_split.proto",
+    ] {
         assert!(
             names.iter().any(|n| n == required),
             "missing required proto: {required}; present={names:?}"

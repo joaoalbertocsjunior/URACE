@@ -57,8 +57,10 @@ mod tests {
     #[test]
     fn f3_pinned_reader_reads_only_its_scope() {
         let l = ConsumptionRepLedger::new();
-        l.record_consumption("alice", "f-m", EconomyScope::MetaOnly).unwrap();
-        l.record_consumption("alice", "f-r", EconomyScope::Required).unwrap();
+        l.record_consumption("alice", "f-m", EconomyScope::MetaOnly)
+            .unwrap();
+        l.record_consumption("alice", "f-r", EconomyScope::Required)
+            .unwrap();
         let meta = ScopePinnedRepReader::for_meta(&l);
         let req = ScopePinnedRepReader::for_required(&l);
         assert!((meta.rep("alice") - 1.0).abs() < 1e-9);
@@ -68,7 +70,8 @@ mod tests {
     #[test]
     fn f3_pinned_reader_does_not_leak_across_scopes() {
         let l = ConsumptionRepLedger::new();
-        l.record_consumption("alice", "f", EconomyScope::MetaOnly).unwrap();
+        l.record_consumption("alice", "f", EconomyScope::MetaOnly)
+            .unwrap();
         let req = ScopePinnedRepReader::for_required(&l);
         assert_eq!(req.rep("alice"), 0.0);
     }
@@ -83,14 +86,21 @@ mod tests {
     #[test]
     fn f3_scope_is_queryable() {
         let l = ConsumptionRepLedger::new();
-        assert_eq!(ScopePinnedRepReader::for_meta(&l).scope(), EconomyScope::MetaOnly);
-        assert_eq!(ScopePinnedRepReader::for_required(&l).scope(), EconomyScope::Required);
+        assert_eq!(
+            ScopePinnedRepReader::for_meta(&l).scope(),
+            EconomyScope::MetaOnly
+        );
+        assert_eq!(
+            ScopePinnedRepReader::for_required(&l).scope(),
+            EconomyScope::Required
+        );
     }
 
     #[test]
     fn f3_generic_for_scope_constructor_works() {
         let l = ConsumptionRepLedger::new();
-        l.record_consumption("alice", "f", EconomyScope::Required).unwrap();
+        l.record_consumption("alice", "f", EconomyScope::Required)
+            .unwrap();
         let r = ScopePinnedRepReader::for_scope(&l, EconomyScope::Required);
         assert!((r.rep("alice") - 1.0).abs() < 1e-9);
     }
